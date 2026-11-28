@@ -448,7 +448,11 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 
 ## 6. The client
 
-- `frontend/src/App.tsx` — the header, the menu and all routes (about 60 of them).
+- `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). The header menu is
+  `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
+  (Play, Puzzles, School, Trainers, Watch, Community, Tools) plus "Chess legends"; below `md` one "Menu" button opens a
+  panel with all groups. A new page is an item in `NAV_GROUPS`; pages for signed-in players and kid-mode exclusions are
+  item flags. The account menu holds only the account: profile, messages, moderation, settings, report a problem, log out.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
   out into the hooks in `components/chessboard/hooks/`. A game with a bot survives a reload: a snapshot in
   `localStorage` (`services/botGameSnapshot.ts`, key `regence_bot_game`, valid for a day, only for the same player) is

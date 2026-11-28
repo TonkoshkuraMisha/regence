@@ -12,7 +12,9 @@ test('puzzles: serving, showing the solution, the next puzzle and the history', 
     expect((await page.request.post('/api/v1/auth/login', {form: {username, password: PASSWORD}})).ok()).toBe(true);
 
     await page.goto('/');
-    await page.getByRole('banner').getByRole('link', {name: 'Puzzles'}).click();
+    // The header groups are dropdowns (28.11): "Puzzles" opens a menu with the puzzle modes.
+    await page.getByRole('banner').getByRole('button', {name: 'Puzzles'}).click();
+    await page.getByRole('menuitem', {name: 'By rating'}).click();
     await expect(page).toHaveURL(/\/puzzles$/);
 
     await page.getByTestId('puzzle-next').click();

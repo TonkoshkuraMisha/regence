@@ -89,23 +89,25 @@ describe('App: viewing a game on a single screen', () => {
 });
 
 describe('App: header menu at medium widths', () => {
-    // At 768–1360 px the item labels are hidden (icons remain): every item must have a tooltip and an accessible
+    // At 768–1360 px the group labels are hidden (icons remain): every group button must have a tooltip and an accessible
     // name, and the label itself is a separate element that is shown from the width where the header fits.
-    it('every menu item has a tooltip, an accessible name and a label hidden on a narrow header', () => {
+    it('every menu group has a tooltip, an accessible name and a label hidden on a narrow header', () => {
         renderApp('/library');
         const nav = screen.getByRole('navigation');
-        const items = [...within(nav).getAllByRole('link'), within(nav).getByRole('button')];
-        expect(items).toHaveLength(7);
-        for (const item of items) {
-            const name = item.getAttribute('aria-label');
-            expect(name, item.textContent ?? '').toBeTruthy();
-            expect(item.getAttribute('title')).toBe(name);
-            const label = within(item).getByText(name!);
+        const groups = within(nav).getAllByRole('button');
+        // Seven groups (owner decision 28.11) and the legends menu.
+        expect(groups).toHaveLength(8);
+        for (const group of groups) {
+            const name = group.getAttribute('aria-label');
+            expect(name, group.textContent ?? '').toBeTruthy();
+            expect(group.getAttribute('title')).toBe(name);
+            expect(group.getAttribute('aria-haspopup')).toBe('menu');
+            const label = within(group).getByText(name!);
             expect(label.className).toMatch(/^hidden min-\[1(360|500)px\]:inline$/);
         }
-        // Tournaments and the leaderboard are distinguishable without labels: their icons differ.
-        const icon = (name: string) => within(nav).getByRole('link', {name}).querySelector('svg')?.getAttribute('class');
-        expect(icon('Tournaments')).not.toBe(icon('Leaderboard'));
+        // Without labels the groups are told apart by their icons.
+        const icons = groups.map((group) => group.querySelector('svg')?.getAttribute('class'));
+        expect(new Set(icons).size).toBe(groups.length);
     });
 
     it('a long player name in the header is truncated, not stretching it', async () => {
@@ -157,11 +159,12 @@ describe('App: navigation', () => {
         const header = screen.getByRole('banner');
 
         expectNoDeadControls(header);
-        for (const label of ['Learning', 'Watch', 'Tools']) {
-            expect(within(header).queryByText(label)).not.toBeInTheDocument();
-        }
-        // "Puzzles" returned to the header together with the section (task 13.3) — it is a working link.
-        expect(within(header).getByText('Puzzles').closest('a')?.getAttribute('href')).toBe('/puzzles');
+        // "Puzzles" is a group: its menu leads to the puzzle page in each mode.
+        fireEvent.click(within(header).getByRole('button', {name: 'Puzzles'}));
+        const puzzles = within(header).getByRole('menu', {name: 'Puzzles'});
+        expect(within(puzzles).getByRole('menuitem', {name: 'By rating'}).getAttribute('href')).toBe('/puzzles');
+        // A guest does not see pages that need an account ("My mistakes").
+        expect(within(puzzles).queryByRole('menuitem', {name: 'My mistakes'})).not.toBeInTheDocument();
         expect(within(header).queryByTitle('Game search')).not.toBeInTheDocument();
         expect(within(header).queryByTitle('Notifications')).not.toBeInTheDocument();
     });
