@@ -4,6 +4,7 @@
 // archive players, deleted accounts and players with the unfair play flag are not in it. Route is App.tsx.
 
 import {useState, useEffect} from 'react';
+import {SponsorBadge} from './SponsorBadge';
 import {PlayerAvatar} from './PlayerAvatar';
 import {Link, useNavigate} from 'react-router-dom';
 import {Trophy, Medal, Crown, ArrowLeft, Swords, User} from 'lucide-react';
@@ -171,11 +172,13 @@ export default function Leaderboard() {
                                         <td className="px-5 py-3.5">
                                             <div className="flex items-center gap-3">
                                                 <PlayerAvatar username={player.username} avatar={player.avatar} alt={player.username}
+                                                              sponsor={player.sponsor}
                                                               className="w-9 h-9 rounded border border-amber-900/50 shadow"/>
                                                 <span
                                                     className="font-bold text-base text-amber-200 group-hover:text-white transition">
                                                     {player.username}
                                                 </span>
+                                                <SponsorBadge sponsor={player.sponsor}/>
                                             </div>
                                         </td>
                                         <td className="px-5 py-3.5 text-right">

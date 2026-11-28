@@ -18,7 +18,7 @@ from src.core.errors import ApiError
 from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
-from src.services import notifications, player_kinds
+from src.services import notifications, player_kinds, sponsors
 from src.services.connection_manager import manager
 from src.services.matchmaker import matchmaker
 
@@ -42,7 +42,8 @@ async def _player(db: AsyncSession, username: str) -> User:
 
 async def _card(user: User) -> dict:
     return {"username": user.username, "online": await manager.is_user_online(user.id),
-            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating}
+            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar,
+            "sponsor": sponsors.badge(user)}
 
 
 @router.get("/search")

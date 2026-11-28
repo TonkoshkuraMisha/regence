@@ -1,0 +1,43 @@
+"""
+Supporting the project (task 25.4): the ways to support (open to everyone, also guests), the signed-in player's claims,
+and a new claim "I have supported" for the moderators. The rules and the setting SUPPORT_METHODS are in
+src/services/sponsors.py; the badge is granted by a moderator (src/services/moderation.py, grant_sponsor).
+"""
+
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_user, optional_user
+from src.api.rate_limit import rate_limit
+from src.core.errors import DomainError
+from src.db.session import get_db
+from src.models.user import User
+from src.services import sponsors
+
+router = APIRouter()
+
+
+class ClaimRequest(BaseModel):
+    method: str = Field(..., max_length=40, description="The key of one of the ways (GET /support)")
+    reference: str = Field(..., min_length=1, max_length=sponsors.REFERENCE_MAX,
+                           description="The transaction id or the platform name")
+
+
+@router.get("")
+async def support(viewer: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)):
+    """The ways to support; for a signed-in player also the badge and their claims."""
+    return {"methods": sponsors.methods(), "sponsor": sponsors.badge(viewer),
+            "claims": await sponsors.my_claims(db, viewer) if viewer is not None else []}
+
+
+# A claim is a request to a moderator: limited like feedback (one open claim per player besides).
+@router.post("/claims", status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(rate_limit("sponsor_claim", "RATE_LIMIT_FEEDBACK", code="rate_limited"))])
+async def claim(payload: ClaimRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        item = await sponsors.claim(db, user, payload.method, payload.reference)
+    except DomainError as exc:
+        raise exc.to_http(status.HTTP_409_CONFLICT if exc.code == "report_duplicate" else status.HTTP_400_BAD_REQUEST) \
+            from exc
+    return {"id": item.id}

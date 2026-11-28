@@ -118,6 +118,11 @@ class Settings(BaseSettings):
     CELERY_BROKER_CONNECT_TIMEOUT_S: float = 1.0
     CELERY_BROKER_COOLDOWN_S: float = 30.0
 
+    # Ways to support the project (task 25.4, src/services/sponsors.py): a JSON list in .env, each item
+    # {"kind": "patreon" | "kofi" | "buymeacoffee" | "link", "url": "https://..."} or
+    # {"kind": "crypto", "network": "BTC", "address": "..."}; an empty list - the support page says the ways are coming.
+    SUPPORT_METHODS: list[dict[str, str]] = []
+
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
     # The share of requests with performance tracing: 0 - errors only.
     SENTRY_DSN: str = ""

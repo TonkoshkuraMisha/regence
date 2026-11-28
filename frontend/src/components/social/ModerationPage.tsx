@@ -29,6 +29,8 @@ const ACTIONS: Record<QueueItem['kind'], ModerationAction[]> = {
     // Task 30.3: a report about text held back by the filter; warn and chat_ban on text also remove it.
     content: ['dismiss', 'hide', 'warn', 'chat_ban'],
     held: ['release', 'hide', 'chat_ban'],
+    // Task 25.4: a sponsor claim (subject - the way, comment - the reference) is confirmed or rejected.
+    sponsor_claim: ['grant_sponsor', 'dismiss'],
 };
 
 /** "Report" a player; with messageText - report their message (direct message, task 30.1). */

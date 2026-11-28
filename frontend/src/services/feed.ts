@@ -11,6 +11,8 @@ export interface Post {
     id: number;
     author: string | null;
     avatar: string | null;
+    /** The sponsor badge (task 25.4, components/SponsorBadge.tsx). */
+    sponsor?: boolean;
     body: string;
     /** Attachment card (game, position, puzzle…): a data snapshot saved by the server at publication. */
     attachment: Attachment | null;

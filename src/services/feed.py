@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.models.social import Block, Follow, Post, PostComment, PostLike
 from src.models.user import User
-from src.services import account_state, civility, kid_mode, moderation, notifications
+from src.services import account_state, civility, kid_mode, moderation, notifications, sponsors
 from src.services.attachments import POST_KINDS, build_attachment, clean_text
 
 # Maximum length of a post and comment text in characters (the excess is truncated).
@@ -61,7 +61,8 @@ async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -
     for p in posts:
         author = authors.get(p.author_id)
         out.append({"id": p.id, "author": author.username if author else None,
-                    "avatar": author.avatar if author else None, "body": p.body, "attachment": p.attachment,
+                    "avatar": author.avatar if author else None, "sponsor": sponsors.badge(author),
+                    "body": p.body, "attachment": p.attachment,
                     "created_at": _iso(p.created_at), "likes": likes.get(p.id, 0), "liked": p.id in liked,
                     "comments": comments.get(p.id, 0), "mine": viewer is not None and p.author_id == viewer.id,
                     "hidden": p.hidden_at is not None, "held": p.held})

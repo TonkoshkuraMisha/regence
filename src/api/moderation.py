@@ -47,7 +47,8 @@ class AppealIn(BaseModel):
 
 
 class ResolveIn(BaseModel):
-    action: str = Field(..., pattern="^(dismiss|warn|chat_ban|mark_cheater|clear_cheater|accept|hide|release)$")
+    # The decisions are the registry of the service (moderation.ACTIONS), not a copy of it.
+    action: str = Field(..., pattern=f"^({'|'.join(moderation.ACTIONS)})$")
 
 
 class TextReportIn(BaseModel):

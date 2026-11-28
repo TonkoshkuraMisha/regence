@@ -205,6 +205,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "challenge_gone": "The challenge is no longer active or was accepted by another player",
     "rating_out_of_range": "Your rating {rating} is outside the challenge range ({min}–{max})",
     "invite_invalid": "The invitation is invalid or has expired",
+    # --- supporting the project (task 25.4) -----------------------------------------------------------------
+    "sponsor_claim_invalid": "Choose one of the listed ways and give the transaction id or the platform name",
     # --- correspondence games (task 17.2) --------------------------------------------------------------------
     "correspondence_days_invalid": "{days} days per move is not one of the offered choices",
     "correspondence_game_limit": "You already have {max} correspondence games in progress",

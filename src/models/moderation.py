@@ -14,12 +14,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base, one_of
 
 # Kinds of requests to a moderator (src/services/moderation.py, civility.py).
-REPORT_KINDS = ("player", "message", "cheat_review", "appeal", "translation", "content", "held")
+REPORT_KINDS = ("player", "message", "cheat_review", "appeal", "translation", "content", "held", "sponsor_claim")
 # Reasons: those chosen by the player (moderation.REASONS) and "auto" - a request from automation.
 REPORT_REASONS = ("cheating", "abuse", "spam", "other", "auto")
 REPORT_STATUSES = ("open", "resolved")
 # Moderator decisions (moderation.ACTIONS); NULL - the request has not been reviewed yet.
-REPORT_ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release")
+REPORT_ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
+                  "grant_sponsor")
 
 
 class Report(Base):
@@ -38,7 +39,8 @@ class Report(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     # player | message | cheat_review (automatic on a flag) | appeal (an appeal against the flag) |
     # translation (a suggestion to fix an interface text, task 17.7) | content (a report about a direct message,
-    # post or comment, task 30.3) | held (the text is held by the insult filter, src/services/civility.py)
+    # post or comment, task 30.3) | held (the text is held by the insult filter, src/services/civility.py) |
+    # sponsor_claim (a player says they supported the project, task 25.4: subject - the way, comment - the reference)
     kind: Mapped[str] = mapped_column(String(16), index=True)
     reporter_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     target_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)

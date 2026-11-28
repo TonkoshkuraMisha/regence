@@ -12,6 +12,9 @@ export interface PlayerCard {
     online: boolean;
     blitz_rating: number;
     rapid_rating: number;
+    avatar?: string | null;
+    /** The sponsor badge (task 25.4, components/SponsorBadge.tsx). */
+    sponsor?: boolean;
     /** Mutual follow; the field is present only in the follow list (GET /social/following). */
     friend?: boolean;
 }

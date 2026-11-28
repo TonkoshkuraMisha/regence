@@ -27,6 +27,7 @@ import {EndgamesPage, EndgameTrainerPage} from './components/learn/EndgameTraine
 import {ToolsPage} from './components/tools/ToolsPage';
 import {WatchPage} from './components/watch/WatchPage';
 import {CorrespondencePage} from './components/correspondence/CorrespondencePage';
+import {SupportPage} from './components/SupportPage';
 import {CorrespondenceGamePage} from './components/correspondence/CorrespondenceGamePage';
 import {SimulPage} from './components/simuls/SimulPage';
 import {SimulsPage} from './components/simuls/SimulsPage';
@@ -539,6 +540,7 @@ export default function App() {
                         <Route path="/watch" element={<WatchPage/>}/>
                         <Route path="/arenas" element={<ArenasPage/>}/>
                         <Route path="/correspondence" element={<CorrespondencePage/>}/>
+                        <Route path="/support" element={<SupportPage/>}/>
                         <Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/>
                         <Route path="/simuls" element={<SimulsPage/>}/>
                         <Route path="/simuls/:id" element={<SimulPage/>}/>

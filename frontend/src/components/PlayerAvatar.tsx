@@ -27,12 +27,14 @@ export function avatarCode(username: string, chosen?: string | null): string {
 }
 
 /** Player avatar: the chosen one or computed from the name; alt is empty if a name is already next to it. */
-export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = ''}: {
+export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = '', sponsor = false}: {
     username: string; avatar?: string | null; className?: string; alt?: string;
+    /** A sponsor (task 25.4) gets a gold ring around the photo, matching the badge next to the name. */
+    sponsor?: boolean;
 }) {
     const [, piece, background] = AVATAR_RE.exec(avatarCode(username, avatar))!;
     return (
-        <span className={`inline-flex items-center justify-center overflow-hidden shrink-0 ${className}`}
+        <span className={`inline-flex items-center justify-center overflow-hidden shrink-0 ${className}${sponsor ? ' ring-2 ring-amber-400' : ''}`}
               style={{backgroundColor: AVATAR_BACKGROUNDS[Number(background)]}} data-testid="player-avatar" data-avatar={`${piece}-${background}`}>
             <img src={`/assets/pieces/lewis/${piece}.svg`} alt={alt} className="w-[86%] h-[86%] object-contain" draggable={false}/>
         </span>
