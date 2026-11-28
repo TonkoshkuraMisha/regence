@@ -1,0 +1,282 @@
+{
+  "id": "calc-forcing-variations",
+  "course": "calculation",
+  "order": 10,
+  "title": {
+    "en": "Forcing variations: calculate to the end",
+    "uk": "Форсовані варіанти: рахуйте до кінця"
+  },
+  "summary": {
+    "en": "When every move is a check or a capture, the opponent has few replies, and a long line can be calculated exactly - up to the quiet position at its end.",
+    "uk": "Коли кожен хід - шах або взяття, у суперника мало відповідей, і довгий варіант можна прорахувати точно - до спокійної позиції в його кінці."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "3r2k1/1ppqb1pp/p7/8/1P1BB1b1/P2Q2P1/2P4P/3R1K2 w - - 5 21",
+      "arrows": [
+        {"from": "e4", "to": "h7", "color": "green"},
+        {"from": "d4", "to": "g7", "color": "green"},
+        {"from": "d1", "to": "d7", "color": "yellow"}
+      ],
+      "text": {
+        "en": "A forcing variation is a line where every move is a check, a capture or a threat that cannot be ignored. The opponent has one reply or very few, so you can see far ahead and be sure. The method: list the forcing moves, follow each one to the end - to the position where the forcing moves run out - and count what is left on the board. Only then decide. Here White's bishops point at the black king, and the rook on d1 looks through the bishop on d4 at the queen on d7.",
+        "uk": "Форсований варіант - лінія, де кожен хід - шах, взяття чи загроза, яку не можна проігнорувати. У суперника одна відповідь або дуже мало, тож можна бачити далеко й напевно. Метод: випишіть форсовані ходи, доведіть кожен до кінця - до позиції, де форсовані ходи закінчуються, - і порахуйте, що лишилося на дошці. Лише тоді вирішуйте. Тут білі слони дивляться на чорного короля, а тура d1 крізь слона d4 дивиться на ферзя d7."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3r2k1/1ppqb1pp/p7/8/1P1BB1b1/P2Q2P1/2P4P/3R1K2 w - - 5 21",
+      "text": {
+        "en": "White to move. Two checks with the bishops, one with the queen - and then?",
+        "uk": "Хід білих. Два шахи слонами, один ферзем - а далі?"
+      },
+      "line": [
+        {
+          "answers": ["e4h7"],
+          "reply": "g8h8",
+          "correct": {
+            "en": "The first bishop takes on h7 with check.",
+            "uk": "Перший слон бере на h7 з шахом."
+          }
+        },
+        {
+          "answers": ["d4g7"],
+          "reply": "h8g7",
+          "correct": {
+            "en": "The second bishop takes g7 with check and leaves the d-file.",
+            "uk": "Другий слон бере g7 з шахом і йде з вертикалі d."
+          }
+        },
+        {
+          "answers": ["d3g6"],
+          "reply": "g7h8",
+          "correct": {
+            "en": "Check from the queen: the king goes back to h8.",
+            "uk": "Шах ферзем: король повертається на h8."
+          }
+        },
+        {
+          "answers": ["d1d7"],
+          "correct": {
+            "en": "The forcing moves end with the capture of the queen: White has given one bishop and taken two pawns and the queen.",
+            "uk": "Форсовані ходи закінчуються взяттям ферзя: білі віддали одного слона і забрали двох пішаків і ферзя."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Start with Bxh7+.",
+        "uk": "Почніть із Сxh7+."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r1b2rk1/p1q3pp/8/2ppp1pQ/7P/8/P1P3P1/1R3R1K w - - 0 21",
+      "text": {
+        "en": "White to move. The rooks give check after check. Where does the line end?",
+        "uk": "Хід білих. Тури дають шах за шахом. Де закінчується варіант?"
+      },
+      "line": [
+        {
+          "answers": ["f1f8"],
+          "reply": "g8f8",
+          "correct": {
+            "en": "The rook takes on f8 with check, and the king takes back.",
+            "uk": "Тура бере на f8 з шахом, і король відбирає."
+          }
+        },
+        {
+          "answers": ["b1f1"],
+          "reply": "f8e7",
+          "correct": {
+            "en": "The second rook checks on the open f-file.",
+            "uk": "Друга тура шахує по відкритій вертикалі f."
+          }
+        },
+        {
+          "answers": ["f1f7"],
+          "reply": "e7d6",
+          "correct": {
+            "en": "Check again, and now the rook stands on the same rank as the queen on c7.",
+            "uk": "Знову шах, і тепер тура стоїть на одній горизонталі з ферзем c7."
+          }
+        },
+        {
+          "answers": ["f7c7"],
+          "correct": {
+            "en": "The queen is taken. Every move of the line was a check, so Black had no choice.",
+            "uk": "Ферзя взято. Кожен хід варіанта був шахом, тож у чорних не було вибору."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Start with the capture on f8.",
+        "uk": "Почніть із взяття на f8."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "7k/p5pp/3bR1r1/8/3P1p1q/7P/PP1B1PQ1/4R1K1 b - - 0 26",
+      "text": {
+        "en": "Black to move. Capture, check, check - count the material at the end.",
+        "uk": "Хід чорних. Взяття, шах, шах - порахуйте матеріал у кінці."
+      },
+      "line": [
+        {
+          "answers": ["g6g2"],
+          "reply": "g1g2",
+          "correct": {
+            "en": "The rook takes the queen with check; the king takes back.",
+            "uk": "Тура бере ферзя з шахом; король відбирає."
+          }
+        },
+        {
+          "answers": ["f4f3"],
+          "reply": "g2f3",
+          "correct": {
+            "en": "The pawn checks and drags the king to f3.",
+            "uk": "Пішак дає шах і тягне короля на f3."
+          }
+        },
+        {
+          "answers": ["h4h3"],
+          "reply": "f3e2",
+          "correct": {
+            "en": "The queen takes h3 with check.",
+            "uk": "Ферзь бере h3 з шахом."
+          }
+        },
+        {
+          "answers": ["h3e6"],
+          "correct": {
+            "en": "And takes the rook on e6 with check. Black gave a rook and a pawn and took a queen, a rook and a pawn.",
+            "uk": "І бере туру e6 з шахом. Чорні віддали туру й пішака і забрали ферзя, туру й пішака."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Take the queen on g2.",
+        "uk": "Візьміть ферзя на g2."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "3r2k1/pp4pp/2p5/4Q3/4n1P1/4q1P1/PP1Nr3/2K2R1R w - - 0 27",
+      "text": {
+        "en": "White to move. Find the forcing line that wins the black queen.",
+        "uk": "Хід білих. Знайдіть форсований варіант, що виграє чорного ферзя."
+      },
+      "line": [
+        {
+          "answers": ["e5e6"],
+          "reply": "g8h8",
+          "correct": {
+            "en": "Check, and the king goes to the corner.",
+            "uk": "Шах, і король іде в кут."
+          }
+        },
+        {
+          "answers": ["h1h7"],
+          "reply": "h8h7",
+          "correct": {
+            "en": "The rook takes h7 with check and the king has to take it.",
+            "uk": "Тура бере h7 з шахом, і король мусить її взяти."
+          }
+        },
+        {
+          "answers": ["f1h1"],
+          "reply": "e3h6",
+          "correct": {
+            "en": "Check along the h-file: the queen has to block.",
+            "uk": "Шах по вертикалі h: ферзь мусить закритися."
+          }
+        },
+        {
+          "answers": ["h1h6"],
+          "correct": {
+            "en": "The queen is won.",
+            "uk": "Ферзя виграно."
+          }
+        }
+      ],
+      "hint": {
+        "en": "First a queen check on e6.",
+        "uk": "Спершу шах ферзем на e6."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3Rnk2/p1Q4p/2p1p1p1/2N5/8/1P4PK/PP2qr1P/8 w - - 18 36",
+      "text": {
+        "en": "White to move. Black's queen and rook stand close to White's king, so every white move must be forcing.",
+        "uk": "Хід білих. Чорні ферзь і тура стоять біля білого короля, тож кожен хід білих має бути форсованим."
+      },
+      "line": [
+        {
+          "answers": ["d8e8"],
+          "reply": "f8e8",
+          "correct": {
+            "en": "The rook takes the knight with check.",
+            "uk": "Тура бере коня з шахом."
+          }
+        },
+        {
+          "answers": ["c7d7"],
+          "reply": "e8f8",
+          "correct": {
+            "en": "Check from d7; the king goes back to f8.",
+            "uk": "Шах із d7; король повертається на f8."
+          }
+        },
+        {
+          "answers": ["c5e6"],
+          "reply": "e2e6",
+          "correct": {
+            "en": "The knight takes e6 with check, and Black takes it with the queen.",
+            "uk": "Кінь бере e6 з шахом, і чорні беруть його ферзем."
+          }
+        },
+        {
+          "answers": ["d7e6"],
+          "correct": {
+            "en": "White takes the queen: at the end White has a queen against a rook.",
+            "uk": "Білі беруть ферзя: у підсумку в білих ферзь проти тури."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Start by taking on e8.",
+        "uk": "Почніть із взяття на e8."
+      }
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "When can you stop calculating a forcing line?",
+        "uk": "Коли можна припинити рахувати форсований варіант?"
+      },
+      "options": [
+        {
+          "text": {"en": "When the forcing moves run out and you can count the result", "uk": "Коли форсовані ходи закінчились і можна порахувати результат"},
+          "correct": true
+        },
+        {
+          "text": {"en": "After the first check", "uk": "Після першого шаху"},
+          "feedback": {
+            "en": "The first check proves nothing: the line may end badly three moves later.",
+            "uk": "Перший шах нічого не доводить: варіант може закінчитися погано через три ходи."
+          }
+        },
+        {
+          "text": {"en": "When you have given up material", "uk": "Коли ви віддали матеріал"},
+          "feedback": {
+            "en": "Only the final position decides whether the sacrifice paid off.",
+            "uk": "Лише кінцева позиція вирішує, чи окупилася жертва."
+          }
+        }
+      ]
+    }
+  ]
+}
