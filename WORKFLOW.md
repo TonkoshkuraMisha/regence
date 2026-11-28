@@ -130,6 +130,13 @@ all three are green:
 After the merge, CI runs once more, now on `dev` — wait for it as well: `gh run list --branch dev --limit 1`.
 If `dev` has moved ahead in the meantime, pull it into your branch before merging: `git merge origin/dev`.
 
+When GitHub Actions is not available (for example, the month's Actions minutes are used up), the owner may allow
+merging on a local run of the same checks instead: `uv run python scripts/dev/local_ci.py` (add `--images` when the
+Dockerfiles, compose or nginx change). It repeats the server and client jobs - ruff, mypy, migrations on an empty
+database, pytest with coverage and the integration tests on real PostgreSQL and Redis, oxlint, vitest with coverage,
+the build - and prints a summary to paste into the PR. The full smoke test, Playwright and the load test are not
+repeated locally; the first CI run after Actions returns checks everything merged meanwhile.
+
 Before finishing the task: rewrite the "Now" block at the top of `ToDo.md` (no more than 15 lines), mark the task as
 done and describe in one "Done" entry what was done and where.
 

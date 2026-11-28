@@ -1,0 +1,101 @@
+{
+  "id": "opening-starter-repertoires",
+  "course": "opening",
+  "order": 6,
+  "title": {
+    "en": "Starter repertoires: choosing by level and style",
+    "uk": "Стартові репертуари: вибір за рівнем і стилем"
+  },
+  "summary": {
+    "en": "A ready-made repertoire is a base, not a cage: pick one for your level and style, make it yours, and grow it from your games.",
+    "uk": "Готовий репертуар - основа, а не клітка: оберіть його за своїм рівнем і стилем, зробіть своїм і розвивайте за власними партіями."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "text": {
+        "en": "The repertoire section offers ready-made sets of lines for White and for Black at three levels: beginner, intermediate and advanced. Each set is marked as attacking or positional. A beginner set is short - one system with a clear plan, such as the London System or the Italian Game. An advanced set goes deep into main lines: for example, 1.e4 for White with the open Sicilian, or 1...e5 and the Slav for Black.",
+        "uk": "Розділ репертуару пропонує готові набори варіантів за білих і за чорних на трьох рівнях: початковому, середньому і просунутому. Кожен набір позначено як атакувальний чи позиційний. Початковий набір короткий - одна система з ясним планом, як-от Лондонська система чи Італійська партія. Просунутий набір іде глибоко в головні варіанти: наприклад, 1.e4 за білих із відкритим сицилійським захистом або 1...e5 і слов'янський захист за чорних."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "text": {
+        "en": "How to choose. Take the level below what you think you need: a short repertoire you know well beats a long one you half remember. Choose the style you enjoy - if you like attacks, an attacking set; if you like slow pressure, a positional one. When you create a repertoire from a set, its lines become your own tree: change any move you do not like, add comments, delete lines you never reach. Then the repetition and your own games take over.",
+        "uk": "Як обирати. Беріть рівень, нижчий за той, що здається потрібним: короткий репертуар, який ви добре знаєте, кращий за довгий, який пам'ятаєте наполовину. Обирайте стиль, що вам до вподоби: любите атаки - атакувальний набір; любите повільний тиск - позиційний. Коли ви створюєте репертуар із набору, його варіанти стають вашим власним деревом: змініть будь-який хід, що не подобається, додайте коментарі, видаліть варіанти, до яких не доходите. Далі - повторення і ваші власні партії."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+      "text": {
+        "en": "You play quick attacking games and have just started studying openings. Which set fits best?",
+        "uk": "Ви граєте швидкі атакувальні партії і щойно почали вивчати дебюти. Який набір пасує найкраще?"
+      },
+      "options": [
+        {
+          "text": {"en": "A short attacking set for beginners", "uk": "Короткий атакувальний набір для початківців"},
+          "correct": true
+        },
+        {
+          "text": {"en": "The longest advanced set", "uk": "Найдовший просунутий набір"},
+          "feedback": {
+            "en": "Deep lines without understanding are forgotten in the first game.",
+            "uk": "Глибокі варіанти без розуміння забуваються в першій же партії."
+          }
+        },
+        {
+          "text": {"en": "A positional set, because it is safer", "uk": "Позиційний набір, бо він безпечніший"},
+          "feedback": {
+            "en": "Play what you enjoy: a style that fits you is easier to learn and to play.",
+            "uk": "Грайте те, що подобається: стиль, що вам пасує, легше вчити й грати."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "You created a repertoire from a ready-made set. Can you change its moves?",
+        "uk": "Ви створили репертуар із готового набору. Чи можна змінювати його ходи?"
+      },
+      "options": [
+        {
+          "text": {"en": "Yes: the lines become your own tree", "uk": "Так: варіанти стають вашим власним деревом"},
+          "correct": true
+        },
+        {
+          "text": {"en": "No: a set is fixed", "uk": "Ні: набір незмінний"},
+          "feedback": {
+            "en": "The set is only the start: after creation the lines are yours to edit.",
+            "uk": "Набір - лише початок: після створення варіанти ваші, і їх можна редагувати."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Which is better: a short repertoire you know well or a long one you half remember?",
+        "uk": "Що краще: короткий репертуар, який ви добре знаєте, чи довгий, який пам'ятаєте наполовину?"
+      },
+      "options": [
+        {
+          "text": {"en": "The short one you know well", "uk": "Короткий, який добре знаєте"},
+          "correct": true
+        },
+        {
+          "text": {"en": "The long one: more lines, more chances", "uk": "Довгий: більше варіантів - більше шансів"},
+          "feedback": {
+            "en": "A half-remembered line is a trap for yourself.",
+            "uk": "Варіант, який пам'ятаєш наполовину, - пастка для себе самого."
+          }
+        }
+      ]
+    }
+  ]
+}

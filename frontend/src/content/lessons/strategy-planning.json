@@ -1,0 +1,348 @@
+{
+  "id": "strategy-planning",
+  "course": "strategy",
+  "order": 29,
+  "title": {
+    "en": "Planning: the right plan for the position",
+    "uk": "Планування: правильний план для позиції"
+  },
+  "summary": {
+    "en": "Find where your advantage is and what to play against, then choose the plan that fits - and its first concrete move.",
+    "uk": "Знайдіть, де ваша перевага і проти чого грати, тоді оберіть план, що пасує, - і його перший конкретний хід."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "3rr3/2p1Nbkp/p4qp1/1p1p4/5P2/nPPQ4/P5PP/3BRR1K w - - 3 26",
+      "text": {
+        "en": "A plan answers three questions. Where is my advantage - a better pawn structure, a stronger piece, a weaker enemy king? What is the target - a weak pawn, a square, the king? And what is the first concrete move towards it? A plan that does not fit the position is worse than no plan: the pawn storm needs a king to attack, the central break needs pieces ready behind it, the king march needs the endgame. In every question of this lesson one plan is the master's, played in the game, and the engine puts the first step of the other plans at least a pawn lower.",
+        "uk": "План відповідає на три запитання. Де моя перевага - краща пішакова структура, сильніша фігура, слабший ворожий король? Яка ціль - слабкий пішак, поле, король? І який перший конкретний хід до неї? План, що не пасує позиції, гірший, ніж жодного: пішаковому штурму потрібен король, якого атакувати, підриву в центрі - фігури, готові за ним, походу короля - ендшпіль. У кожному питанні цього уроку один план - майстра, зіграний у партії, а перший крок інших планів рушій оцінює щонайменше на пішака нижче."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "3rr3/2p1Nbkp/p4qp1/1p1p4/5P2/nPPQ4/P5PP/3BRR1K w - - 3 26",
+      "text": {
+        "en": "Ivkov - Geller, 1955. White to move. Which plan, and which first step?",
+        "uk": "Івков - Геллер, 1955. Хід білих. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Break in the centre: f5",
+            "uk": "Підрив у центрі: f5"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Ivkov played it in 1955. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Івков у 1955 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        },
+        {
+          "text": {
+            "en": "Reroute a knight: Nc6",
+            "uk": "Перевести коня: Кc6"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Pawn storm against the king: g4",
+            "uk": "Пішаковий штурм проти короля: g4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "8/p4pkp/3q1p2/1P1P4/3R2rp/4Q3/5PP1/6K1 b - - 1 38",
+      "text": {
+        "en": "Ribli - Smyslov, 1983. Black to move. Which plan, and which first step?",
+        "uk": "Ріблі - Смислов, 1983. Хід чорних. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Take a file with the rooks: Re4",
+            "uk": "Зайняти лінію турами: Тe4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Pawn storm against the king: h5",
+            "uk": "Пішаковий штурм проти короля: h5"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Smyslov played it in 1983. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Смислов у 1983 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        },
+        {
+          "text": {
+            "en": "Advance the queenside pawns: a5",
+            "uk": "Наступ пішаками ферзевого флангу: a5"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "1r2kr2/2p3b1/2p5/p6p/N3P1bP/1P2BP2/P4K2/1RR5 w - - 1 28",
+      "text": {
+        "en": "Smyslov - Robatsch, 1974. White to move. Which plan, and which first step?",
+        "uk": "Смислов - Робач, 1974. Хід білих. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "March with the king: Kg1",
+            "uk": "Похід короля: Крg1"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Take a file with the rooks: Rg1",
+            "uk": "Зайняти лінію турами: Тg1"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Push the passed pawn: f4",
+            "uk": "Просувати прохідного пішака: f4"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Smyslov played it in 1974. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Смислов у 1974 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r4rk1/p2p2p1/1p2p3/7p/3PP1N1/2Pn4/PP5P/1R3RK1 w - - 0 22",
+      "text": {
+        "en": "Kholmov - Tal, 1959. White to move. Which plan, and which first step?",
+        "uk": "Холмов - Таль, 1959. Хід білих. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Reroute a knight: Nf2",
+            "uk": "Перевести коня: Кf2"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Kholmov played it in 1959. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Холмов у 1959 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        },
+        {
+          "text": {
+            "en": "March with the king: Kg2",
+            "uk": "Похід короля: Крg2"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Break in the centre: d5",
+            "uk": "Підрив у центрі: d5"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "4RB2/pb1r3k/6p1/7p/4P2P/6P1/P2r1R1K/8 w - - 6 35",
+      "text": {
+        "en": "Gurgenidze - Geller, 1959. White to move. Which plan, and which first step?",
+        "uk": "Гургенідзе - Геллер, 1959. Хід білих. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Advance the queenside pawns: a4",
+            "uk": "Наступ пішаками ферзевого флангу: a4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "March with the king: Kg2",
+            "uk": "Похід короля: Крg2"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Gurgenidze played it in 1959. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Гургенідзе у 1959 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        },
+        {
+          "text": {
+            "en": "Take a file with the rooks: Rd8",
+            "uk": "Зайняти лінію турами: Тd8"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "fen": "r2q2k1/p4ppp/1p6/3p4/3b4/1P4P1/P3QPBP/R5K1 w - - 0 19",
+      "text": {
+        "en": "Keres - Pirc, 1936. White to move. Which plan, and which first step?",
+        "uk": "Керес - Пірц, 1936. Хід білих. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Advance the queenside pawns: b4",
+            "uk": "Наступ пішаками ферзевого флангу: b4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Pawn storm against the king: h4",
+            "uk": "Пішаковий штурм проти короля: h4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Take a file with the rooks: Rd1",
+            "uk": "Зайняти лінію турами: Тd1"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Keres played it in 1936. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Керес у 1936 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "1r3r2/2n2pbk/pn1p2pp/2pPp3/2P1P2N/4N1Pq/1P1BQP1P/RR4K1 w - - 4 21",
+      "text": {
+        "en": "Petrosian - Hort, 1971. White to move. Which plan, and which first step?",
+        "uk": "Петросян - Горт, 1971. Хід білих. Який план і який перший крок?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Advance the queenside pawns: b4",
+            "uk": "Наступ пішаками ферзевого флангу: b4"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: Petrosian played it in 1971. The engine puts the first move of each other plan at least a pawn lower.",
+            "uk": "Так: так зіграв Петросян у 1971 році. Рушій оцінює перший хід кожного іншого плану щонайменше на пішака нижче."
+          }
+        },
+        {
+          "text": {
+            "en": "Break in the centre: f4",
+            "uk": "Підрив у центрі: f4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        },
+        {
+          "text": {
+            "en": "Pawn storm against the king: g4",
+            "uk": "Пішаковий штурм проти короля: g4"
+          },
+          "feedback": {
+            "en": "A plan is only good if it fits the position: the engine shows this first step at least a pawn weaker than the master's plan.",
+            "uk": "План добрий, лише коли він пасує позиції: рушій показує, що цей перший крок щонайменше на пішака слабший за план майстра."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Which question comes first when you look for a plan?",
+        "uk": "Яке запитання перше, коли ви шукаєте план?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Where is my advantage, and what is the target?",
+            "uk": "Де моя перевага і яка ціль?"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Which move looks most active?",
+            "uk": "Який хід виглядає найактивнішим?"
+          },
+          "feedback": {
+            "en": "An active move without a target is only a move; first find what to play against.",
+            "uk": "Активний хід без цілі - лише хід; спершу знайдіть, проти чого грати."
+          }
+        },
+        {
+          "text": {
+            "en": "What did I play last time in this opening?",
+            "uk": "Що я грав минулого разу в цьому дебюті?"
+          },
+          "feedback": {
+            "en": "The plan comes from this position, not from habit.",
+            "uk": "План випливає з цієї позиції, а не зі звички."
+          }
+        }
+      ]
+    }
+  ]
+}

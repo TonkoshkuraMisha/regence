@@ -31,7 +31,8 @@ Rules (by the RULES registry):
                 ...d5 (O3.2);
   endgame_technique - a quiet move in a queenless endgame with at most ENDGAME_MAX_PIECES pieces besides kings and
                       pawns (E5.2);
-  closed_break - with pawns d4 and d5 locked, a break with the c- or e-pawn (...c5, ...e5, c4, e4) (O3.1).
+  closed_break - with pawns d4 and d5 locked, a break with the c- or e-pawn (...c5, ...e5, c4, e4) (O3.1);
+  last_piece - after castling, a minor piece or a corner rook leaves its home square: the last step of development (O4.1).
 
     python -m scripts.dev.mine_lesson_positions --rule interference --limit 12 --out interference.json
 """
@@ -430,6 +431,23 @@ def rule_closed_break(board: chess.Board, move: chess.Move) -> bool:
             and not board.is_capture(move) and board.fullmove_number in CLOSED_OPENING_MOVES)
 
 
+TRANSITION_MOVES = range(10, 21)  # moves 10-20: the opening turns into the middlegame
+HOME_SQUARES = {chess.WHITE: (chess.B1, chess.G1, chess.C1, chess.F1, chess.A1, chess.H1),
+                chess.BLACK: (chess.B8, chess.G8, chess.C8, chess.F8, chess.A8, chess.H8)}
+
+
+def rule_last_piece(board: chess.Board, move: chess.Move) -> bool:
+    """The transition from the opening (O4.1): after castling, a piece still on its home square (a minor piece or a corner
+    rook) comes into play - the last step of development, chosen by the engine margin as the only good move."""
+    mover = board.turn
+    piece = board.piece_at(move.from_square)
+    king = board.king(mover)
+    castled = king is not None and chess.square_file(king) in (2, 6) and chess.square_rank(king) in (0, 7)
+    return (castled and piece is not None and piece.piece_type in (chess.KNIGHT, chess.BISHOP, chess.ROOK)
+            and move.from_square in HOME_SQUARES[mover] and _is_quiet(board, move)
+            and board.fullmove_number in TRANSITION_MOVES)
+
+
 RULES = {"interference": rule_interference, "rook_lift": rule_rook_lift, "pawn_storm": rule_pawn_storm,
          "blockade": rule_blockade, "quiet_move": rule_quiet_move, "overload": rule_overload,
          "remove_defender": rule_remove_defender, "knight_outpost": rule_knight_outpost,
@@ -438,7 +456,8 @@ RULES = {"interference": rule_interference, "rook_lift": rule_rook_lift, "pawn_s
          "greedy_refuted": rule_greedy_refuted, "development_lead": rule_development_lead,
          "greek_gift": rule_greek_gift, "bishop_takes_g7": rule_bishop_takes_g7, "exchange_sac": rule_exchange_sac,
          "sicilian_d5": rule_sicilian_d5, "endgame_technique": rule_endgame_technique,
-         "closed_break": rule_closed_break}
+         "closed_break": rule_closed_break,
+         "last_piece": rule_last_piece}
 
 
 def candidates(rule_name: str):
