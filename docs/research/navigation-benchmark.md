@@ -9,7 +9,7 @@ Sources:
 | Site | Material | Status |
 |---|---|---|
 | Lichess | Owner's screenshot collage, 1919 px wide, signed-in account, 25.11.2026 | Done (sections 1, 4) |
-| Chess.com | Same kind of collage, promised by the owner | Pending (section 2) |
+| Chess.com | Owner's screenshot collage, 2559 px wide, signed-in account, 28.11.2026 | Done (section 2) |
 | ChessTempo | Same kind of collage, promised by the owner | Pending (section 3) |
 | Regence | Local `dev` (`12630b0`), Playwright at 1920×1080, guest and a fresh signed-in player, 26.11.2026 | Done (section 4) |
 
@@ -100,7 +100,36 @@ Left submenu (best players, rating distribution, tournament winners, shields, on
 
 ## 2. Chess.com
 
-*Pending: the owner's screenshot collage. Fill in sections 2.1–2.7 in the same shape as section 1.*
+### 2.1 Sidebar
+
+A left sidebar instead of a header: **Play · Puzzles · Learn · Practice · Watch · Community · More · Premium**, then at
+the bottom search, the player, and icons for friends, messages, notifications and settings. Each item opens a flyout:
+
+| Item | Flyout |
+|---|---|
+| Play | Play online · Play bots · Play a coach; Stats · Tournaments · Variants · Game archive |
+| Puzzles | Puzzles · Daily puzzle · Puzzle rush · Puzzle battle · Themed puzzles |
+| Learn | Lessons · Play a coach · Openings |
+| Practice | Courses · Analysis · Vision · Endgames · Drills · a partner training service |
+| Watch | A live event · Events · Chess TV · Streamers · Playing now |
+| Community | Friends · Clubs · Members · Coaches · Chess stars · Ratings · Leaderboards · Chess today · News · Articles · Blogs · Forums · your clubs |
+| More | Collections · Master games · Chess terms · Rules · Game database · Vote chess · Solo chess · Computer championship · a kids' site · Useful links · Board vision · Merch · Gift |
+| Settings | All settings · Customise the sidebar · Light mode · Collapse · Help · Log out |
+
+### 2.2 Play page
+
+The board on the left, a panel on the right with **six large tiles, each with an icon and a one-line subtitle**: play online,
+bots, play a coach, play a friend, tournaments, variants; below them game archive and leaderboard links. The new-game
+panel has tabs New game / Games / Players, a time-control picker (last used, then three presets per category: bullet,
+blitz, rapid, daily), a variants list and an online counter ("N playing, M games today").
+
+### 2.3 Bots, tournaments, archive, leaderboards
+
+* **Bots:** grouped by level (beginner … master, adaptive) with portraits and counts; collecting rewards for wins.
+* **Tournaments:** tabs current / schedule / watch / create; a table with time control, duration, status, players, "Join".
+* **Game archive:** filters by kind (online, daily, bot, coach), sorting, a report per game.
+* **Leaderboards:** one per mode, including puzzles, puzzle battle and lessons.
+
 
 ## 3. ChessTempo
 
@@ -242,6 +271,23 @@ another page; "—" = not found in the code.
    the creation form (40+ opponent chips, each with a repeated "(meas.)" label).
 7. **Things only we have** and that deserve a visible place: historical bots and legends, time machine, the big course,
    programmes / workout / exam, repertoire, game library, coach and X-ray on the board.
+
+## 6a. Owner decisions (28.11.2026)
+
+1. **Header model: grouped dropdowns**, like Lichess (top bar; a sidebar like Chess.com is not needed: our page layout
+   is already Lichess-like). Done in `components/nav/MainNav.tsx` + `navGroups.ts`:
+   * **Play** — new game · tournaments · arenas · time machine · masters of the past · Chess960;
+   * **Puzzles** — by rating · of the day · timed · themes · defence · save the game · my mistakes (signed in);
+   * **School** — the big course · basics · mating patterns · endgame trainer · master games explained · guess the move · all of the school;
+   * **Trainers** — daily workout · programmes · diagnostic exam · repertoire · coaches' games · all trainers;
+   * **Watch** — live games · game library;
+   * **Community** — leaderboard · conferences · teams · feed · messages (signed in, not in kid mode);
+   * **Tools** — analysis board · games from other sites · shared analysis (signed in);
+   * **Chess legends** — the champions with portraits and the masters of the past (unchanged).
+   The account menu keeps only the account (profile, messages, moderation, settings, report a problem, log out). Below
+   `md` a "Menu" button opens a panel with all groups. Group buttons carry no arrow, like Lichess: seven arrows would push
+   the labels off a laptop screen.
+2. **Guests may play bots and solve puzzles without an account** — the guest home and puzzles follow in a separate change.
 
 ## 7. Open questions for the owner
 

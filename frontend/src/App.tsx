@@ -59,36 +59,13 @@ import {NotificationBell, PlayerSearch} from './components/social/SocialHeader';
 import {TournamentView, TournamentsPage} from './components/tournaments/TournamentsPage';
 import {TimeMachinePage} from './components/tournaments/TimeMachine';
 import {MastersPage} from './components/tournaments/MastersPage';
-import {CHAMPIONS_LIST} from './config/champions';
+import {MainNav} from './components/nav/MainNav';
 import {API_BASE_URL} from './config/api';
 import {gameSocket} from './services/gameSocket';
 import * as auth from './services/authToken';
 import {isLearningPath, setCheckSounds} from './services/soundEngine';
 
-import {
-    Swords,
-    Bug,
-    LogOut,
-    User,
-    Settings as SettingsIcon,
-    LogIn,
-    Crown,
-    Medal,
-    ChevronDown,
-    Trophy,
-    Scale,
-    Puzzle,
-    CloudDownload,
-    GraduationCap,
-    Eye,
-    Wrench,
-    Dumbbell,
-    Shield,
-    Presentation,
-    Gavel,
-    Newspaper,
-    MessageSquare
-} from 'lucide-react';
+import {Bug, Gavel, LogIn, LogOut, MessageSquare, Scale, Settings as SettingsIcon, User} from 'lucide-react';
 import {isLanguage, useI18n} from './i18n';
 import {saveProfileSettings, setTranslationHelper} from './services/profileSettings';
 import {setKidModeOn, useKidMode} from './services/kidMode';
@@ -181,7 +158,6 @@ export default function App() {
         }
         moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.is_cheater)).catch(() => setShowModeration(false));
     }, [token, userProfile]);
-    const [isChampionsMenuOpen, setIsChampionsMenuOpen] = useState(false);
 
     const [showAuthModal, setShowAuthModal] = useState(false);
     // Beta programme (task 24.4): "Report a problem" from any page; whether registration is closed comes from the server.
@@ -190,7 +166,6 @@ export default function App() {
     const [serverPing, setServerPing] = useState<number | null>(null);
 
     const dropdownRef = useRef<HTMLDivElement>(null);
-    const championsMenuRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const location = useLocation();
     // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
@@ -319,9 +294,6 @@ export default function App() {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setIsProfileOpen(false);
             }
-            if (championsMenuRef.current && !championsMenuRef.current.contains(event.target as Node)) {
-                setIsChampionsMenuOpen(false);
-            }
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -335,13 +307,8 @@ export default function App() {
     const ratingProvisional = Boolean(userProfile?.provisional?.includes('blitz'));
     const ratingLabel = ratingProvisional ? `${userRating}?` : String(userRating);
 
-    // Menu item labels are visible from the width at which the whole header fits; narrower, icons with tooltips remain.
-    // The interface font is the system one, and text width depends on the player's system: on Linux (and where Inter is installed)
-    // it is 9-10% wider than Segoe UI on Windows. The thresholds are taken for the wide font (the 17.11 measurement with Verdana, which
-    // is still 15-25 px wider than the font in the CI build): a guest with labels needs up to 1335 px, a signed-in player without the
-    // longest label ("Chess Legends") up to 1340 px, with all labels up to 1465 px.
-    const navLabel = 'hidden min-[1360px]:inline';
-    const legendsLabel = token && userProfile ? 'hidden min-[1500px]:inline' : navLabel;
+    // Menu labels and their width thresholds live in components/nav/MainNav.tsx (measured on 17.11 with a wide font: a guest
+    // with labels needs up to 1335 px, a signed-in player with all labels up to 1465 px).
 
     return (
         <div
@@ -365,146 +332,13 @@ export default function App() {
                         </span>
                     </Link>
 
-                    <nav className="hidden md:flex items-center gap-3 2xl:gap-4 whitespace-nowrap text-[15px] font-semibold text-boxwood/90">
-                        <Link
-                            to="/"
-                            title={t('nav.play')}
-                            aria-label={t('nav.play')}
-                            className={`flex items-center gap-1.5 transition ${
-                                location.pathname === '/' ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Swords size={17}/> <span className={navLabel}>{t('nav.play')}</span>
-                        </Link>
-
-                        <Link
-                            to="/puzzles"
-                            title={t('nav.puzzles')}
-                            aria-label={t('nav.puzzles')}
-                            className={`flex items-center gap-1.5 transition ${
-                                location.pathname === '/puzzles' ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Puzzle size={17}/> <span className={navLabel}>{t('nav.puzzles')}</span>
-                        </Link>
-
-                        {/* School (14.2): three courses are ready, so the item is back in the header (23.6). */}
-                        <Link
-                            to="/learn"
-                            title={t('learn.title')}
-                            aria-label={t('learn.title')}
-                            className={`flex items-center gap-1.5 transition ${
-                                location.pathname.startsWith('/learn') ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <GraduationCap size={17}/> <span className={navLabel}>{t('learn.title')}</span>
-                        </Link>
-
-                        <Link
-                            to="/tournaments"
-                            title={t('nav.tournaments')}
-                            aria-label={t('nav.tournaments')}
-                            className={`flex items-center gap-1.5 transition ${
-                                location.pathname.startsWith('/tournaments') ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Trophy size={17}/> <span className={navLabel}>{t('nav.tournaments')}</span>
-                        </Link>
-
-                        {/* Trainers (19.1). */}
-                        <Link
-                            to="/train"
-                            title={t('trainers.title')}
-                            aria-label={t('trainers.title')}
-                            className={`flex items-center gap-1.5 transition ${
-                                location.pathname.startsWith('/train') ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Dumbbell size={17}/> <span className={navLabel}>{t('trainers.title')}</span>
-                        </Link>
-
-                        <Link
-                            to="/leaderboard"
-                            title={t('nav.leaderboard')}
-                            aria-label={t('nav.leaderboard')}
-                            className={`flex items-center gap-1.5 transition ${
-                                location.pathname === '/leaderboard' ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Medal size={17}/> <span className={navLabel}>{t('nav.leaderboard')}</span>
-                        </Link>
-
-                        <div className="relative" ref={championsMenuRef}>
-                            <button
-                                onClick={() => setIsChampionsMenuOpen(!isChampionsMenuOpen)}
-                                title={t('nav.legends')}
-                                aria-label={t('nav.legends')}
-                                className={`flex items-center gap-1.5 transition outline-none cursor-pointer ${
-                                    isChampionsMenuOpen || location.pathname.startsWith('/champions')
-                                        ? 'text-amber-300'
-                                        : 'hover:text-amber-300'
-                                }`}
-                            >
-                                <Crown size={17}/> <span className={legendsLabel}>{t('nav.legends')}</span>
-                                <ChevronDown
-                                    size={15}
-                                    className={`transition-transform ${isChampionsMenuOpen ? 'rotate-180' : ''}`}
-                                />
-                            </button>
-
-                            {isChampionsMenuOpen && (
-                                <div
-                                    className="absolute top-full left-0 mt-3 w-80 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 max-h-[75vh] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
-                                    {CHAMPIONS_LIST.map(champ => (
-                                        <Link
-                                            key={champ.id}
-                                            to={`/champions/${encodeURIComponent(champ.id)}`}
-                                            onClick={() => setIsChampionsMenuOpen(false)}
-                                            className="flex items-center gap-3.5 px-4 py-2.5 hover:bg-black/40 transition border-b border-amber-900/30 last:border-b-0 group outline-none"
-                                        >
-                                            <img
-                                                src={champ.img}
-                                                alt={champ.name}
-                                                referrerPolicy="no-referrer"
-                                                className="w-11 h-11 object-cover rounded-md shadow border border-amber-900/50 group-hover:border-amber-500/60 transition shrink-0"
-                                            />
-                                            <div className="flex flex-col min-w-0">
-                                                <span
-                                                    className="font-bold text-amber-200 text-[15px] group-hover:text-white transition truncate">
-                                                    {champ.name}
-                                                </span>
-                                                <span
-                                                    className="text-xs text-boxwood/70 font-mono group-hover:text-amber-400 transition">
-                                                    {t(champ.worldChampion ? 'nav.worldChampionYears' : 'nav.careerYears', {years: champ.years})}
-                                                </span>
-                                            </div>
-                                        </Link>
-                                    ))}
-                                    {/* Catalogue of masters of the past (task 28.5): participants of historical tournaments. */}
-                                    <Link to="/masters" onClick={() => setIsChampionsMenuOpen(false)} data-testid="nav-masters"
-                                          className="flex flex-col gap-0.5 px-4 py-2.5 hover:bg-black/40 transition outline-none">
-                                        <span className="font-bold text-amber-200 text-[15px]">{t('masters.title')}</span>
-                                        <span className="text-xs text-boxwood/70">{t('masters.teaser')}</span>
-                                    </Link>
-                                </div>
-                            )}
-                        </div>
-
-                    </nav>
+                    <MainNav signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>
                 </div>
 
                 <div className="flex items-center gap-1 sm:gap-3 text-boxwood-light relative" ref={dropdownRef}>
                     <LanguageSwitcher compact/>
                     {token && userProfile && <PlayerSearch/>}
                     {token && userProfile && <NotificationBell/>}
-                    <Link
-                        to="/leaderboard"
-                        className="md:hidden p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
-                        title={t('nav.leaderboardFull')}
-                        aria-label={t('nav.leaderboardFull')}
-                    >
-                        <Trophy size={19}/>
-                    </Link>
                     <Link
                         to="/about"
                         className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
@@ -581,71 +415,7 @@ export default function App() {
                                         >
                                             <User size={16} className="text-amber-500"/> {t('nav.profile')}
                                         </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/puzzles');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Puzzle size={16} className="text-amber-500"/> {t('nav.puzzles')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/import');
-                                            }}
-                                            data-testid="nav-import"
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <CloudDownload size={16} className="text-amber-500"/> {t('nav.importGames')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/learn');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <GraduationCap size={16} className="text-amber-500"/> {t('learn.title')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/watch');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Eye size={16} className="text-amber-500"/> {t('watch.title')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/tools');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Wrench size={16} className="text-amber-500"/> {t('tools.title')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/teams');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Shield size={16} className="text-amber-500"/> {t('teams.title')}
-                                        </button>
                                         {!kidMode && <>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/feed');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Newspaper size={16} className="text-amber-500"/> {t('feed.title')}
-                                        </button>
                                         <button
                                             onClick={() => {
                                                 setIsProfileOpen(false);
@@ -656,15 +426,6 @@ export default function App() {
                                             <MessageSquare size={16} className="text-amber-500"/> {t('dm.title')}
                                         </button>
                                         </>}
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/study');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Presentation size={16} className="text-amber-500"/> {t('study.title')}
-                                        </button>
                                         {showModeration && (
                                             <button
                                                 onClick={() => {
@@ -676,24 +437,6 @@ export default function App() {
                                                 <Gavel size={16} className="text-amber-500"/> {t('moderation.title')}
                                             </button>
                                         )}
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/tournaments');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Trophy size={16} className="text-amber-500"/> {t('nav.tournaments')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/leaderboard');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Trophy size={16} className="text-amber-500"/> {t('nav.leaderboardFull')}
-                                        </button>
                                         <button
                                             onClick={() => {
                                                 setIsProfileOpen(false);

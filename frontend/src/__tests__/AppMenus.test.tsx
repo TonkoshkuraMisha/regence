@@ -75,7 +75,8 @@ describe('App: profile menu', () => {
         fireEvent.click(await within(header).findByText('alice'));
         const total = items().length;
         fireEvent.click(within(header).getByTitle('alice'));
-        expect(total).toBeGreaterThanOrEqual(12);
+        // The account menu keeps only the account (owner decision 28.11): the sections moved to the header groups.
+        expect(total).toBe(4);
         const visited: string[] = [];
         for (let i = 0; i < total; i++) {
             fireEvent.click(within(header).getByTitle('alice'));
@@ -86,11 +87,10 @@ describe('App: profile menu', () => {
             // The menu closed (otherwise the item path would be visible in the message).
             expect(screen.queryByTestId('report-problem-menu') ? `open after ${visited.join()}` : 'closed').toBe('closed');
         }
-        for (const path of ['/profile/alice', '/puzzles', '/import', '/learn', '/watch', '/tools', '/teams', '/feed',
-            '/messages', '/study', '/moderation', '/tournaments', '/leaderboard', '/settings']) {
+        for (const path of ['/profile/alice', '/messages', '/moderation', '/settings']) {
             expect(visited, path).toContain(path);
         }
-    }, SLOW_FLOW_TIMEOUT_MS);  // renders fourteen pages one after another
+    }, SLOW_FLOW_TIMEOUT_MS);  // renders four pages one after another
 
     it('ping: on a network error the menu shows an error message', async () => {
         stubFetch({'/profile/me': ok(PROFILE), '/health': 'offline'});
@@ -157,9 +157,9 @@ describe('App: "Legends" menu', () => {
     it('opens, leads to a champion and closes; also closes by a click outside', async () => {
         stubFetch({'/profile/me': ok(PROFILE)});
         await renderApp('/about');
-        const legends = within(screen.getByRole('navigation')).getByRole('button');
+        const legends = screen.getByTestId('nav-group-legends');
         fireEvent.click(legends);
-        const first = screen.getAllByRole('link').find((l) => l.getAttribute('href')?.startsWith('/champions/'))!;
+        const first = screen.getAllByRole('menuitem').find((l) => l.getAttribute('href')?.startsWith('/champions/'))!;
         await act(async () => {
             fireEvent.click(first);
         });
