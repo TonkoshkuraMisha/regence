@@ -1,0 +1,206 @@
+{
+  "id": "endgame-masters-technique",
+  "course": "endgame",
+  "order": 23,
+  "title": {
+    "en": "Masters' technique: the king and the quiet move",
+    "uk": "Техніка майстрів: король і тихий хід"
+  },
+  "summary": {
+    "en": "An endgame advantage is converted by small precise moves: the king goes forward, the pawns are fixed, the pieces stand behind or beside the passed pawns.",
+    "uk": "Перевагу в ендшпілі реалізують дрібними точними ходами: король іде вперед, пішаки фіксуються, фігури стоять позаду чи поруч із прохідними пішаками."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "8/8/6pp/5k2/3n1p2/7P/5PK1/4N3 b - - 3 53",
+      "arrows": [
+        {
+          "from": "f5",
+          "to": "e4",
+          "color": "green"
+        }
+      ],
+      "text": {
+        "en": "Anderssen - Steinitz, 1866. In the endgame the king is a strong piece, and the masters bring it forward at the first chance. Technique is mostly quiet moves: the king to the centre or to the passed pawn, a pawn move that fixes the opponent's pawns, a rook that attacks the pawns from the side or from behind. There is no hurry - the opponent cannot do much, so each move should improve something.",
+        "uk": "Андерсен - Стейніц, 1866. В ендшпілі король - сильна фігура, і майстри виводять його вперед за першої нагоди. Техніка - це здебільшого тихі ходи: король до центру чи до прохідного пішака, хід пішаком, що фіксує пішаки суперника, тура, що атакує пішаки збоку чи ззаду. Поспішати нема куди - суперник мало що може, тож кожен хід має щось покращувати."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/8/6pp/5k2/3n1p2/7P/5PK1/4N3 b - - 3 53",
+      "text": {
+        "en": "Anderssen - Steinitz, 1866. Black to move. Bring the king forward.",
+        "uk": "Андерсен - Стейніц, 1866. Хід чорних. Виведіть короля вперед."
+      },
+      "line": [
+        {
+          "answers": [
+            "f5e4"
+          ],
+          "correct": {
+            "en": "The king goes to e4 and supports ...f3 next, driving into White's king side. Knight moves instead are much weaker: the engine shows a difference of about five pawns. Black won the game.",
+            "uk": "Король іде на e4 і підтримує наступний ...f3, вклинюючись у королівський фланг білих. Ходи конем натомість набагато слабші: рушій показує різницю приблизно в п'ять пішаків. Чорні виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The king belongs next to the f-pawn.",
+        "uk": "Місце короля - біля пішака f."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/p7/8/6P1/k4b2/2p2N2/7P/3K4 b - - 0 47",
+      "text": {
+        "en": "Dubois - Steinitz, 1862. Black to move. The c-pawn is passed. Where should the king go?",
+        "uk": "Дюбуа - Стейніц, 1862. Хід чорних. Пішак c прохідний. Куди має йти король?"
+      },
+      "line": [
+        {
+          "answers": [
+            "a4b3"
+          ],
+          "correct": {
+            "en": "The king heads for b2 to escort the c-pawn; the knight and the white king cannot stop it. Pawn moves or ...Kb4 let White hold. Black won the game.",
+            "uk": "Король прямує на b2, щоб супроводжувати пішака c; кінь і білий король не можуть його зупинити. Ходи пішаками чи ...Крb4 дають білим утриматися. Чорні виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The king should stand next to the pawn, on the way to c2.",
+        "uk": "Король має стояти поруч із пішаком, на шляху до c2."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/6p1/p1P1k2p/8/P7/1P3P2/4K3/8 b - - 0 44",
+      "text": {
+        "en": "Lenhof - Steinitz, 1859. Black to move. Before taking the c-pawn, fix White's queen side pawns.",
+        "uk": "Ленгоф - Стейніц, 1859. Хід чорних. Перш ніж брати пішака c, зафіксуйте білі пішаки на ферзевому фланзі."
+      },
+      "line": [
+        {
+          "answers": [
+            "a6a5"
+          ],
+          "correct": {
+            "en": "The pawn fixes White's pawns on a4 and b3: White can no longer make a passed pawn on the queen side, and Black's king is free to take the c-pawn and go to the king side. After ...Kd6 at once the engine finds only a draw. Black won the game.",
+            "uk": "Пішак фіксує білі пішаки a4 і b3: білі вже не створять прохідного на ферзевому фланзі, а чорний король вільно бере пішака c і йде на королівський фланг. Після негайного ...Крd6 рушій знаходить лише нічию. Чорні виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "A pawn move on the a-file.",
+        "uk": "Хід пішаком по вертикалі a."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "4R3/p7/1p4P1/1P3k2/1KP1b3/8/8/3r4 b - - 0 46",
+      "text": {
+        "en": "Steinitz - Dubois, 1862. Black to move. White's g-pawn is passed. Stop it with the rook - from the side.",
+        "uk": "Стейніц - Дюбуа, 1862. Хід чорних. Білий пішак g прохідний. Зупиніть його турою - збоку."
+      },
+      "line": [
+        {
+          "answers": [
+            "d1d7"
+          ],
+          "correct": {
+            "en": "The rook goes to the seventh rank, ready for ...Rg7: from the side it stops the g-pawn and stays active. Other moves throw the advantage away. The game was later drawn.",
+            "uk": "Тура йде на сьому горизонталь, готова до ...Тg7: збоку вона зупиняє пішака g і лишається активною. Інші ходи змарнують перевагу. Пізніше партія завершилась унічию."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The rook goes to the seventh rank.",
+        "uk": "Тура йде на сьому горизонталь."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "r5k1/pbp3p1/1p2R1p1/5p2/3P4/1PP5/1BP2K1P/8 b - - 0 24",
+      "text": {
+        "en": "Steinitz - Bird, 1866. Black to move. Bring the king into play.",
+        "uk": "Стейніц - Берд, 1866. Хід чорних. Введіть короля в гру."
+      },
+      "line": [
+        {
+          "answers": [
+            "g8f7"
+          ],
+          "correct": {
+            "en": "The king comes out and attacks the rook on e6 at the same time. The game was drawn.",
+            "uk": "Король виходить і водночас нападає на туру e6. Партія завершилась унічию."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The white rook on e6 is close to the black king.",
+        "uk": "Біла тура e6 близько до чорного короля."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/p4B2/1p1p4/1P4P1/3P1k1P/7r/5K2/8 w - - 2 48",
+      "text": {
+        "en": "Owen - Steinitz, 1862. White to move. The bishop on f7 guards the squares in front of the g-pawn. Push it.",
+        "uk": "Оуен - Стейніц, 1862. Хід білих. Слон f7 стереже поля перед пішаком g. Рушайте його."
+      },
+      "line": [
+        {
+          "answers": [
+            "g5g6"
+          ],
+          "correct": {
+            "en": "The pawn goes to g6, and the bishop covers g8: the black rook alone cannot stop it. White won the game.",
+            "uk": "Пішак іде на g6, а слон стереже g8: сама чорна тура його не зупинить. Білі виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The pawn that is further up the board.",
+        "uk": "Той пішак, що далі просунувся."
+      }
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "What do masters do first when converting an endgame advantage?",
+        "uk": "Що майстри роблять насамперед, реалізуючи перевагу в ендшпілі?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Improve the king and fix the opponent's pawns",
+            "uk": "Покращують короля і фіксують пішаки суперника"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Trade all the pawns",
+            "uk": "Розмінюють усі пішаки"
+          },
+          "feedback": {
+            "en": "Without pawns most endgames are drawn: the stronger side keeps pawns.",
+            "uk": "Без пішаків більшість ендшпілів нічийні: сильніша сторона зберігає пішаки."
+          }
+        },
+        {
+          "text": {
+            "en": "Look for a quick check",
+            "uk": "Шукають швидкий шах"
+          },
+          "feedback": {
+            "en": "Checks rarely help in a technical endgame; quiet improving moves do.",
+            "uk": "Шахи рідко допомагають у технічному ендшпілі; допомагають тихі покращувальні ходи."
+          }
+        }
+      ]
+    }
+  ]
+}

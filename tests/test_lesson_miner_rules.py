@@ -3,8 +3,8 @@
 Pure motif rules of the lesson position miner (scripts/dev/mine_lesson_positions.py) added for the Great Course modules
 of levels 3-5: knight_outpost (S3.8), minor_exchange (S4.10), restriction (S4.8), worst_piece and prophylaxis (S4.9),
 critical (S5.1), quiet_over_forcing (C5.1), greedy_refuted (C4.1), development_lead (S5.2), greek_gift and
-bishop_takes_g7 (S5.3), exchange_sac (S5.4), sicilian_d5 (O3.2). Fixtures are positions of the lessons built from
-them. The engine part of the miner is not run here.
+bishop_takes_g7 (S5.3), exchange_sac (S5.4), sicilian_d5 (O3.2), endgame_technique (E5.2). Fixtures are
+positions of the lessons built from them. The engine part of the miner is not run here.
 """
 
 import chess
@@ -13,6 +13,7 @@ from scripts.dev.mine_lesson_positions import (
     rule_bishop_takes_g7,
     rule_critical,
     rule_development_lead,
+    rule_endgame_technique,
     rule_exchange_sac,
     rule_greedy_refuted,
     rule_greek_gift,
@@ -154,3 +155,19 @@ def test_sicilian_d5_needs_the_open_sicilian_pawns():
     closed = chess.Board(RAZUVAEV)
     closed.set_piece_at(chess.D3, chess.Piece(chess.PAWN, chess.WHITE))  # White still has a d-pawn
     assert not rule_sicilian_d5(closed, chess.Move.from_uci("d6d5"))
+
+
+# Anderssen - Steinitz 1866 (lesson endgame-masters-technique): ...Ke4 in a knight endgame.
+STEINITZ_KNIGHTS = "8/8/6pp/5k2/3n1p2/7P/5PK1/4N3 b - - 3 53"
+
+
+def test_endgame_technique_is_a_quiet_move_without_queens():
+    assert rule_endgame_technique(chess.Board(STEINITZ_KNIGHTS), chess.Move.from_uci("f5e4"))
+    crowded = chess.Board(STEINITZ_KNIGHTS)  # five pieces besides kings and pawns: not yet an endgame of technique
+    for square in (chess.A1, chess.B1, chess.A8):
+        crowded.set_piece_at(square, chess.Piece(chess.ROOK, square != chess.A8))
+    assert not rule_endgame_technique(crowded, chess.Move.from_uci("f5e4"))
+    with_queens = chess.Board(STEINITZ_KNIGHTS)
+    with_queens.set_piece_at(chess.A1, chess.Piece(chess.QUEEN, chess.WHITE))
+    with_queens.set_piece_at(chess.A8, chess.Piece(chess.QUEEN, chess.BLACK))
+    assert not rule_endgame_technique(with_queens, chess.Move.from_uci("f5e4"))

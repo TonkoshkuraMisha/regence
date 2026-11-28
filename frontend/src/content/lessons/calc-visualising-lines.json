@@ -1,0 +1,204 @@
+{
+  "id": "calc-visualising-lines",
+  "course": "calculation",
+  "order": 11,
+  "title": {
+    "en": "Seeing a long line in your head",
+    "uk": "Бачити довгий варіант в уяві"
+  },
+  "summary": {
+    "en": "Calculation is moving the pieces in your head. Follow every move, stop every two or three moves to picture the board, and ask: what does it look like now?",
+    "uk": "Розрахунок - це рух фігур в уяві. Стежте за кожним ходом, кожні два-три ходи зупиняйтеся, щоб уявити дошку, і питайте: як вона виглядає тепер?"
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "In this lesson the board does not move: you play the moves in your head. Three habits help. Name the square of every piece that moves. Remember captures - a piece that has left the board can no longer defend. And after every two or three moves stop and picture the whole position: which squares are now empty, which lines are open, where the kings stand.",
+        "uk": "У цьому уроці дошка не рухається: ходи ви робите в уяві. Допомагають три звички. Називайте поле кожної фігури, що рухається. Пам'ятайте взяття - фігура, що зійшла з дошки, більше не захищає. І кожні два-три ходи зупиняйтеся та уявляйте всю позицію: які поля тепер порожні, які лінії відкриті, де стоять королі."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "From the starting position, in your head: 1.e4 e5 2.Nf3 d6 3.Bc4 Bg4 4.Nc3 g6 5.Nxe5 Bxd1 6.Bxf7+ Ke7. What does White play now?",
+        "uk": "Від початкової позиції, в уяві: 1.e4 e5 2.Кf3 d6 3.Сc4 Сg4 4.Кc3 g6 5.Кxe5 Сxd1 6.Сxf7+ Крe7. Що грають білі тепер?"
+      },
+      "options": [
+        {
+          "text": {"en": "7.Nd5 - mate", "uk": "7.Кd5 - мат"},
+          "correct": true,
+          "feedback": {
+            "en": "Right: the knights on d5 and e5 and the bishop on f7 cover every square around the king on e7. White gave the queen for a mate.",
+            "uk": "Так: коні d5 і e5 та слон f7 закривають усі поля навколо короля e7. Білі віддали ферзя за мат."
+          }
+        },
+        {
+          "text": {"en": "7.Kxd1, taking the bishop back", "uk": "7.Крxd1, відбираючи слона"},
+          "feedback": {
+            "en": "It wins a piece back, but misses the mate in one: picture the king on e7 and the squares around it.",
+            "uk": "Це повертає фігуру, але пропускає мат в один хід: уявіть короля на e7 і поля навколо нього."
+          }
+        },
+        {
+          "text": {"en": "7.Bxg8, taking the knight", "uk": "7.Сxg8, беручи коня"},
+          "feedback": {
+            "en": "A knight is less than a mate: look for a check that leaves the king no square.",
+            "uk": "Кінь - менше, ніж мат: шукайте шах, після якого королю нікуди йти."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "3r2k1/1ppqb1pp/p7/8/1P1BB1b1/P2Q2P1/2P4P/3R1K2 w - - 5 21",
+      "text": {
+        "en": "Picture the line 1.Bxh7+ Kh8 2.Bxg7+ Kxg7 3.Qg6+ Kh8. Which white piece now attacks the black queen on d7?",
+        "uk": "Уявіть варіант 1.Сxh7+ Крh8 2.Сxg7+ Крxg7 3.Фg6+ Крh8. Яка біла фігура тепер нападає на чорного ферзя d7?"
+      },
+      "options": [
+        {
+          "text": {"en": "The rook on d1", "uk": "Тура d1"},
+          "correct": true,
+          "feedback": {
+            "en": "Right: the bishop from d4 has gone to g7 and was taken, so the d-file is open and Rxd7 wins the queen.",
+            "uk": "Так: слон із d4 пішов на g7 і його взято, тож вертикаль d відкрита, і Тxd7 виграє ферзя."
+          }
+        },
+        {
+          "text": {"en": "The bishop on h7", "uk": "Слон h7"},
+          "feedback": {
+            "en": "The bishop on h7 looks along b1-h7 and g8-h7, not at d7.",
+            "uk": "Слон h7 дивиться діагоналями b1-h7 і g8-h7, а не на d7."
+          }
+        },
+        {
+          "text": {"en": "The queen on g6", "uk": "Ферзь g6"},
+          "feedback": {
+            "en": "From g6 the queen does not reach d7: no line joins these squares.",
+            "uk": "Із g6 ферзь не дістає d7: ці поля не з'єднує жодна лінія."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r1b2rk1/p1q3pp/8/2ppp1pQ/7P/8/P1P3P1/1R3R1K w - - 0 21",
+      "text": {
+        "en": "Picture the line 1.Rxf8+ Kxf8 2.Rf1+ Ke7 3.Rf7+ Kd6. Which black piece is lost now?",
+        "uk": "Уявіть варіант 1.Тxf8+ Крxf8 2.Тf1+ Крe7 3.Тf7+ Крd6. Яка чорна фігура тепер гине?"
+      },
+      "options": [
+        {
+          "text": {"en": "The queen on c7", "uk": "Ферзь c7"},
+          "correct": true,
+          "feedback": {
+            "en": "Right: the king left the seventh rank, and the rook on f7 looks along it at c7.",
+            "uk": "Так: король зійшов із сьомої горизонталі, а тура f7 дивиться по ній на c7."
+          }
+        },
+        {
+          "text": {"en": "The rook on a8", "uk": "Тура a8"},
+          "feedback": {
+            "en": "No white piece reaches a8 at the end of the line.",
+            "uk": "Наприкінці варіанта жодна біла фігура не дістає a8."
+          }
+        },
+        {
+          "text": {"en": "The bishop on c8", "uk": "Слон c8"},
+          "feedback": {
+            "en": "The bishop on c8 is not attacked; the rook on f7 is on the seventh rank, not the eighth.",
+            "uk": "Слона c8 ніхто не атакує; тура f7 стоїть на сьомій горизонталі, а не на восьмій."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "In your head: 1.e4 e5 2.Bc4 Nc6 3.Qh5 Nf6. What does White play?",
+        "uk": "В уяві: 1.e4 e5 2.Сc4 Кc6 3.Фh5 Кf6. Що грають білі?"
+      },
+      "options": [
+        {
+          "text": {"en": "4.Qxf7 - mate", "uk": "4.Фxf7 - мат"},
+          "correct": true
+        },
+        {
+          "text": {"en": "4.Qxe5+", "uk": "4.Фxe5+"},
+          "feedback": {
+            "en": "The pawn on e5 is defended by the knight on c6: ...Nxe5 takes the queen. The queen and the bishop on c4 both look at f7 - there is a mate.",
+            "uk": "Пішака e5 захищає кінь c6: ...Кxe5 бере ферзя. А ферзь і слон c4 обидва дивляться на f7 - там мат."
+          }
+        },
+        {
+          "text": {"en": "4.Bxf7+", "uk": "4.Сxf7+"},
+          "feedback": {
+            "en": "It wins a pawn with check, but the queen takes on f7 with mate.",
+            "uk": "Це виграє пішака з шахом, але ферзь бере на f7 з матом."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "In your head: 1.d4 Nf6 2.c4 e6 3.Nc3 Bb4 4.Qc2 O-O 5.a3 Bxc3+ 6.Qxc3. On which square is White's queen?",
+        "uk": "В уяві: 1.d4 Кf6 2.c4 e6 3.Кc3 Сb4 4.Фc2 O-O 5.a3 Сxc3+ 6.Фxc3. На якому полі білий ферзь?"
+      },
+      "options": [
+        {
+          "text": {"en": "c3", "uk": "c3"},
+          "correct": true
+        },
+        {
+          "text": {"en": "c2", "uk": "c2"},
+          "feedback": {
+            "en": "The queen went to c2 on move 4, but on move 6 it took the bishop on c3.",
+            "uk": "Ферзь пішов на c2 на четвертому ході, але на шостому взяв слона на c3."
+          }
+        },
+        {
+          "text": {"en": "d1", "uk": "d1"},
+          "feedback": {
+            "en": "The queen has moved twice: d1-c2, then c2-c3.",
+            "uk": "Ферзь ходив двічі: d1-c2, потім c2-c3."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "What helps most to see a long line?",
+        "uk": "Що найбільше допомагає бачити довгий варіант?"
+      },
+      "options": [
+        {
+          "text": {"en": "Stopping every few moves to picture the whole board", "uk": "Зупинятися кожні кілька ходів, щоб уявити всю дошку"},
+          "correct": true
+        },
+        {
+          "text": {"en": "Calculating as fast as possible", "uk": "Рахувати якомога швидше"},
+          "feedback": {
+            "en": "Speed comes later; first the picture must be correct.",
+            "uk": "Швидкість прийде згодом; спершу картина має бути правильною."
+          }
+        },
+        {
+          "text": {"en": "Remembering only your own moves", "uk": "Пам'ятати лише свої ходи"},
+          "feedback": {
+            "en": "The opponent's moves change the board too, especially captures.",
+            "uk": "Ходи суперника теж змінюють дошку, особливо взяття."
+          }
+        }
+      ]
+    }
+  ]
+}

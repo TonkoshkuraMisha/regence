@@ -27,7 +27,10 @@ Rules (by the RULES registry):
   greek_gift - Bxh7+ / ...Bxh2+ against the castled king (S5.3);
   bishop_takes_g7 - a bishop takes the g-pawn in front of the castled king (S5.3);
   exchange_sac - a rook takes a defended knight or bishop without check: the exchange is given for position (S5.4);
-  sicilian_d5 - in an Open Sicilian (White's d-pawn and Black's c-pawn are gone, White's pawn on e4) Black plays ...d5 (O3.2).
+  sicilian_d5 - in an Open Sicilian (White's d-pawn and Black's c-pawn are gone, White's pawn on e4) Black plays
+                ...d5 (O3.2);
+  endgame_technique - a quiet move in a queenless endgame with at most ENDGAME_MAX_PIECES pieces besides kings and
+                      pawns (E5.2).
 
     python -m scripts.dev.mine_lesson_positions --rule interference --limit 12 --out interference.json
 """
@@ -401,6 +404,17 @@ def rule_sicilian_d5(board: chess.Board, move: chess.Move) -> bool:
             and board.fullmove_number >= SICILIAN_FROM_MOVE)
 
 
+ENDGAME_MAX_PIECES = 4  # rooks and minor pieces of both sides together, kings and pawns not counted
+
+
+def rule_endgame_technique(board: chess.Board, move: chess.Move) -> bool:
+    """A quiet move in a queenless endgame (E5.2): with a winning --min-score window and a wide --margin it is the
+    master's precise technical move - a king march, a rook behind the pawn, a waiting move - not a capture."""
+    pieces = [piece for piece in board.piece_map().values() if piece.piece_type not in (chess.KING, chess.PAWN)]
+    return (_is_quiet(board, move) and not any(piece.piece_type == chess.QUEEN for piece in pieces)
+            and len(pieces) <= ENDGAME_MAX_PIECES)
+
+
 RULES = {"interference": rule_interference, "rook_lift": rule_rook_lift, "pawn_storm": rule_pawn_storm,
          "blockade": rule_blockade, "quiet_move": rule_quiet_move, "overload": rule_overload,
          "remove_defender": rule_remove_defender, "knight_outpost": rule_knight_outpost,
@@ -408,7 +422,7 @@ RULES = {"interference": rule_interference, "rook_lift": rule_rook_lift, "pawn_s
          "prophylaxis": rule_prophylaxis, "critical": rule_critical, "quiet_over_forcing": rule_quiet_over_forcing,
          "greedy_refuted": rule_greedy_refuted, "development_lead": rule_development_lead,
          "greek_gift": rule_greek_gift, "bishop_takes_g7": rule_bishop_takes_g7, "exchange_sac": rule_exchange_sac,
-         "sicilian_d5": rule_sicilian_d5}
+         "sicilian_d5": rule_sicilian_d5, "endgame_technique": rule_endgame_technique}
 
 
 def candidates(rule_name: str):

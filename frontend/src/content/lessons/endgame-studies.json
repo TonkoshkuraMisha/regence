@@ -1,0 +1,325 @@
+{
+  "id": "endgame-studies",
+  "course": "endgame",
+  "order": 22,
+  "title": {
+    "en": "Studies: the ideas of the composers",
+    "uk": "Етюди: ідеї укладачів"
+  },
+  "summary": {
+    "en": "A study is a composed position with a single solution. Its ideas - underpromotion, two aims at once, the pawn race - also decide real games.",
+    "uk": "Етюд - складена позиція з єдиним розв'язком. Його ідеї - неповне перетворення, дві цілі одночасно, перегони пішаків - вирішують і справжні партії."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "8/8/1KP5/3r4/8/8/8/k7 w - - 0 1",
+      "highlights": [
+        "c6",
+        "c8"
+      ],
+      "text": {
+        "en": "The Saavedra position, 1895. In a study every move of the solution must be the only one that works, and the position looks simpler than it is. White's pawn is one step from the eighth rank, but Black's rook is behind it with checks. Every move of this lesson is checked against the endgame tables.",
+        "uk": "Позиція Сааведри, 1895. В етюді кожен хід розв'язку має бути єдиним, що працює, а позиція здається простішою, ніж є. Білий пішак за крок від восьмої горизонталі, але чорна тура позаду з шахами. Кожен хід цього уроку перевірено ендшпільними таблицями."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/8/1KP5/3r4/8/8/8/k7 w - - 0 1",
+      "text": {
+        "en": "White to move and win. Push the pawn, then answer the check.",
+        "uk": "Хід білих, вони виграють. Рушайте пішака, потім відповідайте на шах."
+      },
+      "line": [
+        {
+          "answers": [
+            "c6c7"
+          ],
+          "reply": "d5d6",
+          "correct": {
+            "en": "The pawn goes to c7; the rook starts to check.",
+            "uk": "Пішак іде на c7; тура починає шахувати."
+          }
+        },
+        {
+          "answers": [
+            "b6b5"
+          ],
+          "correct": {
+            "en": "The king walks down towards the rook, hiding from the checks. It is the only winning move: the other king moves let the rook stop the pawn.",
+            "uk": "Король спускається назустріч турі, ховаючись від шахів. Це єдиний виграшний хід: інші ходи короля дозволяють турі зупинити пішака."
+          }
+        }
+      ],
+      "hint": {
+        "en": "First c7, then the king moves along the b-file.",
+        "uk": "Спершу c7, потім король іде вертикаллю b."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "8/2P5/3r4/1K6/8/8/8/k7 b - - 2 2",
+      "text": {
+        "en": "The king keeps going down: 2...Rd5+ 3.Kb4 Rd4+ 4.Kb3 Rd3+ 5.Kc2, and the checks are over. Now the rook's last trick: 5...Rd4! If 6.c8=Q, then 6...Rc4+! 7.Qxc4 is stalemate.",
+        "uk": "Король іде далі вниз: 2...Тd5+ 3.Крb4 Тd4+ 4.Крb3 Тd3+ 5.Крc2, і шахи скінчилися. Тепер остання хитрість тури: 5...Тd4! Якщо 6.c8=Ф, то 6...Тc4+! 7.Фxc4 - пат."
+      },
+      "actions": [
+        {
+          "do": "move",
+          "uci": "d6d5"
+        },
+        {
+          "do": "pause",
+          "ms": 600
+        },
+        {
+          "do": "move",
+          "uci": "b5b4"
+        },
+        {
+          "do": "pause",
+          "ms": 400
+        },
+        {
+          "do": "move",
+          "uci": "d5d4"
+        },
+        {
+          "do": "pause",
+          "ms": 600
+        },
+        {
+          "do": "move",
+          "uci": "b4b3"
+        },
+        {
+          "do": "pause",
+          "ms": 400
+        },
+        {
+          "do": "move",
+          "uci": "d4d3"
+        },
+        {
+          "do": "pause",
+          "ms": 600
+        },
+        {
+          "do": "move",
+          "uci": "b3c2"
+        },
+        {
+          "do": "pause",
+          "ms": 400
+        },
+        {
+          "do": "move",
+          "uci": "d3d4"
+        },
+        {
+          "do": "pause",
+          "ms": 600
+        },
+        {
+          "do": "arrow",
+          "from": "d4",
+          "to": "c4",
+          "color": "red"
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "8/2P5/8/8/3r4/8/2K5/k7 w - - 9 6",
+      "text": {
+        "en": "After 5...Rd4. Which promotion wins?",
+        "uk": "Після 5...Тd4. Яке перетворення виграє?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "6.c8=R - a rook",
+            "uk": "6.c8=Т - тура"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: the rook threatens Ra8 mate, Black's rook has to run (6...Ra4), and 7.Kb3 wins it or mates.",
+            "uk": "Так: тура погрожує Тa8 мат, чорна тура мусить тікати (6...Тa4), і 7.Крb3 виграє її або дає мат."
+          }
+        },
+        {
+          "text": {
+            "en": "6.c8=Q - a queen",
+            "uk": "6.c8=Ф - ферзь"
+          },
+          "feedback": {
+            "en": "6...Rc4+! 7.Qxc4 is stalemate: the tables give a draw.",
+            "uk": "6...Тc4+! 7.Фxc4 - пат: таблиці дають нічию."
+          }
+        },
+        {
+          "text": {
+            "en": "6.c8=B - a bishop",
+            "uk": "6.c8=С - слон"
+          },
+          "feedback": {
+            "en": "The bishop does not threaten mate, and the tables show that White even loses.",
+            "uk": "Слон не погрожує матом, і таблиці показують, що білі навіть програють."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "7K/8/k1P5/7p/8/8/8/8 w - - 0 1",
+      "arrows": [
+        {
+          "from": "h8",
+          "to": "e5",
+          "color": "green"
+        }
+      ],
+      "text": {
+        "en": "Réti, 1921. The white king seems hopelessly far from the h-pawn, and Black's king is ready to take c6. But a king on the diagonal walks towards two aims at once: it chases the pawn and comes closer to its own pawn on c6. Each step keeps both threats alive.",
+        "uk": "Реті, 1921. Білий король, здається, безнадійно далеко від пішака h, а чорний король готовий узяти c6. Але король на діагоналі йде до двох цілей одразу: наздоганяє пішака і наближається до свого пішака c6. Кожен крок тримає обидві загрози."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "7K/8/k1P5/7p/8/8/8/8 w - - 0 1",
+      "text": {
+        "en": "Réti, 1921. White to move and draw.",
+        "uk": "Реті, 1921. Хід білих, нічия."
+      },
+      "line": [
+        {
+          "answers": [
+            "h8g7"
+          ],
+          "reply": "h5h4",
+          "correct": {
+            "en": "The king steps onto the long diagonal. The pawn runs.",
+            "uk": "Король виходить на довгу діагональ. Пішак тікає."
+          }
+        },
+        {
+          "answers": [
+            "g7f6"
+          ],
+          "reply": "a6b6",
+          "correct": {
+            "en": "Now the king is in time for the square e5. Black stops the c-pawn.",
+            "uk": "Тепер король встигає на поле e5. Чорні зупиняють пішака c."
+          }
+        },
+        {
+          "answers": [
+            "f6e5"
+          ],
+          "reply": "h4h3",
+          "correct": {
+            "en": "From e5 the king can go both to the h-pawn and to the c-pawn.",
+            "uk": "З e5 король може піти і до пішака h, і до пішака c."
+          }
+        },
+        {
+          "answers": [
+            "e5d6"
+          ],
+          "correct": {
+            "en": "The king supports c6: if Black queens, White queens too. Draw - the two hares are caught. Every white move of this line was the only one.",
+            "uk": "Король підтримує c6: якщо чорні перетворять пішака, білі теж. Нічия - обидва зайці спіймані. Кожен хід білих у цій лінії був єдиним."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Go along the diagonal h8-a1.",
+        "uk": "Ідіть діагоналлю h8-a1."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "8/8/4pk2/8/8/2p5/2P5/1K6 w - - 0 1",
+      "text": {
+        "en": "Grigoriev, 1936. White to move and draw. The black king wants to come round to the white pawn.",
+        "uk": "Григор'єв, 1936. Хід білих, нічия. Чорний король хоче обійти й дістатися до білого пішака."
+      },
+      "line": [
+        {
+          "answers": [
+            "b1c1"
+          ],
+          "correct": {
+            "en": "The king sets off towards the e-pawn by c1, d1 and e2 while Black's king is still busy; in the main line Black's e-pawn runs down and the game ends in stalemate. The tables show it is the only drawing move.",
+            "uk": "Король вирушає до пішака e через c1, d1 і e2, поки чорний король ще зайнятий; у головному варіанті чорний пішак e біжить униз, і все закінчується патом. Таблиці показують, що це єдиний нічийний хід."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The king starts its way to the e-pawn.",
+        "uk": "Король починає шлях до пішака e."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/p2p4/8/8/8/k7/5P1P/7K w - - 0 1",
+      "text": {
+        "en": "Grigoriev, 1930. White to move and win.",
+        "uk": "Григор'єв, 1930. Хід білих, вони виграють."
+      },
+      "line": [
+        {
+          "answers": [
+            "f2f4"
+          ],
+          "correct": {
+            "en": "Two squares at once: the f-pawn starts first, and the tables show no other move wins.",
+            "uk": "Одразу на два поля: пішак f рушає першим, і таблиці показують, що жоден інший хід не виграє."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Push a pawn two squares.",
+        "uk": "Рушайте пішака на два поля."
+      }
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Why does Réti's king go along the diagonal and not along the rank?",
+        "uk": "Чому король Реті йде діагоналлю, а не горизонталлю?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "A diagonal step brings it closer to both pawns at once",
+            "uk": "Крок по діагоналі наближає його до обох пішаків одразу"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "A king moves faster along a diagonal than a pawn",
+            "uk": "По діагоналі король ходить швидше за пішака"
+          },
+          "feedback": {
+            "en": "A king and a pawn both move one square; the diagonal serves two aims at once.",
+            "uk": "І король, і пішак ходять на одне поле; діагональ служить двом цілям одразу."
+          }
+        },
+        {
+          "text": {
+            "en": "To avoid a check",
+            "uk": "Щоб уникнути шаху"
+          },
+          "feedback": {
+            "en": "There are no checks here: the point is to chase the h-pawn and support the c-pawn together.",
+            "uk": "Шахів тут немає: суть - водночас наздоганяти пішака h і підтримувати пішака c."
+          }
+        }
+      ]
+    }
+  ]
+}
