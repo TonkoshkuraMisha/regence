@@ -5,7 +5,7 @@ when the month's Actions minutes are used up. It repeats the two main jobs on th
 * backend: ruff, mypy, migrations on an empty database (alembic upgrade head, check, downgrade base, upgrade head),
   pytest with coverage (the fail_under threshold of pyproject.toml), with the integration tests against real
   PostgreSQL and Redis (tests/integration);
-* frontend: oxlint, vitest with coverage, the production build.
+* frontend: oxlint, vitest with coverage (VITEST_WORKERS parallel workers), the production build.
 
 With --images it also builds the production images and validates the compose file and the nginx config (the first
 steps of the "Production images smoke test" job). The full smoke test, E2E and the load test of that job are not run
@@ -37,6 +37,9 @@ sys.path.insert(0, str(ROOT))
 MIGRATIONS_DB = "regence_ci_migrations"
 TESTS_DB = "regence_ci_tests"
 LOCAL_CI_REDIS_DB = 15
+# vitest workers: a developer machine runs an IDE and a browser next to the tests, and with all cores busy the timing
+# tests (clocks, animations) hit their 5 s timeouts at random; CI runners have nothing else to do.
+VITEST_WORKERS = 3
 # npm is a .cmd script on Windows: it has to be started through the shell there.
 NPM = "npm.cmd" if os.name == "nt" else "npm"
 
@@ -101,7 +104,7 @@ def frontend_steps() -> list[tuple[str, bool, float]]:
     """The "Frontend Lint, Test and Build" job (npm ci is left to the developer: node_modules is already installed)."""
     frontend = ROOT / "frontend"
     return [run("oxlint", [NPM, "run", "lint"], cwd=frontend),
-            run("vitest (coverage)", [NPM, "run", "test:coverage"], cwd=frontend),
+            run("vitest (coverage)", [NPM, "run", "test:coverage", "--", f"--maxWorkers={VITEST_WORKERS}"], cwd=frontend),
             run("build", [NPM, "run", "build"], cwd=frontend)]
 
 
