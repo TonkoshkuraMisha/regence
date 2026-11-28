@@ -454,7 +454,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   panel with all groups. A new page is an item in `NAV_GROUPS`; pages for signed-in players and kid-mode exclusions are
   item flags. The account menu holds only the account: profile, messages, moderation, settings, report a problem, log out.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
-  out into the hooks in `components/chessboard/hooks/`. A game with a bot survives a reload: a snapshot in
+  out into the hooks in `components/chessboard/hooks/`. A guest (task 23.7) gets the same hall: historical bots, the
+  workshop, the free board and the coach; a guest's bot game is not saved, there is no ladder, and games against
+  people, accepting a challenge and watching ask for sign-in (`services/signInRequest.ts`: a window event that
+  `App.tsx` answers by opening the sign-in window). A game with a bot survives a reload: a snapshot in
   `localStorage` (`services/botGameSnapshot.ts`, key `regence_bot_game`, valid for a day, only for the same player) is
   written after every move and when the page is closed, and when the board is opened the game continues with the clocks
   reduced by the reload time. In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the

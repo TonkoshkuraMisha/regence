@@ -15,6 +15,11 @@ export function status(key: MessageKey, params?: Record<string, StatusParam>): G
     return uiMessage(key, params);
 }
 
+/** "The game against the bot is over": saved to the archive for a signed-in player; a guest's game is not saved (useBotGame). */
+export function botGameOverStatus(bot: StatusParam, result: string, signedIn: boolean): GameStatus {
+    return status(signedIn ? 'status.botGameOver' : 'status.botGameOverGuest', {bot, result});
+}
+
 /** Message parameter: translated at display time, in the current language. */
 export function messageParam(key: MessageKey, params?: Record<string, StatusParam>): StatusParam {
     return uiMessage(key, params);

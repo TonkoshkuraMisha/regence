@@ -8,8 +8,9 @@
 // chessboard/.
 //
 // The board mode is determined by three values: gameId (one's own game against a human), activeBot (a bot game),
-// spectatingGameId (watching someone else's game); if all three are empty, it is the free board. A guest gets a stub instead of the board
-// asking to sign in. The player's data is GET /profile/me, the bot catalog is GET /bots/catalog. Appearance and
+// spectatingGameId (watching someone else's game); if all three are empty, it is the free board. A guest (task 23.7) plays
+// bots (historical and the workshop), the free board and the coach; a note offers sign-in, and games against people, the
+// ladder, accepting a challenge and watching ask for sign-in (GuestNotice, services/signInRequest.ts). The player's data is GET /profile/me, the bot catalog is GET /bots/catalog. Appearance and
 // board size are remembered in localStorage (regence_board_theme, regence_piece_set, regence_board_size), board
 // settings are config/boardPrefs.ts. Other pages start an action here through the route state: tournamentGame
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
@@ -23,6 +24,8 @@ import {Chess} from 'chess.js';
 import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
+import {GuestNotice} from './chessboard/GuestNotice';
+import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
@@ -86,7 +89,7 @@ import {PersonalityWorkshop} from './chessboard/PersonalityWorkshop';
 import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
-import {hasStatusKey, renderStatus, status} from './chessboard/status';
+import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
 import {useI18n} from '../i18n';
 import {fetchBotCatalog, fetchRivalry} from '../services/botCatalog';
@@ -393,6 +396,9 @@ export default function Chessboard() {
     });
 
     const selectedBotProfile = HISTORICAL_BOTS[selectedBotId];
+    // A guest (no token; the board is recreated on sign-in, App.tsx keys it by the token) plays bots and the free board;
+    // games against people, the ladder and watching need an account (task 23.7).
+    const guest = !getToken();
     // The bots' memory of the player (GET /bots/rivalry): when the board opens and after every saved bot game.
     useEffect(() => {
         const token = getToken();
@@ -732,7 +738,7 @@ export default function Chessboard() {
                         result = nextGame.turn() === 'w' ? '0-1' : '1-0';
                     }
                     setGameOverResult(result);
-                    setDrawOfferStatus(status('status.botGameOver', {bot: botNameParam(activeBot), result}));
+                    setDrawOfferStatus(botGameOverStatus(botNameParam(activeBot), result, !guest));
                     updateSessionStats(result);
                     playOutcomeSound(result, myColor);
                     saveBotGameToDatabase(activeBot, myColor, result, nextGame);
@@ -1413,11 +1419,13 @@ export default function Chessboard() {
         navigate('.', {replace: true, state: null});
     }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state.
+    // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
+    // game socket, which only a signed-in player has: a guest is asked to sign in.
     const spectateId = (location.state as { spectate?: number } | null)?.spectate;
     useEffect(() => {
         if (!spectateId || gameId) return;
-        handleSpectateGame(spectateId);
+        if (guest) requestSignIn();
+        else handleSpectateGame(spectateId);
         navigate('.', {replace: true, state: null});
     }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1529,19 +1537,6 @@ export default function Chessboard() {
         );
     };
 
-    // Guest: instead of the board, a request to sign in (all hooks above have already been called, so the check is here and not at the start).
-    if (!getToken()) {
-        return (
-            <div
-                className="my-auto flex flex-col items-center justify-center p-8 bg-acacia rounded-lg shadow-heavy border-4 border-acacia-dark text-boxwood-light text-center">
-                <div className="text-2xl font-bold mb-2">{t('hall.authRequired')}</div>
-                <p className="text-base text-boxwood/85 mb-2">
-                    {t('hall.authRequiredText')}
-                </p>
-            </div>
-        );
-    }
-
     // One's own challenge is not shown in the lobby list.
     const filteredQueue = queuePlayers.filter(p => p.user_id !== currentUserId);
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
@@ -1633,6 +1628,8 @@ export default function Chessboard() {
                     {t('newGame.open')}
                 </Button>
 
+                {guest && <GuestNotice text="hall.guestBanner"/>}
+
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
                 {isSearching && !newGameOpen && (
@@ -1666,8 +1663,8 @@ export default function Chessboard() {
                         isSearching={isSearching}
                         gameId={gameId}
                         gameOverResult={gameOverResult}
-                        onAcceptChallenge={acceptChallenge}
-                        onSpectateGame={handleSpectateGame}
+                        onAcceptChallenge={guest ? requestSignIn : acceptChallenge}
+                        onSpectateGame={guest ? requestSignIn : handleSpectateGame}
                     />
                 </div>
 
@@ -1695,7 +1692,7 @@ export default function Chessboard() {
                             dropdownRef={timeDropdownRef}
                         />
                     )}
-                    human={(
+                    human={guest ? <GuestNotice text="hall.guestHuman"/> : (
                         <MatchmakingPanel
                             gameId={gameId}
                             gameOverResult={gameOverResult}
@@ -1721,8 +1718,9 @@ export default function Chessboard() {
                     )}
                     bots={(
                         <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-                        <div className="grid grid-cols-3 gap-1 text-xs font-bold" role="tablist">
-                            {(['historical', 'workshop', 'ladder'] as const).map((view) => (
+                        <div className={`grid ${guest ? 'grid-cols-2' : 'grid-cols-3'} gap-1 text-xs font-bold`} role="tablist">
+                            {/* The ladder keeps its progress on the server: not for a guest. */}
+                            {(guest ? ['historical', 'workshop'] as const : ['historical', 'workshop', 'ladder'] as const).map((view) => (
                                 <button key={view} type="button" role="tab" aria-selected={botsView === view}
                                         onClick={() => setBotsView(view)}
                                         className={`py-1 rounded border cursor-pointer ${botsView === view
