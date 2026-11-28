@@ -23,6 +23,11 @@ enter the history, streak and the recent list, only the rating is unchanged); th
 rating, puzzle count and run records are users.puzzle_rating, puzzle_games, puzzle_best_3, puzzle_best_5. The rating
 of the puzzle itself (puzzles.rating) never changes. Redis: ``puzzle:session:{user_id}`` - the active puzzle (JSON
 PuzzleSession, lives SESSION_TTL_S), ``puzzle:run:{user_id}`` - the timed run (until its end plus 10 minutes).
+Guests (task 23.7, owner decision 28.11.2026): a solver without an account (Guest) solves puzzles by rating, the puzzle of
+the day and theme training; the active puzzle lives in Redis under ``puzzle:session:guest:{guest_id}`` (the id the client
+keeps in its browser), so the solution still stays on the server. Nothing of a guest is written to PostgreSQL: no
+rating, no attempts, no theme progress and no recent list. Timed runs, the mate course, defence drills and "My
+mistakes" stay for signed-in players.
 Routes - src/api/puzzles.py.
 """
 
@@ -54,6 +59,7 @@ MIN_RATING = 400  # the solver's rating does not fall below this
 HINT_FACTORS = (1.0, 0.5, 0.0)  # gain multiplier for a solved puzzle with 0, 1 and 2 hints
 DAILY_RATING = (1300, 1900)  # "puzzle of the day": the puzzle rating within these limits...
 DAILY_POPULARITY = 95  # ...and popularity in the lichess database not lower than this
+GUEST_RATING = 1500  # a guest has no rating: puzzles are chosen around the starting rating of a new account
 TIMED_MINUTES = (3, 5)  # allowed duration of a timed run
 TIMED_MISTAKES = 3  # this many mistakes end the run
 TIMED_START_OFFSET = -300  # the first puzzle of a run is 300 points easier than the player's rating...
@@ -88,21 +94,40 @@ class PuzzleSession:
     course: str | None = None  # course of mating patterns (14.6): a puzzle without a rating
 
 
-def _session_key(user_id: int) -> str:
-    return f"puzzle:session:{user_id}"
+@dataclass(frozen=True)
+class Guest:
+    """
+    A solver without an account, known only by the random id its browser keeps (the X-Guest-Id header,
+    src/api/puzzles.py). It has the starting rating for the puzzle choice and no records in the database.
+    """
+    guest_id: str
+    puzzle_rating: int = GUEST_RATING
 
 
-async def _load_session(user_id: int) -> PuzzleSession | None:
-    raw = await redis_module.redis_client.get(_session_key(user_id))
+# Who solves: a signed-in player or a guest.
+Solver = User | Guest
+
+
+def session_owner(solver: Solver) -> str:
+    """The part of the Redis key of the active puzzle: the player id, or "guest:" and the guest id."""
+    return f"guest:{solver.guest_id}" if isinstance(solver, Guest) else str(solver.id)
+
+
+def _session_key(owner: str) -> str:
+    return f"puzzle:session:{owner}"
+
+
+async def _load_session(owner: str) -> PuzzleSession | None:
+    raw = await redis_module.redis_client.get(_session_key(owner))
     return PuzzleSession(**json.loads(raw)) if raw else None
 
 
-async def _save_session(user_id: int, session: PuzzleSession) -> None:
-    await redis_module.redis_client.set(_session_key(user_id), json.dumps(asdict(session)), ex=SESSION_TTL_S)
+async def _save_session(owner: str, session: PuzzleSession) -> None:
+    await redis_module.redis_client.set(_session_key(owner), json.dumps(asdict(session)), ex=SESSION_TTL_S)
 
 
-async def _drop_session(user_id: int) -> None:
-    await redis_module.redis_client.delete(_session_key(user_id))
+async def _drop_session(owner: str) -> None:
+    await redis_module.redis_client.delete(_session_key(owner))
 
 
 def solver_color(puzzle: Puzzle) -> str:
@@ -125,8 +150,14 @@ def public_view(puzzle: Puzzle, *, show_themes: bool = True) -> dict:
     }
 
 
-async def _recent_ids(db: AsyncSession, user_id: int) -> list[int]:
-    """Puzzles of the player's last RECENT_EXCLUDED attempts (puzzle_attempts) - the selection does not issue them again."""
+async def _recent_ids(db: AsyncSession, solver: Solver) -> list[int]:
+    """
+    Puzzles of the player's last RECENT_EXCLUDED attempts (puzzle_attempts) - the selection does not issue them again. A
+    guest has no attempts: the list is empty.
+    """
+    if isinstance(solver, Guest):
+        return []
+    user_id = solver.id
     rows = await db.execute(
         select(PuzzleAttempt.puzzle_id).where(PuzzleAttempt.user_id == user_id)
         .order_by(PuzzleAttempt.created_at.desc(), PuzzleAttempt.id.desc()).limit(RECENT_EXCLUDED)
@@ -135,7 +166,7 @@ async def _recent_ids(db: AsyncSession, user_id: int) -> list[int]:
 
 
 async def pick_puzzle(
-        db: AsyncSession, user: User, theme: str | None = None, target_rating: int | None = None,
+        db: AsyncSession, user: Solver, theme: str | None = None, target_rating: int | None = None,
 ) -> Puzzle:
     """
     A puzzle for the player's rating (the window widens until one is found), by theme, without recent ones. target_rating
@@ -143,7 +174,7 @@ async def pick_puzzle(
     """
     if theme is not None and theme not in THEMES_BY_CODE:
         raise PuzzleError("unknown_theme", 400, theme=theme)
-    recent = await _recent_ids(db, user.id)
+    recent = await _recent_ids(db, user)
     target = user.puzzle_rating if target_rating is None else target_rating
     for window in RATING_WINDOWS:
         query = select(Puzzle)
@@ -185,13 +216,13 @@ async def daily_puzzle(db: AsyncSession, day: dt.date) -> Puzzle:
     return puzzle
 
 
-async def start(user: User, puzzle: Puzzle, *, daily: bool = False, run: str | None = None,
+async def start(user: Solver, puzzle: Puzzle, *, daily: bool = False, run: str | None = None,
                 training: str | None = None, stage: int | None = None, course: str | None = None) -> None:
     """
     Start a puzzle: a previous unfinished one is simply cancelled (no rating change and no attempt record).
     Parameters are the solving mode: puzzle of the day, timed run, theme training with a stage, course of mating patterns.
     """
-    await _save_session(user.id, PuzzleSession(puzzle_id=puzzle.id, daily=daily, run=run, training=training,
+    await _save_session(session_owner(user), PuzzleSession(puzzle_id=puzzle.id, daily=daily, run=run, training=training,
                                                stage=stage, course=course))
 
 
@@ -251,7 +282,7 @@ def goal_clause(goal: str) -> ColumnElement[bool]:
 
 
 async def pick_training(
-        db: AsyncSession, user: User, *, theme: str | None = None, section: str | None = None,
+        db: AsyncSession, user: Solver, *, theme: str | None = None, section: str | None = None,
         stage: int | None = None, goal: str | None = None,
 ) -> tuple[Puzzle, int | None]:
     """
@@ -275,10 +306,10 @@ async def pick_training(
     if goal is not None and goal not in PUZZLE_GOALS:
         raise PuzzleError("unknown_goal", 400, goal=goal)
     if theme is not None and stage is None:
-        progress = await _progress(db, user.id, theme)
+        progress = await _progress(db, user.id, theme) if isinstance(user, User) else None
         stage = min(progress.stage, STAGES[-1]) if progress else 1
     codes = [theme] if theme is not None else [t.code for t in THEMES if section is None or t.section == section]
-    recent = await _recent_ids(db, user.id)
+    recent = await _recent_ids(db, user)
     # A mixed selection is by the player's rating, the window widens; by theme the stage sets the difficulty.
     windows: tuple[int | None, ...] = (None,) if stage is not None else (300, 600, None)
     for exclude, window in ((e, w) for e in (True, False) for w in windows):
@@ -339,14 +370,17 @@ async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[dic
     return [{"fen": p.fen, "moves": p.moves.split(), "color": solver_color(p)} for p in rows.scalars()]
 
 
-async def training_overview(db: AsyncSession, user: User) -> dict:
+async def training_overview(db: AsyncSession, user: Solver) -> dict:
     """
     Progress across all themes and how many puzzles exist at each stage (a theme is ready to be served when the minimums
     are met: at each stage at least as many puzzles as are set for the theme in the registry - themes.Theme.minimums).
+    A guest has no progress: every theme is at its first stage.
     """
     counts = await stage_counts(db)
-    rows = await db.execute(select(ThemeProgress).where(ThemeProgress.user_id == user.id))
-    progress = {p.theme: p for p in rows.scalars()}
+    progress: dict[str, ThemeProgress] = {}
+    if isinstance(user, User):
+        rows = await db.execute(select(ThemeProgress).where(ThemeProgress.user_id == user.id))
+        progress = {p.theme: p for p in rows.scalars()}
     themes = []
     for theme in THEMES:
         own = progress.get(theme.code)
@@ -403,7 +437,7 @@ async def start_run(user: User, minutes: int) -> dict:
     run = {"id": uuid.uuid4().hex, "minutes": minutes, "ends_at": time.time() + minutes * 60,
            "solved": 0, "mistakes": 0, "base": user.puzzle_rating + TIMED_START_OFFSET}
     await _save_run(user.id, run)
-    await _drop_session(user.id)
+    await _drop_session(session_owner(user))
     return _run_view(run)
 
 
@@ -447,7 +481,7 @@ async def finish_run(db: AsyncSession, user: User) -> dict:
     if run is None:
         raise PuzzleError("timed_run_not_active", 409)
     await redis_module.redis_client.delete(_run_key(user.id))
-    await _drop_session(user.id)
+    await _drop_session(session_owner(user))
     field = f"puzzle_best_{run['minutes']}"
     best = getattr(user, field)
     record = run["solved"] > best
@@ -459,14 +493,14 @@ async def finish_run(db: AsyncSession, user: User) -> dict:
             "best": max(best, run["solved"]), "new_record": record}
 
 
-async def _active(db: AsyncSession, user: User, puzzle_id: int) -> tuple[PuzzleSession, Puzzle]:
+async def _active(db: AsyncSession, user: Solver, puzzle_id: int) -> tuple[PuzzleSession, Puzzle]:
     """The player's active puzzle and its record; a move on a puzzle that is not active now is a refusal puzzle_not_active."""
-    session = await _load_session(user.id)
+    session = await _load_session(session_owner(user))
     if session is None or session.puzzle_id != puzzle_id:
         raise PuzzleError("puzzle_not_active", 409, puzzle_id=puzzle_id)
     puzzle = await db.get(Puzzle, puzzle_id)
     if puzzle is None:
-        await _drop_session(user.id)
+        await _drop_session(session_owner(user))
         raise PuzzleError("puzzle_not_found", 404, puzzle_id=puzzle_id)
     return session, puzzle
 
@@ -507,12 +541,16 @@ async def streak(db: AsyncSession, user_id: int) -> int:
     return count
 
 
-async def _finish(db: AsyncSession, user: User, puzzle: Puzzle, session: PuzzleSession, solved: bool) -> dict:
+async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: PuzzleSession, solved: bool) -> dict:
     """
     Finishing a puzzle with one commit: the solver's rating (not in a run and not in a course; not below MIN_RATING), the
     attempt record in puzzle_attempts, theme progress in training (clean - solved without hints) and a product metrics event.
-    After the commit the active puzzle is deleted from Redis, and a run puzzle is credited to its score.
+    After the commit the active puzzle is deleted from Redis, and a run puzzle is credited to its score. A guest's puzzle
+    only ends: nothing is written, the result has no rating (guest_result).
     """
+    if isinstance(user, Guest):
+        await _drop_session(session_owner(user))
+        return guest_result(puzzle, solved)
     before = user.puzzle_rating
     if session.run is None and session.course is None:
         delta = rating_delta(before, puzzle.rating, user.puzzle_games, solved, session.hints)
@@ -526,7 +564,7 @@ async def _finish(db: AsyncSession, user: User, puzzle: Puzzle, session: PuzzleS
                                           clean=solved and session.hints == 0)
     await product_metrics.record_event(db, user.id, product_metrics.PUZZLE_ATTEMPT)
     await db.commit()
-    await _drop_session(user.id)
+    await _drop_session(session_owner(user))
     run = await _count_in_run(user.id, session.run, solved) if session.run else None
     return {
         "run": run,
@@ -537,10 +575,17 @@ async def _finish(db: AsyncSession, user: User, puzzle: Puzzle, session: PuzzleS
         "delta": user.puzzle_rating - before,
         "streak": await streak(db, user.id),
         "themes": puzzle.theme_codes,
+        "guest": False,
     }
 
 
-async def play(db: AsyncSession, user: User, puzzle_id: int, uci: str) -> dict:
+def guest_result(puzzle: Puzzle, solved: bool) -> dict:
+    """The result of a guest's puzzle: the outcome and themes, without a rating, a streak or progress."""
+    return {"run": None, "training": None, "solved": solved, "rating_before": None, "rating_after": None, "delta": 0,
+            "streak": 0, "themes": puzzle.theme_codes, "guest": True}
+
+
+async def play(db: AsyncSession, user: Solver, puzzle_id: int, uci: str) -> dict:
     """
     The solver's move: correct - the opponent's reply or the result; wrong - the result with the solution. A correct move
     is the database solution move or any move that gives mate. An illegal move is a refusal illegal_move, and the puzzle
@@ -573,20 +618,20 @@ async def play(db: AsyncSession, user: User, puzzle_id: int, uci: str) -> dict:
         # The database solution always ends with the solver's move; in case of a different record the puzzle is solved.
         return {"correct": True, "done": True, "reply": reply, "solution": None,
                 "result": await _finish(db, user, puzzle, session, solved=True)}
-    await _save_session(user.id, session)
+    await _save_session(session_owner(user), session)
     return {"correct": True, "done": False, "reply": reply, "solution": None, "result": None}
 
 
-async def hint(db: AsyncSession, user: User, puzzle_id: int) -> dict:
+async def hint(db: AsyncSession, user: Solver, puzzle_id: int) -> dict:
     """Hint: the first - the square of the piece to move; the second - also the square where. Each reduces the gain."""
     session, puzzle = await _active(db, user, puzzle_id)
     expected = puzzle.moves.split()[session.index]
     session.hints = min(session.hints + 1, len(HINT_FACTORS) - 1)
-    await _save_session(user.id, session)
+    await _save_session(session_owner(user), session)
     return {"from": expected[:2], "to": expected[2:4] if session.hints >= 2 else None, "hints_used": session.hints}
 
 
-async def give_up(db: AsyncSession, user: User, puzzle_id: int) -> dict:
+async def give_up(db: AsyncSession, user: Solver, puzzle_id: int) -> dict:
     """Show solution": the puzzle counts as unsolved, the solution in full."""
     session, puzzle = await _active(db, user, puzzle_id)
     solution = puzzle.moves.split()[session.index:]

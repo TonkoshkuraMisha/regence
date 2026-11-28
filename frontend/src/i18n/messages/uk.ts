@@ -1824,6 +1824,7 @@ export const uk: Messages = {
         yourMoveWhite: 'Ваш хід: ви граєте білими',
         yourMoveBlack: 'Ваш хід: ви граєте чорними',
         solved: 'Розв’язано!',
+        guestResult: 'Задачі гостя не дають рейтингу й історії: увійдіть, щоб зберігати рейтинг задач і прогрес у темах.',
         failed: 'Цього разу ні.',
         delta: 'Рейтинг {delta}',
         puzzleRating: 'Рейтинг задачі: {rating}',

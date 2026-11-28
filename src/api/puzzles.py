@@ -2,6 +2,11 @@
 """
 Puzzles (task 13.2): serving, move check, hint, "show the solution", the puzzle of the day, the solver profile.
 Defence drills (task 13.6): /defense/*.
+
+Guests (task 23.7): /next, /train, /daily, /training, /demo and the move, hint and give-up of the active puzzle also
+accept a request without a token but with the browser's guest id (the X-Guest-Id header, src/api/deps.py
+get_user_or_guest_id); a guest's puzzles change nothing in the database (src/services/puzzles.py, Guest). The rest
+stays for signed-in players.
 """
 
 import datetime as dt
@@ -10,7 +15,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user
+from src.api.deps import get_current_user, get_user_or_guest_id
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainValueError
 from src.db.session import get_db
@@ -34,10 +39,15 @@ def _http(exc: service.PuzzleError):
     return exc.to_http(exc.status)
 
 
+async def get_solver(who: User | str = Depends(get_user_or_guest_id)) -> service.Solver:
+    """The solver of a guest-open endpoint: the signed-in player or a guest by the browser's id."""
+    return service.Guest(guest_id=who) if isinstance(who, str) else who
+
+
 @router.get("/next")
 async def next_puzzle(
         theme: str | None = Query(default=None, max_length=40, description="Registry theme code"),
-        user: User = Depends(get_current_user),
+        user: service.Solver = Depends(get_solver),
         db: AsyncSession = Depends(get_db),
 ):
     """A puzzle for the solver's rating (and by theme), without recently solved ones. Starting it cancels the previous one."""
@@ -56,7 +66,7 @@ async def train(
         stage: int | None = Query(default=None, description="Tier 1-4; by default the player's current tier"),
         blind: bool = Query(default=False, description="Do not show the puzzle themes until the solution is complete"),
         goal: str | None = Query(default=None, max_length=12, description="Goal: mate / draw / promotion / material"),
-        user: User = Depends(get_current_user),
+        user: service.Solver = Depends(get_solver),
         db: AsyncSession = Depends(get_db),
 ):
     """
@@ -74,9 +84,11 @@ async def train(
 
 
 @router.get("/demo")
-async def demo(theme: str = Query(..., max_length=40), user: User = Depends(get_current_user),
-               db: AsyncSession = Depends(get_db)):
-    """Showing a theme: two puzzles of the theme with the solution (not an attempt - rating and history do not change)."""
+async def demo(theme: str = Query(..., max_length=40), db: AsyncSession = Depends(get_db)):
+    """
+    Showing a theme: two puzzles of the theme with the solution (not an attempt - rating and history do not change), so
+    open to everyone.
+    """
     try:
         return {"theme": theme, "examples": await service.demo_puzzles(db, theme)}
     except service.PuzzleError as exc:
@@ -84,13 +96,13 @@ async def demo(theme: str = Query(..., max_length=40), user: User = Depends(get_
 
 
 @router.get("/training")
-async def training(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def training(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
     """Progress over all themes: tier, latest results, whether mastered, how many puzzles on the tiers."""
     return await service.training_overview(db, user)
 
 
 @router.get("/daily")
-async def daily(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def daily(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
     """The puzzle of the day - one for everybody (by UTC date)."""
     try:
         puzzle = await service.daily_puzzle(db, dt.datetime.now(dt.UTC).date())
@@ -296,7 +308,7 @@ async def timed_leaders(
 
 
 @router.post("/{puzzle_id}/move")
-async def move(puzzle_id: int, payload: MoveRequest, user: User = Depends(get_current_user),
+async def move(puzzle_id: int, payload: MoveRequest, user: service.Solver = Depends(get_solver),
                db: AsyncSession = Depends(get_db)):
     try:
         return await service.play(db, user, puzzle_id, payload.move)
@@ -307,7 +319,7 @@ async def move(puzzle_id: int, payload: MoveRequest, user: User = Depends(get_cu
 
 
 @router.post("/{puzzle_id}/hint")
-async def hint(puzzle_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def hint(puzzle_id: int, user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
     try:
         return await service.hint(db, user, puzzle_id)
     except service.PuzzleError as exc:
@@ -315,7 +327,7 @@ async def hint(puzzle_id: int, user: User = Depends(get_current_user), db: Async
 
 
 @router.post("/{puzzle_id}/give-up")
-async def give_up(puzzle_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def give_up(puzzle_id: int, user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
     try:
         return await service.give_up(db, user, puzzle_id)
     except service.PuzzleError as exc:

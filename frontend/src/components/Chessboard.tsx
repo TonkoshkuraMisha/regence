@@ -24,7 +24,7 @@ import {Chess} from 'chess.js';
 import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
-import {GuestNotice} from './chessboard/GuestNotice';
+import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';

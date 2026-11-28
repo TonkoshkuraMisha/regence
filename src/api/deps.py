@@ -8,8 +8,14 @@ Login checks - route dependencies.
 * get_current_user_ws - for WebSocket: login by a one-time ticket. The ticket is issued by POST /auth/ws-ticket and put into
   Redis (key ws_ticket:<ticket>, TTL WS_TICKET_TTL_S); here it is taken by the GETDEL command and therefore works
   exactly once. A token in the WebSocket address is not used: addresses end up in server and proxy logs.
+* optional_user - the player by a valid token, or None: for pages open to guests too (a revoked or expired token is a
+  guest, not a refusal).
+* get_user_or_guest_id - the player by the token, otherwise the guest id from the X-Guest-Id header (a UUID the browser
+  keeps): for puzzles a guest may solve (task 23.7); neither - 401 not_authenticated.
 * refuse_kid_mode - a router dependency that closes a whole section to players in kid mode (src/services/kid_mode.py).
 """
+
+import uuid
 
 from fastapi import Depends, Query, Request, WebSocketException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -29,6 +35,8 @@ from src.services import kid_mode, product_metrics
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
 
 WS_TICKET_PREFIX = "ws_ticket:"
+# Header with the random id of a guest's browser (frontend/src/services/guestId.ts).
+GUEST_ID_HEADER = "X-Guest-Id"
 
 
 async def user_from_token(db: AsyncSession, token: str) -> User | None:
@@ -58,11 +66,47 @@ async def get_current_user(
     """
     user = await user_from_token(db, token)
     if user is None:
-        raise ApiError(status.HTTP_401_UNAUTHORIZED, "not_authenticated", headers={"WWW-Authenticate": "Bearer"})
+        raise _not_authenticated()
+    await _mark_active(user, session_factory)
+    return user
+
+
+def _not_authenticated() -> ApiError:
+    return ApiError(status.HTTP_401_UNAUTHORIZED, "not_authenticated", headers={"WWW-Authenticate": "Bearer"})
+
+
+async def _mark_active(user: User, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """A signed-in request: the player goes into the log context and the daily activity metrics."""
     bind_log_context(user_id=user.id)  # every log line of this request carries the player (src/core/logging_setup.py)
     await note_active_player(user.id)  # for the "CPU per active player" metric (task 23.3)
     await product_metrics.mark_active(session_factory, user.id)  # D1/D7/D30 retention (task 23.5)
-    return user
+
+
+async def optional_user(request: Request, db: AsyncSession = Depends(get_db)) -> User | None:
+    """The player by a valid "Authorization: Bearer" token, otherwise None (a guest)."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return None
+    return await user_from_token(db, token)
+
+
+async def get_user_or_guest_id(
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+        session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+) -> User | str:
+    """
+    The player by the token (marked active like get_current_user), otherwise the guest id from GUEST_ID_HEADER in the
+    canonical hex form of a UUID; without either - 401 not_authenticated.
+    """
+    user = await optional_user(request, db)
+    if user is not None:
+        await _mark_active(user, session_factory)
+        return user
+    try:
+        return uuid.UUID(request.headers.get(GUEST_ID_HEADER, "")).hex
+    except ValueError:
+        raise _not_authenticated() from None
 
 
 async def get_current_user_ws(

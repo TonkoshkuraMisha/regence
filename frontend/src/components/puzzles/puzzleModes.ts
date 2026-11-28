@@ -23,6 +23,18 @@ export const MODE_GROUPS: { id: ModeGroupId; modes: Mode[] }[] = [
     {id: 'review', modes: ['personal']},
 ];
 
+/**
+ * Modes open to a guest (task 23.7): the server records nothing of a guest, so a timed run (records), exercises and
+ * defence (records, progress) and "My mistakes" (the player's games) need sign-in.
+ */
+export const GUEST_MODES: ReadonlySet<Mode> = new Set<Mode>(['rated', 'daily', 'themes', 'save']);
+
+/** The mode groups a viewer sees: all for a signed-in player, only GUEST_MODES for a guest. */
+export function modeGroupsFor(signedIn: boolean): { id: ModeGroupId; modes: Mode[] }[] {
+    return MODE_GROUPS.map((group) => ({...group, modes: group.modes.filter((m) => signedIn || GUEST_MODES.has(m))}))
+        .filter((group) => group.modes.length > 0);
+}
+
 /** All modes in group order: checking a jump to the page with a ready mode (the daily warm-up). */
 export const MODES: Mode[] = MODE_GROUPS.flatMap((group) => group.modes);
 

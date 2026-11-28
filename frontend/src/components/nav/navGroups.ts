@@ -53,9 +53,9 @@ export const NAV_GROUPS: NavGroup[] = [
         items: [
             {to: '/puzzles', label: 'puzzles.modes.rated', state: {mode: 'rated'}},
             {to: '/puzzles', label: 'puzzles.modes.daily', state: {mode: 'daily'}},
-            {to: '/puzzles', label: 'puzzles.modes.timed', state: {mode: 'timed'}},
+            {to: '/puzzles', label: 'puzzles.modes.timed', state: {mode: 'timed'}, signedIn: true},
             {to: '/puzzles', label: 'puzzles.modes.themes', state: {mode: 'themes'}},
-            {to: '/puzzles', label: 'puzzles.modes.defense', state: {mode: 'defense'}},
+            {to: '/puzzles', label: 'puzzles.modes.defense', state: {mode: 'defense'}, signedIn: true},
             {to: '/puzzles', label: 'puzzles.modes.save', state: {mode: 'save'}},
             {to: '/puzzles', label: 'puzzles.modes.personal', state: {mode: 'personal'}, signedIn: true},
         ],

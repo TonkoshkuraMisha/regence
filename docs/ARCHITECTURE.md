@@ -305,7 +305,10 @@ For each section: what it does → files → where the data comes from → how i
 - **Puzzles** (`src/services/puzzles.py`, `src/api/puzzles.py`). The solution is not sent to the client: the server
   stores which move the solver is on, checks every move and replies with the opponent's move. The solver's rating is
   Elo against the puzzle's rating. The source is the open lichess database (CC0), themes are labelled according to the
-  `themes.py` registry (127 themes in 12 sections, description — `docs/training/tactical-themes.md`).
+  `themes.py` registry (127 themes in 12 sections, description — `docs/training/tactical-themes.md`). A guest (task
+  23.7) solves by rating, the daily puzzle and theme training without an account: the browser sends a random id
+  (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
+  lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
 - **Own mistakes** (`personal_puzzles.py`): from the review of one's own games, with repetition after 1, 3, 7 and 21
   days.
 - **Defence** (`defense_drills.py`), **generator exercises** (`drill_generator.py`, `generated_drills.py` — positions
