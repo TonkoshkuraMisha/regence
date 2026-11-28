@@ -134,6 +134,8 @@ celery_app.conf.update(
         "archive-move-telemetry": {"task": "archive_move_telemetry", "schedule": crontab(hour=3, minute=41)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
+        # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.
+        "expire-correspondence": {"task": "expire_correspondence", "schedule": crontab(minute="3-59/10")},
         # Review of old unfair-play flags (task 26.4): on Monday mornings UTC.
         "review-cheater-flags": {"task": "review_cheater_flags", "schedule": crontab(day_of_week=1, hour=6, minute=7)},
         # Accounts past the deletion grace period are anonymised (task 23.1): once a day, at 04:23 UTC.

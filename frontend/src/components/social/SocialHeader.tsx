@@ -45,6 +45,13 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     }
     if (n.kind === 'legends_week') return t('social.notify.legendsWeek', {title: eventTitle(String(p.event_key), t)});
     if (n.kind === 'arena_podium') return t('social.notify.arenaPodium', {place: Number(p.place)});
+    if (n.kind === 'correspondence_challenge') {
+        return t('social.notify.correspondenceChallenge', {from: String(p.from), days: Number(p.days)});
+    }
+    if (n.kind === 'correspondence_accepted') return t('social.notify.correspondenceAccepted', {opponent: String(p.opponent)});
+    if (n.kind === 'correspondence_move') return t('social.notify.correspondenceMove', {opponent: String(p.opponent)});
+    if (n.kind === 'correspondence_draw') return t('social.notify.correspondenceDraw', {opponent: String(p.opponent)});
+    if (n.kind === 'correspondence_over') return t('social.notify.correspondenceOver', {result: String(p.result)});
     return t('social.notify.reportAnswer');
 }
 

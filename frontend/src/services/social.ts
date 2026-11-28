@@ -29,7 +29,8 @@ export interface Relation {
 
 /** Notification kinds; the text is assembled on the client from the catalog by kind and payload fields. */
 export type NotificationKind = 'challenge' | 'rematch' | 'tournament_round' | 'report_answer' | 'workout_reminder' | 'post_comment'
-    | 'arena_reminder' | 'arena_podium' | 'legends_week';
+    | 'arena_reminder' | 'arena_podium' | 'legends_week' | 'correspondence_challenge' | 'correspondence_accepted'
+    | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over';
 
 /** A notification-center notification (notifications table). The payload fields depend on the kind — see notificationLink. */
 export interface AppNotification {
@@ -102,5 +103,7 @@ export function notificationLink(n: AppNotification): string {
     if (n.kind === 'post_comment') return `/feed/post/${n.payload.post_id}`;
     if (n.kind === 'arena_reminder' || n.kind === 'arena_podium') return `/arenas/${n.payload.arena_id}`;
     if (n.kind === 'legends_week') return '/time-machine';
+    if (n.kind === 'correspondence_challenge') return '/correspondence';
+    if (n.kind.startsWith('correspondence_')) return `/correspondence/${n.payload.game_id}`;
     return '/';
 }

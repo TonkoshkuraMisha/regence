@@ -23,9 +23,11 @@ logger = logging.getLogger(__name__)
 
 # Notification kinds: a game challenge, a rematch offer, a tournament round played, a moderator's answer to a report,
 # a warm-up reminder, a comment on a post, an arena start reminder, the start of the legends
-# week. A new kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``).
+# week, correspondence games (task 17.2: a challenge, an accepted challenge, the opponent's move, a draw offer, the
+# end). A new kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``).
 KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_reminder", "post_comment",
-         "arena_reminder", "arena_podium", "legends_week")
+         "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
+         "correspondence_move", "correspondence_draw", "correspondence_over")
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
 
 

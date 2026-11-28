@@ -26,6 +26,8 @@ import {ClassicGamePage, ClassicsPage} from './components/learn/ClassicsPage';
 import {EndgamesPage, EndgameTrainerPage} from './components/learn/EndgameTrainer';
 import {ToolsPage} from './components/tools/ToolsPage';
 import {WatchPage} from './components/watch/WatchPage';
+import {CorrespondencePage} from './components/correspondence/CorrespondencePage';
+import {CorrespondenceGamePage} from './components/correspondence/CorrespondenceGamePage';
 import {ImportPage} from './components/gameImport/ImportPage';
 import {TransparencyPage} from './components/TransparencyPage';
 import {PrivacyPage} from './components/PrivacyPage';
@@ -534,6 +536,8 @@ export default function App() {
                         <Route path="/tools" element={<ToolsPage/>}/>
                         <Route path="/watch" element={<WatchPage/>}/>
                         <Route path="/arenas" element={<ArenasPage/>}/>
+                        <Route path="/correspondence" element={<CorrespondencePage/>}/>
+                        <Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/>
                         <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
                         <Route path="/conferences" element={<ConferencesPage/>}/>
                         <Route path="/teams" element={<TeamsPage/>}/>

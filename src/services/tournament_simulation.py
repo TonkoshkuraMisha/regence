@@ -243,8 +243,9 @@ async def save_and_record(
     Saves the game (PGN, the is_simulation mark), writes the result into the tournament and advances it. Returns the ids of
     games that should be queued (tournaments.mark_for_queue).
     """
-    from src.api.bots import CUSTOM_BOT_ID, _build_pgn_string, _get_or_create_bot_user
+    from src.api.bots import CUSTOM_BOT_ID, _get_or_create_bot_user
     from src.services.openings import eco_code
+    from src.services.pgn_export import build_pgn
 
     seats = {p.seat: p for p in await tournaments.players_of(db, tournament.id)}
     white, black = seats[tgame.white_seat], seats[tgame.black_seat]
@@ -253,8 +254,8 @@ async def save_and_record(
         bot_id = player.bot_key if player.kind == "bot" and player.bot_key else CUSTOM_BOT_ID
         return (await _get_or_create_bot_user(db, bot_id)).id
 
-    pgn_text, final_fen = _build_pgn_string(
-        moves_uci=moves, white_name=_pgn_name(white), white_elo=white.rating,
+    pgn_text, final_fen = build_pgn(
+        moves, white_name=_pgn_name(white), white_elo=white.rating,
         black_name=_pgn_name(black), black_elo=black.rating, result=result,
     )
     now = datetime.now(UTC)

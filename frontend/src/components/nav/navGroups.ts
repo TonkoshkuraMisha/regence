@@ -37,7 +37,7 @@ export interface NavGroup {
 export const NAV_GROUPS: NavGroup[] = [
     {
         id: 'play', label: 'nav.groups.play', icon: Swords,
-        prefixes: ['/', '/tournaments', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960'],
+        prefixes: ['/', '/tournaments', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960', '/correspondence'],
         items: [
             {to: '/', label: 'nav.items.newGame'},
             {to: '/tournaments', label: 'nav.items.tournaments'},
@@ -45,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
             {to: '/time-machine', label: 'nav.items.timeMachine'},
             {to: '/masters', label: 'nav.items.masters'},
             {to: '/play/960', label: 'nav.items.chess960'},
+            {to: '/correspondence', label: 'nav.items.correspondence', signedIn: true},
         ],
     },
     {

@@ -44,7 +44,7 @@ from src.core.errors import ApiError, DomainError, DomainValueError, validation_
 from src.db import session as db_session
 from src.models.game import Game, GameStatus
 from src.models.user import User
-from src.services import engine_info, move_check, openings, product_metrics
+from src.services import engine_info, move_check, openings, pgn_export, product_metrics
 from src.services import ladder as ladder_service
 from src.services import tournaments as tournament_service
 from src.services.bots import BOT_INSTANCES  # the single registry of bots (src/services/bots/__init__.py)
@@ -363,46 +363,6 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
         raise DomainValueError("flag_winner_required")
 
     raise DomainValueError("termination_required")
-
-
-def _build_pgn_string(
-        moves_uci: list[str],
-        white_name: str,
-        white_elo: int,
-        black_name: str,
-        black_elo: int,
-        result: str,
-        start_fen: str | None = None,
-) -> tuple[str, str]:
-    """Builds a valid PGN document with headers and returns (pgn_text, final_fen)."""
-    board = board_from_start_fen(start_fen)
-    custom_start = not is_standard_start(board)
-    pgn_game = chess.pgn.Game()
-    if custom_start:
-        # The SetUp/FEN headers are the standard way to record a game that does not start from the initial setup.
-        pgn_game.setup(board)
-    pgn_game.headers["Event"] = "Historical Bot Match"
-    pgn_game.headers["Site"] = "Regence Bot Arena"
-    pgn_game.headers["Date"] = datetime.now(UTC).strftime("%Y.%m.%d")
-    pgn_game.headers["Round"] = "-"
-    pgn_game.headers["White"] = white_name
-    pgn_game.headers["Black"] = black_name
-    pgn_game.headers["Result"] = result
-    pgn_game.headers["WhiteElo"] = str(white_elo)
-    pgn_game.headers["BlackElo"] = str(black_elo)
-    if not custom_start:
-        pgn_game.headers["ECO"] = openings.eco_code(moves_uci)
-
-    node: chess.pgn.GameNode = pgn_game
-    for uci_str in moves_uci:
-        move = chess.Move.from_uci(uci_str)
-        if move not in board.legal_moves:
-            raise DomainValueError("illegal_history_move", move=uci_str)
-        board.push(move)
-        node = node.add_variation(move)
-
-    exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
-    return pgn_game.accept(exporter).strip(), board.fen()
 
 
 async def _get_or_create_bot_user(db: AsyncSession, bot_id: str) -> User:
@@ -943,8 +903,8 @@ async def save_bot_game(
 
     (white_name, white_elo), (black_name, black_elo) = _pgn_player(white_user), _pgn_player(black_user)
     try:
-        pgn_text, final_fen = _build_pgn_string(
-            moves_uci=payload.moves_uci,
+        pgn_text, final_fen = pgn_export.build_pgn(
+            payload.moves_uci,
             white_name=white_name,
             white_elo=white_elo,
             black_name=black_name,

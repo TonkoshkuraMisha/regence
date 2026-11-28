@@ -62,6 +62,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
+| Correspondence games | `correspondence_challenges`, `correspondence_games` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries` | `library.py`, `collection.py` |
 | Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
@@ -303,6 +304,24 @@ For each section: what it does → files → where the data comes from → how i
 - **Tests.** `arena`, `arena_swiss`, `arena_fair_end`, `arena_groups`, `arena_berserk_lag`, `arena_schedule`,
   `conferences`, `arena_league`, `conference_matches`. The concept and the owner's decisions — `docs/research/arenas.md`.
 
+### 4.8a. Correspondence games
+
+- **Files.** `src/services/correspondence.py` (challenges, moves, the end, the deadline task), pure rules
+  `correspondence_rules.py` (days per move, limits, colours, a move on the stored line, resignation and time), routes
+  `src/api/correspondence.py`, tables `correspondence_challenges`, `correspondence_games`; client
+  `components/correspondence/` (`/correspondence`, `/correspondence/:id`), `services/correspondence.ts`.
+- **Not the live engine.** A correspondence game lives only in PostgreSQL: no Redis state, no clock in milliseconds,
+  no WebSocket. A player may have up to `MAX_ACTIVE_GAMES` at once (a live game is one at a time,
+  `matchmaker._ensure_not_in_game`). Each move is checked against the stored line and the number of moves the page
+  showed (`move_out_of_sync` for an outdated page) under a row lock, and resets the deadline of the other side.
+- **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
+  task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
+  cannot mate (`flag_outcome`). A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
+  and can be reviewed.
+- **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
+  either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
+  also polls while waiting. Games are casual (no rating).
+
 ### 4.9. Puzzles and trainers
 
 - **Puzzles** (`src/services/puzzles.py`, `src/api/puzzles.py`). The solution is not sent to the client: the server
@@ -448,6 +467,7 @@ The tasks — `src/worker/tasks.py`, the queues and the schedule — `src/worker
 | `bot_selfplay` | `simulation` | beat, every 6 hours |
 | `arena_reminders` | `analysis` | beat, every minute |
 | `legends_week_start` | `analysis` | beat, Monday 08:11 UTC |
+| `expire_correspondence` | `analysis` | beat, every 10 minutes |
 
 Enqueueing a task from the API does not wait for the broker (`src/services/task_dispatch.py`): the game result is
 broadcast at once, and if the broker is unavailable the review can be computed later with a button on the game page.

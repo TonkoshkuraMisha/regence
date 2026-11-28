@@ -1,0 +1,72 @@
+"""
+Pure rules of correspondence games (task 17.2), without a database or network, so a simple test checks them: the
+allowed days per move and the limits, the colours of a new game, playing a move on the stored line, the result of a
+resignation and of a missed deadline. The database work is src/services/correspondence.py.
+"""
+
+import random
+from datetime import datetime, timedelta
+
+import chess
+
+from src.core.errors import DomainValueError
+from src.services.game_engine import flag_outcome, terminal_outcome
+
+# Days a player has for each move (the choice of the challenge), as on Lichess and Chess.com.
+DAYS_PER_MOVE = (1, 2, 3, 5, 7, 14)
+# Games in progress per player: correspondence players keep dozens, the bound protects the lists and the deadline task.
+MAX_ACTIVE_GAMES = 50
+# Challenges a player may keep waiting at once (personal and open together).
+MAX_PENDING_CHALLENGES = 10
+
+
+def deadline(now: datetime, days: int) -> datetime:
+    """When the side to move loses on time: days after the previous move (or the start)."""
+    return now + timedelta(days=days)
+
+
+def colors(preference: str, author_id: int, acceptor_id: int, rng: random.Random | None = None) -> tuple[int, int]:
+    """(white id, black id) of a new game: the author's wish, "random" - a coin."""
+    if preference == "random":
+        preference = (rng or random).choice(("white", "black"))
+    return (author_id, acceptor_id) if preference == "white" else (acceptor_id, author_id)
+
+
+def board_of(moves: str) -> chess.Board:
+    """The board after the stored line (with the move stack: repetition counts)."""
+    board = chess.Board()
+    for uci in moves.split():
+        board.push(chess.Move.from_uci(uci))
+    return board
+
+
+def side_to_move(board: chess.Board) -> str:
+    """"white" or "black"."""
+    return "white" if board.turn == chess.WHITE else "black"
+
+
+def play(moves: str, uci: str) -> tuple[chess.Board, str, tuple[str, str] | None]:
+    """
+    The move on the stored line: (board after it, the new line, (result, termination) if the game ended on the board).
+    An unreadable or illegal move is the refusal illegal_move.
+    """
+    board = board_of(moves)
+    try:
+        move = chess.Move.from_uci(uci)
+    except ValueError:
+        raise DomainValueError("illegal_move", move=uci) from None
+    if move not in board.legal_moves:
+        raise DomainValueError("illegal_move", move=uci)
+    board.push(move)
+    line = f"{moves} {uci}".strip()
+    return board, line, terminal_outcome(board)
+
+
+def resignation(color: str) -> str:
+    """The result when color resigns."""
+    return "0-1" if color == "white" else "1-0"
+
+
+def timeout(board: chess.Board) -> tuple[str, str]:
+    """The side to move missed its deadline: a loss, or a draw if the opponent cannot mate at all (FIDE 6.9)."""
+    return flag_outcome(board.fen(), side_to_move(board))
