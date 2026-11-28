@@ -1,0 +1,119 @@
+{
+  "id": "strategy-self-analysis",
+  "course": "strategy",
+  "order": 27,
+  "title": {
+    "en": "Self-analysis: your own review before the engine's",
+    "uk": "Самоаналіз: власний розбір перед рушієм"
+  },
+  "summary": {
+    "en": "Analyse the game yourself first - the critical moments, your candidate moves, what you thought - and only then compare with the engine.",
+    "uk": "Спершу розберіть партію самі - критичні моменти, ваші ходи-кандидати, що ви думали, - і лише потім порівнюйте з рушієм."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "Masters of the past had no engines: they analysed their games themselves and published the analysis. That work made them strong, because it trained the same thing as the game - thinking. An engine gives the right answer at once, but if you see it first, you learn the answer, not the way to it. So the order matters: first your own review, then the engine.",
+        "uk": "Майстри минулого не мали рушіїв: вони самі аналізували свої партії і друкували аналіз. Ця робота робила їх сильними, бо тренувала те саме, що й партія, - мислення. Рушій одразу дає правильну відповідь, але якщо ви побачите її першою, то вивчите відповідь, а не шлях до неї. Тож порядок важливий: спершу власний розбір, потім рушій."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "A method in four steps. 1) Right after the game, write down the moments where you thought long or felt the game turn. 2) In each of them write your candidate moves and why you chose one. 3) Play through the game without the engine and look for what you missed. 4) Only now open the engine review: compare its critical moments with yours. Where they match, you understood the game; where they differ is the lesson. Your mistakes then become personal puzzles to repeat.",
+        "uk": "Метод у чотири кроки. 1) Одразу після партії запишіть моменти, де ви довго думали або відчули перелом. 2) У кожному запишіть ходи-кандидати і чому вибрали один. 3) Перегляньте партію без рушія і пошукайте, що пропустили. 4) Лише тепер відкрийте розбір рушія: порівняйте його критичні моменти зі своїми. Де вони збігаються - ви зрозуміли партію; де розходяться - там урок. Ваші помилки потім стануть особистими задачами для повторення."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "You have just lost a game. What do you do first?",
+        "uk": "Ви щойно програли партію. Що робите насамперед?"
+      },
+      "options": [
+        {
+          "text": {"en": "Write down the critical moments and my thoughts in them", "uk": "Записую критичні моменти й свої думки в них"},
+          "correct": true,
+          "feedback": {
+            "en": "Right: while the game is fresh, your thoughts are the most valuable thing to save.",
+            "uk": "Так: поки партія свіжа, ваші думки - найцінніше, що варто зберегти."
+          }
+        },
+        {
+          "text": {"en": "Open the engine and look for the blunder", "uk": "Відкриваю рушій і шукаю грубу помилку"},
+          "feedback": {
+            "en": "The engine shows the move, but not why you chose yours. First save your own thinking.",
+            "uk": "Рушій покаже хід, але не те, чому ви вибрали свій. Спершу збережіть власне мислення."
+          }
+        },
+        {
+          "text": {"en": "Start the next game at once", "uk": "Одразу починаю наступну партію"},
+          "feedback": {
+            "en": "A game that is not analysed teaches little; the same mistake will come again.",
+            "uk": "Нерозібрана партія мало вчить; та сама помилка повториться."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "Your critical moments and the engine's differ. What does it mean?",
+        "uk": "Ваші критичні моменти й моменти рушія не збігаються. Що це означає?"
+      },
+      "options": [
+        {
+          "text": {"en": "There is the lesson: you did not see what decided the game", "uk": "Там урок: ви не побачили, що вирішило партію"},
+          "correct": true
+        },
+        {
+          "text": {"en": "The engine is wrong", "uk": "Рушій помиляється"},
+          "feedback": {
+            "en": "It can be, but much more often it shows what you missed.",
+            "uk": "Буває, але значно частіше він показує те, що ви пропустили."
+          }
+        },
+        {
+          "text": {"en": "Nothing: only the result matters", "uk": "Нічого: важливий лише результат"},
+          "feedback": {
+            "en": "The result is over; the understanding stays for the next games.",
+            "uk": "Результат уже в минулому; розуміння лишається на наступні партії."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Why look at the engine only after your own analysis?",
+        "uk": "Чому дивитися на рушій лише після власного аналізу?"
+      },
+      "options": [
+        {
+          "text": {"en": "To train the way of thinking, not just learn the answer", "uk": "Щоб тренувати спосіб мислення, а не лише вивчити відповідь"},
+          "correct": true
+        },
+        {
+          "text": {"en": "Because the engine is slow", "uk": "Бо рушій повільний"},
+          "feedback": {
+            "en": "The engine is fast - that is exactly why it is easy to stop thinking.",
+            "uk": "Рушій швидкий - саме тому легко перестати думати."
+          }
+        },
+        {
+          "text": {"en": "It does not matter when", "uk": "Неважливо коли"},
+          "feedback": {
+            "en": "Once you have seen the answer, you can no longer find it yourself.",
+            "uk": "Побачивши відповідь, ви вже не знайдете її самі."
+          }
+        }
+      ]
+    }
+  ]
+}

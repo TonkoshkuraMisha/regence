@@ -145,9 +145,9 @@ export const COURSE: CourseModule[] = [
     mod('S3.10', 'S', [tr('structure_quiz'), tr('plan_quiz')]),
     mod('S3.8', 'S', [l('strategy-centralisation'), th('blockade'), th('overprotection'), th('centralization'), th('pawn_chain')]),
     mod('S3.9', 'S', [l('structure-carlsbad'), th('minority_attack'), th('bishop_pair')]),
-    mod('O3.1', 'O', [REPERTOIRE]),
+    mod('O3.1', 'O', [l('opening-closed-breaks'), REPERTOIRE]),
     mod('O3.2', 'O', [l('opening-sicilian-ideas'), games('e2e4 c7c5'), lib('maroczy'), lib('hedgehog'), REPERTOIRE]),
-    mod('O3.3', 'O', [REPERTOIRE]),
+    mod('O3.3', 'O', [l('opening-repertoire-growth'), REPERTOIRE]),
     mod('C3.1', 'C', [l('calc-long-lines'), th('long_calculation')]),
     mod('C3.2', 'C', [l('calc-forcing-variations'), tr('calc_checks'), tr('calc_square')]),
     mod('C3.3', 'C', [l('calc-visualising-lines'), tr('blind_move'), tr('memory_game')]),
@@ -180,7 +180,7 @@ export const COURSE: CourseModule[] = [
     mod('C4.1', 'C', [l('calc-technique'), tr('calc_eval')]),
     mod('C4.2', 'C', [tr('calc_compare')]),
     mod('G4.1', 'G', [{kind: 'library'}]),
-    mod('G4.2', 'G', [{kind: 'workout'}]),
+    mod('G4.2', 'G', [l('tactics-working-on-mistakes'), {kind: 'workout'}]),
     mod('X4', 'G', [ex('level4')]),
     // --- Level 5. Class I - candidate master ---
     mod('T5.1', 'T', [l('tactics-deep-combination'), th('combination')]),
@@ -196,9 +196,9 @@ export const COURSE: CourseModule[] = [
     mod('O5.1', 'O', [{kind: 'library'}, REPERTOIRE]),
     mod('O5.2', 'O', [REPERTOIRE]),
     mod('C5.1', 'C', [l('calc-creative'), th('prophylaxis')]),
-    mod('C5.2', 'C', [tr('calc_checks'), tr('calc_exchange')]),
+    mod('C5.2', 'C', [l('calc-time-trouble'), tr('calc_checks'), tr('calc_exchange')]),
     mod('G5.1', 'G', [CLASSICS]),
-    mod('G5.2', 'G', [{kind: 'workout'}, GUESS]),
+    mod('G5.2', 'G', [l('strategy-self-analysis'), {kind: 'workout'}, GUESS]),
     mod('X5', 'G', [ex('level5')]),
 ];
 
