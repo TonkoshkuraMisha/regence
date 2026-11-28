@@ -28,7 +28,7 @@ import type {SoundEventType} from '../../../services/soundEngine';
 import {API_BASE_URL} from '../../../config/api';
 import {GAME_ACTION_ERROR_CODES} from '../types';
 import {appendChat, chatItemFrom, sendChatPreset, sendChatText} from '../gameChat';
-import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId} from '../types';
+import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
@@ -85,8 +85,8 @@ export interface UseGameSocketOptions {
     setSpectatingGameId: (id: number | null) => void;
     setActiveBot: (id: BotOpponentId | null) => void;
     setStateVersion: (v: number) => void;
-    setWhitePlayer: (p: { username: string; rating: string }) => void;
-    setBlackPlayer: (p: { username: string; rating: string }) => void;
+    setWhitePlayer: (p: GamePlayer) => void;
+    setBlackPlayer: (p: GamePlayer) => void;
     setRatingInfo: (r: any) => void;
     setGameOverResult: (r: string | null) => void;
     setDrawOfferStatus: React.Dispatch<React.SetStateAction<GameStatus | null>>;
@@ -303,10 +303,10 @@ export function useGameSocket({
         setBlackTimeMs(initialBlackTime);
 
         if (data.white_username) {
-            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200')});
+            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor)});
         }
         if (data.black_username) {
-            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200')});
+            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor)});
         }
 
         const restoredGame = new Chess();
@@ -510,8 +510,8 @@ export function useGameSocket({
             setSelectedSquare(null);
             setPendingPromotion(null);
             clearPremove();
-            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200)});
-            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200)});
+            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor)});
+            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor)});
             setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
             setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
 

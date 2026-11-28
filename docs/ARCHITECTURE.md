@@ -430,7 +430,8 @@ For each section: what it does → files → where the data comes from → how i
   the ways to support (platform links, crypto wallets) come from the `SUPPORT_METHODS` setting; a player's claim (the
   way and a transaction id or platform name) goes to the moderators' queue as `reports.kind = sponsor_claim`, and the
   decision `grant_sponsor` sets `users.sponsor_since`. The badge (`sponsor` in player cards; `SponsorBadge`, the ring of
-  `PlayerAvatar`) shows in the profile, the leaderboard, the search, messages and the feed and gives nothing in play.
+  `PlayerAvatar`) shows in the profile, the leaderboard, the search, messages, the feed and the game's player bar
+  (`white_sponsor` / `black_sponsor` in `match_found`, spectating and `my-active`, `sponsors.pair`) and gives nothing in play.
   Claims and the badge are in the export and are erased with the account.
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`.

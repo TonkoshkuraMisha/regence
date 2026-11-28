@@ -43,6 +43,7 @@ from src.core.errors import DomainError
 from src.db.session import AsyncSessionLocal
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
+from src.services import sponsors
 from src.services.game_engine import game_variant
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control
@@ -405,6 +406,7 @@ class Matchmaker:
             "white_rating": white_rating,
             "black_username": black_user.username,
             "black_rating": black_rating,
+            **sponsors.pair(white_user, black_user),
             "is_rated": is_rated,
             "start_fen": start_fen,
             "white_time_ms": white_ms,
@@ -441,6 +443,8 @@ class Matchmaker:
             "white_rating": created["white_rating"],
             "black_username": created["black_username"],
             "black_rating": created["black_rating"],
+            "white_sponsor": created.get("white_sponsor", False),
+            "black_sponsor": created.get("black_sponsor", False),
             "is_rated": created.get("is_rated", True),
             "base_time_ms": base_time,
             "increment_ms": inc_time,
