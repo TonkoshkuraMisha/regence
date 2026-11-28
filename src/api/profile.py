@@ -41,7 +41,7 @@ from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, arena_awards
+from src.services import account_state, arena_awards, player_kinds
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -252,7 +252,7 @@ async def get_leaderboard(
     rating_column = _LEADERBOARD_RATING_COLUMN[category]
     query = (
         select(User)
-        .where(User.is_cheater == False, User.is_bot == False, *account_state.open_account())  # noqa: E712
+        .where(*player_kinds.ranked_players())  # the partial indexes ix_users_ranked_* (models/user.py)
         .order_by(desc(rating_column))
         .limit(limit)
     )

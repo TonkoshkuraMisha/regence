@@ -25,7 +25,6 @@ game_import.py), puzzles are the personal_puzzles table. Extraction is run by th
 
 import asyncio
 import datetime as dt
-import json
 import logging
 from collections.abc import Iterable
 
@@ -39,9 +38,9 @@ from src.models.game import Game
 from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
 from src.models.user import User
+from src.services import game_record
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, engine_work, get_engine_pool
-from src.services.game_engine import read_pgn_game
 from src.services.mentor_service import analyze_move
 from src.services.themes import themes_for_motif
 
@@ -150,7 +149,8 @@ async def extract_for_game(db: AsyncSession, game_id: int) -> int:
     new puzzles.
     """
     game = await db.get(Game, game_id)
-    if game is None or not game.analysis_json or not game.pgn:
+    record = game_record.from_game(game) if game is not None and game.analysis_json else None
+    if game is None or record is None:
         return 0
     players: dict[str, User] = {}
     for color, user_id in (("white", game.white_player_id), ("black", game.black_player_id)):
@@ -160,13 +160,14 @@ async def extract_for_game(db: AsyncSession, game_id: int) -> int:
     existing = set((await db.execute(
         select(PersonalPuzzle.user_id, PersonalPuzzle.ply).where(PersonalPuzzle.game_id == game_id)
     )).all())
-    return await _extract(db, game.pgn, game.analysis_json, players, existing, {"game_id": game_id}, f"game {game_id}")
+    return await _extract(db, record, players, existing, {"game_id": game_id}, f"game {game_id}")
 
 
 async def extract_for_imported(db: AsyncSession, imported_id: int) -> int:
     """The same for a game from another site (task 24.1): puzzles only for the player's side - the opponent is not ours."""
     game = await db.get(ImportedGame, imported_id)
-    if game is None or not game.analysis_json:
+    record = game_record.from_imported(game) if game is not None and game.analysis_json else None
+    if game is None or record is None:
         return 0
     user = await db.get(User, game.user_id)
     if user is None:
@@ -174,14 +175,15 @@ async def extract_for_imported(db: AsyncSession, imported_id: int) -> int:
     existing = set((await db.execute(
         select(PersonalPuzzle.user_id, PersonalPuzzle.ply).where(PersonalPuzzle.imported_game_id == imported_id)
     )).all())
-    return await _extract(db, game.pgn, game.analysis_json, {game.color: user}, existing,
-                          {"imported_game_id": imported_id}, f"imported game {imported_id}")
+    return await _extract(db, record, {game.color: user}, existing, {"imported_game_id": imported_id},
+                          f"imported game {imported_id}")
 
 
-async def _extract(db: AsyncSession, pgn: str, analysis_json: str, players: dict[str, User],
+async def _extract(db: AsyncSession, record: game_record.GameRecord, players: dict[str, User],
                    existing: set, source: dict[str, int], label: str) -> int:
     """
-    General part of the extraction. players - colour ("white" / "black") -> the player for whom puzzles are searched;
+    General part of the extraction: the game is read as a GameRecord (game_record.py), the same for own and imported
+    games. players - colour ("white" / "black") -> the player for whom puzzles are searched;
     existing - already created (player, ply) pairs; source - the source column of the puzzle (game_id or imported_game_id).
 
     Order: from the review the player's moves classified Mistake or Blunder with a loss from MIN_LOSS are taken, for which
@@ -192,23 +194,18 @@ async def _extract(db: AsyncSession, pgn: str, analysis_json: str, players: dict
     """
     if not players:
         return 0
-    try:
-        moves_report = json.loads(analysis_json).get("moves", [])
-    except ValueError:
+    report = record.analysis()
+    if report is None:
         return 0
-    pgn_game = read_pgn_game(pgn)
-    if pgn_game is None:
-        return 0
-    board = pgn_game.board()
+    moves_report = report.get("moves", [])
     # (position before the move, the move, the previous move in UCI, whether that previous move was a castling).
     positions: list[tuple[chess.Board, chess.Move, str | None, bool]] = []
     previous: str | None = None
     after_castling = False
-    for move in pgn_game.mainline_moves():
-        positions.append((board.copy(stack=False), move, previous, after_castling))
+    for board, move in record.positions():
+        positions.append((board, move, previous, after_castling))
         previous = move.uci()
         after_castling = board.is_castling(move)
-        board.push(move)
 
     candidates: dict[str, list[tuple[int, dict]]] = {color: [] for color in players}
     for index, item in enumerate(moves_report):

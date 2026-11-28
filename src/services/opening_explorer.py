@@ -26,12 +26,9 @@ from src.models.game import Game
 from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.position import PositionGame, PositionLibraryGame
 from src.models.user import User
-from src.services import library, openings, position_index
+from src.services import library, openings, player_kinds, position_index
 from src.services.game_themes import decode as decode_themes
 
-# Marker of a historical archive player: the archive loader (src/db/seed.py) writes this string instead of a password hash,
-# and one cannot log in as such a player. The same string is duplicated in src/api/social.py and src/api/watch.py.
-ARCHIVE_PASSWORD = "!historical_archive_no_login!"
 MAX_MOVES = 60  # how many plies of the request are taken into account; the rest are silently dropped
 MASTER_GAMES = 12  # how many master games (archive and library together) are shown under a position
 
@@ -67,7 +64,7 @@ async def master_games(db: AsyncSession, board: chess.Board, limit: int = MASTER
         .join(PositionGame, PositionGame.game_id == Game.id)
         .join(white, white.id == Game.white_player_id).join(black, black.id == Game.black_player_id)
         .where(PositionGame.position_hash == position_index.position_key(board),
-               white.hashed_password == ARCHIVE_PASSWORD, black.hashed_password == ARCHIVE_PASSWORD)
+               *player_kinds.archive_game(white, black))
         .order_by(Game.pgn_date.desc().nulls_last(), Game.id.desc()).limit(limit)
     )).all()
     return [

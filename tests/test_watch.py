@@ -6,11 +6,10 @@ import pytest
 
 from src.models.collection import CollectionEntry
 from src.models.game import Game, GameStatus
-from src.models.user import User
 from src.services import collections
+from src.services.player_kinds import archive_player
 
 API = "/api/v1/watch"
-ARCHIVE = "!historical_archive_no_login!"
 FOOLS_MATE = '[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1\n'
 
 
@@ -20,8 +19,8 @@ def _pgn(moves: str, result: str) -> str:
 
 @pytest.fixture
 async def archive(db_session, test_user_1, test_user_2):
-    tal = User(username="Tal, Mikhail", hashed_password=ARCHIVE)
-    botvinnik = User(username="Botvinnik, Mikhail", hashed_password=ARCHIVE)
+    tal = archive_player("Tal, Mikhail")
+    botvinnik = archive_player("Botvinnik, Mikhail")
     db_session.add_all([tal, botvinnik])
     await db_session.flush()
     games = []

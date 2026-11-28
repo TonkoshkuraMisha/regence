@@ -9,6 +9,7 @@ from src.models.user import User
 from src.services import notifications
 from src.services import tournaments as tournament_service
 from src.services.matchmaker import matchmaker
+from src.services.player_kinds import archive_player
 from tests.test_tournaments import body, play
 
 API = "/api/v1/social"
@@ -19,7 +20,7 @@ def auth(token: str) -> dict:
 
 
 async def test_search_finds_real_players_only(client, token_user_1, test_user_2, db_session):
-    db_session.add_all([User(username="player_archive", hashed_password="!historical_archive_no_login!"),
+    db_session.add_all([archive_player("player_archive"),
                         User(username="player_bot", hashed_password="x", is_bot=True),
                         User(username="Player22", hashed_password="x")])
     await db_session.commit()

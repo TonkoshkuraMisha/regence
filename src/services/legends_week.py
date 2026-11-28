@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.social import Notification
 from src.models.tournament import Tournament, TournamentPlayer
 from src.models.user import User
-from src.services import account_state, notifications
+from src.services import notifications, player_kinds
 from src.services.puzzle_leaders import week_start
 from src.services.time_machine import EVENTS, Event
 
@@ -72,7 +72,7 @@ async def week_ranking(db: AsyncSession, monday: dt.date) -> list[dict]:
              .join(Tournament, Tournament.id == TournamentPlayer.tournament_id)
              .where(Tournament.event_key == event.key, Tournament.status == "finished", Tournament.withdrawn_at.is_(None),
                     Tournament.created_at >= start, Tournament.created_at < end, TournamentPlayer.place.is_not(None),
-                    User.is_cheater == False, User.is_bot == False, *account_state.open_account()))  # noqa: E712
+                    *player_kinds.ranked_players()))
     everyone = (await db.execute(query.order_by(TournamentPlayer.place, User.username))).all()
     best: dict[int, tuple[int, str, int]] = {}
     for uid, username, place in everyone:

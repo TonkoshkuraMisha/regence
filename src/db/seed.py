@@ -37,6 +37,7 @@ from src.db.session import AsyncSessionLocal
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_engine import normalize_pgn_text, normalize_result
+from src.services.player_kinds import archive_player
 
 logger = logging.getLogger(__name__)
 
@@ -281,19 +282,7 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
         users_by_name: dict[str, User] = {u.username: u for u in all_users_res.scalars().all()}
 
         if champ_user is None:
-            champ_user = User(
-                username=canonical_name,
-                hashed_password="!historical_archive_no_login!",
-                # A fixed historical rating - the same in all categories,
-                # archive games are never rated and never replayed.
-                bullet_rating=meta["rating"],
-                blitz_rating=meta["rating"],
-                rapid_rating=meta["rating"],
-                classical_rating=meta["rating"],
-                is_cheater=False,
-                trust_factor=100,
-                is_bot=True,
-            )
+            champ_user = archive_player(canonical_name, meta["rating"])
             db.add(champ_user)
             await db.flush()
             users_by_name[canonical_name] = champ_user
@@ -333,21 +322,10 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
 
             for opp_name in (w_name, b_name):
                 if opp_name not in users_by_name and opp_name not in new_opponents:
-                    # An opponent who is not in CHAMPIONS_META gets a nominal rating of 2450 (most historical
-                    # games have no real ratings).
+                    # An opponent who is not in CHAMPIONS_META gets the nominal archive rating.
                     opp_meta = get_champion_meta(opp_name)
-                    opp_rating = opp_meta["rating"] if opp_meta else 2450
-                    new_opponents[opp_name] = User(
-                        username=opp_name,
-                        hashed_password="!historical_archive_no_login!",
-                        bullet_rating=opp_rating,
-                        blitz_rating=opp_rating,
-                        rapid_rating=opp_rating,
-                        classical_rating=opp_rating,
-                        is_cheater=False,
-                        trust_factor=100,
-                        is_bot=True,
-                    )
+                    new_opponents[opp_name] = (archive_player(opp_name, opp_meta["rating"]) if opp_meta
+                                               else archive_player(opp_name))
 
             parsed_entries.append((w_name, b_name, meta_fields, raw_pgn))
 

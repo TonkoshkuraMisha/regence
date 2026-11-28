@@ -13,7 +13,6 @@ for_game; it is served by the route GET /repertoires/game/{id}/deviations (src/a
 (src/services/coach_cards.py).
 """
 
-import io
 from dataclasses import dataclass
 
 import chess
@@ -23,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.game import Game
 from src.models.repertoire import Repertoire
+from src.services import game_record
 from src.services import repertoire as service
 
 
@@ -65,12 +65,12 @@ def find(repertoire: Repertoire, edges: list[service.Edge], moves: list[chess.Mo
         if moves else None
 
 
-def game_moves(pgn: str | None) -> list[chess.Move]:
+def game_moves(game: Game) -> list[chess.Move]:
     """Main line of a game from the starting position; games with a special setup are not compared (an empty list)."""
-    parsed = chess.pgn.read_game(io.StringIO(pgn or ""))
-    if parsed is None or parsed.board().fen() != chess.STARTING_FEN:
+    record = game_record.from_game(game)
+    if record is None or not record.standard_start():
         return []
-    return list(parsed.mainline_moves())
+    return [move for _, move in record.positions()]
 
 
 async def for_game(db: AsyncSession, game: Game, user_id: int) -> dict:
@@ -80,7 +80,7 @@ async def for_game(db: AsyncSession, game: Game, user_id: int) -> dict:
     deviations first. The check "own finished game" is done by the caller.
     """
     color = "white" if game.white_player_id == user_id else "black"
-    moves = game_moves(game.pgn)
+    moves = game_moves(game)
     repertoires = (await db.execute(
         select(Repertoire).where(Repertoire.user_id == user_id, Repertoire.color == color).order_by(Repertoire.id)
     )).scalars().all()
