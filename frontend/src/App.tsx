@@ -9,6 +9,7 @@ import {useState, useRef, useEffect} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
+import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import Profile from './components/Profile';
 import GameViewer from './components/GameViewer';
 import ChampionGames from './components/ChampionGames';
@@ -204,6 +205,13 @@ export default function App() {
             unsubscribe();
         };
     }, [inviteCode]);
+
+    // A guest's action that needs an account (services/signInRequest.ts) opens the sign-in window.
+    useEffect(() => {
+        const open = () => setShowAuthModal(true);
+        window.addEventListener(SIGN_IN_REQUEST_EVENT, open);
+        return () => window.removeEventListener(SIGN_IN_REQUEST_EVENT, open);
+    }, []);
 
     useEffect(() => {
         if (inviteCode && new URLSearchParams(location.search).has('invite')) {

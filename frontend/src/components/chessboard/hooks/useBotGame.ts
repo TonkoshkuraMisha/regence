@@ -28,7 +28,7 @@ import type {PendingPromotion} from '../types';
 import {readApiError} from '../../../services/apiErrors';
 import {hasMessage, t, uiMessage} from '../../../i18n';
 import type {MessageKey} from '../../../i18n';
-import {messageParam, status} from '../status';
+import {botGameOverStatus, messageParam, status} from '../status';
 import type {GameStatus, StatusParam} from '../status';
 import {getToken} from '../../../services/authToken';
 
@@ -560,7 +560,7 @@ export function useBotGame({
                             }
                             clearPremove();
                             setGameOverResult(result);
-                            setDrawOfferStatus(status('status.botGameOver', {bot: botName, result}));
+                            setDrawOfferStatus(botGameOverStatus(botName, result, Boolean(getToken())));
                             updateSessionStats(result);
                             playOutcomeSound(result, myColor);
                             saveBotGameToDatabase(activeBot, myColor, result, nextGame);
