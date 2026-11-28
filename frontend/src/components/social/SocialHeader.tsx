@@ -9,6 +9,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {Bell, MessageSquare, Search} from 'lucide-react';
+import {SponsorBadge} from '../SponsorBadge';
 import {useI18n} from '../../i18n';
 import {controlLabel} from '../../services/arenas';
 import {gameSocket} from '../../services/gameSocket';
@@ -96,6 +97,7 @@ export function PlayerSearch() {
                                         <span className={`w-2 h-2 rounded-full ${p.online ? 'bg-emerald-400' : 'bg-stone-600'}`}
                                               aria-label={t(p.online ? 'social.online' : 'social.offline')}/>
                                         {p.username}
+                                        <SponsorBadge sponsor={p.sponsor} link={false}/>
                                     </span>
                                     <span className="font-mono text-xs text-boxwood/70">{p.blitz_rating}</span>
                                 </Link>

@@ -426,7 +426,14 @@ For each section: what it does → files → where the data comes from → how i
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
 - **Achievements** (`achievements.py`) — only for real results, computed from data already available.
-- **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`.
+- **Supporting the project** (`sponsors.py`, routes `src/api/support.py`, page `/support`; task 25.4): no paid plans —
+  the ways to support (platform links, crypto wallets) come from the `SUPPORT_METHODS` setting; a player's claim (the
+  way and a transaction id or platform name) goes to the moderators' queue as `reports.kind = sponsor_claim`, and the
+  decision `grant_sponsor` sets `users.sponsor_since`. The badge (`sponsor` in player cards; `SponsorBadge`, the ring of
+  `PlayerAvatar`) shows in the profile, the leaderboard, the search, messages and the feed and gives nothing in play.
+  Claims and the badge are in the export and are erased with the account.
+- **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
+  `sponsors`.
 
 ### 4.14. Languages, appearance, the phone app
 

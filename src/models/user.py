@@ -141,6 +141,9 @@ class User(Base):
     # 3166-1 alpha-2), and the season "YYYY-MM" in which they last changed the conference (one change per season).
     country: Mapped[str | None] = mapped_column(String(2), nullable=True)
     country_season: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    # Sponsor (task 25.4, src/services/sponsors.py): since when the player has the sponsor badge; set by a moderator's
+    # grant_sponsor on a claim, NULL - no badge. The badge gives nothing in play.
+    sponsor_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

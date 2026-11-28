@@ -51,6 +51,8 @@ export interface DirectMessage {
 export interface Conversation {
     username: string;
     avatar: string | null;
+    /** The sponsor badge (task 25.4, components/SponsorBadge.tsx). */
+    sponsor?: boolean;
     last: DirectMessage;
     unread: number;
     /** The other party is in the viewer's block list. */

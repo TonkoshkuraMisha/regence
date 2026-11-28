@@ -12,7 +12,8 @@ export type ReportReason = 'cheating' | 'abuse' | 'spam' | 'other';
  * for a day; mark_cheater / clear_cheater — confirm or remove the unfair play flag; accept — accept (a translation
  * fix); hide — remove the text; release — release what the filter held back.
  */
-export type ModerationAction = 'dismiss' | 'warn' | 'chat_ban' | 'mark_cheater' | 'clear_cheater' | 'accept' | 'hide' | 'release';
+export type ModerationAction = 'dismiss' | 'warn' | 'chat_ban' | 'mark_cheater' | 'clear_cheater' | 'accept' | 'hide' | 'release'
+    | 'grant_sponsor';
 
 /** Ticket in the moderator queue (GET /moderation/queue). */
 export interface QueueItem {
@@ -22,7 +23,7 @@ export interface QueueItem {
      * appeal — appeal; translation — translation fix; content — a report on a direct message, post or
      * comment; held — text held back by the filter.
      */
-    kind: 'player' | 'message' | 'cheat_review' | 'appeal' | 'translation' | 'content' | 'held';
+    kind: 'player' | 'message' | 'cheat_review' | 'appeal' | 'translation' | 'content' | 'held' | 'sponsor_claim';
     reason: string;
     comment: string | null;
     /** Copy of the text being reported (saved at the moment of the report). */

@@ -41,7 +41,7 @@ from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, arena_awards, player_kinds
+from src.services import account_state, arena_awards, player_kinds, sponsors
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -191,6 +191,9 @@ async def get_my_profile(current_user: User = Depends(get_current_user)):
         # Appearance (task 18.3): the theme set.
         "theme_preset": current_user.theme_preset,
         "avatar": current_user.avatar,
+        # The sponsor badge (task 25.4) and since when.
+        "sponsor": sponsors.badge(current_user),
+        "sponsor_since": current_user.sponsor_since.isoformat() if current_user.sponsor_since else None,
         # Conference (task 33.6): the country from the profile and its conference; chosen via PUT /conferences/me.
         "country": current_user.country,
         "conference": conference_of(current_user.country),
@@ -260,7 +263,8 @@ async def get_leaderboard(
     top_users = result.scalars().all()
 
     return [
-        {"rank": index + 1, "username": user.username, "avatar": user.avatar, "rating": user.rating_for(category)}
+        {"rank": index + 1, "username": user.username, "avatar": user.avatar, "sponsor": sponsors.badge(user),
+         "rating": user.rating_for(category)}
         for index, user in enumerate(top_users)
     ]
 
@@ -468,6 +472,7 @@ async def get_user_profile(username: str, db: AsyncSession = Depends(get_db)):
         "id": user.id,
         "username": user.username,
         "avatar": user.avatar,
+        "sponsor": sponsors.badge(user),
         # Kid mode (task 23.1): the client hides "Message" and the feed; the server refuses them anyway.
         "kid_mode": user.kid_mode,
         "bullet_rating": user.bullet_rating,

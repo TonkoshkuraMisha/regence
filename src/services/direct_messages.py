@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation
 from src.models.user import User
-from src.services import account_state, civility, kid_mode, moderation
+from src.services import account_state, civility, kid_mode, moderation, sponsors
 from src.services.attachments import build_attachment, clean_text
 
 logger = logging.getLogger(__name__)
@@ -204,7 +204,8 @@ async def conversations(db: AsyncSession, me: User) -> list[dict]:
         other = users.get(other_id)
         if other is None or account_state.is_closed(other) or m.id <= hidden.get(other_id, 0):
             continue
-        out.append({"username": other.username, "avatar": other.avatar, "last": view(m, me.id),
+        out.append({"username": other.username, "avatar": other.avatar, "sponsor": sponsors.badge(other),
+                    "last": view(m, me.id),
                     "unread": unread.get(other_id, 0), "blocked": other_id in blocked})
     return out
 

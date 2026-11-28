@@ -14,11 +14,14 @@ Moderation (task 17.4).
   something held back by the filter is a request kind="held".
   Decisions on a text: hide - remove it (hide a post, delete a message and a comment), release - release
   the held text; warn and chat_ban on a text also remove it. All open requests about the same text are closed together.
+* grant_sponsor - confirm a sponsor claim (kind="sponsor_claim", task 25.4, src/services/sponsors.py): the player gets
+  the sponsor badge (users.sponsor_since); the decision is accepted only on such a claim.
 * accept - accept a suggestion for an interface text (request kind="translation", task 17.7): the decision is only
   recorded in the request, the text in the catalogue is edited by a human.
 
 Data: all requests are the reports table (src/models/moderation.py), kinds: player, message, cheat_review, appeal,
-translation, content, held. The decision is written into the request itself (status, action, moderator_id, resolved_at).
+translation, content, held, sponsor_claim. The decision is written into the request itself (status, action,
+moderator_id, resolved_at).
 There is no separate "warning" record: warn, chat_ban and hide in a closed request within the last 30 days make a player
 a "violator" with reduced communication quotas (src/services/civility.py). The chat ban is users.chat_banned_until, the unfair
 play flag is users.is_cheater, trust is users.trust_factor. Which decisions are offered for which kind of request
@@ -38,7 +41,8 @@ from src.models.user import User
 from src.services import notifications
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
-ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release")
+ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
+           "grant_sponsor")
 TEXT_KINDS = ("content", "held")  # kinds of requests about a specific text: a report or a held text
 SUBJECT_KINDS = ("dm", "post", "comment")  # what can stand in subject before the colon: the kind of text
 LANGUAGES = ("en", "uk")  # languages for which translation suggestions are accepted
@@ -219,9 +223,13 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     item = await db.get(Report, report_id)
     if item is None or item.status != "open":
         raise DomainError("report_not_found")
+    if (action == "grant_sponsor") != (item.kind == "sponsor_claim") and action != "dismiss":
+        raise DomainError("report_invalid")  # a sponsor claim is granted or dismissed, nothing else grants the badge
     target = await db.get(User, item.target_id)
     if target is not None:
-        if action == "chat_ban":
+        if action == "grant_sponsor" and target.sponsor_since is None:
+            target.sponsor_since = _now()
+        elif action == "chat_ban":
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
             target.is_cheater = True

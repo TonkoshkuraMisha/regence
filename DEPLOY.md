@@ -369,6 +369,17 @@ each of the five conferences has its plan set in its local time. Settings in `.e
 
 Arena start reminders work only when `beat` is running.
 
+## 8f. Supporting the project (donations and the sponsor badge)
+
+The `/support` page lists the ways to support from `SUPPORT_METHODS` in `.env` — a JSON list:
+
+    SUPPORT_METHODS=[{"kind":"patreon","url":"https://www.patreon.com/..."},{"kind":"crypto","network":"BTC","address":"bc1..."}]
+
+Kinds: `patreon`, `kofi`, `buymeacoffee`, `link` (an `https://` page) and `crypto` (`network` and `address`). A wrong
+item is skipped with a warning in the log; an empty list shows "the ways are coming". A player who supported sends a
+claim from the page; it appears in the moderators' queue (`/moderation`, "Sponsor claim"): check the transaction or the
+platform and press "Confirm: give the badge". There are no webhooks yet: a Patreon pledge is confirmed the same way.
+
 ## 9. Utility scripts
 
 | Script | What it does | When to run |

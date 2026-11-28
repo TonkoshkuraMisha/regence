@@ -20,7 +20,8 @@ player's name (deleted_<id>). Everything personal is erased - the tables in PERS
 tournaments with bots, repertoires, achievements, study materials, bot memory of the player, email links, product events,
 arena reminders, timed puzzle scores) and the social ones in SOCIAL_TABLES (follows both ways, notifications, direct
 messages both ways, blocks, hidden conversations, posts with their comments and likes, own comments and likes, team
-membership); in the profile - e-mail, country, kid mode and the guardian code. The password becomes an unusable hash.
+membership); in the profile - e-mail, country, kid mode and the guardian code, the sponsor badge and the player's own
+sponsor claims (task 25.4). The password becomes an unusable hash.
 Moderation reports and arena results stay: they are other players' records too. Tables not listed are left untouched.
 """
 
@@ -43,6 +44,7 @@ from src.models.email_token import EmailToken
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame, ImportSubscription
 from src.models.lesson import LessonProgress
+from src.models.moderation import Report
 from src.models.personality import BotPersonality
 from src.models.product_event import ProductEvent
 from src.models.puzzle import DrillRecord, PersonalPuzzle, PuzzleAttempt, PuzzleTimedScore, ThemeProgress
@@ -53,6 +55,7 @@ from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
+from src.services import sponsors
 from src.services.account_state import delete_after
 
 logger = logging.getLogger(__name__)
@@ -111,7 +114,10 @@ async def export_data(db: AsyncSession, user: User) -> dict:
                 "rapid": user.rapid_games_played, "classical": user.classical_games_played,
                 "ladder": user.ladder_games, "puzzles": user.puzzle_games,
             },
+            "sponsor_since": _iso(user.sponsor_since),
         },
+        # Sponsor claims (task 25.4): the way and the reference the player gave, with the moderator's decision.
+        "sponsor_claims": await sponsors.my_claims(db, user),
         "games": [
             {
                 "id": g.id, "color": "white" if g.white_player_id == user.id else "black",
@@ -278,6 +284,9 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     user.country_season = None
     user.kid_mode = False
     user.kid_guardian_hash = None
+    # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
+    user.sponsor_since = None
+    await db.execute(delete(Report).where(Report.kind == sponsors.CLAIM_KIND, Report.reporter_id == user.id))
     user.hashed_password = get_password_hash(secrets.token_urlsafe(32))
     user.deleted_at = now or datetime.now(UTC)
     user.token_version = (user.token_version or 0) + 1
