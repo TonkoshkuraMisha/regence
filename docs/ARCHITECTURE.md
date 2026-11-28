@@ -69,7 +69,10 @@ before the response is sent to the network (`ActionContext.release_db`).
 
 The schema is changed only by migrations (`migrations/versions/`); CI applies them to an empty database and checks them
 against the models with the `alembic check` command. The report on the state of the schema and the open decisions about
-it — `docs/db-audit-2026-11-17.md`.
+it — `docs/db-audit-2026-11-17.md`. How games, positions and players are stored, the growth plan and the restore
+drill — `docs/research/chess-data-model.md`: a game of any table is read as one `GameRecord`
+(`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
+`src/services/player_kinds.py` (the `is_bot` and `is_archive` flags).
 
 ### Redis (what lives briefly or must be shared by several API processes)
 

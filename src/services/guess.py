@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.game import Game
 from src.models.guess import GuessPosition
 from src.models.user import User
+from src.services import game_record
 from src.services.coach import advice_for_position, hint_for_position
 from src.services.guess_quiz import build_quiz, plies_and_mate
 from src.services.guess_selection import book_plies, in_opening, is_technical_endgame, position_themes
@@ -89,23 +90,19 @@ def hint(position: GuessPosition, step: int) -> dict:
 
 def _game_context(game: Game, ply: int) -> dict:
     """The players, the event and the game's moves before the position (for the caption and the move strip)."""
-    parsed = chess.pgn.read_game(io.StringIO(game.pgn or ""))
-    if parsed is None:
+    record = game_record.from_game(game)
+    if record is None:
         return {"white": "?", "black": "?", "event": None, "date": None, "previous": [], "last_move": None}
-    board = parsed.board()
     sans: list[str] = []
     last_move = None
-    for index, move in enumerate(parsed.mainline_moves()):
+    for index, (board, move) in enumerate(record.positions()):
         if index >= ply:
             break
         sans.append(board.san(move))
-        board.push(move)
         last_move = move.uci()
-    headers = parsed.headers
     return {
-        "white": headers.get("White", "?"), "black": headers.get("Black", "?"),
-        "event": headers.get("Event") if headers.get("Event", "?") != "?" else None,
-        "date": (headers.get("Date") or "")[:4] or None,
+        "white": record.white, "black": record.black, "event": record.event,
+        "date": (record.date or "")[:4] or None,
         "previous": sans[-CONTEXT_MOVES:], "first_previous_ply": max(0, len(sans) - CONTEXT_MOVES),
         "last_move": last_move,
     }

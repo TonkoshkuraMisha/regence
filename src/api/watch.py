@@ -18,11 +18,11 @@ from src.db.session import get_db
 from src.models.collection import CollectionEntry
 from src.models.game import Game, GameStatus
 from src.models.user import User
+from src.services import player_kinds
 from src.services.collections import COLLECTIONS
 
 router = APIRouter(dependencies=[Depends(rate_limit("watch", "RATE_LIMIT_PUZZLES"))])
 
-ARCHIVE_PASSWORD = "!historical_archive_no_login!"
 RESULTS = ("1-0", "0-1", "1/2-1/2")
 
 
@@ -31,8 +31,7 @@ def _archive_query():
     query = (
         select(Game.id, white.username, black.username, Game.pgn_date, Game.site, Game.result, Game.eco)
         .join(white, white.id == Game.white_player_id).join(black, black.id == Game.black_player_id)
-        .where(white.hashed_password == ARCHIVE_PASSWORD, black.hashed_password == ARCHIVE_PASSWORD,
-               Game.status == GameStatus.COMPLETED)
+        .where(*player_kinds.archive_game(white, black), Game.status == GameStatus.COMPLETED)
     )
     return query, white, black
 

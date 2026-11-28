@@ -11,9 +11,9 @@ from sqlalchemy import func, select
 from src.models.game import Game, GameStatus
 from src.models.library import LibraryAnnotation, LibraryGame
 from src.models.position import PositionLibraryGame
-from src.models.user import User
 from src.services import library, position_index
-from src.services.opening_explorer import ARCHIVE_PASSWORD, merge_examples, player_key
+from src.services.opening_explorer import merge_examples, player_key
+from src.services.player_kinds import archive_player
 
 API = "/api/v1/analysis/opening-explorer"
 
@@ -58,8 +58,8 @@ def test_merge_keeps_the_library_copy_of_a_duplicate():
 
 @pytest.fixture
 async def explorer_data(db_session, test_user_1):
-    morphy = User(username="Morphy, Paul", hashed_password=ARCHIVE_PASSWORD)
-    anderssen = User(username="Anderssen, Adolf", hashed_password=ARCHIVE_PASSWORD)
+    morphy = archive_player("Morphy, Paul")
+    anderssen = archive_player("Anderssen, Adolf")
     db_session.add_all([morphy, anderssen])
     await db_session.flush()
     archived = Game(white_player_id=morphy.id, black_player_id=anderssen.id, status=GameStatus.COMPLETED, result="1-0",

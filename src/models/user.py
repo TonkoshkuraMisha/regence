@@ -1,5 +1,6 @@
 """
-A player (the users table). The same table holds bots and archived players from PGN - they have is_bot and no username_key.
+A player (the users table). The same table holds bots and archived players from PGN - they have is_bot and no username_key;
+an archive player also has is_archive. Which rows are real players is decided in one place, src/services/player_kinds.py.
 
 What is stored: the name and the case-insensitive name key, the password hash and the token version (src/core/security.py),
 an optional confirmed e-mail, four ratings by time-control categories and the game counters for them
@@ -12,7 +13,7 @@ src/services/anticheat.py), the moderator role, interface settings (language, th
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -31,7 +32,11 @@ class User(Base):
     description above.
     """
     __tablename__ = "users"
-    __table_args__ = (one_of("users", "dm_policy", DM_POLICIES),)
+    __table_args__ = (
+        one_of("users", "dm_policy", DM_POLICIES),
+        # An archive player is always a non-playing row too (player_kinds.real_players filters by is_bot alone).
+        CheckConstraint("NOT is_archive OR is_bot", name="ck_users_archive_is_bot"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
@@ -41,8 +46,8 @@ class User(Base):
     # and a unique index does not restrict NULL.
     username_key: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True)
     # A bcrypt hash (src/core/security.py). For bots and archived players - a marker that is not a hash
-    # ("!historical_bot_no_login!" - src/api/bots.py, "!historical_archive_no_login!" - src/db/seed.py): one cannot log in
-    # as them; by the second marker "Watch" and player search tell archived players apart.
+    # ("!historical_bot_no_login!" - src/api/bots.py, player_kinds.ARCHIVE_PASSWORD_MARKER - src/db/seed.py): one cannot
+    # log in as them. Archive players are told apart by is_archive, not by the marker.
     hashed_password: Mapped[str] = mapped_column(String)
     # The token version: part of the JWT and checked on every verification. An increase (password change,
     # "log out on all devices") invalidates all tokens issued earlier.
@@ -108,6 +113,10 @@ class User(Base):
     # A historical bot (a playable AI) or an archived historical player (games from PGN,
     # can be viewed but not played) - not a real registered player, outside the leaderboard.
     is_bot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    # A player of the masters' archive (task 29.2): their games are the archive (Watch, opening explorer). Before, the
+    # archive was recognised by the password marker (player_kinds.ARCHIVE_PASSWORD_MARKER); migration b5e2c8f1a7d3 set
+    # the flag from it.
+    is_archive: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
 
     # Anti-cheat (src/services/anticheat.py): the trust factor starts at 100 and decreases with penalties for a "machine"
     # move rhythm; below anticheat.CHEATER_TRUST_THRESHOLD (30) the is_cheater flag is set and a request
@@ -148,3 +157,11 @@ class User(Base):
 # this
 # expression every such query read the whole table (database audit 29.1).
 Index("ix_users_username_lower", func.lower(User.username))
+
+# Leaderboards (task 29.2): the top of a rating category among ranked players (player_kinds.ranked_players). The
+# condition is the same as the query's, so the database reads the index from the top instead of sorting every row of
+# users; the thousands of bot and archive rows are not in these indexes at all.
+RANKED_PLAYERS_WHERE = text("is_bot IS false AND is_cheater IS false AND deleted_at IS NULL "
+                            "AND deletion_requested_at IS NULL")
+for _category in RATING_CATEGORIES:
+    Index(f"ix_users_ranked_{_category}", getattr(User, f"{_category}_rating"), postgresql_where=RANKED_PLAYERS_WHERE)

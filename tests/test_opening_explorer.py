@@ -4,18 +4,17 @@
 import pytest
 
 from src.models.game import Game, GameStatus
-from src.models.user import User
 from src.services import position_index
 from src.services.game_state import state_manager
-from src.services.opening_explorer import ARCHIVE_PASSWORD
+from src.services.player_kinds import archive_player
 
 API = "/api/v1/analysis/opening-explorer"
 
 
 @pytest.fixture
 async def indexed(db_session, test_user_1, test_user_2):
-    morphy = User(username="Morphy, Paul", hashed_password=ARCHIVE_PASSWORD)
-    anderssen = User(username="Anderssen, Adolf", hashed_password=ARCHIVE_PASSWORD)
+    morphy = archive_player("Morphy, Paul")
+    anderssen = archive_player("Anderssen, Adolf")
     db_session.add_all([morphy, anderssen])
     await db_session.flush()
     games = [
