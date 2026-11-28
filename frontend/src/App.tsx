@@ -28,6 +28,8 @@ import {ToolsPage} from './components/tools/ToolsPage';
 import {WatchPage} from './components/watch/WatchPage';
 import {CorrespondencePage} from './components/correspondence/CorrespondencePage';
 import {CorrespondenceGamePage} from './components/correspondence/CorrespondenceGamePage';
+import {SimulPage} from './components/simuls/SimulPage';
+import {SimulsPage} from './components/simuls/SimulsPage';
 import {ImportPage} from './components/gameImport/ImportPage';
 import {TransparencyPage} from './components/TransparencyPage';
 import {PrivacyPage} from './components/PrivacyPage';
@@ -538,6 +540,8 @@ export default function App() {
                         <Route path="/arenas" element={<ArenasPage/>}/>
                         <Route path="/correspondence" element={<CorrespondencePage/>}/>
                         <Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/>
+                        <Route path="/simuls" element={<SimulsPage/>}/>
+                        <Route path="/simuls/:id" element={<SimulPage/>}/>
                         <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
                         <Route path="/conferences" element={<ConferencesPage/>}/>
                         <Route path="/teams" element={<TeamsPage/>}/>

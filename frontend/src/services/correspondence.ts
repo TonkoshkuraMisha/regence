@@ -23,7 +23,8 @@ export interface CorrespondenceGame {
     /** The viewer's colour; null for a spectator. */
     my_color: 'white' | 'black' | null;
     my_turn: boolean;
-    days_per_move: number;
+    /** Days per move; null - a simul board without a deadline. */
+    days_per_move: number | null;
     status: 'active' | 'finished';
     /** When the side to move loses on time (ISO, UTC); null once the game is over. */
     turn_deadline: string | null;
@@ -33,6 +34,8 @@ export interface CorrespondenceGame {
     termination: string | null;
     /** The finished copy in the game archive (/game/{id}); null while the game is in progress. */
     game_id: number | null;
+    /** The simul this board belongs to (services/simuls.ts); null - an ordinary correspondence game. */
+    simul_id?: number | null;
 }
 
 export type ChallengeColor = 'white' | 'black' | 'random';

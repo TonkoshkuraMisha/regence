@@ -15,6 +15,10 @@ The opponent learns of a challenge, an accepted challenge, a move and the end by
 correspondence_*); the game page also polls. Openness (CLAUDE.md, invariant 7): anyone may challenge anyone; only a
 block between the two players (direct_messages blocks) closes challenges, and a closed account or a bot cannot be
 challenged. Correspondence games are casual (no rating), so the fair-play locks of rated games do not apply to them.
+
+Simul boards (src/services/simuls.py) are rows of the same table with simul_id and no deadline (days_per_move NULL):
+moves, draws and resignation work the same way; they are not in the correspondence lists and limits, their archive
+copy has Site "Regence Simul", and the simul is finished when its last board ends.
 """
 
 from __future__ import annotations
@@ -22,11 +26,11 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
-from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame
+from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, Simul
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import account_state, direct_messages, notifications, openings, player_kinds
@@ -38,6 +42,8 @@ logger = logging.getLogger(__name__)
 # The Event and Site headers of the finished copy in games.
 EVENT = "Correspondence game"
 SITE = "Regence Correspondence"
+SIMUL_EVENT = "Simultaneous exhibition"
+SIMUL_SITE = "Regence Simul"
 # How many finished games the list shows, newest first.
 FINISHED_SHOWN = 20
 # How many open challenges of other players the list shows, newest first.
@@ -71,7 +77,7 @@ class _Outbox:
 
 async def _active_games(db: AsyncSession, user_id: int) -> int:
     return await db.scalar(select(func.count()).select_from(CorrespondenceGame).where(
-        CorrespondenceGame.status == "active",
+        CorrespondenceGame.status == "active", CorrespondenceGame.simul_id.is_(None),
         or_(CorrespondenceGame.white_id == user_id, CorrespondenceGame.black_id == user_id))) or 0
 
 
@@ -175,7 +181,9 @@ async def overview(db: AsyncSession, user: User) -> dict:
     The player's correspondence page: games in progress (own move first, then by the nearest deadline), recently
     finished games, challenges to the player, the player's own challenges and open challenges of others.
     """
-    mine = or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id)
+    # Simul boards are listed on the simul page, not here.
+    mine = and_(or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id),
+                CorrespondenceGame.simul_id.is_(None))
     active = (await db.execute(select(CorrespondenceGame).where(mine, CorrespondenceGame.status == "active")
                                .order_by(CorrespondenceGame.turn_deadline))).scalars().all()
     finished = (await db.execute(select(CorrespondenceGame).where(mine, CorrespondenceGame.status == "finished")
@@ -217,7 +225,7 @@ async def view(db: AsyncSession, game: CorrespondenceGame, viewer: User | None) 
         "days_per_move": game.days_per_move, "status": game.status,
         "turn_deadline": game.turn_deadline.isoformat() if game.turn_deadline else None,
         "draw_offer": game.draw_offer, "result": game.result, "termination": game.termination,
-        "game_id": game.game_id,
+        "game_id": game.game_id, "simul_id": game.simul_id,
     }
 
 
@@ -279,7 +287,7 @@ async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -
     if outcome is not None:
         await _finish(db, game, *outcome, outbox)
     else:
-        game.turn_deadline = rules.deadline(now, game.days_per_move)
+        game.turn_deadline = rules.deadline(now, game.days_per_move) if game.days_per_move else None
         await outbox.add(db, _opponent_id(game, color), "correspondence_move",
                          {"game_id": game.id, "opponent": user.username})
     await db.commit()
@@ -331,14 +339,17 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     white = await db.get(User, game.white_id)
     black = await db.get(User, game.black_id)
     moves = game.moves.split()
+    simul = game.simul_id is not None
+    site = SIMUL_SITE if simul else SITE
     pgn, final_fen = build_pgn(moves, white_name=white.username if white else "?",
-                               black_name=black.username if black else "?", result=result, event=EVENT, site=SITE)
+                               black_name=black.username if black else "?", result=result,
+                               event=SIMUL_EVENT if simul else EVENT, site=site)
     winner = game.white_id if result == "1-0" else game.black_id if result == "0-1" else None
-    days_ms = game.days_per_move * 86_400_000
+    days_ms = (game.days_per_move or 0) * 86_400_000
     archived = Game(
         white_player_id=game.white_id, black_player_id=game.black_id, pgn=pgn, board_fen=final_fen, result=result,
         termination=termination, winner_id=winner, is_rated=False, base_time_ms=days_ms, increment_ms=0,
-        status=GameStatus.COMPLETED, finished_at=now, pgn_date=now.strftime("%Y.%m.%d"), site=SITE,
+        status=GameStatus.COMPLETED, finished_at=now, pgn_date=now.strftime("%Y.%m.%d"), site=site,
         eco=openings.eco_code(moves),
     )
     db.add(archived)
@@ -347,6 +358,18 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     for player_id in (game.white_id, game.black_id):
         await outbox.add(db, player_id, "correspondence_over",
                          {"game_id": game.id, "result": result, "termination": termination})
+    if game.simul_id is not None:
+        await _close_simul_if_done(db, game.simul_id, game.id, now)
+
+
+async def _close_simul_if_done(db: AsyncSession, simul_id: int, finished_board: int, now: datetime) -> None:
+    """A simul is finished when no other board of it is still being played."""
+    playing = await db.scalar(select(func.count()).select_from(CorrespondenceGame).where(
+        CorrespondenceGame.simul_id == simul_id, CorrespondenceGame.status == "active",
+        CorrespondenceGame.id != finished_board)) or 0
+    simul = await db.get(Simul, simul_id)
+    if simul is not None and playing == 0:
+        simul.status, simul.finished_at = "finished", now
 
 
 async def expire_overdue(db: AsyncSession, now: datetime | None = None) -> int:

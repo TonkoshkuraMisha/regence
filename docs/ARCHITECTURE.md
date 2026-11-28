@@ -62,7 +62,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
-| Correspondence games | `correspondence_challenges`, `correspondence_games` | `correspondence.py` |
+| Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries` | `library.py`, `collection.py` |
 | Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
@@ -321,6 +321,13 @@ For each section: what it does → files → where the data comes from → how i
 - **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
   either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
   also polls while waiting. Games are casual (no rating).
+- **Simultaneous exhibitions** (`src/services/simuls.py`, routes `src/api/simuls.py`, tables `simuls`,
+  `simul_entries`; client `components/simuls/`, `/simuls`, `/simuls/:id`). Built on the same engine: a host opens a
+  simul (2-30 boards, the host's colour), players join while it is open, the start creates one `correspondence_games`
+  row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the
+  correspondence game page. A board ends on the board, by resignation or by agreement (never on time); the simul is
+  finished when its last board ends, the host's score is the sum over the boards. One open or running simul per host;
+  a block between host and player closes joining. The archive copy of a board has Site "Regence Simul".
 
 ### 4.9. Puzzles and trainers
 

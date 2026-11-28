@@ -213,6 +213,15 @@ ERROR_MESSAGES: dict[str, str] = {
     "not_a_player": "Only the players of this game can do that",
     "not_your_turn": "It is not your move",
     "move_out_of_sync": "The game has changed since you opened it — reload it to see the latest move",
+    # --- simultaneous exhibitions (task 17.2) ----------------------------------------------------------------
+    "simul_not_found": "There is no such simul",
+    "simul_boards_invalid": "A simul has from {min} to {max} boards",
+    "simul_limit": "You already host a simul: finish or cancel it first",
+    "simul_not_open": "The simul has already started or ended",
+    "simul_full": "All {max} boards of this simul are taken",
+    "own_simul": "You host this simul",
+    "simul_host_only": "Only the host can do that",
+    "simul_empty": "Nobody has joined the simul yet",
     # --- actions in a game (WebSocket) ----------------------------------------------------------------
     "spectate_unavailable": "The game is already over or was not found",
     "chat_forbidden": "Only the players of the game can write in its chat",
