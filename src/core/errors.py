@@ -205,6 +205,14 @@ ERROR_MESSAGES: dict[str, str] = {
     "challenge_gone": "The challenge is no longer active or was accepted by another player",
     "rating_out_of_range": "Your rating {rating} is outside the challenge range ({min}–{max})",
     "invite_invalid": "The invitation is invalid or has expired",
+    # --- correspondence games (task 17.2) --------------------------------------------------------------------
+    "correspondence_days_invalid": "{days} days per move is not one of the offered choices",
+    "correspondence_game_limit": "You already have {max} correspondence games in progress",
+    "correspondence_challenge_limit": "You already have {max} challenges waiting — cancel some first",
+    "challenge_closed": "This player does not accept challenges from you",
+    "not_a_player": "Only the players of this game can do that",
+    "not_your_turn": "It is not your move",
+    "move_out_of_sync": "The game has changed since you opened it — reload it to see the latest move",
     # --- actions in a game (WebSocket) ----------------------------------------------------------------
     "spectate_unavailable": "The game is already over or was not found",
     "chat_forbidden": "Only the players of the game can write in its chat",

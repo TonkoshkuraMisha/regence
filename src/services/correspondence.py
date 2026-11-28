@@ -1,0 +1,366 @@
+"""
+Correspondence games (task 17.2, owner decision 28.11.2026): a game where each move is due within the chosen number of
+days. Rules without a database are in correspondence_rules.py, the tables in src/models/correspondence.py, the routes in
+src/api/correspondence.py.
+
+Flow. A player challenges someone by name, or opens a challenge for anyone, with the days per move (DAYS_PER_MOVE) and
+a colour. Accepting creates the game; White moves first and the deadline runs from the start. Every move is checked on
+the server against the stored line and resets the deadline of the other side. The game ends on the board (mate,
+stalemate, repetition, 50 moves, insufficient material), by resignation, by an accepted draw offer, or on time: the
+scheduled task expire_overdue gives a loss to the side that missed its deadline (a draw if the opponent cannot mate).
+At the end a finished copy goes to games (unrated, Site "Regence Correspondence"), so the game is in both players'
+archives and can be reviewed like any other.
+
+The opponent learns of a challenge, an accepted challenge, a move and the end by a notification (notifications.py, kinds
+correspondence_*); the game page also polls. Openness (CLAUDE.md, invariant 7): anyone may challenge anyone; only a
+block between the two players (direct_messages blocks) closes challenges, and a closed account or a bot cannot be
+challenged. Correspondence games are casual (no rating), so the fair-play locks of rated games do not apply to them.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.errors import DomainError
+from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame
+from src.models.game import Game, GameStatus
+from src.models.user import User
+from src.services import account_state, direct_messages, notifications, openings, player_kinds
+from src.services import correspondence_rules as rules
+from src.services.pgn_export import build_pgn
+
+logger = logging.getLogger(__name__)
+
+# The Event and Site headers of the finished copy in games.
+EVENT = "Correspondence game"
+SITE = "Regence Correspondence"
+# How many finished games the list shows, newest first.
+FINISHED_SHOWN = 20
+# How many open challenges of other players the list shows, newest first.
+OPEN_SHOWN = 30
+# Overdue games handled by one run of the scheduled task.
+EXPIRE_BATCH = 200
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class _Outbox:
+    """
+    Notifications recorded in the caller's transaction and sent to the open tabs only after the commit (the order of
+    notifications.py: the network never holds a database session).
+    """
+
+    def __init__(self) -> None:
+        self.items: list[tuple[int, dict]] = []
+
+    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: dict) -> None:
+        self.items.append((user_id, await notifications.record(db, user_id, kind, payload, commit=False)))
+
+    async def send(self) -> None:
+        for user_id, notification in self.items:
+            await notifications.deliver(user_id, notification)
+
+
+# --- challenges -----------------------------------------------------------------------------------------------
+
+async def _active_games(db: AsyncSession, user_id: int) -> int:
+    return await db.scalar(select(func.count()).select_from(CorrespondenceGame).where(
+        CorrespondenceGame.status == "active",
+        or_(CorrespondenceGame.white_id == user_id, CorrespondenceGame.black_id == user_id))) or 0
+
+
+async def _ensure_room(db: AsyncSession, user: User) -> None:
+    """The player may start one more game: fewer than MAX_ACTIVE_GAMES in progress."""
+    if await _active_games(db, user.id) >= rules.MAX_ACTIVE_GAMES:
+        raise DomainError("correspondence_game_limit", max=rules.MAX_ACTIVE_GAMES)
+
+
+async def _ensure_not_blocked(db: AsyncSession, a: int, b: int) -> None:
+    """A block in either direction closes challenges between the two (the blocked one does not learn which side)."""
+    if await direct_messages.is_blocked(db, a, b) or await direct_messages.is_blocked(db, b, a):
+        raise DomainError("challenge_closed")
+
+
+async def _real_player(db: AsyncSession, username: str) -> User:
+    user = await db.scalar(select(User).where(func.lower(User.username) == username.lower(),
+                                              *player_kinds.real_players()))
+    if user is None:
+        raise DomainError("player_not_found")
+    return user
+
+
+async def create_challenge(db: AsyncSession, author: User, *, opponent: str | None, days: int, color: str) -> dict:
+    """A challenge to a player by name, or an open one (opponent None); the named player gets a notification."""
+    if days not in rules.DAYS_PER_MOVE:
+        raise DomainError("correspondence_days_invalid", days=days)
+    await _ensure_room(db, author)
+    pending = await db.scalar(select(func.count()).select_from(CorrespondenceChallenge)
+                              .where(CorrespondenceChallenge.from_id == author.id)) or 0
+    if pending >= rules.MAX_PENDING_CHALLENGES:
+        raise DomainError("correspondence_challenge_limit", max=rules.MAX_PENDING_CHALLENGES)
+    target = None
+    if opponent is not None:
+        target = await _real_player(db, opponent)
+        if target.id == author.id:
+            raise DomainError("self_play")
+        await _ensure_not_blocked(db, author.id, target.id)
+    challenge = CorrespondenceChallenge(from_id=author.id, to_id=target.id if target else None, days_per_move=days,
+                                        color=color)
+    db.add(challenge)
+    await db.flush()
+    outbox = _Outbox()
+    if target is not None:
+        await outbox.add(db, target.id, "correspondence_challenge",
+                         {"challenge_id": challenge.id, "from": author.username, "days": days})
+    await db.commit()
+    await outbox.send()
+    return await _challenge_view(db, challenge)
+
+
+async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) -> dict:
+    author = await db.get(User, challenge.from_id)
+    target = await db.get(User, challenge.to_id) if challenge.to_id else None
+    return {"id": challenge.id, "from": author.username if author else None,
+            "to": target.username if target else None, "days": challenge.days_per_move, "color": challenge.color,
+            "created_at": challenge.created_at.isoformat() if challenge.created_at else None}
+
+
+async def accept(db: AsyncSession, user: User, challenge_id: int) -> dict:
+    """Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told."""
+    challenge = await db.get(CorrespondenceChallenge, challenge_id)
+    if challenge is None or (challenge.to_id is not None and challenge.to_id != user.id):
+        raise DomainError("challenge_gone")
+    if challenge.from_id == user.id:
+        raise DomainError("own_challenge")
+    author = await db.get(User, challenge.from_id)
+    if author is None or author.is_bot or account_state.is_closed(author):
+        raise DomainError("challenge_gone")
+    await _ensure_not_blocked(db, author.id, user.id)
+    await _ensure_room(db, user)
+    await _ensure_room(db, author)
+    white_id, black_id = rules.colors(challenge.color, author.id, user.id)
+    now = _now()
+    game = CorrespondenceGame(white_id=white_id, black_id=black_id, days_per_move=challenge.days_per_move,
+                              fen=rules.board_of("").fen(), status="active",
+                              turn_deadline=rules.deadline(now, challenge.days_per_move))
+    db.add(game)
+    await db.delete(challenge)
+    await db.flush()
+    outbox = _Outbox()
+    await outbox.add(db, author.id, "correspondence_accepted", {"game_id": game.id, "opponent": user.username})
+    await db.commit()
+    await outbox.send()
+    return await view(db, game, user)
+
+
+async def withdraw(db: AsyncSession, user: User, challenge_id: int) -> None:
+    """The author cancels a challenge or the addressee declines it."""
+    challenge = await db.get(CorrespondenceChallenge, challenge_id)
+    if challenge is None or user.id not in (challenge.from_id, challenge.to_id):
+        raise DomainError("challenge_gone")
+    await db.delete(challenge)
+    await db.commit()
+
+
+# --- the lists and one game -------------------------------------------------------------------------------------
+
+async def overview(db: AsyncSession, user: User) -> dict:
+    """
+    The player's correspondence page: games in progress (own move first, then by the nearest deadline), recently
+    finished games, challenges to the player, the player's own challenges and open challenges of others.
+    """
+    mine = or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id)
+    active = (await db.execute(select(CorrespondenceGame).where(mine, CorrespondenceGame.status == "active")
+                               .order_by(CorrespondenceGame.turn_deadline))).scalars().all()
+    finished = (await db.execute(select(CorrespondenceGame).where(mine, CorrespondenceGame.status == "finished")
+                                 .order_by(CorrespondenceGame.finished_at.desc()).limit(FINISHED_SHOWN))).scalars().all()
+    active_views = [await view(db, game, user) for game in active]
+    active_views.sort(key=lambda g: not g["my_turn"])  # stable: own moves first, each part by deadline
+    incoming = (await db.execute(select(CorrespondenceChallenge).where(CorrespondenceChallenge.to_id == user.id)
+                                 .order_by(CorrespondenceChallenge.id.desc()))).scalars().all()
+    outgoing = (await db.execute(select(CorrespondenceChallenge).where(CorrespondenceChallenge.from_id == user.id)
+                                 .order_by(CorrespondenceChallenge.id.desc()))).scalars().all()
+    open_rows = (await db.execute(select(CorrespondenceChallenge).where(
+        CorrespondenceChallenge.to_id.is_(None), CorrespondenceChallenge.from_id != user.id)
+        .order_by(CorrespondenceChallenge.id.desc()).limit(OPEN_SHOWN))).scalars().all()
+    return {
+        "active": active_views,
+        "finished": [await view(db, game, user) for game in finished],
+        "incoming": [await _challenge_view(db, c) for c in incoming],
+        "outgoing": [await _challenge_view(db, c) for c in outgoing],
+        "open": [await _challenge_view(db, c) for c in open_rows],
+        "days_options": list(rules.DAYS_PER_MOVE),
+    }
+
+
+async def view(db: AsyncSession, game: CorrespondenceGame, viewer: User | None) -> dict:
+    """A game for the client: players, moves, position, whose move and until when, a draw offer, the result."""
+    white = await db.get(User, game.white_id)
+    black = await db.get(User, game.black_id)
+    board = rules.board_of(game.moves)
+    turn = rules.side_to_move(board)
+    my_color = None
+    if viewer is not None:
+        my_color = "white" if viewer.id == game.white_id else "black" if viewer.id == game.black_id else None
+    return {
+        "id": game.id,
+        "white": {"id": game.white_id, "username": white.username if white else None},
+        "black": {"id": game.black_id, "username": black.username if black else None},
+        "moves": game.moves.split(), "fen": game.fen, "turn": turn, "my_color": my_color,
+        "my_turn": game.status == "active" and my_color == turn,
+        "days_per_move": game.days_per_move, "status": game.status,
+        "turn_deadline": game.turn_deadline.isoformat() if game.turn_deadline else None,
+        "draw_offer": game.draw_offer, "result": game.result, "termination": game.termination,
+        "game_id": game.game_id,
+    }
+
+
+async def _game(db: AsyncSession, game_id: int, *, lock: bool = False) -> CorrespondenceGame:
+    query = select(CorrespondenceGame).where(CorrespondenceGame.id == game_id)
+    if lock:
+        query = query.with_for_update()  # one move at a time per game (PostgreSQL row lock)
+    game = await db.scalar(query)
+    if game is None:
+        raise DomainError("game_not_found", game_id=game_id)
+    return game
+
+
+async def get(db: AsyncSession, game_id: int, viewer: User) -> dict:
+    """One game; anyone signed in may look at it (correspondence games are public, like the live ones)."""
+    return await view(db, await _game(db, game_id), viewer)
+
+
+def _color_of(game: CorrespondenceGame, user: User) -> str:
+    if user.id == game.white_id:
+        return "white"
+    if user.id == game.black_id:
+        return "black"
+    raise DomainError("not_a_player")
+
+
+def _opponent_id(game: CorrespondenceGame, color: str) -> int:
+    return game.black_id if color == "white" else game.white_id
+
+
+async def _active_for(db: AsyncSession, game_id: int, user: User) -> tuple[CorrespondenceGame, str]:
+    game = await _game(db, game_id, lock=True)
+    color = _color_of(game, user)
+    if game.status != "active":
+        raise DomainError("game_not_in_progress")
+    return game, color
+
+
+# --- moves and the end of the game ------------------------------------------------------------------------------
+
+async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -> dict:
+    """
+    The player's move. ply is the number of moves the player saw: a move sent from an outdated page (the opponent
+    has moved since, or the same move is sent twice) is the refusal move_out_of_sync. A move declines the opponent's
+    draw offer.
+    """
+    game, color = await _active_for(db, game_id, user)
+    stored = game.moves.split()
+    if ply != len(stored):
+        raise DomainError("move_out_of_sync")
+    if rules.side_to_move(rules.board_of(game.moves)) != color:
+        raise DomainError("not_your_turn")
+    board, line, outcome = rules.play(game.moves, uci)
+    now = _now()
+    game.moves, game.fen, game.last_move_at = line, board.fen(), now
+    if game.draw_offer and game.draw_offer != color:
+        game.draw_offer = None
+    outbox = _Outbox()
+    if outcome is not None:
+        await _finish(db, game, *outcome, outbox)
+    else:
+        game.turn_deadline = rules.deadline(now, game.days_per_move)
+        await outbox.add(db, _opponent_id(game, color), "correspondence_move",
+                         {"game_id": game.id, "opponent": user.username})
+    await db.commit()
+    await outbox.send()
+    return await view(db, game, user)
+
+
+async def resign(db: AsyncSession, user: User, game_id: int) -> dict:
+    game, color = await _active_for(db, game_id, user)
+    outbox = _Outbox()
+    await _finish(db, game, rules.resignation(color), "resignation", outbox)
+    await db.commit()
+    await outbox.send()
+    return await view(db, game, user)
+
+
+async def offer_draw(db: AsyncSession, user: User, game_id: int) -> dict:
+    """Offer a draw, or accept the opponent's pending offer (the game ends by agreement)."""
+    game, color = await _active_for(db, game_id, user)
+    outbox = _Outbox()
+    if game.draw_offer and game.draw_offer != color:
+        await _finish(db, game, "1/2-1/2", "agreement", outbox)
+    elif game.draw_offer is None:
+        game.draw_offer = color
+        await outbox.add(db, _opponent_id(game, color), "correspondence_draw",
+                         {"game_id": game.id, "opponent": user.username})
+    await db.commit()
+    await outbox.send()
+    return await view(db, game, user)
+
+
+async def decline_draw(db: AsyncSession, user: User, game_id: int) -> dict:
+    game, color = await _active_for(db, game_id, user)
+    if not game.draw_offer or game.draw_offer == color:
+        raise DomainError("no_draw_offer")
+    game.draw_offer = None
+    await db.commit()
+    return await view(db, game, user)
+
+
+async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termination: str, outbox: _Outbox) -> None:
+    """
+    The end (without commit): the result, and a finished unrated copy in games for the archives and the review.
+    Both players get a notification.
+    """
+    now = _now()
+    game.status, game.result, game.termination = "finished", result, termination
+    game.turn_deadline, game.draw_offer, game.finished_at = None, None, now
+    white = await db.get(User, game.white_id)
+    black = await db.get(User, game.black_id)
+    moves = game.moves.split()
+    pgn, final_fen = build_pgn(moves, white_name=white.username if white else "?",
+                               black_name=black.username if black else "?", result=result, event=EVENT, site=SITE)
+    winner = game.white_id if result == "1-0" else game.black_id if result == "0-1" else None
+    days_ms = game.days_per_move * 86_400_000
+    archived = Game(
+        white_player_id=game.white_id, black_player_id=game.black_id, pgn=pgn, board_fen=final_fen, result=result,
+        termination=termination, winner_id=winner, is_rated=False, base_time_ms=days_ms, increment_ms=0,
+        status=GameStatus.COMPLETED, finished_at=now, pgn_date=now.strftime("%Y.%m.%d"), site=SITE,
+        eco=openings.eco_code(moves),
+    )
+    db.add(archived)
+    await db.flush()
+    game.game_id = archived.id
+    for player_id in (game.white_id, game.black_id):
+        await outbox.add(db, player_id, "correspondence_over",
+                         {"game_id": game.id, "result": result, "termination": termination})
+
+
+async def expire_overdue(db: AsyncSession, now: datetime | None = None) -> int:
+    """
+    Scheduled (celery beat): every game whose deadline has passed ends on time for the side to move. Returns how many
+    games ended.
+    """
+    moment = now or _now()
+    overdue = (await db.execute(select(CorrespondenceGame).where(
+        CorrespondenceGame.status == "active", CorrespondenceGame.turn_deadline < moment)
+        .order_by(CorrespondenceGame.turn_deadline).limit(EXPIRE_BATCH).with_for_update(skip_locked=True))).scalars().all()
+    outbox = _Outbox()
+    for game in overdue:
+        await _finish(db, game, *rules.timeout(rules.board_of(game.moves)), outbox)
+    await db.commit()
+    await outbox.send()
+    return len(overdue)

@@ -317,6 +317,26 @@ def purge_deleted_accounts() -> int:
     return purged
 
 
+async def _expire_correspondence_async() -> int:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            from src.services import correspondence
+
+            return await correspondence.expire_overdue(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="expire_correspondence", ignore_result=True)
+def expire_correspondence() -> int:
+    """Correspondence games past the deadline end on time (task 17.2, src/services/correspondence.py) - on the schedule."""
+    expired = asyncio.run(_expire_correspondence_async())
+    if expired:
+        logger.info("Correspondence games ended on time: %s", expired)
+    return expired
+
+
 async def _arena_awards_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool)
     try:

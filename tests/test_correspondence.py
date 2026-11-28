@@ -1,0 +1,155 @@
+"""
+Correspondence games (task 17.2, src/services/correspondence.py): a challenge by name and an open one, accepting it,
+moves checked on the server against the stored line, the end on the board with a finished copy in games, resignation,
+draw offers, the deadline task, and the refusals (days, self, blocks, an old page, not your move).
+"""
+
+import datetime as dt
+import random
+
+import chess
+import pytest
+from sqlalchemy import select
+
+from src.core.errors import DomainValueError
+from src.models.correspondence import CorrespondenceGame
+from src.models.game import Game
+from src.models.social import Block, Notification
+from src.models.user import User
+from src.services import correspondence, correspondence_rules
+from src.services.game_engine import FLAG_DRAW_TERMINATION
+
+API = "/api/v1/correspondence"
+
+
+def _auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _start(client, author_token, acceptor_token, color="white", days=3) -> dict:
+    challenge = client.post(f"{API}/challenges", json={"opponent": "player2", "days": days, "color": color},
+                            headers=_auth(author_token))
+    assert challenge.status_code == 200, challenge.text
+    game = client.post(f"{API}/challenges/{challenge.json()['id']}/accept", headers=_auth(acceptor_token))
+    assert game.status_code == 200, game.text
+    return game.json()
+
+
+def _move(client, token, game_id, uci, ply):
+    return client.post(f"{API}/games/{game_id}/move", json={"move": uci, "ply": ply}, headers=_auth(token))
+
+
+async def test_a_challenge_by_name_starts_a_game_and_mate_ends_it_into_the_archive(
+        client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2)
+    assert game["white"]["username"] == "player1" and game["my_color"] == "black" and not game["my_turn"]
+    assert game["status"] == "active" and game["days_per_move"] == 3 and game["turn_deadline"]
+    kinds = set((await db_session.execute(select(Notification.kind))).scalars())
+    assert {"correspondence_challenge", "correspondence_accepted"} <= kinds
+
+    # Fool's mate: the moves alternate, each checked against the line the player saw.
+    line = [("f2f3", token_user_1), ("e7e5", token_user_2), ("g2g4", token_user_1), ("d8h4", token_user_2)]
+    for ply, (uci, token) in enumerate(line):
+        response = _move(client, token, game["id"], uci, ply)
+        assert response.status_code == 200, response.text
+    final = response.json()
+    assert (final["status"], final["result"], final["termination"]) == ("finished", "0-1", "checkmate")
+    archived = await db_session.get(Game, final["game_id"])
+    assert archived is not None and archived.result == "0-1" and archived.is_rated is False
+    assert archived.site == correspondence.SITE and "Qh4#" in archived.pgn
+    assert archived.winner_id == test_user_2.id
+
+
+async def test_refusals_on_moves(client, token_user_1, token_user_2):
+    game = _start(client, token_user_1, token_user_2)
+    assert _move(client, token_user_2, game["id"], "e7e5", 0).json()["detail"]["code"] == "not_your_turn"
+    assert _move(client, token_user_1, game["id"], "e2e5", 0).status_code == 400  # illegal
+    assert _move(client, token_user_1, game["id"], "e2e4", 0).status_code == 200
+    # The same move again from the old page: the line has moved on.
+    stale = _move(client, token_user_1, game["id"], "d2d4", 0)
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "move_out_of_sync"
+
+
+async def test_open_challenge_resignation_and_draws(client, token_user_1, token_user_2, db_session):
+    open_one = client.post(f"{API}/challenges", json={"days": 1, "color": "black"}, headers=_auth(token_user_1)).json()
+    assert open_one["to"] is None
+    seen = client.get(API, headers=_auth(token_user_2)).json()
+    assert [c["id"] for c in seen["open"]] == [open_one["id"]] and seen["days_options"] == [1, 2, 3, 5, 7, 14]
+    assert client.get(API, headers=_auth(token_user_1)).json()["open"] == []  # one's own is under "outgoing"
+    game = client.post(f"{API}/challenges/{open_one['id']}/accept", headers=_auth(token_user_2)).json()
+    assert game["white"]["username"] == "player2"  # the author wanted Black
+
+    offered = client.post(f"{API}/games/{game['id']}/draw", headers=_auth(token_user_2)).json()
+    assert offered["draw_offer"] == "white"
+    declined = client.post(f"{API}/games/{game['id']}/draw/decline", headers=_auth(token_user_1)).json()
+    assert declined["draw_offer"] is None
+    client.post(f"{API}/games/{game['id']}/draw", headers=_auth(token_user_1))
+    agreed = client.post(f"{API}/games/{game['id']}/draw", headers=_auth(token_user_2)).json()
+    assert (agreed["result"], agreed["termination"]) == ("1/2-1/2", "agreement")
+
+    second = _start(client, token_user_1, token_user_2)
+    resigned = client.post(f"{API}/games/{second['id']}/resign", headers=_auth(token_user_2)).json()
+    assert (resigned["result"], resigned["termination"]) == ("1-0", "resignation")
+    after = client.post(f"{API}/games/{second['id']}/resign", headers=_auth(token_user_1))
+    assert after.json()["detail"]["code"] == "game_not_in_progress"
+
+
+async def test_a_move_declines_the_opponents_draw_offer(client, token_user_1, token_user_2):
+    game = _start(client, token_user_1, token_user_2)
+    client.post(f"{API}/games/{game['id']}/draw", headers=_auth(token_user_2))
+    assert _move(client, token_user_1, game["id"], "e2e4", 0).json()["draw_offer"] is None
+
+
+async def test_challenge_refusals(client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
+    def challenge(body):
+        return client.post(f"{API}/challenges", json=body, headers=_auth(token_user_1))
+
+    assert challenge({"opponent": "player2", "days": 4}).json()["detail"]["code"] == "correspondence_days_invalid"
+    assert challenge({"opponent": "player1", "days": 3}).json()["detail"]["code"] == "self_play"
+    assert challenge({"opponent": "nobody", "days": 3}).status_code == 404
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+    blocked = challenge({"opponent": "player2", "days": 3})
+    assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "challenge_closed"
+
+    own = challenge({"days": 3}).json()
+    assert client.post(f"{API}/challenges/{own['id']}/accept", headers=_auth(token_user_1)).json()["detail"]["code"] \
+        == "own_challenge"
+    assert client.delete(f"{API}/challenges/{own['id']}", headers=_auth(token_user_2)).status_code == 409
+    assert client.delete(f"{API}/challenges/{own['id']}", headers=_auth(token_user_1)).status_code == 204
+    assert client.get(API).status_code == 401
+
+
+async def test_the_deadline_task_ends_overdue_games_on_time(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)
+    _move(client, token_user_1, game["id"], "e2e4", 0)
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(days=1, minutes=1)
+    assert await correspondence.expire_overdue(db_session, dt.datetime.now(dt.UTC)) == 0
+    assert await correspondence.expire_overdue(db_session, later) == 1
+    row = await db_session.get(CorrespondenceGame, game["id"])
+    await db_session.refresh(row)
+    assert (row.status, row.result, row.termination) == ("finished", "1-0", "timeout")  # Black missed the move
+    assert row.turn_deadline is None and row.game_id is not None
+
+
+def test_pure_rules():
+    assert correspondence_rules.colors("white", 1, 2) == (1, 2)
+    assert correspondence_rules.colors("black", 1, 2) == (2, 1)
+    assert correspondence_rules.colors("random", 1, 2, random.Random(0)) in ((1, 2), (2, 1))
+    board, line, outcome = correspondence_rules.play("e2e4", "e7e5")
+    assert line == "e2e4 e7e5" and outcome is None and board.turn == chess.WHITE
+    with pytest.raises(DomainValueError):
+        correspondence_rules.play("", "e2e5")
+    with pytest.raises(DomainValueError):
+        correspondence_rules.play("", "nonsense")
+    assert correspondence_rules.resignation("white") == "0-1"
+    # A lone king cannot mate: the side that missed its deadline against it draws (FIDE 6.9).
+    lone = chess.Board("8/8/8/4k3/8/8/4P3/4K3 w - - 0 1")
+    assert correspondence_rules.timeout(lone) == ("1/2-1/2", FLAG_DRAW_TERMINATION)
+
+
+async def test_a_bot_or_archive_row_cannot_be_challenged(client, token_user_1, db_session):
+    db_session.add(User(username="morphy_bot", hashed_password="x", is_bot=True))
+    await db_session.commit()
+    response = client.post(f"{API}/challenges", json={"opponent": "morphy_bot", "days": 3}, headers=_auth(token_user_1))
+    assert response.status_code == 404
