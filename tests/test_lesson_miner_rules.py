@@ -3,7 +3,8 @@
 Pure motif rules of the lesson position miner (scripts/dev/mine_lesson_positions.py) added for the Great Course modules
 of levels 3-5: knight_outpost (S3.8), minor_exchange (S4.10), restriction (S4.8), worst_piece and prophylaxis (S4.9),
 critical (S5.1), quiet_over_forcing (C5.1), greedy_refuted (C4.1), development_lead (S5.2), greek_gift and
-bishop_takes_g7 (S5.3), exchange_sac (S5.4), sicilian_d5 (O3.2), endgame_technique (E5.2). Fixtures are
+bishop_takes_g7 (S5.3), exchange_sac (S5.4), sicilian_d5 (O3.2), endgame_technique (E5.2),
+closed_break (O3.1). Fixtures are
 positions of the lessons built from them. The engine part of the miner is not run here.
 """
 
@@ -11,6 +12,7 @@ import chess
 
 from scripts.dev.mine_lesson_positions import (
     rule_bishop_takes_g7,
+    rule_closed_break,
     rule_critical,
     rule_development_lead,
     rule_endgame_technique,
@@ -171,3 +173,17 @@ def test_endgame_technique_is_a_quiet_move_without_queens():
     with_queens.set_piece_at(chess.A1, chess.Piece(chess.QUEEN, chess.WHITE))
     with_queens.set_piece_at(chess.A8, chess.Piece(chess.QUEEN, chess.BLACK))
     assert not rule_endgame_technique(with_queens, chess.Move.from_uci("f5e4"))
+
+
+# Korchnoi - Spassky 1977 and Petrosian - Corral 1954 (lesson opening-closed-breaks): ...c5 and e4 against d4/d5.
+SPASSKY = "r2q1rk1/1b1n1pp1/1pp2b1p/pP1p4/3P4/2N1PN2/P3BPPP/2RQ1RK1 b - - 0 14"
+CORRAL = "r1b1r1k1/pp3ppp/2pq1n2/3p4/3P4/2PBPP1P/P1Q1N1P1/R3K2R w KQ - 0 15"
+
+
+def test_closed_break_needs_locked_d_pawns():
+    assert rule_closed_break(chess.Board(SPASSKY), chess.Move.from_uci("c6c5"))
+    assert rule_closed_break(chess.Board(CORRAL), chess.Move.from_uci("e3e4"))
+    assert not rule_closed_break(chess.Board(CORRAL), chess.Move.from_uci("f3f4"))  # not a c- or e-pawn break
+    opened = chess.Board(CORRAL)
+    opened.remove_piece_at(chess.D5)  # the centre is no longer locked
+    assert not rule_closed_break(opened, chess.Move.from_uci("e3e4"))

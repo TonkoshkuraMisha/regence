@@ -1,0 +1,181 @@
+{
+  "id": "calc-time-trouble",
+  "course": "calculation",
+  "order": 12,
+  "title": {
+    "en": "Calculation in time trouble",
+    "uk": "Розрахунок у цейтноті"
+  },
+  "summary": {
+    "en": "When the clock is short, calculate less but in the right order: the opponent's threats first, then your forcing moves, then the safest move.",
+    "uk": "Коли часу мало, рахуйте менше, але в правильному порядку: спершу загрози суперника, потім свої форсовані ходи, потім найнадійніший хід."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "arrows": [
+        {
+          "from": "h5",
+          "to": "f7",
+          "color": "red"
+        },
+        {
+          "from": "c4",
+          "to": "f7",
+          "color": "red"
+        }
+      ],
+      "text": {
+        "en": "In time trouble most games are lost not by a lack of calculation but by its order. Before each move ask one question: what does the opponent threaten? Here Black has just played ...Nf6 too quickly and allowed Qxf7 mate - the queen and the bishop both aim at f7. One look at the opponent's checks and captures would have found it.",
+        "uk": "У цейтноті більшість партій програють не через брак розрахунку, а через його порядок. Перед кожним ходом поставте одне запитання: що погрожує суперник? Тут чорні надто швидко зіграли ...Кf6 і дозволили Фxf7 мат - ферзь і слон обидва цілять у f7. Один погляд на шахи й взяття суперника знайшов би це."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "text": {
+        "en": "A short routine for every move with little time: 1) the opponent's checks, captures and threats; 2) your own checks and captures - is there something forcing and good? 3) if nothing forcing works, a safe move that keeps the king covered and the pieces defended. Do not start a long line you cannot finish: a simple position is easier to play quickly. Use the increment: a few seconds per move add up. Premoves are for obvious recaptures only - in a position with tactics a premove plays without looking.",
+        "uk": "Коротка процедура для кожного ходу, коли часу мало: 1) шахи, взяття й загрози суперника; 2) власні шахи та взяття - чи є щось форсоване й добре? 3) якщо форсоване не працює - надійний хід, що тримає короля прикритим, а фігури захищеними. Не починайте довгого варіанта, який не встигнете дорахувати: просту позицію легше грати швидко. Користуйтеся додаванням часу: кілька секунд на хід складаються. Передходи - лише для очевидних відбирань: у позиції з тактикою передхід грає не дивлячись."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "text": {
+        "en": "You have ten seconds left. What do you check first?",
+        "uk": "У вас лишилося десять секунд. Що ви перевіряєте насамперед?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "The opponent's checks, captures and threats",
+            "uk": "Шахи, взяття й загрози суперника"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: a missed threat loses at once; a missed chance for yourself only costs a better result.",
+            "uk": "Так: пропущена загроза програє одразу; пропущений власний шанс коштує лише кращого результату."
+          }
+        },
+        {
+          "text": {
+            "en": "The most beautiful sacrifice",
+            "uk": "Найкрасивішу жертву"
+          },
+          "feedback": {
+            "en": "A sacrifice needs exact calculation, and there is no time for it.",
+            "uk": "Жертва потребує точного розрахунку, а часу на нього немає."
+          }
+        },
+        {
+          "text": {
+            "en": "The long-term plan",
+            "uk": "Довгостроковий план"
+          },
+          "feedback": {
+            "en": "Plans are for the moves when there is time; now the next move must be safe.",
+            "uk": "Плани - для ходів, коли є час; зараз наступний хід має бути надійним."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "r4rk1/1bpnb1pp/1p1pp3/pP3p2/2PN2B1/P2PP1Pq/1B1N1P1P/2RQ1RK1 b - - 0 16",
+      "text": {
+        "en": "Black to move. White has just taken a pawn on g4 in a hurry. Punish it.",
+        "uk": "Хід чорних. Білі щойно поспіхом узяли пішака на g4. Покарайте це."
+      },
+      "line": [
+        {
+          "answers": [
+            "h3g2"
+          ],
+          "correct": {
+            "en": "Mate: the bishop on b7 supports the queen along the long diagonal. White took a pawn without looking at the opponent's checks.",
+            "uk": "Мат: слон b7 підтримує ферзя по довгій діагоналі. Білі взяли пішака, не глянувши на шахи суперника."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The long diagonal a8-h1.",
+        "uk": "Довга діагональ a8-h1."
+      }
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "When is a premove a good idea?",
+        "uk": "Коли передхід - добра ідея?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "For an obvious recapture",
+            "uk": "Для очевидного відбирання"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "In a sharp position with many threats",
+            "uk": "У гострій позиції з багатьма загрозами"
+          },
+          "feedback": {
+            "en": "There the opponent's move can change everything, and the premove does not look.",
+            "uk": "Там хід суперника може все змінити, а передхід не дивиться."
+          }
+        },
+        {
+          "text": {
+            "en": "Always, to save time",
+            "uk": "Завжди, щоб заощадити час"
+          },
+          "feedback": {
+            "en": "A saved second is worth nothing if the premove walks into a tactic.",
+            "uk": "Заощаджена секунда нічого не варта, якщо передхід потрапить у тактику."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Nothing forcing works and the clock is running. What do you play?",
+        "uk": "Нічого форсованого не працює, а годинник іде. Що ви граєте?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "A safe move that keeps the king covered and the pieces defended",
+            "uk": "Надійний хід, що тримає короля прикритим, а фігури захищеними"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "A long combination I have not finished calculating",
+            "uk": "Довгу комбінацію, яку я не дорахував"
+          },
+          "feedback": {
+            "en": "An unfinished line in time trouble is a gamble.",
+            "uk": "Недорахований варіант у цейтноті - лотерея."
+          }
+        },
+        {
+          "text": {
+            "en": "Any move, as fast as possible",
+            "uk": "Будь-який хід, якомога швидше"
+          },
+          "feedback": {
+            "en": "Fast is good, but the routine of three questions takes only seconds.",
+            "uk": "Швидко - добре, але процедура з трьох запитань забирає лише секунди."
+          }
+        }
+      ]
+    }
+  ]
+}

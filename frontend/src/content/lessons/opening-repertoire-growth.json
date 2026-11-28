@@ -1,0 +1,119 @@
+{
+  "id": "opening-repertoire-growth",
+  "course": "opening",
+  "order": 5,
+  "title": {
+    "en": "Growing your repertoire from your own games",
+    "uk": "Як розширювати репертуар за власними партіями"
+  },
+  "summary": {
+    "en": "A repertoire grows where your games leave it: add one main reply, learn its idea from master games, and let the repetition schedule keep it in memory.",
+    "uk": "Репертуар росте там, де з нього виходять ваші партії: додайте одну головну відповідь, зрозумійте її ідею з партій майстрів, а розклад повторень збереже її в пам'яті."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "text": {
+        "en": "A repertoire is the set of lines you play with each colour. It does not have to be big; it has to be yours. After each game the site compares the game with your repertoire, position by position, so transpositions are recognised, and tells you where the game left it: you played a different move, the opponent played a move you have no answer to, or the game went past the end of your line.",
+        "uk": "Репертуар - це набір варіантів, які ви граєте кожним кольором. Він не мусить бути великим; він мусить бути вашим. Після кожної партії сайт порівнює її з вашим репертуаром позиція за позицією, тож перестановки ходів упізнаються, і показує, де партія з нього вийшла: ви зіграли інший хід, суперник зіграв хід, на який у вас немає відповіді, або партія пішла далі кінця вашого варіанта."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "text": {
+        "en": "Your opponent played a move your repertoire has no answer to. What is the best next step?",
+        "uk": "Суперник зіграв хід, на який у вашому репертуарі немає відповіді. Який найкращий наступний крок?"
+      },
+      "options": [
+        {
+          "text": {"en": "Add one main reply and look at a few master games with it", "uk": "Додати одну головну відповідь і переглянути кілька партій майстрів із нею"},
+          "correct": true,
+          "feedback": {
+            "en": "Right: one reply you understand is worth more than five you only memorised.",
+            "uk": "Так: одна відповідь, яку ви розумієте, варта більше, ніж п'ять завчених."
+          }
+        },
+        {
+          "text": {"en": "Add every possible reply at once", "uk": "Одразу додати всі можливі відповіді"},
+          "feedback": {
+            "en": "Too much to remember: a repertoire grows one line at a time, where your games go.",
+            "uk": "Забагато, щоб запам'ятати: репертуар росте по одному варіанту, туди, куди йдуть ваші партії."
+          }
+        },
+        {
+          "text": {"en": "Ignore it", "uk": "Не зважати"},
+          "feedback": {
+            "en": "If an opponent found the move once, others will play it again.",
+            "uk": "Якщо суперник знайшов цей хід раз, інші зіграють його знову."
+          }
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+      "text": {
+        "en": "Learn the idea, not only the moves. Before adding a line, ask: what is the plan after it - which pawn break, which piece goes where? Master games in the library, chosen by the opening, answer this faster than any list of moves. Then train: the repertoire trainer shows a position from your tree and asks for your move. A correct answer sends the card away for a day, then for six days, then for longer and longer; a mistake brings it back tomorrow. A game against the repertoire lets the opponent answer with replies from your tree, the popular ones more often.",
+        "uk": "Вчіть ідею, а не лише ходи. Перш ніж додати варіант, спитайте: який план після нього - який пішаковий підрив, яка фігура куди йде? Партії майстрів у бібліотеці, дібрані за дебютом, відповідають на це швидше, ніж будь-який перелік ходів. Потім тренуйтеся: тренажер репертуару показує позицію з вашого дерева і просить ваш хід. Правильна відповідь відкладає картку на день, потім на шість днів, потім дедалі довше; помилка повертає її завтра. Гра проти репертуару дає суперникові відповідати ходами з вашого дерева, популярними - частіше."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "Where should your repertoire grow first?",
+        "uk": "Де ваш репертуар має рости насамперед?"
+      },
+      "options": [
+        {
+          "text": {"en": "Where your own games leave it", "uk": "Там, де з нього виходять ваші власні партії"},
+          "correct": true
+        },
+        {
+          "text": {"en": "In the longest theoretical lines", "uk": "У найдовших теоретичних варіантах"},
+          "feedback": {
+            "en": "Long theory you never reach in your games is wasted memory.",
+            "uk": "Довга теорія, до якої ваші партії не доходять, - змарнована пам'ять."
+          }
+        },
+        {
+          "text": {"en": "In openings you do not play", "uk": "У дебютах, яких ви не граєте"},
+          "feedback": {
+            "en": "First make your own lines solid.",
+            "uk": "Спершу зробіть надійними власні варіанти."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "You answered a repertoire card wrongly. When does it come back?",
+        "uk": "Ви неправильно відповіли на картку репертуару. Коли вона повернеться?"
+      },
+      "options": [
+        {
+          "text": {"en": "Tomorrow", "uk": "Завтра"},
+          "correct": true
+        },
+        {
+          "text": {"en": "In six days", "uk": "Через шість днів"},
+          "feedback": {
+            "en": "Six days is the second interval after correct answers; a mistake starts again from tomorrow.",
+            "uk": "Шість днів - другий інтервал після правильних відповідей; помилка починає знову із завтра."
+          }
+        },
+        {
+          "text": {"en": "Never: it is removed", "uk": "Ніколи: її видаляють"},
+          "feedback": {
+            "en": "Mistakes are exactly what the repetition is for.",
+            "uk": "Саме для помилок повторення й існує."
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "id": "opening-closed-breaks",
+  "course": "opening",
+  "order": 4,
+  "title": {
+    "en": "Closed openings: the breaks ...c5, ...e5 and e4",
+    "uk": "Закриті дебюти: підриви ...c5, ...e5 і e4"
+  },
+  "summary": {
+    "en": "When the d-pawns block each other, the game opens with the c- and e-pawns. Black frees the position with ...c5 or ...e5, White prepares e4.",
+    "uk": "Коли пішаки d блокують один одного, гра відкривається пішаками c і e. Чорні звільняють позицію ходом ...c5 чи ...e5, білі готують e4."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r2q1rk1/1b1n1pp1/1pp2b1p/pP1p4/3P4/2N1PN2/P3BPPP/2RQ1RK1 b - - 0 14",
+      "arrows": [
+        {"from": "c6", "to": "c5", "color": "green"},
+        {"from": "e3", "to": "e4", "color": "blue"}
+      ],
+      "highlights": ["d4", "d5"],
+      "text": {
+        "en": "Korchnoi - Spassky, 1977, a Queen's Gambit Declined. The pawns on d4 and d5 block each other, so neither side can open the centre with them. The real play is with the neighbouring pawns: Black frees the game with ...c5 or ...e5, which attack d4 and open lines for the pieces; White prepares e4, often supported by f3 or a rook on e1. Without a break the side with less space slowly gets squeezed.",
+        "uk": "Корчной - Спаський, 1977, відхилений ферзевий гамбіт. Пішаки d4 і d5 блокують один одного, тож ними центр не відкрити. Справжня гра - сусідніми пішаками: чорні звільняються ходом ...c5 чи ...e5, що атакують d4 і відкривають лінії для фігур; білі готують e4, часто з підтримкою f3 чи тури на e1. Без підриву сторона з меншим простором поволі задихається."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r2q1rk1/1b1n1pp1/1pp2b1p/pP1p4/3P4/2N1PN2/P3BPPP/2RQ1RK1 b - - 0 14",
+      "text": {
+        "en": "Korchnoi - Spassky, 1977. Black to move. Free the position.",
+        "uk": "Корчной - Спаський, 1977. Хід чорних. Звільніть позицію."
+      },
+      "line": [
+        {
+          "answers": ["c6c5"],
+          "correct": {
+            "en": "The break attacks d4 and frees Black's game: the position is level. Slower moves such as ...Be7 leave White better by more than a pawn.",
+            "uk": "Підрив атакує d4 і звільняє гру чорних: позиція рівна. Повільніші ходи, як-от ...Сe7, лишають білим перевагу понад пішака."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Push the c-pawn.",
+        "uk": "Рушайте пішак c."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r4rk1/pb1n2pp/1ppq1n2/1P1p1p2/3P4/2NNP3/P3BPPP/2RQ1RK1 b - - 0 15",
+      "text": {
+        "en": "Steinitz - Porges, 1896, a Queen's Gambit Declined. Black to move. The same idea.",
+        "uk": "Стейніц - Поргес, 1896, відхилений ферзевий гамбіт. Хід чорних. Та сама ідея."
+      },
+      "line": [
+        {
+          "answers": ["c6c5"],
+          "correct": {
+            "en": "Black frees the queen side; the engine finds the position level, while other moves leave White clearly better.",
+            "uk": "Чорні звільняють ферзевий фланг; рушій вважає позицію рівною, а інші ходи лишають білим явну перевагу."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Attack d4 from the side.",
+        "uk": "Атакуйте d4 збоку."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "r1b1r1k1/pp3ppp/2pq1n2/3p4/3P4/2PBPP1P/P1Q1N1P1/R3K2R w KQ - 0 15",
+      "arrows": [
+        {"from": "e3", "to": "e4", "color": "green"},
+        {"from": "f3", "to": "e4", "color": "blue"}
+      ],
+      "text": {
+        "en": "Petrosian - Corral, 1954, the exchange variation of the Queen's Gambit. White has prepared the central break with f3, Bd3 and Qc2. The pawn on f3 supports e4, so after ...dxe4 White can take back with a pawn.",
+        "uk": "Петросян - Корраль, 1954, розмінний варіант ферзевого гамбіту. Білі підготували центральний підрив ходами f3, Сd3 і Фc2. Пішак f3 підтримує e4, тож після ...dxe4 білі можуть відбити пішаком."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r1b1r1k1/pp3ppp/2pq1n2/3p4/3P4/2PBPP1P/P1Q1N1P1/R3K2R w KQ - 0 15",
+      "text": {
+        "en": "Petrosian - Corral, 1954. White to move. Make the break.",
+        "uk": "Петросян - Корраль, 1954. Хід білих. Зробіть підрив."
+      },
+      "line": [
+        {
+          "answers": ["e3e4"],
+          "correct": {
+            "en": "The centre starts to move: in the game e5 followed and gained space. The engine gives White about two pawns; quiet moves keep only a level game. White won.",
+            "uk": "Центр рушає: у партії далі пішло e5 і білі виграли простір. Рушій дає білим близько двох пішаків; тихі ходи зберігають лише рівну гру. Білі виграли."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The pawn on f3 is there to support it.",
+        "uk": "Пішак f3 стоїть саме для підтримки."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3rn1k1/1p1nbppp/1pr1p3/3p4/3P4/P1N1P1P1/1P1B1PBP/R1R3K1 w - - 1 18",
+      "text": {
+        "en": "Smyslov - Darga, 1964. White to move. The bishop on g2 looks at d5. Open the centre.",
+        "uk": "Смислов - Дарга, 1964. Хід білих. Слон g2 дивиться на d5. Відкрийте центр."
+      },
+      "line": [
+        {
+          "answers": ["e3e4"],
+          "correct": {
+            "en": "After ...dxe4 Bxe4 the bishop on the long diagonal and the knight become active. White won the game.",
+            "uk": "Після ...dxe4 Сxe4 слон на довгій діагоналі й кінь стають активними. Білі виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Push the e-pawn.",
+        "uk": "Рушайте пішак e."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "rr4k1/2p2pp1/ppnbbq1p/3p4/P2P4/2N1PN2/1P2BPPP/R1RQ2K1 w - - 1 17",
+      "text": {
+        "en": "Olafsson - Petrosian, 1959. White to move. Find the central break.",
+        "uk": "Олафссон - Петросян, 1959. Хід білих. Знайдіть центральний підрив."
+      },
+      "line": [
+        {
+          "answers": ["e3e4"],
+          "correct": {
+            "en": "The centre opens and White's pieces come to life: in the game d5 followed. White won the game.",
+            "uk": "Центр відкривається, і білі фігури оживають: у партії далі пішло d5. Білі виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The e-pawn.",
+        "uk": "Пішак e."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r1b2rk1/ppp3pp/2n1p3/3p2q1/3P4/2P3P1/PPB1QP1P/R3K1NR b KQ - 0 12",
+      "text": {
+        "en": "Blackburne - Steinitz, 1863. Black to move. Free the game with a pawn break.",
+        "uk": "Блекберн - Стейніц, 1863. Хід чорних. Звільніть гру пішаковим підривом."
+      },
+      "line": [
+        {
+          "answers": ["e6e5"],
+          "correct": {
+            "en": "The break opens the bishop on c8 and the centre while White's king is still on e1. Black won the game.",
+            "uk": "Підрив відкриває слона c8 і центр, поки білий король ще на e1. Чорні виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The bishop on c8 is locked in by the pawn on e6.",
+        "uk": "Слона c8 замикає пішак e6."
+      }
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "The pawns on d4 and d5 block each other. How does Black usually free the position?",
+        "uk": "Пішаки d4 і d5 блокують один одного. Як чорні зазвичай звільняють позицію?"
+      },
+      "options": [
+        {
+          "text": {"en": "With the breaks ...c5 or ...e5", "uk": "Підривами ...c5 чи ...e5"},
+          "correct": true
+        },
+        {
+          "text": {"en": "By exchanging all the pieces", "uk": "Розмінявши всі фігури"},
+          "feedback": {
+            "en": "Exchanges help a little, but without a break the cramped pieces stay cramped.",
+            "uk": "Розміни трохи допомагають, але без підриву затиснуті фігури лишаються затиснутими."
+          }
+        },
+        {
+          "text": {"en": "With the pawn storm ...g5 and ...h5", "uk": "Пішаковим штурмом ...g5 і ...h5"},
+          "feedback": {
+            "en": "A storm in front of one's own king weakens it; the closed centre is opened from the side.",
+            "uk": "Штурм перед власним королем його послаблює; закритий центр відкривають збоку."
+          }
+        }
+      ]
+    }
+  ]
+}
