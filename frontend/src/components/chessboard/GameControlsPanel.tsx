@@ -5,6 +5,7 @@
 // /game/{id}) and PGN download (GET /profile/games/{id}/pgn). The component itself sends nothing: the actions are
 // performed by Chessboard (WebSocket for a game against a human, the useBotGame hook for a bot).
 
+import type {GamePlayer} from './types';
 import {useState} from 'react';
 import {Flag, Handshake, X, RefreshCw, RotateCcw, Undo2, Eye, Download, Grid3x3, Zap, Pause, Play} from 'lucide-react';
 import type {NavigateFunction} from 'react-router-dom';
@@ -24,8 +25,8 @@ export interface GameControlsPanelProps {
     gameOverResult: string | null;
     rematchStatus: RematchStatus;
     isBotThinking: boolean;
-    whitePlayer: { username: string; rating: string };
-    blackPlayer: { username: string; rating: string };
+    whitePlayer: GamePlayer;
+    blackPlayer: GamePlayer;
     navigate: NavigateFunction;
     onAbortGame: () => void;
     /** Pause of a bot game (friendly only): a toggle; undefined means no pause (ladder, tournament, game over). */

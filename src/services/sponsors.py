@@ -68,6 +68,11 @@ def badge(user: User | None) -> bool:
     return user is not None and user.sponsor_since is not None
 
 
+def pair(white: User | None, black: User | None) -> dict[str, bool]:
+    """The badges of both players of a game, for the game payloads (match_found, spectating, my-active)."""
+    return {"white_sponsor": badge(white), "black_sponsor": badge(black)}
+
+
 async def claim(db: AsyncSession, user: User, method: str, reference: str) -> Report:
     """
     "I have supported the project": a claim for the moderators with the way (a key of methods()) and the reference.

@@ -4,6 +4,8 @@
 // (in a bot game, from the bot profile), rating change from game_over, time from the useClock hook, captured pieces
 // and advantage are computed from the position (calculateMaterialBalance).
 
+import type {GamePlayer} from './types';
+import {SponsorBadge} from '../SponsorBadge';
 import {Zap} from 'lucide-react';
 import {formatTime} from './hooks/useClock';
 import {useI18n} from '../../i18n';
@@ -19,7 +21,7 @@ export interface PlayerInfoBarProps {
     idleLabel: string;
     /** A game (PvP/bot/spectating) is in progress; otherwise idleLabel and a time preview are shown instead of the clock. */
     showGameInfo: boolean;
-    playerInfo: { username: string; rating: string };
+    playerInfo: GamePlayer;
     /** The player played "berserk" in an arena game (33.3): half the time without increment. */
     berserk?: boolean;
     /** The game has just ended and the server sent a rating change (may be absent for a particular side). */
@@ -75,6 +77,8 @@ export function PlayerInfoBar({
                         <span className="truncate">
                             {showGameInfo ? playerInfo.username : idleLabel}
                         </span>
+                        {/* Not a link during a game: a click must not take the player away from the board. */}
+                        {showGameInfo && <SponsorBadge sponsor={playerInfo.sponsor} link={false}/>}
                         {showGameInfo && (
                             <span
                                 className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono">

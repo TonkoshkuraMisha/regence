@@ -73,3 +73,10 @@ export const GAME_ACTION_ERROR_CODES: ReadonlySet<string> = new Set([
     'no_draw_offer',
     'no_rematch_offer',
 ]);
+
+/** A player of the game on the board: the name, the rating as shown, and the sponsor badge (task 25.4). */
+export interface GamePlayer {
+    username: string;
+    rating: string;
+    sponsor?: boolean;
+}

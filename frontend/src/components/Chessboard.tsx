@@ -56,7 +56,7 @@ import {
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
-import type {PendingPromotion} from './chessboard/types';
+import type {GamePlayer, PendingPromotion} from './chessboard/types';
 import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
 import {useBotGame} from './chessboard/hooks/useBotGame';
@@ -228,8 +228,8 @@ export default function Chessboard() {
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
     // An empty name means the player is unknown: on screen "White"/"Black" in the current language instead of it.
-    const [whitePlayer, setWhitePlayer] = useState({username: '', rating: '1200'});
-    const [blackPlayer, setBlackPlayer] = useState({username: '', rating: '1200'});
+    const [whitePlayer, setWhitePlayer] = useState<GamePlayer>({username: '', rating: '1200'});
+    const [blackPlayer, setBlackPlayer] = useState<GamePlayer>({username: '', rating: '1200'});
     const shownWhitePlayer = {...whitePlayer, username: whitePlayer.username || t('common.white')};
     const shownBlackPlayer = {...blackPlayer, username: blackPlayer.username || t('common.black')};
     const [ratingInfo, setRatingInfo] = useState<{

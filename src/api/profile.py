@@ -148,6 +148,7 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
         "white_rating": white_user.rating_for(category) if white_user else 1200,
         "black_username": black_user.username if black_user else "",
         "black_rating": black_user.rating_for(category) if black_user else 1200,
+        **sponsors.pair(white_user, black_user),
         "is_rated": is_rated_state(state),
         "base_time_ms": int(state.get("base_time_ms", 180000)),
         "increment_ms": int(state.get("increment_ms", 0)),
