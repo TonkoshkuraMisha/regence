@@ -90,16 +90,19 @@ describe('settings on the board', () => {
         setBoardPref('lastMove', 'arrow');
         setBoardPref('quickMove', true);
         await startBotGame();
+        // The bot's reply (e7e5) is animated, and its animation node lives only 240 ms. The watcher starts before the
+        // move: under a loaded parallel run the reply and the whole animation could pass while the arrow check below was
+        // still waiting, and a watcher started after it found nothing (the flaky failure of 28.11). What the test
+        // checks about the node is read the moment it appears, before the node can go.
+        const slid = screen.findByTestId('move-animation', {}, {timeout: BOT_REPLY_WAIT_MS}).then((node) => ({
+            // The piece is already on its own square (the squares show the real position) and slides there from the old one.
+            onTarget: squareEl('e5').contains(node),
+            withPiece: node.querySelector('img') !== null,
+        }));
         await act(async () => fireEvent.click(squareEl('e4')));   // only the pawn e2 can take e4
         expect(screen.getByText('e4')).toBeInTheDocument();
         expect(await screen.findByTestId('last-move-arrow', {}, {timeout: BOT_REPLY_WAIT_MS})).toBeInTheDocument();
-        // The bot's reply (e7e5) is animated. The reply goes through the mocked request and the hook's minimum think
-        // pause, which under a full parallel run takes longer than the default 1 s of findBy; the animation node is
-        // caught by the DOM observer as soon as it is inserted, so a wider wait does not miss its short life.
-        const sliding = await screen.findByTestId('move-animation', {}, {timeout: BOT_REPLY_WAIT_MS});
-        // The piece is already on its own square (the squares show the real position) and slides there from the old one.
-        expect(squareEl('e5').contains(sliding)).toBe(true);
-        expect(sliding.querySelector('img')).not.toBeNull();
+        expect(await slid).toEqual({onTarget: true, withPiece: true});
         await waitFor(() => expect(screen.queryByTestId('move-animation')).toBeNull(), {timeout: BOT_REPLY_WAIT_MS});
         setToken(null);
     }, 20_000);  // under load (coverage measurement, CI) the default 5 s was not enough
