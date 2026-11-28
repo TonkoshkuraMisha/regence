@@ -1,0 +1,197 @@
+{
+  "id": "calc-compare-moves",
+  "course": "calculation",
+  "order": 13,
+  "title": {
+    "en": "Compare two moves: the difference of one square",
+    "uk": "Порівняйте два ходи: різниця в одне поле"
+  },
+  "summary": {
+    "en": "Two similar moves can lead to very different positions. Calculate each to the end and compare what you get.",
+    "uk": "Два схожі ходи можуть вести до дуже різних позицій. Прорахуйте кожен до кінця й порівняйте, що виходить."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r2q2k1/1p1b2p1/p1pn3p/3p1p1R/3P4/P2BKPP1/1PQ1N1P1/4R3 b - - 0 22",
+      "arrows": [
+        {
+          "from": "d8",
+          "to": "e8",
+          "color": "green"
+        },
+        {
+          "from": "d8",
+          "to": "e7",
+          "color": "yellow"
+        }
+      ],
+      "text": {
+        "en": "Two moves often look alike: two checks, two squares for the same rook, two ways to the same aim. To compare them, do not judge by the look of the move: calculate each one to the end of its forcing moves and compare the positions you get - material, the safety of the kings, what each piece attacks. The difference is often one square. In each question of this lesson one move is the master's, the other is weaker by at least four pawns by the engine.",
+        "uk": "Два ходи часто схожі: два шахи, два поля для тієї самої тури, два шляхи до однієї мети. Щоб їх порівняти, не судіть за виглядом ходу: прорахуйте кожен до кінця його форсованих ходів і порівняйте позиції, що виходять, - матеріал, безпеку королів, що атакує кожна фігура. Різниця часто в одному полі. У кожному питанні цього уроку один хід - майстра, а другий за рушієм слабший щонайменше на чотири пішаки."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "r2q2k1/1p1b2p1/p1pn3p/3p1p1R/3P4/P2BKPP1/1PQ1N1P1/4R3 b - - 0 22",
+      "text": {
+        "en": "Le - Carlsen, 2024. Black to move. Two queen checks: which one?",
+        "uk": "Ле - Карлсен, 2024. Хід чорних. Два шахи ферзем: який?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "22...Qe8+",
+            "uk": "22...Фe8+"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: the check on e8 also attacks the rook on h5 along the diagonal e8-h5. After Kf2 Qxh5 Black has won the material back and the game is level.",
+            "uk": "Так: шах із e8 водночас нападає на туру h5 по діагоналі e8-h5. Після Крf2 Фxh5 чорні відіграли матеріал, і гра рівна."
+          }
+        },
+        {
+          "text": {
+            "en": "22...Qe7+",
+            "uk": "22...Фe7+"
+          },
+          "feedback": {
+            "en": "From e7 the queen checks but attacks nothing else: after Kd2 White keeps the extra material - the engine gives White more than six pawns.",
+            "uk": "З e7 ферзь шахує, але більше нічого не атакує: після Крd2 білі зберігають зайвий матеріал - рушій дає білим понад шість пішаків."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "1r4k1/5ppp/4p3/p7/3N4/1r2P2P/1n1R1PP1/1R4K1 b - - 4 25",
+      "text": {
+        "en": "Tolush - Keres, 1947. Black to move. The rook on b3 is attacked by the knight. Where should it go?",
+        "uk": "Толуш - Керес, 1947. Хід чорних. На туру b3 нападає кінь. Куди їй іти?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "25...Rb7 (R3b7)",
+            "uk": "25...Тb7 (Т3b7)"
+          },
+          "feedback": {
+            "en": "On b7 the rook does not guard c6: Nc6 attacks the rook on b8, and after it moves White takes the knight on b2. The engine gives White about six pawns.",
+            "uk": "На b7 тура не стереже c6: Кc6 нападає на туру b8, а коли вона відходить, білі беруть коня b2. Рушій дає білим близько шести пішаків."
+          }
+        },
+        {
+          "text": {
+            "en": "25...Rb6 (R3b6)",
+            "uk": "25...Тb6 (Т3b6)"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: on b6 the rook controls c6. After Nc6 Rxc6 Rbxb2 the material stays level.",
+            "uk": "Так: на b6 тура контролює c6. Після Кc6 Тxc6 Тbxb2 матеріал лишається рівним."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "8/4k1pp/2b5/2r1K3/ppB1P2P/5P2/1P6/2R5 w - - 0 39",
+      "text": {
+        "en": "Korchnoi - Koneru, 2009. White to move. Which square for the king?",
+        "uk": "Корчной - Конеру, 2009. Хід білих. Яке поле для короля?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "39.Kd4",
+            "uk": "39.Крd4"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: on d4 the king attacks the rook on c5 and defends the bishop on c4, which shields the rook on c1. The position is level.",
+            "uk": "Так: на d4 король нападає на туру c5 і захищає слона c4, що прикриває туру c1. Позиція рівна."
+          }
+        },
+        {
+          "text": {
+            "en": "39.Kf4",
+            "uk": "39.Крf4"
+          },
+          "feedback": {
+            "en": "After Kf4 Black plays ...Bb5!: after Bxb5 Rxc1 the white rook is lost, because the bishop no longer shields it. The engine gives Black more than six pawns.",
+            "uk": "Після Крf4 чорні грають ...Сb5!: після Сxb5 Тxc1 біла тура гине, бо слон її вже не прикриває. Рушій дає чорним понад шість пішаків."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "fen": "6k1/3R1pp1/5r1p/4p3/2n5/1N2PNP1/5K1P/8 b - - 0 36",
+      "text": {
+        "en": "Geller - Larsen, 1966. Black to move. A pawn move or a rook move?",
+        "uk": "Геллер - Ларсен, 1966. Хід чорних. Хід пішаком чи турою?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "36...Rb6",
+            "uk": "36...Тb6"
+          },
+          "feedback": {
+            "en": "The rook goes for a pawn but gives White time: the white knights and the rook take over, and the engine gives White about four pawns.",
+            "uk": "Тура йде по пішака, але дає білим час: білі коні й тура перебирають ініціативу, і рушій дає білим близько чотирьох пішаків."
+          }
+        },
+        {
+          "text": {
+            "en": "36...e4",
+            "uk": "36...e4"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Right: the pawn attacks the knight on f3 at once, and the rook on f6 joins the attack along the f-file. The engine finds the game level.",
+            "uk": "Так: пішак одразу нападає на коня f3, а тура f6 приєднується до атаки по вертикалі f. Рушій вважає гру рівною."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "How do you compare two candidate moves?",
+        "uk": "Як порівняти два ходи-кандидати?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Calculate each to the end of its forcing moves and compare the final positions",
+            "uk": "Прорахувати кожен до кінця форсованих ходів і порівняти кінцеві позиції"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Choose the one that looks more active",
+            "uk": "Обрати той, що виглядає активнішим"
+          },
+          "feedback": {
+            "en": "Two checks can look equally active; only the calculation shows the difference.",
+            "uk": "Два шахи можуть виглядати однаково активними; різницю показує лише розрахунок."
+          }
+        },
+        {
+          "text": {
+            "en": "Choose the first one that came to mind",
+            "uk": "Обрати той, що спав на думку першим"
+          },
+          "feedback": {
+            "en": "The first idea is a candidate, not yet a decision.",
+            "uk": "Перша ідея - кандидат, а ще не рішення."
+          }
+        }
+      ]
+    }
+  ]
+}

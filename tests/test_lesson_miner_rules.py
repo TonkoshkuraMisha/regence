@@ -4,7 +4,7 @@ Pure motif rules of the lesson position miner (scripts/dev/mine_lesson_positions
 of levels 3-5: knight_outpost (S3.8), minor_exchange (S4.10), restriction (S4.8), worst_piece and prophylaxis (S4.9),
 critical (S5.1), quiet_over_forcing (C5.1), greedy_refuted (C4.1), development_lead (S5.2), greek_gift and
 bishop_takes_g7 (S5.3), exchange_sac (S5.4), sicilian_d5 (O3.2), endgame_technique (E5.2),
-closed_break (O3.1). Fixtures are
+closed_break (O3.1), last_piece (O4.1). Fixtures are
 positions of the lessons built from them. The engine part of the miner is not run here.
 """
 
@@ -20,6 +20,7 @@ from scripts.dev.mine_lesson_positions import (
     rule_greedy_refuted,
     rule_greek_gift,
     rule_knight_outpost,
+    rule_last_piece,
     rule_minor_exchange,
     rule_prophylaxis,
     rule_quiet_over_forcing,
@@ -187,3 +188,16 @@ def test_closed_break_needs_locked_d_pawns():
     opened = chess.Board(CORRAL)
     opened.remove_piece_at(chess.D5)  # the centre is no longer locked
     assert not rule_closed_break(opened, chess.Move.from_uci("e3e4"))
+
+
+# Blackburne - Steinitz 1863 (lesson opening-to-middlegame): White has castled, the bishop c1 and the rook a1 are at home.
+BLACKBURNE = "r2qr3/ppp2kpp/1b1p1n2/n3P3/3P4/2N2Q2/P4PPP/R1B1R1K1 w - - 1 18"
+
+
+def test_last_piece_leaves_its_home_square_after_castling():
+    assert rule_last_piece(chess.Board(BLACKBURNE), chess.Move.from_uci("c1g5"))
+    assert not rule_last_piece(chess.Board(BLACKBURNE), chess.Move.from_uci("f3e4"))  # the queen is already out
+    uncastled = chess.Board(BLACKBURNE)
+    uncastled.remove_piece_at(chess.G1)
+    uncastled.set_piece_at(chess.E1, chess.Piece(chess.KING, chess.WHITE))
+    assert not rule_last_piece(uncastled, chess.Move.from_uci("c1g5"))

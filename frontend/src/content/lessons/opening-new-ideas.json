@@ -1,0 +1,115 @@
+{
+  "id": "opening-new-ideas",
+  "course": "opening",
+  "order": 8,
+  "title": {
+    "en": "New ideas in your repertoire",
+    "uk": "Нові ідеї у вашому репертуарі"
+  },
+  "summary": {
+    "en": "A repertoire stays alive when you add ideas, not only moves: take them from master games in your lines, check them after your games and try them in casual games first.",
+    "uk": "Репертуар живе, коли ви додаєте ідеї, а не лише ходи: беріть їх із партій майстрів у ваших варіантах, перевіряйте після своїх партій і пробуйте спершу в товариських партіях."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "A new idea in the opening is rarely a brand-new move. More often it is a plan you did not know: a different pawn break, another square for a knight, an early queen trade that leads to a good endgame. Where to find such ideas: the opening explorer shows master games that passed through a position of your repertoire, and the library has collections of master games marked by pawn structure and tactical themes.",
+        "uk": "Нова ідея в дебюті - рідко зовсім новий хід. Частіше це план, якого ви не знали: інший пішаковий підрив, інше поле для коня, ранній розмін ферзів, що веде до доброго ендшпілю. Де шукати такі ідеї: довідник дебютів показує партії майстрів, що проходили через позицію вашого репертуару, а в бібліотеці є добірки партій майстрів із мітками пішакових структур і тактичних тем."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "Test before you trust. Add the idea to your repertoire as a side line with a short comment - what it is for. Try it in casual games or against a bot first, then look at the review after the game: did the plan work, where did it go wrong? Only an idea that survived a few of your own games deserves to become your main line.",
+        "uk": "Перевірте, перш ніж довіряти. Додайте ідею до репертуару як бічний варіант із коротким коментарем - навіщо вона. Спершу спробуйте її в товариських партіях чи проти бота, потім подивіться розбір після партії: чи спрацював план, де пішло не так? Лише ідея, що витримала кілька ваших власних партій, заслуговує стати головним варіантом."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "You found an interesting idea in a master game in your line. What comes next?",
+        "uk": "Ви знайшли цікаву ідею в партії майстра у вашому варіанті. Що далі?"
+      },
+      "options": [
+        {
+          "text": {"en": "Add it as a side line and try it in casual games first", "uk": "Додати її як бічний варіант і спершу спробувати в товариських партіях"},
+          "correct": true
+        },
+        {
+          "text": {"en": "Play it at once in the most important tournament game", "uk": "Одразу зіграти її в найважливішій турнірній партії"},
+          "feedback": {
+            "en": "An untested idea in an important game is a risk: you do not yet know its weak points.",
+            "uk": "Неперевірена ідея у важливій партії - ризик: ви ще не знаєте її слабких місць."
+          }
+        },
+        {
+          "text": {"en": "Replace the whole repertoire with it", "uk": "Замінити нею весь репертуар"},
+          "feedback": {
+            "en": "One idea is a side line, not a new repertoire.",
+            "uk": "Одна ідея - бічний варіант, а не новий репертуар."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "Where can you see master games that passed through a position of your repertoire?",
+        "uk": "Де побачити партії майстрів, що проходили через позицію вашого репертуару?"
+      },
+      "options": [
+        {
+          "text": {"en": "In the opening explorer", "uk": "У довіднику дебютів"},
+          "correct": true
+        },
+        {
+          "text": {"en": "In the puzzle rating", "uk": "У рейтингу задач"},
+          "feedback": {
+            "en": "The puzzle rating measures solving, not openings.",
+            "uk": "Рейтинг задач вимірює розв'язування, а не дебюти."
+          }
+        },
+        {
+          "text": {"en": "Only in books", "uk": "Лише в книжках"},
+          "feedback": {
+            "en": "Books help too, but the explorer shows the games for the exact position.",
+            "uk": "Книжки теж допомагають, але довідник показує партії саме для цієї позиції."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "When does a new idea deserve to become your main line?",
+        "uk": "Коли нова ідея заслуговує стати головним варіантом?"
+      },
+      "options": [
+        {
+          "text": {"en": "After it has worked in a few of your own games", "uk": "Коли вона спрацювала в кількох ваших власних партіях"},
+          "correct": true
+        },
+        {
+          "text": {"en": "As soon as a strong player has played it once", "uk": "Щойно сильний гравець зіграв її раз"},
+          "feedback": {
+            "en": "A master's idea fits a master's understanding; check that it fits yours.",
+            "uk": "Ідея майстра пасує розумінню майстра; перевірте, чи пасує вона вашому."
+          }
+        },
+        {
+          "text": {"en": "Never: the main line must not change", "uk": "Ніколи: головний варіант не повинен змінюватися"},
+          "feedback": {
+            "en": "A repertoire that never changes falls behind your own growth.",
+            "uk": "Репертуар, що ніколи не змінюється, відстає від вашого зростання."
+          }
+        }
+      ]
+    }
+  ]
+}

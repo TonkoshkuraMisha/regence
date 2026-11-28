@@ -1,0 +1,119 @@
+{
+  "id": "opening-preparing-for-opponent",
+  "course": "opening",
+  "order": 7,
+  "title": {
+    "en": "Preparing for an opponent",
+    "uk": "Підготовка до суперника"
+  },
+  "summary": {
+    "en": "Before a game, look at your opponent's recent games, find the opening you are likely to meet, and prepare one line you understand - before the game, never during it.",
+    "uk": "Перед партією перегляньте останні партії суперника, знайдіть дебют, який імовірно зустрінете, і підготуйте один варіант, який розумієте, - до партії, ніколи під час неї."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "Masters prepare for a game the way you prepare for an exam: they look at what the opponent usually plays. On this site a player's profile shows their finished games, newest first, and they can be downloaded as one PGN file. Look at the games where the opponent had the same colour as in your coming game: their first moves repeat more often than you think.",
+        "uk": "Майстри готуються до партії так, як ви готуєтеся до іспиту: дивляться, що суперник зазвичай грає. На цьому сайті профіль гравця показує його завершені партії, від найновіших, і їх можна завантажити одним файлом PGN. Перегляньте партії, де суперник мав той самий колір, що й у вашій майбутній партії: його перші ходи повторюються частіше, ніж здається."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "Then prepare, but not too much. Find the position you are likely to reach and open it in the opening explorer: it shows how often each move was played here and master games that passed through the position. Choose one line you understand, look at the ideas in two or three master games, and repeat the line in your repertoire trainer. A plan you understand is worth more than twenty memorised moves the opponent may never play. And the main rule: all preparation happens before the game. During a game against a person, books, the explorer, engines and any other help are forbidden by the fair-play rules.",
+        "uk": "Потім готуйтеся, але не надто. Знайдіть позицію, до якої ймовірно дійде, і відкрийте її в довіднику дебютів: він показує, як часто тут грали кожен хід, і партії майстрів, що проходили через цю позицію. Оберіть один варіант, який розумієте, перегляньте його ідеї у двох-трьох партіях майстрів і повторіть варіант у тренажері репертуару. План, який ви розумієте, вартий більше, ніж двадцять завчених ходів, яких суперник може й не зіграти. І головне правило: уся підготовка - до партії. Під час партії з людиною книжки, довідник, рушії й будь-яка інша допомога заборонені правилами чесної гри."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+      "text": {
+        "en": "You will play White against an opponent who answered 1.e4 with 1...c5 in their last ten games. What is the best preparation?",
+        "uk": "Ви гратимете білими проти суперника, який у десяти останніх партіях відповідав на 1.e4 ходом 1...c5. Яка підготовка найкраща?"
+      },
+      "options": [
+        {
+          "text": {"en": "Choose one line against the Sicilian and study its ideas", "uk": "Обрати один варіант проти сицилійського захисту і вивчити його ідеї"},
+          "correct": true,
+          "feedback": {
+            "en": "Right: one understood line against what the opponent really plays.",
+            "uk": "Так: один зрозумілий варіант проти того, що суперник справді грає."
+          }
+        },
+        {
+          "text": {"en": "Memorise every Sicilian line as deep as possible", "uk": "Завчити всі варіанти сицилійського захисту якомога глибше"},
+          "feedback": {
+            "en": "Too much to remember, and the opponent will leave your lines early anyway.",
+            "uk": "Забагато, щоб запам'ятати, а суперник однаково рано вийде з ваших варіантів."
+          }
+        },
+        {
+          "text": {"en": "Open the explorer during the game", "uk": "Відкрити довідник під час партії"},
+          "feedback": {
+            "en": "That is outside help during a game: forbidden by the fair-play rules.",
+            "uk": "Це стороння допомога під час партії: заборонено правилами чесної гри."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "Where do you find an opponent's recent games on this site?",
+        "uk": "Де на цьому сайті знайти останні партії суперника?"
+      },
+      "options": [
+        {
+          "text": {"en": "In the opponent's profile", "uk": "У профілі суперника"},
+          "correct": true
+        },
+        {
+          "text": {"en": "In the endgame trainer", "uk": "В ендшпільному тренажері"},
+          "feedback": {
+            "en": "The endgame trainer has exercises, not players' games.",
+            "uk": "В ендшпільному тренажері вправи, а не партії гравців."
+          }
+        },
+        {
+          "text": {"en": "Nowhere: games are hidden", "uk": "Ніде: партії приховані"},
+          "feedback": {
+            "en": "A player's finished games are shown in the profile and can be downloaded as PGN.",
+            "uk": "Завершені партії гравця видно в профілі, і їх можна завантажити в PGN."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "When may you use the opening explorer for a game against a person?",
+        "uk": "Коли можна користуватися довідником дебютів для партії з людиною?"
+      },
+      "options": [
+        {
+          "text": {"en": "Before the game and after it", "uk": "До партії і після неї"},
+          "correct": true
+        },
+        {
+          "text": {"en": "During the game, if it is only the opening", "uk": "Під час партії, якщо це лише дебют"},
+          "feedback": {
+            "en": "Any outside help during the game is forbidden, the opening included.",
+            "uk": "Будь-яка стороння допомога під час партії заборонена, дебют теж."
+          }
+        },
+        {
+          "text": {"en": "Never", "uk": "Ніколи"},
+          "feedback": {
+            "en": "Preparation before the game and analysis after it are exactly what it is for.",
+            "uk": "Підготовка до партії й аналіз після неї - саме для цього він і є."
+          }
+        }
+      ]
+    }
+  ]
+}
