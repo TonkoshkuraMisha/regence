@@ -10,8 +10,9 @@
 // until a puzzle is loaded, instead of a board with the starting setup there are cards of all modes by group, the selected one
 // large and with a "Start" button;
 // the rating graph has labelled axes (the rating on the left, the dates of the first and last puzzle at the bottom).
-// Data is services/puzzles.ts (/api/v1/puzzles/*, with sign-in only; puzzles, rating and the run are computed by the server,
-// src/services/puzzles.py) and the theme registry services/themes.ts. Route /puzzles (App.tsx); entry from other sections is
+// Data is services/puzzles.ts (/api/v1/puzzles/*; puzzles, rating and the run are computed by the server,
+// src/services/puzzles.py). A guest (task 23.7) sees only the guest modes (puzzleModes.ts GUEST_MODES): no profile, a
+// result without a rating but with a sign-in note; a mode or an exercise that needs an account asks for sign-in and the theme registry services/themes.ts. Route /puzzles (App.tsx); entry from other sections is
 // via location.state {train, mode} (the daily warm-up, task 22.2).
 // By mode the page shows the puzzle board or an embedded trainer (techniques, exercises, defence).
 
@@ -41,7 +42,10 @@ import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {PuzzleModePicker} from './PuzzleModePicker';
-import {MODE_GROUPS, MODE_ICONS, MODES} from './puzzleModes';
+import {GUEST_MODES, MODE_ICONS, MODES, modeGroupsFor} from './puzzleModes';
+import {getToken} from '../../services/authToken';
+import {requestSignIn} from '../../services/signInRequest';
+import {GuestNotice} from '../GuestNotice';
 import type {Mode} from './puzzleModes';
 import {Card, CardGrid, Section} from '../ui';
 
@@ -159,8 +163,9 @@ export default function PuzzlesPage() {
         if (phase !== 'done' && explorerActive) stopExplorer();
     }, [phase, explorerActive, stopExplorer]);
 
+    // A guest has no solver profile (rating, history): nothing to ask for.
     const refreshProfile = useCallback(() => {
-        puzzlesApi.me().then(setProfile).catch(() => undefined);
+        if (getToken()) puzzlesApi.me().then(setProfile).catch(() => undefined);
     }, []);
 
     useEffect(() => {
@@ -389,7 +394,13 @@ export default function PuzzlesPage() {
         }
     };
 
+    const signedIn = Boolean(getToken());
+
     const chooseMode = (next: Mode) => {
+        if (!signedIn && !GUEST_MODES.has(next)) {
+            requestSignIn();
+            return;
+        }
         setMode(next);
         setTimedResult(null);
         setTarget(null);
@@ -402,6 +413,10 @@ export default function PuzzlesPage() {
     const startTraining = (next: TrainingTarget) => {
         // "What is threatened?" and "Don't blunder" are defence exercises (13.6), not database puzzles.
         const drill = next.theme ? DEFENSE_DRILL_THEMES[next.theme] : undefined;
+        if (drill && !signedIn) {
+            requestSignIn();
+            return;
+        }
         if (drill) {
             setDefenseKind(drill);
             setMode('defense');
@@ -443,7 +458,7 @@ export default function PuzzlesPage() {
                 </p>
             )}
             {/* While mode cards are on the left, the tabs do not repeat them; defence and exercises have no cards. */}
-            {(puzzle || personal || mode === 'defense' || mode === 'drills') && <PuzzleModePicker mode={mode} onChange={chooseMode}/>}
+            {(puzzle || personal || mode === 'defense' || mode === 'drills') && <PuzzleModePicker mode={mode} onChange={chooseMode} signedIn={signedIn}/>}
         </>
     );
 
@@ -489,7 +504,7 @@ export default function PuzzlesPage() {
                 {!puzzle && !personal ? (
                     // Before the first puzzle, all modes are cards by group; the selected one is larger and has a "Start" button.
                     <div className="flex flex-col gap-4" data-testid="puzzle-mode-cards">
-                        {MODE_GROUPS.map((group) => (
+                        {modeGroupsFor(signedIn).map((group) => (
                             <Section key={group.id} title={t(`puzzles.modeGroups.${group.id}`)}>
                                 <CardGrid cols={2}>
                                     {group.modes.map((m) => {
@@ -550,10 +565,11 @@ export default function PuzzlesPage() {
                         <span className={`font-bold ${result.solved ? 'text-emerald-400' : 'text-rose-400'}`}
                               data-testid="puzzle-outcome">
                             {t(result.solved ? 'puzzles.solved' : 'puzzles.failed')}
-                            {!result.run && ` ${t('puzzles.delta', {delta: result.delta > 0 ? `+${result.delta}` : String(result.delta)})}`}
+                            {!result.run && !result.guest && ` ${t('puzzles.delta', {delta: result.delta > 0 ? `+${result.delta}` : String(result.delta)})}`}
                         </span>
                     )}
                 </div>
+                {phase === 'done' && result?.guest && <GuestNotice text="puzzles.guestResult"/>}
             </div>
 
             <aside className="flex-1 min-w-0 flex flex-col gap-3 text-sm text-boxwood-light">
@@ -768,6 +784,10 @@ export default function PuzzlesPage() {
                     <section className="bg-acacia-dark p-3 rounded-md border border-amber-700/40">
                         <TrainingPanel onTrain={startTraining} refreshKey={trainingKey}
                                        onDrill={(kind) => {
+                                           if (!signedIn) {
+                                               requestSignIn();
+                                               return;
+                                           }
                                            setDrillKind(kind);
                                            setMode('drills');
                                        }}/>

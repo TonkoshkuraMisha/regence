@@ -1820,6 +1820,7 @@ export const en = {
         yourMoveWhite: 'Your move: you play White',
         yourMoveBlack: 'Your move: you play Black',
         solved: 'Solved!',
+        guestResult: 'Guest puzzles give no rating and no history: sign in to keep your puzzle rating and progress in the themes.',
         failed: 'Not this time.',
         delta: 'Rating {delta}',
         puzzleRating: 'Puzzle rating: {rating}',

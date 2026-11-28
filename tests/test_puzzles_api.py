@@ -231,3 +231,49 @@ async def test_timed_run_ends_after_time_or_three_mistakes(client, token_user_1,
     monkeypatch.setattr(service.time, "time", lambda: now + 3 * 60 + 10)
     over = client.get(f"{API}/timed/next", headers=_auth(token_user_1))
     assert over.status_code == 409 and over.json()["detail"]["code"] == "timed_run_over"
+
+
+# --- Guests (task 23.7) ---------------------------------------------------------------------------------------
+
+GUEST = {"X-Guest-Id": "0b6f1c1e-8f4a-4d3b-9a51-6a2f0e7c9d10"}
+OTHER_GUEST = {"X-Guest-Id": "5d2c9a3e-1b7f-4e8a-8c60-3f9e2a1b7c44"}
+
+
+async def test_a_guest_solves_without_any_database_record(client, puzzles, db_session):
+    puzzle = client.get(f"{API}/next", params={"theme": "back_rank_mate"}, headers=GUEST).json()
+    assert "moves" not in puzzle and puzzle["solution_length"] == 2  # the solution stays on the server for a guest too
+    first = client.post(f"{API}/{puzzle['id']}/move", json={"move": "d2d8"}, headers=GUEST).json()
+    assert first["correct"] and first["reply"] == "e2e8"
+    hint = client.post(f"{API}/{puzzle['id']}/hint", headers=GUEST).json()
+    assert hint["from"] == "d8"
+    last = client.post(f"{API}/{puzzle['id']}/move", json={"move": "d8e8"}, headers=GUEST).json()
+    assert last["done"] and last["result"] == {
+        "run": None, "training": None, "solved": True, "rating_before": None, "rating_after": None, "delta": 0,
+        "streak": 0, "themes": last["result"]["themes"], "guest": True}
+    assert (await db_session.execute(select(PuzzleAttempt))).scalars().all() == []
+
+
+async def test_guests_have_their_own_active_puzzles_and_no_account_pages(client, token_user_1, puzzles):
+    mine = client.get(f"{API}/next", params={"theme": "fork_knight"}, headers=GUEST).json()
+    # Another guest and a signed-in player cannot move in this guest's puzzle.
+    assert client.post(f"{API}/{mine['id']}/move", json={"move": "e5f7"}, headers=OTHER_GUEST).status_code == 409
+    assert _move(client, token_user_1, mine["id"], "e5f7").status_code == 409
+    give_up = client.post(f"{API}/{mine['id']}/give-up", headers=GUEST).json()
+    assert give_up["solution"] == ["e5f7"] and give_up["result"]["guest"] is True
+
+    assert client.get(f"{API}/daily", headers=GUEST).json()["daily"] is True
+    section = service.THEMES_BY_CODE["fork_knight"].section
+    assert client.get(f"{API}/train", params={"section": section}, headers=GUEST).status_code == 200
+    overview = client.get(f"{API}/training", headers=GUEST).json()
+    assert all(theme["stage"] == 1 and theme["solved"] == 0 for theme in overview["themes"])
+    assert client.get(f"{API}/demo", params={"theme": "fork_knight"}).status_code == 200
+    # Without a token or a valid guest id, and on the pages of an account, a guest is refused.
+    assert client.get(f"{API}/next", headers={"X-Guest-Id": "not-a-uuid"}).status_code == 401
+    assert client.get(f"{API}/me", headers=GUEST).status_code == 401
+    assert client.post(f"{API}/timed/start", json={"minutes": 3}, headers=GUEST).status_code == 401
+
+
+async def test_a_signed_in_result_says_it_is_not_a_guest(client, token_user_1, puzzles):
+    puzzle = _start(client, token_user_1, "mate_in_1")
+    result = _move(client, token_user_1, puzzle["id"], "a1a8").json()["result"]
+    assert result["guest"] is False and result["rating_after"] > 1500

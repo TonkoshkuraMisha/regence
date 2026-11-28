@@ -9,8 +9,7 @@ from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user, refuse_kid_mode
-from src.api.library import optional_user
+from src.api.deps import get_current_user, optional_user, refuse_kid_mode
 from src.api.rate_limit import rate_limit
 from src.api.social import _player
 from src.core.errors import DomainError

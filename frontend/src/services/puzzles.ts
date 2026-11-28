@@ -1,12 +1,14 @@
 // --- FILE: frontend/src/services/puzzles.ts ---
 // Puzzles (tasks 13.2–13.3, defense drills 13.6): API client. The solution never comes from the server — only the position,
 // the opponent's first move and replies to correct moves.
-// All requests go to /api/v1/puzzles and require sign-in (routes in src/api/puzzles.py). The server owns the rules:
+// All requests go to /api/v1/puzzles (routes in src/api/puzzles.py). Without a sign-in token they carry the browser's guest
+// id (guestId.ts): a guest may solve by rating, the daily puzzle and theme training (task 23.7), the rest needs sign-in. The server owns the rules:
 // puzzles, solver rating, timed runs and theme stages — src/services/puzzles.py; "Your mistakes" —
 // personal_puzzles.py; defense — defense_drills.py; generator drills — generated_drills.py; mate course —
 // mate_course.py. Which solver move is expected next is kept by the server in Redis (one active puzzle per player).
 
 import {apiRequest} from './http';
+import {guestHeaders} from './guestId';
 
 /** A puzzle to solve: the position before the opponent's first move. It contains no solution. */
 export interface PuzzleView {
@@ -142,13 +144,16 @@ export interface PersonalSummary {
 /** Puzzle result: the solver's rating before and after (Elo against the puzzle rating) and the streak solved without mistakes or hints. */
 export interface PuzzleResult {
     solved: boolean;
-    rating_before: number;
-    rating_after: number;
+    /** null for a guest: a guest has no puzzle rating. */
+    rating_before: number | null;
+    rating_after: number | null;
     delta: number;
     streak: number;
     themes: string[];
     run: TimedRun | null;
     training?: TrainingProgress | null;
+    /** The puzzle was solved by a guest: nothing was recorded. */
+    guest?: boolean;
 }
 
 /**
@@ -319,8 +324,10 @@ export interface DrillRunResult {
     new_record: boolean;
 }
 
-/** Request to /api/v1/puzzles through the shared http.ts wrapper (token, JSON, errors). */
-const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/puzzles${path}`, init);
+/** Request to /api/v1/puzzles through the shared http.ts wrapper (token, JSON, errors), with the guest id for a guest. */
+const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/puzzles${path}`, {
+    ...init, headers: {...guestHeaders(), ...(init.headers as Record<string, string> | undefined)},
+});
 
 /**
  * Mate pattern course (task 14.6): patterns in course order and the number of puzzles found for each;

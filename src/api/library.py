@@ -5,12 +5,12 @@ public collections are visible; one's own private ones - to the owner, service o
 
 import random
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import user_from_token
+from src.api.deps import optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError
 from src.db.session import get_db
@@ -28,13 +28,6 @@ PAGE = 50
 RESULTS = ("1-0", "0-1", "1/2-1/2")
 # Decisive results: in a miniature (mark 27.5) somebody won.
 DECISIVE = RESULTS[:2]
-
-
-async def optional_user(request: Request, db: AsyncSession = Depends(get_db)) -> User | None:
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        return None
-    return await user_from_token(db, token)
 
 
 def _row(game: LibraryGame) -> dict:

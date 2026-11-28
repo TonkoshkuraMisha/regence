@@ -8,21 +8,23 @@
 
 import {useI18n} from '../../i18n';
 import {SegmentedControl} from '../ui';
-import {MODE_GROUPS, MODE_ICONS} from './puzzleModes';
+import {MODE_ICONS, modeGroupsFor} from './puzzleModes';
 import type {Mode} from './puzzleModes';
 
 interface Props {
     mode: Mode;
     onChange: (mode: Mode) => void;
+    /** A guest sees only the guest modes (puzzleModes.ts GUEST_MODES). */
+    signedIn: boolean;
 }
 
 /** Mode tabs by group plus an explanation line for the current mode (data-testid "puzzle-mode-info"). */
-export function PuzzleModePicker({mode, onChange}: Props) {
+export function PuzzleModePicker({mode, onChange, signedIn}: Props) {
     const {t} = useI18n();
     return (
         <div className="flex flex-col gap-2" data-testid="puzzle-modes">
             <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {MODE_GROUPS.map((group) => (
+                {modeGroupsFor(signedIn).map((group) => (
                     <div key={group.id} className="flex flex-col gap-1 min-w-0">
                         <span className="text-[11px] uppercase tracking-wider font-bold text-boxwood/70">
                             {t(`puzzles.modeGroups.${group.id}`)}
