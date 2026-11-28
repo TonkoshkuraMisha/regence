@@ -3,6 +3,7 @@
 // server against the line the page shows), the moves, whose move and until when, a draw offer and its answer,
 // resignation, and at the end the result with a link to the game in the archive (its review). While it is the
 // opponent's move the page asks the server again every POLL_MS; a notification also says when the opponent has moved.
+// A simul board (task 17.2, services/simuls.ts) opens here too: no deadline, and the way back leads to the simul.
 // Data: services/correspondence.ts.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -80,8 +81,11 @@ export function CorrespondenceGamePage() {
         <Page width="default" testId="correspondence-game">
             <PageHeader icon={<Mail size={22}/>}
                         title={t('correspondence.gameTitle', {white: game.white.username ?? '?', black: game.black.username ?? '?'})}
-                        description={t('correspondence.daysOption', {days: game.days_per_move})}
-                        actions={<Link to="/correspondence" className="text-amber-300 hover:text-amber-200 text-sm">{t('correspondence.back')}</Link>}/>
+                        description={game.days_per_move === null ? t('simuls.boardOf')
+                            : t('correspondence.daysOption', {days: game.days_per_move})}
+                        actions={game.simul_id
+                            ? <Link to={`/simuls/${game.simul_id}`} className="text-amber-300 hover:text-amber-200 text-sm">{t('simuls.back')}</Link>
+                            : <Link to="/correspondence" className="text-amber-300 hover:text-amber-200 text-sm">{t('correspondence.back')}</Link>}/>
             <div className="flex flex-col lg:flex-row gap-4">
                 <div className="w-full lg:w-[min(70vh,600px)] shrink-0">
                     <PuzzleBoard fen={game.fen} orientation={game.my_color ?? 'white'}

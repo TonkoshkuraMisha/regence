@@ -52,6 +52,7 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     if (n.kind === 'correspondence_move') return t('social.notify.correspondenceMove', {opponent: String(p.opponent)});
     if (n.kind === 'correspondence_draw') return t('social.notify.correspondenceDraw', {opponent: String(p.opponent)});
     if (n.kind === 'correspondence_over') return t('social.notify.correspondenceOver', {result: String(p.result)});
+    if (n.kind === 'simul_started') return t('social.notify.simulStarted', {host: String(p.host)});
     return t('social.notify.reportAnswer');
 }
 

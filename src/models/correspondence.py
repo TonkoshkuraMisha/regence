@@ -9,11 +9,13 @@ once, and the deadline of the side to move is checked by a scheduled task (src/s
 * correspondence_games - a game in progress or finished: the moves (UCI separated by spaces) and the current position,
   the deadline of the side to move, a pending draw offer, the result. When the game ends, a finished copy is written to
   games (game_id): the archive, the game review and personal puzzles work with it like with any other game.
+* simuls, simul_entries - simultaneous exhibitions (src/services/simuls.py): a host, the players who joined, and once
+  it starts one correspondence_games row per player with simul_id and no deadline (days_per_move NULL).
 """
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -22,6 +24,37 @@ CORRESPONDENCE_STATUSES = ("active", "finished")
 CHALLENGE_COLORS = ("white", "black", "random")
 COLORS = ("white", "black")
 CORRESPONDENCE_RESULTS = ("1-0", "0-1", "1/2-1/2")
+SIMUL_STATUSES = ("open", "running", "finished")
+
+
+class Simul(Base):
+    """A simultaneous exhibition: the host, the host's colour on every board, how many boards, and its stage."""
+    __tablename__ = "simuls"
+    __table_args__ = (
+        one_of("simuls", "status", SIMUL_STATUSES),
+        one_of("simuls", "host_color", COLORS),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    host_color: Mapped[str] = mapped_column(String(5), default="white", server_default="white")
+    max_boards: Mapped[int] = mapped_column(Integer)
+    # open (players join) | running (boards are played) | finished (the last board ended).
+    status: Mapped[str] = mapped_column(String(10), default="open", server_default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SimulEntry(Base):
+    """A player who joined a simul while it was open."""
+    __tablename__ = "simul_entries"
+    __table_args__ = (UniqueConstraint("simul_id", "user_id", name="uq_simul_entry"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    simul_id: Mapped[int] = mapped_column(Integer, ForeignKey("simuls.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CorrespondenceChallenge(Base):
@@ -51,7 +84,11 @@ class CorrespondenceGame(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     white_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     black_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), index=True)
-    days_per_move: Mapped[int] = mapped_column(Integer)
+    # Days for each move; NULL - no deadline (a simul board, moves at the players' own pace).
+    days_per_move: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The simul this board belongs to; NULL - an ordinary correspondence game.
+    simul_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("simuls.id", ondelete="CASCADE"), nullable=True,
+                                                 index=True)
     # The main line in UCI separated by spaces and the position after it.
     moves: Mapped[str] = mapped_column(Text, default="", server_default="")
     fen: Mapped[str] = mapped_column(String(100))
