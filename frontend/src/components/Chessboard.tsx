@@ -11,7 +11,7 @@
 // spectatingGameId (watching someone else's game); if all three are empty, it is the free board. A guest (task 23.7) plays
 // bots (historical and the workshop), the free board and the coach; a note offers sign-in, and games against people, the
 // ladder, accepting a challenge and watching ask for sign-in (GuestNotice, services/signInRequest.ts). The player's data is GET /profile/me, the bot catalog is GET /bots/catalog. Appearance and
-// board size are remembered in localStorage (regence_board_theme, regence_piece_set, regence_board_size), board
+// board size are remembered in localStorage (regence_board_theme, regence_piece_set, regence_board_size_v2), board
 // settings are config/boardPrefs.ts. Other pages start an action here through the route state: tournamentGame
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
@@ -52,7 +52,7 @@ import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
-    getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
+    getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, savedBoardSize, saveBoardSize, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
@@ -120,15 +120,6 @@ export type {BoardTheme, HistoricalBotId, HistoricalBotProfile};
 
 /** Right column tab of the game hall. */
 type SideTab = 'moves' | 'chat' | 'coach' | 'xray';
-
-/** Board side saved by the player; unavailable storage (private mode) counts as "not saved". */
-function savedBoardSize(): string | null {
-    try {
-        return localStorage.getItem('regence_board_size');
-    } catch {
-        return null;
-    }
-}
 
 /**
  * Main board with all the panels around it. Owns the game state (position, history, own colour, result) and
@@ -266,7 +257,7 @@ export default function Chessboard() {
         over?: string | null;
     } | null>(null);
 
-    // Board side in pixels: the one saved by the player (localStorage regence_board_size), but no larger than
+    // Board side in pixels: the one the player set smaller by hand (savedBoardSize), otherwise the largest that
     // fits in the window; when the window changes the board both shrinks and grows back (fittedBoardSize, the effect below).
     const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
     const [isResizing, setIsResizing] = useState(false);
@@ -450,7 +441,7 @@ export default function Chessboard() {
 
     const handleBoardSizeChange = (size: number) => {
         setBoardSize(size);
-        localStorage.setItem('regence_board_size', String(size));
+        saveBoardSize(size);
     };
 
     // Stretching the board by the corner: while dragging, movement is caught on window, the size changes to the average of the shift
@@ -473,7 +464,7 @@ export default function Chessboard() {
             const dynamicMax = getMaxViewportBoardSize();
             const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
             setBoardSize(nextSize);
-            localStorage.setItem('regence_board_size', String(nextSize));
+            saveBoardSize(nextSize, dynamicMax);
         };
 
         const handleResizeEnd = () => {
@@ -510,7 +501,7 @@ export default function Chessboard() {
         e.stopPropagation();
         const defaultSize = getDefaultBoardSize();
         setBoardSize(defaultSize);
-        localStorage.setItem('regence_board_size', String(defaultSize));
+        saveBoardSize(defaultSize);
     };
 
     // The key handler hangs on window: it reads the history and the current move through a ref updated on every

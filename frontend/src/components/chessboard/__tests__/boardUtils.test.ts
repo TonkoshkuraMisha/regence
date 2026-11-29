@@ -3,7 +3,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
-    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize,
+    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
     STANDARD_START_FEN, validateFen,
 } from '../boardUtils';
@@ -138,6 +138,26 @@ describe('fittedBoardSize — the board by the window', () => {
     });
     it('a too small saved size is not used', () => {
         expect(fittedBoardSize(String(MIN_BOARD_SIZE - 1), 640)).toBe(640);
+    });
+});
+
+describe('saveBoardSize — only a board made smaller by hand is remembered', () => {
+    afterEach(() => localStorage.clear());
+
+    it('a side smaller than fits is stored, the largest that fits clears it', () => {
+        saveBoardSize(400, 640);
+        expect(savedBoardSize()).toBe('400');
+        expect(fittedBoardSize(savedBoardSize(), 900)).toBe(400);
+        saveBoardSize(640, 640);
+        expect(savedBoardSize()).toBeNull();
+        // The window (or the page) grew: the board grows with it.
+        expect(fittedBoardSize(savedBoardSize(), 900)).toBe(900);
+    });
+
+    it('a size saved under the old key does not cap the board', () => {
+        localStorage.setItem('regence_board_size', '500');
+        expect(savedBoardSize()).toBeNull();
+        expect(fittedBoardSize(savedBoardSize(), 640)).toBe(640);
     });
 });
 

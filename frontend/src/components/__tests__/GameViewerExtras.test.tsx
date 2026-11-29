@@ -104,7 +104,7 @@ describe('GameViewer: board size', () => {
         act(() => {
             window.dispatchEvent(new PointerEvent('pointermove', {clientX: 40, clientY: 40}));
         });
-        const shrunk = Number(localStorage.getItem('regence_board_size'));
+        const shrunk = Number(localStorage.getItem('regence_board_size_v2'));
         expect(shrunk).toBeGreaterThan(0);
         act(() => {
             window.dispatchEvent(new PointerEvent('pointerup'));
@@ -114,14 +114,14 @@ describe('GameViewer: board size', () => {
         act(() => {
             window.dispatchEvent(new PointerEvent('pointermove', {clientX: 500, clientY: 500}));
         });
-        expect(Number(localStorage.getItem('regence_board_size'))).toBe(shrunk);
+        expect(Number(localStorage.getItem('regence_board_size_v2'))).toBe(shrunk);
     });
 
     it('a double click on the corner returns the size to fit the screen; narrowing the window does not let the board go beyond it', async () => {
         stubApi(false);
         await renderViewer();
         fireEvent.doubleClick(screen.getByTitle(/Drag to resize the board/));
-        expect(Number(localStorage.getItem('regence_board_size'))).toBeGreaterThan(0);
+        expect(localStorage.getItem('regence_board_size_v2')).toBeNull();
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });

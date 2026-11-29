@@ -224,18 +224,18 @@ describe('dragging a piece', () => {
 });
 
 describe('board size and appearance', () => {
-    it('the corner stretches the board and remembers the size, a double click returns the original', async () => {
+    it('the corner shrinks the board and remembers the size, a double click returns the largest (and forgets the size)', async () => {
         await renderBoard();
         const handle = screen.getByTitle(/Drag to resize/);
         fireEvent.pointerDown(handle, {clientX: 100, clientY: 100});
         expect(document.body.style.cursor).toBe('nwse-resize');
         fireEvent.pointerMove(window, {clientX: 60, clientY: 60});
-        expect(Number(localStorage.getItem('regence_board_size'))).toBeGreaterThan(0);
+        expect(Number(localStorage.getItem('regence_board_size_v2'))).toBeGreaterThan(0);
         fireEvent.pointerUp(window);
         expect(document.body.style.cursor).toBe('');
 
         fireEvent.doubleClick(handle);
-        expect(Number(localStorage.getItem('regence_board_size'))).toBeGreaterThan(0);
+        expect(localStorage.getItem('regence_board_size_v2')).toBeNull();
     });
 
     it('a position from the navigation state (a puzzle review) is put on the board', async () => {
@@ -250,8 +250,9 @@ describe('board size and appearance', () => {
         const sizeSlider = document.querySelector('input[type="range"]') as HTMLInputElement;
         expect(sizeSlider).not.toBeNull();
         fireEvent.change(sizeSlider, {target: {value: '400'}});
-        expect(localStorage.getItem('regence_board_size')).toBe('400');
+        expect(localStorage.getItem('regence_board_size_v2')).toBe('400');
         fireEvent.click(screen.getByRole('button', {name: /Auto/}));
+        expect(localStorage.getItem('regence_board_size_v2')).toBeNull();
 
         // The set and theme buttons are in grids of five columns of the appearance window; the locked (disabled) ones are not touched.
         const grids = Array.from(document.querySelectorAll('.grid-cols-5'));
