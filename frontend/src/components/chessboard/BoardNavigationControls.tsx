@@ -25,8 +25,7 @@ export function BoardNavigationControls({
     const {t} = useI18n();
     return (
         <div
-            className="bg-acacia-dark p-2 rounded-md border border-amber-900/40 flex items-center justify-between shrink-0">
-            <span className="text-xs font-semibold text-boxwood/80 pl-1">{t('board.navigation')}</span>
+            className="bg-acacia-dark/60 p-1.5 rounded-lg flex items-center justify-center shrink-0">
             <div className="flex gap-1.5">
                 <button
                     type="button"

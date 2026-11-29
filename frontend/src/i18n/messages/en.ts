@@ -1144,7 +1144,6 @@ export const en = {
         premovePromotion: '={piece}',
     },
     board: {
-        navigation: 'Navigation:',
         moveNumber: 'No.',
         toStart: 'To the start of the game (Up arrow)',
         back: 'Move back (Left arrow)',
@@ -1154,8 +1153,6 @@ export const en = {
         moveLog: 'Move list',
         freeBoard: 'Free board / Analysis',
         versus: '{white} vs {black}',
-        start: 'Start',
-        movesShort: '{count} mv.',
         noMoves: 'No moves yet',
         firstMoveHint: 'Make the first move on the board.',
         sandboxHint: 'Move the pieces to analyze or choose an opponent on the left.',

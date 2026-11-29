@@ -1,9 +1,10 @@
 // --- FILE: frontend/src/components/chessboard/__tests__/boardUtils.test.ts ---
 
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
-    calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
+    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize,
+    getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
     STANDARD_START_FEN, validateFen,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
@@ -137,5 +138,28 @@ describe('fittedBoardSize — the board by the window', () => {
     });
     it('a too small saved size is not used', () => {
         expect(fittedBoardSize(String(MIN_BOARD_SIZE - 1), 640)).toBe(640);
+    });
+});
+
+describe('getMaxViewportBoardSize — the board takes the window height left after the markup around it', () => {
+    function windowOf(width: number, height: number) {
+        vi.stubGlobal('innerWidth', width);
+        vi.stubGlobal('innerHeight', height);
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('a laptop window (1531 x 706 at 125 % scaling) is limited by height', () => {
+        windowOf(1531, 706);
+        expect(getMaxViewportBoardSize()).toBe(706 - BOARD_VERTICAL_CHROME_PX);
+        // A square is at least 69 px there (87 physical; it was 58 before 29.11, smaller than lichess 59 and chess.com 67).
+        expect((getMaxViewportBoardSize() - 2 * BOARD_FRAME_PX) / 8).toBeGreaterThanOrEqual(69);
+    });
+
+    it('a narrow wide screen is limited by the side columns; never below the minimum', () => {
+        windowOf(1300, 1200);
+        expect(getMaxViewportBoardSize()).toBe(1300 - BOARD_SIDE_COLUMNS_PX);
+        windowOf(1300, 300);
+        expect(getMaxViewportBoardSize()).toBe(MIN_BOARD_SIZE);
     });
 });

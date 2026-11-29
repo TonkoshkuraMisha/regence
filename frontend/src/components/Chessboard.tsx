@@ -51,7 +51,7 @@ import type {FirstGameStart} from '../services/onboarding';
 import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
+    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
     getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
@@ -103,7 +103,7 @@ import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
-import {BlindfoldPanel} from './chessboard/BlindfoldPanel';
+import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
 import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
 import {squareLabel} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
@@ -256,12 +256,14 @@ export default function Chessboard() {
     // the transition on). animatedHistoryLength is the history length for which the animation has already been shown.
     const [moveAnim, setMoveAnim] = useState<{ from: string; to: string; go: boolean } | null>(null);
     const animatedHistoryLength = useRef(0);
-    // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page).
+    // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
+    // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
         from: string;
         piece: { type: string; color: string };
         x: number;
         y: number;
+        over?: string | null;
     } | null>(null);
 
     // Board side in pixels: the one saved by the player (localStorage regence_board_size), but no larger than
@@ -776,7 +778,9 @@ export default function Chessboard() {
     useEffect(() => {
         const handlePointerMove = (e: PointerEvent) => {
             if (!dragState) return;
-            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY} : null);
+            const over = document.elementsFromPoint?.(e.clientX, e.clientY)
+                ?.find((el) => el.hasAttribute('data-square'))?.getAttribute('data-square') ?? null;
+            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY, over} : null);
         };
 
         const handlePointerUp = (e: PointerEvent) => {
@@ -792,11 +796,10 @@ export default function Chessboard() {
 
             if (!targetSquare && boardContainerRef.current) {
                 const rect = boardContainerRef.current.getBoundingClientRect();
-                const padding = 10;
-                const innerLeft = rect.left + padding;
-                const innerTop = rect.top + padding;
-                const innerWidth = rect.width - padding * 2;
-                const innerHeight = rect.height - padding * 2;
+                const innerLeft = rect.left + BOARD_FRAME_PX;
+                const innerTop = rect.top + BOARD_FRAME_PX;
+                const innerWidth = rect.width - BOARD_FRAME_PX * 2;
+                const innerHeight = rect.height - BOARD_FRAME_PX * 2;
 
                 const x = e.clientX - innerLeft;
                 const y = e.clientY - innerTop;
@@ -1614,7 +1617,7 @@ export default function Chessboard() {
             {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
                 BOT OPPONENT, TOURNAMENTS, LOBBY AND LIVE */}
             <div
-                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia p-3 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
+                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
 
                 <GameHallHeader
                     sessionStats={sessionStats}
@@ -1671,6 +1674,7 @@ export default function Chessboard() {
                 <NewGameDialog
                     open={newGameOpen}
                     onClose={() => setNewGameOpen(false)}
+                    options={<BlindfoldLevelPicker/>}
                     timeControl={(
                         <TimeControlPicker
                             selectedTimeControl={selectedTimeControl}
@@ -1777,7 +1781,7 @@ export default function Chessboard() {
             </div>
 
             {/* CENTRE COLUMN: PLAYERS AND THE CHESS BOARD */}
-            <div className="xl:h-full flex flex-col items-center justify-center gap-2 order-1 xl:order-2 shrink-0">
+            <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0">
 
                 <PlayerInfoBar
                     boardWidthPx={responsiveBoardPx}
@@ -1814,7 +1818,7 @@ export default function Chessboard() {
                         height: `${responsiveBoardPx}px`,
                         backgroundColor: activeTheme.border
                     }}
-                    className={`p-2.5 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
+                    className={`rounded-xl shadow-heavy relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                 >
                     <BoardTextureLayer theme={activeTheme} where="frame"/>
 
@@ -1842,7 +1846,7 @@ export default function Chessboard() {
                     )}
 
                     <div role="group" aria-label={t('a11y.board')}
-                        className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 relative z-10 shadow-inner-board rounded-[2px] overflow-hidden">
+                        className="grid grid-cols-8 grid-rows-8 w-full h-full relative z-10 rounded-xl overflow-hidden">
                         {xrayAvailable && xray.modes.size > 0 && (
                             <XrayOverlay fen={currentGame.fen()} flipped={isBoardFlipped} modes={xray.modes}
                                          selectedSquare={selectedSquare}
@@ -1872,6 +1876,7 @@ export default function Chessboard() {
                                 const isPremoveSquare = premoves.some((p) => p.from === squareId || p.to === squareId);
                                 const isLegalTarget = legalTargetSquares.has(squareId);
                                 const isBeingDragged = dragState?.from === squareId;
+                                const isDragTarget = Boolean(dragState && dragState.over === squareId && dragState.from !== squareId);
                                 // Opponent move animation: the piece already stands on its square and slides there from the old one
                                 // (an offset in squares), so the board squares always show the real position.
                                 const slide = moveAnim?.to === squareId ? (() => {
@@ -1908,6 +1913,11 @@ export default function Chessboard() {
                                         {isSelected && (
                                             <div
                                                 className="absolute inset-0 bg-amber-400/50 ring-2 ring-inset ring-amber-300/80 z-10 pointer-events-none"/>
+                                        )}
+
+                                        {isDragTarget && (
+                                            <div data-testid="drag-target"
+                                                 className="absolute inset-0 ring-4 ring-inset ring-white/70 z-10 pointer-events-none"/>
                                         )}
 
                                         {isLegalTarget && (
@@ -2041,17 +2051,13 @@ export default function Chessboard() {
                     idlePreviewMs={bottomIdlePreviewMs}
                 />
 
-                {/* Moves in words for screen readers and the position as text (task 26.3). */}
-                <BoardSpeech lastMove={history.length ? history[history.length - 1] : null}
-                             board={boardState} blind={Boolean(blindVisible)}/>
-
             </div>
 
             {/* RIGHT COLUMN: MOVE LOG, APPEARANCE, STATUS, CHAT, RESULT, COACH, X-RAY AND GAME CONTROL -
                 by the tabs "Moves / Chat / Coach / X-ray" (sideTabs above).
                 On a wide screen the column height follows the window; what does not fit scrolls (it used to be cut off). */}
             <div
-                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia p-3 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-y-auto relative">
+                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-y-auto relative">
 
                 <div
                     className="border-b border-acacia-light pb-2 flex justify-between items-center gap-2 shrink-0 relative"
@@ -2059,7 +2065,7 @@ export default function Chessboard() {
                 >
                     <div className="min-w-0">
                         <div
-                            className="text-xs tracking-wider uppercase text-boxwood/75 font-bold flex items-center gap-1.5">
+                            className="text-sm text-boxwood/85 font-semibold flex items-center gap-1.5">
                             <ListOrdered className="text-amber-400" size={15}/> {t('board.moveLog')}
                         </div>
                         <div className="text-xs sm:text-sm font-bold text-amber-200 mt-0.5 truncate">
@@ -2085,10 +2091,6 @@ export default function Chessboard() {
                             onBoardSizeChange={handleBoardSizeChange}
                         />
 
-                        <span
-                            className="px-2 py-1 rounded-md bg-acacia-dark border border-amber-700/40 font-mono text-xs text-amber-400 font-bold">
-                            {gameOverResult || (history.length > 0 ? t('board.movesShort', {count: Math.ceil(history.length / 2)}) : t('board.start'))}
-                        </span>
                     </div>
                 </div>
 
@@ -2245,6 +2247,11 @@ export default function Chessboard() {
                 <div {...tabPanel('xray')}>
                 {xrayAvailable && <XrayPanel settings={xray} canSelect={!spectatingGameId}/>}
                 </div>
+
+                {/* Moves in words for screen readers and the position as text (task 26.3). Outside the tabs: the live
+                    region must stay mounted whichever tab is open; under the board it took height from the board. */}
+                <BoardSpeech lastMove={history.length ? history[history.length - 1] : null}
+                             board={boardState} blind={Boolean(blindVisible)}/>
 
             </div>
 
