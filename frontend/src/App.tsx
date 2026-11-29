@@ -72,7 +72,7 @@ import {TournamentView, TournamentsPage} from './components/tournaments/Tourname
 import {TimeMachinePage} from './components/tournaments/TimeMachine';
 import {MastersPage} from './components/tournaments/MastersPage';
 import {MainNav} from './components/nav/MainNav';
-import {API_BASE_URL} from './config/api';
+import {apiResponse, pingServer} from './services/http';
 import {gameSocket} from './services/gameSocket';
 import * as auth from './services/authToken';
 import {isLearningPath, setCheckSounds} from './services/soundEngine';
@@ -262,7 +262,7 @@ export default function App() {
         let cancelled = false;
         let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-        fetch(`${API_BASE_URL}/api/v1/profile/me`, {
+        apiResponse(`/profile/me`, {
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'accept': 'application/json'
@@ -295,15 +295,7 @@ export default function App() {
 
     useEffect(() => {
         if (!isProfileOpen) return;
-        const measurePing = async () => {
-            const start = Date.now();
-            try {
-                await fetch(`${API_BASE_URL}/health`);
-                setServerPing(Date.now() - start);
-            } catch {
-                setServerPing(-1);
-            }
-        };
+        const measurePing = async () => setServerPing(await pingServer());
         measurePing();
         const interval = setInterval(measurePing, 3000);
         return () => clearInterval(interval);
@@ -319,7 +311,7 @@ export default function App() {
         // The server revokes all tokens and closes the WebSocket in all tabs and on all devices.
         if (token) {
             try {
-                await fetch(`${API_BASE_URL}/api/v1/auth/logout-all`, {
+                await apiResponse(`/auth/logout-all`, {
                     method: 'POST',
                     headers: {Authorization: `Bearer ${token}`},
                 });

@@ -14,11 +14,10 @@
 
 import {useCallback, useRef, useState} from 'react';
 import type {Chess} from 'chess.js';
-import {API_BASE_URL} from '../../../config/api';
+import {apiResponse} from '../../../services/http';
 import {readApiError} from '../../../services/apiErrors';
 import type {CoachComment} from '../../../services/coach';
 import type {UiMessage} from '../../../i18n';
-import {getToken} from '../../../services/authToken';
 
 export type CoachLevel = 'novice' | 'amateur' | 'strong';
 export const COACH_LEVELS: readonly CoachLevel[] = ['novice', 'amateur', 'strong'];
@@ -159,11 +158,6 @@ export interface UseCoachModeResult {
 }
 
 // The token is passed if the player is signed in: the server uses it to count per-player limits and to check the fair play rule.
-function authHeaders(): Record<string, string> {
-    const token = getToken();
-    return token ? {'Content-Type': 'application/json', Authorization: `Bearer ${token}`} : {'Content-Type': 'application/json'};
-}
-
 /**
  * State of playing with the coach for the main board. playerRating is the player's rating (blitz from GET /profile/me), from which
  * the level is chosen until the player chooses one. The hook does not control the board: the caller reports the move
@@ -233,8 +227,8 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         void (async () => {
             let check: MoveCheck | null = null;
             try {
-                const res = await fetch(`${API_BASE_URL}/api/v1/analysis/check-move`, {
-                    method: 'POST', headers: authHeaders(), body: JSON.stringify({fen: fenBefore, move: uci}),
+                const res = await apiResponse(`/analysis/check-move`, {
+                    method: 'POST', body: JSON.stringify({fen: fenBefore, move: uci}),
                 });
                 if (res.ok) check = await res.json();
                 else setError(await readApiError(res));
@@ -279,8 +273,8 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         setExplanation(null);
         setDisputeSent(true);
         // Sent without waiting: the player continues the game, and a queue failure does not concern them.
-        void fetch(`${API_BASE_URL}/api/v1/analysis/dispute`, {
-            method: 'POST', headers: authHeaders(), body: JSON.stringify(body),
+        void apiResponse(`/analysis/dispute`, {
+            method: 'POST', body: JSON.stringify(body),
         }).catch(() => undefined);
     }, [updatePending]);
 
@@ -293,8 +287,8 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         setError(null);
         setExplanation(null);
         try {
-            const res = await fetch(`${API_BASE_URL}/api/v1/analysis/hint`, {
-                method: 'POST', headers: authHeaders(), body: JSON.stringify({fen, step}),
+            const res = await apiResponse(`/analysis/hint`, {
+                method: 'POST', body: JSON.stringify({fen, step}),
             });
             if (res.ok) {
                 const body = await res.json();

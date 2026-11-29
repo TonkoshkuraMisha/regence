@@ -16,7 +16,7 @@ import {Chess} from 'chess.js';
 import {gameSocket} from '../../../services/gameSocket';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
-import {API_BASE_URL} from '../../../config/api';
+import {apiResponse} from '../../../services/http';
 import {HISTORICAL_BOTS} from '../../../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../../config/champions';
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
@@ -280,7 +280,7 @@ export function useBotGame({
         botGameSavedRef.current = true;
         const movesUci = verboseMoves.map((m: any) => `${m.from}${m.to}${m.promotion || ''}`);
         try {
-            const response = await fetch(`${API_BASE_URL}/api/v1/bots/save-game`, {
+            const response = await apiResponse(`/bots/save-game`, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`},
                 body: JSON.stringify({
@@ -474,27 +474,22 @@ export function useBotGame({
         const botName = botNameParam(activeBot);
         const requestStartedAt = Date.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
-        const moveUrl = custom ? `${API_BASE_URL}/api/v1/bots/custom-move` : `${API_BASE_URL}/api/v1/bots/move`;
+        const movePath = custom ? '/bots/custom-move' : '/bots/move';
         const moveBody = (fen: string) => (custom
             ? (custom.personalityId ? {fen, personality_id: custom.personalityId} : {fen, config: custom.config})
             : {bot_id: activeBot, fen});
 
         (async () => {
             try {
-                const authToken = getToken();
-                const headers: Record<string, string> = {'Content-Type': 'application/json'};
-                // With a token the request limit is counted per user, not per shared IP.
-                if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-
+                // apiResponse adds the token: with it the request limit is counted per user, not per shared IP.
                 // Temporary failures (network, server restart (deploy), 5xx, 429 (limit), 503 (engine
                 // pool busy)) are retried while the game is in progress. Before, after a network error or a 500
                 // the bot silently stopped moving and lost on time.
                 let response: Response | null = null;
                 for (let attempt = 0; !isCancelled; attempt++) {
                     try {
-                        response = await fetch(moveUrl, {
+                        response = await apiResponse(movePath, {
                             method: 'POST',
-                            headers,
                             body: JSON.stringify(moveBody(game.fen())),
                         });
                     } catch {
@@ -630,12 +625,10 @@ export function useBotGame({
             fen: game.fen(), bot_id: activeBot, bot_color: myColorNow === 'white' ? 'black' : 'white',
             ...(custom ? (custom.personalityId ? {personality_id: custom.personalityId} : {config: custom.config}) : {}),
         };
-        const token = getToken();
         setDrawOfferStatus(status('status.drawOfferSent'));
         try {
-            const res = await fetch(`${API_BASE_URL}/api/v1/bots/draw-offer`, {
+            const res = await apiResponse(`/bots/draw-offer`, {
                 method: 'POST',
-                headers: {'Content-Type': 'application/json', ...(token ? {Authorization: `Bearer ${token}`} : {})},
                 body: JSON.stringify(body),
             });
             if (!res.ok) {

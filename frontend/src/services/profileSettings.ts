@@ -4,7 +4,7 @@
 // (GET /profile/me in App.tsx). The translation-mode flag is a small shared store: App sets it from the profile and
 // the settings page toggles it.
 
-import {API_BASE_URL} from '../config/api';
+import {apiResponse} from './http';
 import type {Language} from '../i18n';
 import {getToken} from './authToken';
 
@@ -25,7 +25,7 @@ export interface ProfileSettings {
 export async function saveProfileSettings(body: Partial<ProfileSettings>): Promise<ProfileSettings | null> {
     const token = getToken();
     if (!token) return null;
-    const res = await fetch(`${API_BASE_URL}/api/v1/profile/me/settings`, {
+    const res = await apiResponse(`/profile/me/settings`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
         body: JSON.stringify(body),

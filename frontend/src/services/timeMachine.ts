@@ -6,12 +6,10 @@
 // are recorded on the server in src/services/time_machine.py. Catalog: tournament names — timeMachine.events.<key>,
 // masters of the past — bots.guests.<id>, historical bots — bots.profiles.<id>.
 
-import {API_BASE_URL} from '../config/api';
-import {UiError, readApiErrorOr} from './apiErrors';
+import {apiRequest} from './http';
 import {ladderOpponentName} from '../config/players';
 import {hasMessage} from '../i18n';
 import type {I18n, MessageKey} from '../i18n';
-import {getToken} from './authToken';
 import type {Tournament, TournamentFormat} from './tournaments';
 
 /** Prefix of the key under which a master of the past is saved as a tournament participant ("guest:<id>", as on the server). */
@@ -53,21 +51,10 @@ export interface HistoricEvent {
     played: number;
 }
 
-const BASE = `${API_BASE_URL}/api/v1/tournaments/time-machine`;
+const BASE = '/tournaments/time-machine';
 
 /** Request with a token if the player is signed in; a refusal is a UiError with text by server code or the fallback. */
-async function call<T>(url: string, init: RequestInit, fallback: MessageKey): Promise<T> {
-    const token = getToken();
-    const res = await fetch(url, {
-        ...init,
-        headers: {
-            ...(token ? {Authorization: `Bearer ${token}`} : {}),
-            ...(init.body ? {'Content-Type': 'application/json'} : {}),
-        },
-    });
-    if (!res.ok) throw new UiError(await readApiErrorOr(res, fallback));
-    return res.json() as Promise<T>;
-}
+const call = <T>(path: string, init: RequestInit, fallback: MessageKey): Promise<T> => apiRequest<T>(path, init, fallback);
 
 /** Feed of famous tournaments by year. */
 export const getTimeMachine = () =>
@@ -145,7 +132,7 @@ export interface LegendsWeek {
 
 /** This week's announcement and table; open to guests too. */
 export const getLegendsWeek = () =>
-    call<LegendsWeek>(`${API_BASE_URL}/api/v1/tournaments/legends-week`, {method: 'GET'}, 'timeMachine.loadFailed');
+    call<LegendsWeek>(`/tournaments/legends-week`, {method: 'GET'}, 'timeMachine.loadFailed');
 
 /** A row of the legends season table: season points, weeks won and weeks played. */
 export interface LegendsSeasonRow {
@@ -169,4 +156,4 @@ export interface LegendsSeason {
 
 /** The current season's table; open to guests too. */
 export const getLegendsSeason = () =>
-    call<LegendsSeason>(`${API_BASE_URL}/api/v1/tournaments/legends-week/season`, {method: 'GET'}, 'timeMachine.loadFailed');
+    call<LegendsSeason>(`/tournaments/legends-week/season`, {method: 'GET'}, 'timeMachine.loadFailed');

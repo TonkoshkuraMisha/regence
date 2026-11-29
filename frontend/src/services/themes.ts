@@ -4,7 +4,7 @@
 // Source of truth — src/services/themes.py (theme descriptions — docs/training/tactical-themes.md); route —
 // src/api/themes.py, open without sign-in.
 
-import {API_BASE_URL} from '../config/api';
+import {apiResponse} from './http';
 import {hasMessage, uiMessage} from '../i18n';
 import type {I18n} from '../i18n';
 import {UiError} from './apiErrors';
@@ -41,7 +41,7 @@ let cached: Promise<ThemeRegistry> | null = null;
  */
 export function fetchThemeRegistry(): Promise<ThemeRegistry> {
     if (!cached) {
-        cached = fetch(`${API_BASE_URL}/api/v1/themes`)
+        cached = apiResponse(`/themes`)
             .then((res) => {
                 if (!res.ok) throw new UiError(uiMessage('common.networkError'));
                 return res.json() as Promise<ThemeRegistry>;

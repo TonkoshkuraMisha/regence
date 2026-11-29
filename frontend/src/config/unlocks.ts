@@ -3,7 +3,7 @@
 // in advance - with a lock and the condition; they cannot be selected until the achievement is earned. Already selected items are not taken away.
 
 import {useSyncExternalStore} from 'react';
-import {API_BASE_URL} from './api';
+import {apiResponse} from '../services/http';
 import {t} from '../i18n';
 import type {MessageKey} from '../i18n';
 
@@ -32,7 +32,7 @@ export async function loadUnlocks(username: string | null): Promise<void> {
         return;
     }
     try {
-        const res = await fetch(`${API_BASE_URL}/api/v1/profile/${encodeURIComponent(username)}/achievements`);
+        const res = await apiResponse(`/profile/${encodeURIComponent(username)}/achievements`);
         if (!res.ok) return;
         const data = await res.json() as { achievements?: { code: string; earned_at: string | null }[] };
         publish(new Set((data.achievements ?? []).filter((a) => a.earned_at).map((a) => a.code)));

@@ -13,8 +13,8 @@
  * (src/services/bots/personality.py); here is its mirror — PersonalityConfig.
  */
 
-import {API_BASE_URL} from '../config/api';
-import {UiError, readApiErrorOr} from './apiErrors';
+import {apiRequest} from './http';
+import {UiError} from './apiErrors';
 import {tp, uiMessage} from '../i18n';
 import type {MessageKey} from '../i18n';
 
@@ -81,9 +81,7 @@ export async function fetchOpenings(params: { q?: string; epds?: string[] }): Pr
     const query = new URLSearchParams();
     if (params.q) query.set('q', params.q);
     for (const epd of params.epds ?? []) query.append('epd', epd);
-    const res = await fetch(`${API_BASE_URL}/api/v1/bots/openings?${query.toString()}`);
-    if (!res.ok) throw new UiError(await readApiErrorOr(res, 'common.networkError'));
-    return ((await res.json()) as { openings: OpeningEntry[] }).openings;
+    return (await apiRequest<{ openings: OpeningEntry[] }>(`/bots/openings?${query.toString()}`)).openings;
 }
 
 /** What the player assembled in the form: name and character. The name goes into the PGN, so the server checks it as a player name. */
@@ -179,17 +177,11 @@ export function deleteGuestPersonality(id: string): void {
 
 // --- Logged-in player: server ------------------------------------------------------------------
 
-const BASE = `${API_BASE_URL}/api/v1/bots/personalities`;
+const BASE = '/bots/personalities';
 
 /** Request with a token; a refusal — UiError with text by server code, and if there is no code — with the fallback message. */
-async function request<T>(token: string, url: string, init: RequestInit, fallback: MessageKey): Promise<T> {
-    const res = await fetch(url, {
-        ...init,
-        headers: {Authorization: `Bearer ${token}`, ...(init.body ? {'Content-Type': 'application/json'} : {})},
-    });
-    if (!res.ok) throw new UiError(await readApiErrorOr(res, fallback));
-    return (res.status === 204 ? undefined : await res.json()) as T;
-}
+const request = <T>(token: string, path: string, init: RequestInit, fallback: MessageKey): Promise<T> =>
+    apiRequest<T>(path, {...init, headers: {Authorization: `Bearer ${token}`}}, fallback);
 
 // Four requests to /api/v1/bots/personalities: list (GET), create (POST), edit (PUT /{id}), delete
 // (DELETE /{id}). The server returns and changes only the player's own personalities.

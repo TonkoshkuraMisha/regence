@@ -4,7 +4,9 @@
 // with a Content-Type header. A server refusal becomes a UiError with text by error code (apiErrors.ts, codes —
 // src/core/errors.py); network unavailable — UiError "no connection". Components do not hit the network themselves: they call a service,
 // and the service calls apiRequest (JSON response) or apiFetch (whole response: PGN text, headers) (project rule: a component
-// renders, services/*.ts goes to the network).
+// renders, services/*.ts goes to the network). apiResponse leaves the status to the caller: the game hooks read 401, 409, 429
+// and 5xx themselves (refresh the session, retry the bot move). The only other fetch is in authToken.ts: http.ts reads the
+// token from it, and its refresh and logout requests carry the cookie, not the token.
 
 import {API_BASE_URL} from '../config/api';
 import {uiMessage} from '../i18n';
@@ -23,10 +25,10 @@ export type Fallback = MessageKey | ((status: number) => MessageKey);
 export const apiUrl = (path: string) => `${API_BASE_URL}/api/v1${path}`;
 
 /**
- * Request to /api/v1{path}; the response is a checked Response (2xx status), the body is read by the caller: text, headers.
- * Headers from init extend the common ones (token and Content-Type), not replace them.
+ * Request to /api/v1{path} without a status check: the caller reads the status itself. The token, Content-Type and request
+ * number are added as in apiFetch, headers from init extend them (not replace); a network failure is rethrown as fetch does.
  */
-export async function apiFetch(path: string, init: RequestInit = {}, fallback: Fallback = 'common.networkError'): Promise<Response> {
+export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
     const token = getToken();
     // End-to-end request number: the server writes it to every log line and returns it in X-Request-ID; it is also in the reports
     // of page errors (clientErrors.ts). Requests of the reports themselves are not traced.
@@ -44,13 +46,38 @@ export async function apiFetch(path: string, init: RequestInit = {}, fallback: F
                 ...(init.headers as Record<string, string> | undefined),
             },
         });
-    } catch {
+    } catch (err) {
         if (tracked) addBreadcrumb('request', `${label} (no connection)`, {request_id: requestId});
-        throw new UiError(uiMessage('common.noConnection'));
+        throw err;
     }
     if (tracked) addBreadcrumb('request', label, {status: res.status, request_id: requestId});
+    return res;
+}
+
+/**
+ * Request to /api/v1{path}; the response is a checked Response (2xx status), the body is read by the caller: text, headers.
+ * A refusal becomes a UiError by its code (fallback - without a known code), no network - UiError "no connection".
+ */
+export async function apiFetch(path: string, init: RequestInit = {}, fallback: Fallback = 'common.networkError'): Promise<Response> {
+    let res: Response;
+    try {
+        res = await apiResponse(path, init);
+    } catch {
+        throw new UiError(uiMessage('common.noConnection'));
+    }
     if (!res.ok) throw new UiError(await readApiErrorOr(res, typeof fallback === 'function' ? fallback(res.status) : fallback));
     return res;
+}
+
+/** Round trip to the server's /health (outside /api/v1) in ms, for the profile menu; -1 - no connection. */
+export async function pingServer(): Promise<number> {
+    const start = Date.now();
+    try {
+        await fetch(`${API_BASE_URL}/health`);
+        return Date.now() - start;
+    } catch {
+        return -1;
+    }
 }
 
 /** Request to /api/v1{path}; the response is parsed JSON (204 — undefined). fallback — refusal text without a known code. */
