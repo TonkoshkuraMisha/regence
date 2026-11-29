@@ -13,7 +13,7 @@ test('manifest and icons', async ({request}) => {
     expect(manifest).toMatchObject({start_url: '/', display: 'standalone'});
     const purposes = manifest.icons.map((icon: { purpose: string }) => icon.purpose);
     expect(purposes).toContain('maskable');
-    for (const icon of manifest.icons as { src: string; type: string }[]) {
+    for (const icon of [...manifest.icons, ...manifest.screenshots] as { src: string; type: string }[]) {
         const file = await request.get(icon.src);
         expect(file.ok(), icon.src).toBe(true);
         expect(file.headers()['content-type'], icon.src).toContain(icon.type);
