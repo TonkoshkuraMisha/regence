@@ -34,6 +34,8 @@ MAX_STUDENTS = 60
 MAX_ITEMS = 12
 # How many latest homeworks the club page shows.
 ASSIGNMENTS_SHOWN = 30
+# How many listed clubs the public catalogue shows, the biggest first (task 26.2).
+CATALOG_SHOWN = 50
 # The invite code: CODE_LENGTH characters of an alphabet without look-alike letters and digits (no 0/O, 1/I/L), so it
 # can be dictated in a lesson.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"

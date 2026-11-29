@@ -7,7 +7,7 @@ member row. Student progress is not stored here: it is read from the existing pr
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -24,6 +24,8 @@ class Club(Base):
     about: Mapped[str] = mapped_column(String(300), default="", server_default="")
     # club_rules.new_code; the coach may replace it, so an old link stops working.
     invite_code: Mapped[str] = mapped_column(String(12), unique=True)
+    # The coach's choice (task 26.2): a listed club is in the public catalogue and anyone may join it without the code.
+    listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -1,5 +1,6 @@
 // Coaching clubs (task 25.3): the player's clubs, opening one, the invite preview and joining, leaving, removing a
-// student, a new invite code, homework and the coach's progress table. Requests go to /api/v1/clubs (routes in
+// student, a new invite code, homework and the coach's progress table; the public catalogue of listed clubs and joining
+// a listed club without the code (task 26.2). Requests go to /api/v1/clubs (routes in
 // src/api/clubs.py, rules in src/services/clubs.py and club_rules.py). Homework items are the Activity of
 // content/programs.ts; whether one is done is matched by services/courseProgress.ts (activityDone).
 
@@ -15,6 +16,8 @@ export interface ClubCard {
     coach: string | null;
     students: number;
     is_coach: boolean;
+    /** The coach lists the club in the public catalogue (task 26.2). */
+    listed: boolean;
 }
 
 export interface Assignment {
@@ -26,13 +29,19 @@ export interface Assignment {
     created_at: string | null;
 }
 
-/** The club page (clubs.view): the coach also gets the invite code. */
+/** The club page (clubs.view) for its coach and students: the coach also gets the invite code. */
 export interface ClubView extends ClubCard {
+    public: false;
     members: string[];
     assignments: Assignment[];
     max_students: number;
     max_items: number;
     invite_code?: string;
+}
+
+/** The public page of a listed club for anyone outside it, a guest too (task 26.2). */
+export interface ClubPublicView extends ClubCard {
+    public: true;
 }
 
 export interface ClubPreview extends ClubCard {
@@ -74,8 +83,11 @@ const json = (method: string, body: unknown): RequestInit => ({method, body: JSO
 export const clubsApi = {
     mine: () => request<MyClubs>(''),
     create: (name: string, about: string) => request<ClubView>('', json('POST', {name, about})),
-    get: (id: number) => request<ClubView>(`/${id}`),
-    update: (id: number, name: string, about: string) => request<ClubView>(`/${id}`, json('PATCH', {name, about})),
+    get: (id: number) => request<ClubView | ClubPublicView>(`/${id}`),
+    catalog: () => request<{ clubs: ClubCard[] }>('/catalog'),
+    update: (id: number, name: string, about: string, listed: boolean) =>
+        request<ClubView>(`/${id}`, json('PATCH', {name, about, listed})),
+    joinListed: (id: number) => request<ClubView>(`/${id}/join`, {method: 'POST'}),
     disband: (id: number) => request<void>(`/${id}`, {method: 'DELETE'}),
     newCode: (id: number) => request<ClubView>(`/${id}/code`, {method: 'POST'}),
     preview: (code: string) => request<ClubPreview>(`/join/${encodeURIComponent(code)}`),
