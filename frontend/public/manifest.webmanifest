@@ -14,5 +14,10 @@
     {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
     {"src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
     {"src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ],
+  "description": "Chess with historical bots, a coach, puzzles, lessons and tournaments.",
+  "screenshots": [
+    {"src": "/screenshots/wide-hall.png", "sizes": "1280x720", "type": "image/png", "form_factor": "wide", "label": "The game hall: play the bots with a coach"},
+    {"src": "/screenshots/narrow-puzzles.png", "sizes": "720x1280", "type": "image/png", "form_factor": "narrow", "label": "Puzzles matched to your rating"}
   ]
 }
