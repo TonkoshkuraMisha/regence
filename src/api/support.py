@@ -1,10 +1,13 @@
 """
 Supporting the project (task 25.4): the ways to support (open to everyone, also guests), the signed-in player's claims,
 and a new claim "I have supported" for the moderators. The rules and the setting SUPPORT_METHODS are in
-src/services/sponsors.py; the badge is granted by a moderator (src/services/moderation.py, grant_sponsor).
+src/services/sponsors.py; the badge is granted by a moderator (src/services/moderation.py, grant_sponsor) or by the
+Patreon webhook (POST /support/patreon, src/services/patreon.py: only a body signed with PATREON_WEBHOOK_SECRET).
 """
 
-from fastapi import APIRouter, Depends, status
+import json
+
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +16,7 @@ from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
 from src.db.session import get_db
 from src.models.user import User
-from src.services import sponsors
+from src.services import patreon, sponsors
 
 router = APIRouter()
 
@@ -41,3 +44,23 @@ async def claim(payload: ClaimRequest, user: User = Depends(get_current_user), d
         raise exc.to_http(status.HTTP_409_CONFLICT if exc.code == "report_duplicate" else status.HTTP_400_BAD_REQUEST) \
             from exc
     return {"id": item.id}
+
+
+@router.post("/patreon")
+async def patreon_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+    """
+    Patreon's member events (task 25.4): 404 while PATREON_WEBHOOK_SECRET is empty, 403 for a body not signed with it,
+    400 for a body that is not JSON; otherwise 200 with what happened (Patreon retries anything else).
+    """
+    if not patreon.enabled():
+        raise DomainError("patreon_off").to_http(status.HTTP_404_NOT_FOUND)
+    body = await request.body()
+    if not patreon.signature_ok(body, request.headers.get(patreon.SIGNATURE_HEADER)):
+        raise DomainError("patreon_signature_invalid").to_http(status.HTTP_403_FORBIDDEN)
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        raise DomainError("patreon_body_invalid").to_http(status.HTTP_400_BAD_REQUEST) from None
+    if not isinstance(payload, dict):
+        raise DomainError("patreon_body_invalid").to_http(status.HTTP_400_BAD_REQUEST)
+    return {"result": await patreon.handle(db, request.headers.get(patreon.EVENT_HEADER, ""), payload)}

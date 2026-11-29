@@ -38,7 +38,7 @@ from src.core.errors import DomainError
 from src.models.moderation import Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import notifications
+from src.services import notifications, sponsors
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -227,8 +227,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         raise DomainError("report_invalid")  # a sponsor claim is granted or dismissed, nothing else grants the badge
     target = await db.get(User, item.target_id)
     if target is not None:
-        if action == "grant_sponsor" and target.sponsor_since is None:
-            target.sponsor_since = _now()
+        if action == "grant_sponsor":
+            sponsors.grant(target, _now())
         elif action == "chat_ban":
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
