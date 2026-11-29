@@ -33,7 +33,8 @@ export interface Relation {
 /** Notification kinds; the text is assembled on the client from the catalog by kind and payload fields. */
 export type NotificationKind = 'challenge' | 'rematch' | 'tournament_round' | 'report_answer' | 'workout_reminder' | 'post_comment'
     | 'arena_reminder' | 'arena_podium' | 'legends_week' | 'correspondence_challenge' | 'correspondence_accepted'
-    | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'simul_started';
+    | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'simul_started' | 'club_joined'
+    | 'club_assignment';
 
 /** A notification-center notification (notifications table). The payload fields depend on the kind — see notificationLink. */
 export interface AppNotification {
@@ -108,6 +109,7 @@ export function notificationLink(n: AppNotification): string {
     if (n.kind === 'legends_week') return '/time-machine';
     if (n.kind === 'correspondence_challenge') return '/correspondence';
     if (n.kind === 'simul_started') return `/simuls/${n.payload.simul_id}`;
+    if (n.kind === 'club_joined' || n.kind === 'club_assignment') return `/clubs/${n.payload.club_id}`;
     if (n.kind.startsWith('correspondence_')) return `/correspondence/${n.payload.game_id}`;
     return '/';
 }

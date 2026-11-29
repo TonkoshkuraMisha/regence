@@ -15,6 +15,7 @@ from src.models.arena import Arena, ArenaAward, ArenaGame, ArenaPlayer, ArenaRem
 from src.models.base import Base
 from src.models.beta import Feedback, Invite
 from src.models.bot_memory import BotOpeningStat, BotRating, BotRival, BotRivalStat, BotTuning, BotTuningLog
+from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.collection import CollectionEntry
 from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, Simul, SimulEntry
 from src.models.email_token import EmailToken
@@ -115,6 +116,9 @@ __all__ = [
     "ExamResult",
     "TrainerResult",
     "StudyMaterial",
+    "Club",
+    "ClubAssignment",
+    "ClubMember",
     "Team",
     "TeamMember",
     "Tournament",

@@ -97,11 +97,12 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     {
         id: 'community', label: 'nav.groups.community', icon: Users,
-        prefixes: ['/leaderboard', '/teams', '/feed', '/messages', '/support'],
+        prefixes: ['/leaderboard', '/teams', '/clubs', '/feed', '/messages', '/support'],
         items: [
             {to: '/leaderboard', label: 'nav.items.leaderboard'},
             {to: '/conferences', label: 'nav.items.conferences'},
             {to: '/teams', label: 'nav.items.teams'},
+            {to: '/clubs', label: 'nav.items.clubs'},
             {to: '/feed', label: 'nav.items.feed', signedIn: true, noKid: true},
             {to: '/messages', label: 'nav.items.messages', signedIn: true, noKid: true},
             {to: '/support', label: 'nav.items.support'},
