@@ -1,0 +1,157 @@
+"""
+Web Push notifications (task 24.2, owner's "do what does not need me" of 29.11.2026): system notifications on the
+phone or desktop about a correspondence move, a challenge and the other events of PUSH_KINDS, even when the site is closed.
+
+How. A player turns push on in the settings: the browser subscribes at its push service with the installation's public
+key (GET /push/config) and the client stores the endpoint and keys here (POST /push/subscriptions). When a notification
+of PUSH_KINDS is delivered (notifications.deliver), a Celery task (send_web_push, src/worker/tasks.py) sends it to every
+subscription of the player, encrypted for the browser (pywebpush, RFC 8291) and signed with the installation's VAPID key
+(RFC 8292). A subscription the push service answers 404 or 410 for is gone and is deleted.
+
+Texts. The message carries no player-facing text (CLAUDE.md, invariant 1): only the notification id, kind and payload.
+The service worker (frontend/public/sw.js) builds the text and the link from the templates of the player's language that
+the client stored when push was turned on (services/push.ts), and shows nothing while a tab of the site is open - the
+bell there already shows it.
+
+Settings: WEB_PUSH_PRIVATE_KEY (empty - push is off; scripts/dev/make_vapid_keys.py makes one), WEB_PUSH_SUBJECT, the
+contact the push services may use (src/core/config.py, DEPLOY.md 8g). Table push_subscriptions (src/models/push.py).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+from collections.abc import Callable
+from functools import lru_cache
+from typing import Any
+from urllib.parse import urlparse
+
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid02
+from pywebpush import WebPushException, webpush
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.config import settings
+from src.core.errors import DomainError
+from src.models.push import PushSubscription
+from src.models.user import User
+
+logger = logging.getLogger(__name__)
+
+# The notification kinds worth a system notification: the ones a player waits for while away from the site. Live-game
+# kinds (a challenge to play now, a rematch) are left out: by the time the phone shows them the offer is usually gone.
+# Every kind here has a text template on the client (services/pushTexts.ts, checked by tests/test_web_push.py).
+PUSH_KINDS = ("correspondence_challenge", "correspondence_accepted", "correspondence_move", "correspondence_draw",
+              "correspondence_over", "simul_started", "club_assignment", "club_joined", "post_comment")
+# How many browsers one player may subscribe; a new one beyond it replaces the oldest.
+MAX_SUBSCRIPTIONS = 10
+# How long a push service keeps an undelivered message (seconds): a correspondence move is still news a day later.
+TTL_S = 24 * 60 * 60
+# The push service's answers meaning "this subscription no longer exists".
+GONE_STATUSES = (404, 410)
+# A request to a push service must not hold the worker for long.
+SEND_TIMEOUT_S = 10.0
+ENDPOINT_MAX = 1000
+KEY_MAX = 200
+
+
+@lru_cache(maxsize=4)
+def _public_key_of(private_key: str) -> str:
+    vapid = Vapid02.from_string(private_key)
+    raw = vapid.public_key.public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def public_key() -> str | None:
+    """The installation's VAPID public key (base64url) for the browser's subscribe call; None while push is off."""
+    return _public_key_of(settings.WEB_PUSH_PRIVATE_KEY) if settings.WEB_PUSH_PRIVATE_KEY else None
+
+
+def wanted(notification: dict) -> bool:
+    """Whether a delivered notification goes out as a push: push is on and the kind is one of PUSH_KINDS."""
+    return bool(settings.WEB_PUSH_PRIVATE_KEY) and notification.get("kind") in PUSH_KINDS
+
+
+def _check(endpoint: str, p256dh: str, auth: str) -> None:
+    url = urlparse(endpoint)
+    if url.scheme != "https" or not url.netloc or len(endpoint) > ENDPOINT_MAX \
+            or not 1 <= len(p256dh) <= KEY_MAX or not 1 <= len(auth) <= KEY_MAX:
+        raise DomainError("push_subscription_invalid")
+
+
+async def subscribe(db: AsyncSession, user: User, *, endpoint: str, p256dh: str, auth: str) -> None:
+    """Store (or move to this player) a browser's subscription; beyond MAX_SUBSCRIPTIONS the oldest one goes."""
+    if not settings.WEB_PUSH_PRIVATE_KEY:
+        raise DomainError("push_off")
+    _check(endpoint, p256dh, auth)
+    row = await db.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
+    if row is None:
+        db.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth))
+    else:
+        row.user_id, row.p256dh, row.auth = user.id, p256dh, auth
+    await db.flush()
+    ids = (await db.execute(select(PushSubscription.id).where(PushSubscription.user_id == user.id)
+                            .order_by(PushSubscription.id.desc()))).scalars().all()
+    if len(ids) > MAX_SUBSCRIPTIONS:
+        await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(ids[MAX_SUBSCRIPTIONS:])))
+    await db.commit()
+
+
+async def unsubscribe(db: AsyncSession, user: User, endpoint: str) -> None:
+    """Forget the player's subscription of this browser (turning push off in the settings)."""
+    await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id,
+                                                    PushSubscription.endpoint == endpoint))
+    await db.commit()
+
+
+def message(notification: dict) -> str:
+    """The push message: the notification without any text - id, kind and payload (the service worker builds the text)."""
+    return json.dumps({"id": notification.get("id"), "kind": notification.get("kind"),
+                       "payload": notification.get("payload") or {}}, ensure_ascii=False)
+
+
+def _send(subscription: PushSubscription, data: str) -> None:
+    webpush(subscription_info={"endpoint": subscription.endpoint,
+                               "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth}},
+            data=data, vapid_private_key=settings.WEB_PUSH_PRIVATE_KEY,
+            vapid_claims={"sub": settings.WEB_PUSH_SUBJECT}, ttl=TTL_S, timeout=SEND_TIMEOUT_S)
+
+
+def _status(exc: WebPushException) -> int | None:
+    response: Any = getattr(exc, "response", None)
+    return getattr(response, "status_code", None)
+
+
+async def send(db: AsyncSession, user_id: int, notification: dict,
+               sender: Callable[[PushSubscription, str], None] = _send) -> int:
+    """
+    Send the notification to every subscription of the player (called by the Celery task, so the blocking request is
+    fine here); returns how many push services accepted it. Gone subscriptions are deleted, other failures are logged.
+    """
+    if not wanted(notification):
+        return 0
+    rows = (await db.execute(select(PushSubscription).where(PushSubscription.user_id == user_id))).scalars().all()
+    data, sent, gone = message(notification), 0, []
+    for row in rows:
+        try:
+            sender(row, data)
+            sent += 1
+        except WebPushException as exc:
+            if _status(exc) in GONE_STATUSES:
+                gone.append(row.id)
+            else:
+                logger.warning("Web push to user %s failed: %s", user_id, exc)
+    if gone:
+        await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
+        await db.commit()
+    return sent
+
+
+async def export(db: AsyncSession, user: User) -> list[dict]:
+    """The account export part: which push services hold a subscription of the player and since when (no keys)."""
+    rows = (await db.execute(select(PushSubscription).where(PushSubscription.user_id == user.id)
+                             .order_by(PushSubscription.id))).scalars().all()
+    return [{"service": urlparse(row.endpoint).netloc,
+             "created_at": row.created_at.isoformat() if row.created_at else None} for row in rows]

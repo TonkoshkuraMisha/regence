@@ -7,7 +7,10 @@
 // * Build files and images (/assets/, /icons/): from the cache if already loaded: Vite build names with a hash do not
 //   change, and pieces and textures are cached as they are shown.
 // * /api/ and everything foreign are not touched: server responses must not go stale in a cache.
-// A new file version (VERSION) deletes the old caches on the next open.
+// * System notifications (Web Push, task 24.2): the message carries only the notification kind and payload; the text and
+//   the link come from the templates of the player's language that the client stored in the PUSH_CACHE cache
+//   (services/push.ts, services/pushTexts.ts). Nothing is shown while a tab of the site is visible: its bell shows it.
+// A new file version (VERSION) deletes the old caches on the next open (the push templates are kept).
 
 const VERSION = 'v1';
 const SHELL_CACHE = `regence-shell-${VERSION}`;
@@ -16,6 +19,11 @@ const OFFLINE_URL = '/offline.html';
 const SHELL = [OFFLINE_URL, '/offline.js', '/favicon.svg', '/icons/icon-192.png', '/manifest.webmanifest'];
 // How many files to keep in the image and build cache: old build versions and rare pieces are evicted.
 const ASSET_LIMIT = 300;
+// The push templates: the same names as PUSH_CACHE and PUSH_TEXTS_URL in services/push.ts.
+const PUSH_CACHE = 'push-texts';
+const PUSH_TEXTS_URL = '/__push-texts.json';
+const PUSH_TITLE = 'Regence';
+const PUSH_ICON = '/icons/icon-192.png';
 
 self.addEventListener('install', (event) => {
     event.waitUntil(caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -58,6 +66,56 @@ async function pageOrOffline(request) {
         return offline ?? Response.error();
     }
 }
+
+const FIELD = /\{(\w+)\}/g;
+
+function fill(template, values, encode) {
+    return template.replace(FIELD, (whole, name) => {
+        if (!(name in values)) return whole;
+        const value = String(values[name]);
+        return encode ? encodeURIComponent(value) : value;
+    });
+}
+
+async function pushView(message) {
+    const stored = await caches.open(PUSH_CACHE).then((cache) => cache.match(PUSH_TEXTS_URL)).catch(() => undefined);
+    const templates = stored ? await stored.json().catch(() => null) : null;
+    const entry = templates?.texts?.[message.kind];
+    if (!entry) return null;
+    const payload = message.payload || {};
+    const params = Object.fromEntries(Object.entries(entry.params).map(([param, field]) => [param, payload[field] ?? '']));
+    return {body: fill(entry.template, params, false), link: fill(entry.link, payload, true)};
+}
+
+async function showPush(message) {
+    const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
+    if (windows.some((client) => client.visibilityState === 'visible')) return;
+    const view = await pushView(message);
+    if (!view) return;
+    await self.registration.showNotification(PUSH_TITLE, {
+        body: view.body, icon: PUSH_ICON, tag: `regence-${message.id ?? message.kind}`, data: {link: view.link},
+    });
+}
+
+self.addEventListener('push', (event) => {
+    let message = null;
+    try {
+        message = event.data ? event.data.json() : null;
+    } catch {
+        message = null;
+    }
+    if (message) event.waitUntil(showPush(message));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const link = event.notification.data?.link || '/';
+    event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then((windows) => {
+        const open = windows.find((client) => 'focus' in client);
+        if (open) return open.navigate(link).then((client) => (client || open).focus());
+        return self.clients.openWindow(link);
+    }));
+});
 
 self.addEventListener('fetch', (event) => {
     const {request} = event;

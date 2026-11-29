@@ -224,6 +224,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "own_simul": "You host this simul",
     "simul_host_only": "Only the host can do that",
     "simul_empty": "Nobody has joined the simul yet",
+    # --- web push (task 24.2) --------------------------------------------------------------------------------
+    "push_off": "System notifications are not set up on this site",
+    "push_subscription_invalid": "The browser gave an invalid push subscription",
     # --- coaching clubs (task 25.3) --------------------------------------------------------------------------
     "club_not_found": "There is no such club, or you are not in it",
     "club_name_invalid": "A club name must be {min} to {max} characters long",

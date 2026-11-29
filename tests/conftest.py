@@ -353,6 +353,15 @@ def published_simulations() -> list[int]:
     return _PUBLISHED_SIMULATIONS
 
 
+_PUBLISHED_PUSHES: list[tuple[int, dict]] = []
+
+
+@pytest.fixture
+def published_pushes() -> list[tuple[int, dict]]:
+    """Web Push tasks queued in this test: (user id, notification)."""
+    return _PUBLISHED_PUSHES
+
+
 @pytest.fixture(autouse=True)
 def no_celery_publish(monkeypatch):
     """Tests do not publish tasks to the broker: the list of published game ids is for assertions."""
@@ -364,6 +373,10 @@ def no_celery_publish(monkeypatch):
     monkeypatch.setattr(task_dispatch, "_publish_simulation", _PUBLISHED_SIMULATIONS.append)
     # Parsing of games from other sites (task 24.1) is also in the background; tests call it directly.
     monkeypatch.setattr(task_dispatch, "_publish_imported_analysis", lambda imported_id: None)
+    # Web Push (task 24.2): the queued (user id, notification) pairs - the published_pushes fixture.
+    monkeypatch.setattr(task_dispatch, "_publish_web_push",
+                        lambda user_id, notification: _PUBLISHED_PUSHES.append((user_id, notification)))
+    _PUBLISHED_PUSHES.clear()
     _PUBLISHED_SIMULATIONS.clear()
     task_dispatch.reset_broker_cooldown()
     yield published

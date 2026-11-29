@@ -7,6 +7,9 @@ and the bell will show it on the next request.
 Data: the notifications table (src/models/social.py): kind, payload (parameters for the text - the client assembles the
 text itself from the catalogue), read time. Routes - src/api/social.py.
 
+Delivery also queues a Web Push for the kinds of src/services/web_push.PUSH_KINDS when push is set up (the Celery task
+send_web_push sends it to the player's subscribed browsers).
+
 Order in WebSocket handlers and background tasks: ``record`` -> release the database session -> ``deliver`` (the network
 must not hold a database connection). ``push`` does both steps in a row and is suitable only for HTTP handlers.
 """
@@ -63,6 +66,11 @@ async def deliver(user_id: int, notification: dict) -> None:
         await manager.send_personal_message({"event": "notification", "notification": notification}, user_id)
     except Exception as exc:  # the notification is already recorded - a delivery failure is not critical
         logger.warning("Notification delivery failed for user %s: %s", user_id, exc)
+    # A system notification for the player's subscribed browsers (task 24.2): queued, the worker sends it.
+    from src.services import task_dispatch, web_push
+
+    if web_push.wanted(notification):
+        await task_dispatch.schedule_web_push(user_id, notification)
 
 
 async def push(db: AsyncSession, user_id: int, kind: str, payload: dict) -> dict:

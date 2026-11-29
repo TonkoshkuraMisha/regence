@@ -4,6 +4,7 @@
 // src/services/notifications.py). Besides writing a new notification to the database, the server delivers it to open tabs over
 // WebSocket — the list here is needed for the first load and in case an event did not arrive.
 
+import {PUSH_TEXTS, fillLink} from './pushTexts';
 import {apiRequest} from './http';
 
 /** A player in search results and in the follow list. */
@@ -102,14 +103,12 @@ export const socialApi = {
 
 /** Where a notification leads; kinds without a page of their own (rematch, complaint reply, warm-up) lead to the home page. */
 export function notificationLink(n: AppNotification): string {
+    const registered = PUSH_TEXTS[n.kind];
+    if (registered) return fillLink(registered.link, n.payload);
     if (n.kind === 'challenge') return `/challenge/${n.payload.code}`;
     if (n.kind === 'tournament_round') return `/tournaments/${n.payload.tournament_id}`;
-    if (n.kind === 'post_comment') return `/feed/post/${n.payload.post_id}`;
     if (n.kind === 'arena_reminder' || n.kind === 'arena_podium') return `/arenas/${n.payload.arena_id}`;
     if (n.kind === 'legends_week') return '/time-machine';
-    if (n.kind === 'correspondence_challenge') return '/correspondence';
-    if (n.kind === 'simul_started') return `/simuls/${n.payload.simul_id}`;
-    if (n.kind === 'club_joined' || n.kind === 'club_assignment') return `/clubs/${n.payload.club_id}`;
     if (n.kind.startsWith('correspondence_')) return `/correspondence/${n.payload.game_id}`;
     return '/';
 }

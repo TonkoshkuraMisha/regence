@@ -19,8 +19,8 @@ opponents):
 Anonymisation is not row removal: games are shared with opponents and stay in their history and rating, but without the
 player's name (deleted_<id>). Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
 tournaments with bots, repertoires, achievements, study materials, bot memory of the player, email links, product events,
-arena reminders, timed puzzle scores, the clubs the player leads with their homework) and the social ones in
-SOCIAL_TABLES (follows both ways, notifications, direct messages both ways, blocks, hidden conversations, posts with their
+arena reminders, timed puzzle scores, the clubs the player leads with their homework, push subscriptions) and the social ones
+in SOCIAL_TABLES (follows both ways, notifications, direct messages both ways, blocks, hidden conversations, posts with their
 comments and likes, own comments and likes, team membership, club membership); in the profile - e-mail, country, kid mode
 and the guardian code, the sponsor badge and the player's own sponsor claims (task 25.4).
 The password becomes an unusable hash.
@@ -50,6 +50,7 @@ from src.models.lesson import LessonProgress
 from src.models.moderation import Report
 from src.models.personality import BotPersonality
 from src.models.product_event import ProductEvent
+from src.models.push import PushSubscription
 from src.models.puzzle import DrillRecord, PersonalPuzzle, PuzzleAttempt, PuzzleTimedScore, ThemeProgress
 from src.models.repertoire import Repertoire
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
@@ -58,7 +59,7 @@ from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import clubs, sponsors
+from src.services import clubs, sponsors, web_push
 from src.services.account_state import delete_after
 
 logger = logging.getLogger(__name__)
@@ -122,6 +123,7 @@ async def export_data(db: AsyncSession, user: User) -> dict:
         # Sponsor claims (task 25.4): the way and the reference the player gave, with the moderator's decision.
         "sponsor_claims": await sponsors.my_claims(db, user),
         "clubs": await clubs.export(db, user),
+        "push_subscriptions": await web_push.export(db, user),
         "games": [
             {
                 "id": g.id, "color": "white" if g.white_player_id == user.id else "black",
@@ -210,7 +212,7 @@ PERSONAL_TABLES = (
     (Repertoire, Repertoire.user_id), (UserAchievement, UserAchievement.user_id),
     (StudyMaterial, StudyMaterial.owner_id), (TrainerResult, TrainerResult.user_id),
     (ExamResult, ExamResult.user_id), (BotRival, BotRival.user_id), (BotRivalStat, BotRivalStat.user_id),
-    (Club, Club.coach_id),
+    (Club, Club.coach_id), (PushSubscription, PushSubscription.user_id),
 )
 # Social rows: (model, columns - a row goes when any of them is the player). Comments and likes go before posts; posts
 # take the rest of their comments and likes with them (ON DELETE CASCADE).

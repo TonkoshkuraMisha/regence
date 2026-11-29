@@ -9,6 +9,8 @@ Celery background tasks.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
   review_cheater_flags - scheduled (the schedule is src/worker/celery_app.py).
+* send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
+  queued when a notification is delivered.
 
 Every task runs in its own event loop and creates its own database connection (asyncpg connections are bound
 to the loop they were created in). Tasks with an engine need a free Stockfish process from the pool: if the pool is busy,
@@ -385,3 +387,20 @@ def import_subscriptions() -> int:
     if result["runs"]:
         logger.info("Scheduled imports: %s runs, %s games", result["runs"], len(result["added"]))
     return len(result["added"])
+
+
+async def _send_web_push_async(user_id: int, notification: dict) -> int:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            from src.services import web_push
+
+            return await web_push.send(db, user_id, notification)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="send_web_push", ignore_result=True)
+def send_web_push_task(user_id: int, notification: dict) -> int:
+    """A delivered notification as a system notification on the player's subscribed browsers (task 24.2)."""
+    return asyncio.run(_send_web_push_async(user_id, notification))
