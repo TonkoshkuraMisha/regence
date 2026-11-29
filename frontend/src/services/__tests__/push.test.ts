@@ -84,6 +84,44 @@ describe('push templates and the service worker', () => {
     });
 });
 
+describe('a click on the notification', () => {
+    function clickWith(windows: unknown[]) {
+        const handlers: Record<string, Handler> = {};
+        const opened: string[] = [];
+        const scope = {
+            addEventListener: (name: string, handler: Handler) => {
+                handlers[name] = handler;
+            },
+            clients: {matchAll: async () => windows, openWindow: async (url: string) => opened.push(url)},
+        };
+        const source = readFileSync(resolve(__dirname, '../../../public/sw.js'), 'utf-8');
+        new Function('self', 'caches', source)(scope, {});
+        let done: Promise<unknown> = Promise.resolve();
+        handlers.notificationclick({notification: {close: () => undefined, data: {link: '/clubs/2'}},
+            waitUntil: (p: Promise<unknown>) => { done = p; }});
+        return {opened, done: () => done};
+    }
+
+    it('moves an open tab of the site to the page', async () => {
+        const focus = vi.fn(async () => undefined);
+        const navigate = vi.fn(async () => ({focus}));
+        const {opened, done} = clickWith([{navigate, focus}]);
+        await done();
+        expect(navigate).toHaveBeenCalledWith('/clubs/2');
+        expect(focus).toHaveBeenCalled();
+        expect(opened).toEqual([]);
+    });
+
+    it('opens a new window when the tab cannot be moved or there is none', async () => {
+        const refused = clickWith([{navigate: async () => { throw new TypeError('not controlled'); }, focus: async () => undefined}]);
+        await refused.done();
+        expect(refused.opened).toEqual(['/clubs/2']);
+        const none = clickWith([]);
+        await none.done();
+        expect(none.opened).toEqual(['/clubs/2']);
+    });
+});
+
 describe('enablePush', () => {
     it('turns the key into applicationServerKey bytes', () => {
         expect(Array.from(keyBytes('BAEC'))).toEqual([4, 1, 2]);

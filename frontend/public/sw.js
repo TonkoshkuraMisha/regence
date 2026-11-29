@@ -107,14 +107,25 @@ self.addEventListener('push', (event) => {
     if (message) event.waitUntil(showPush(message));
 });
 
+// A click opens the notification's page: in a tab of the site this worker controls (navigate works only there), else in a
+// new window - also when the navigation fails, so a click never does nothing.
+async function openLink(link) {
+    const windows = await self.clients.matchAll({type: 'window'});
+    const open = windows.find((client) => 'navigate' in client && 'focus' in client);
+    if (open) {
+        try {
+            const moved = await open.navigate(link);
+            return await (moved || open).focus();
+        } catch {
+            // fall through to a new window
+        }
+    }
+    return self.clients.openWindow(link);
+}
+
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const link = event.notification.data?.link || '/';
-    event.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then((windows) => {
-        const open = windows.find((client) => 'focus' in client);
-        if (open) return open.navigate(link).then((client) => (client || open).focus());
-        return self.clients.openWindow(link);
-    }));
+    event.waitUntil(openLink(event.notification.data?.link || '/'));
 });
 
 self.addEventListener('fetch', (event) => {
