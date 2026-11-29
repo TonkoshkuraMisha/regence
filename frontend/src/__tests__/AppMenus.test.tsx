@@ -153,28 +153,16 @@ describe('App: profile menu', () => {
     });
 });
 
-describe('App: "Legends" menu', () => {
-    it('opens, leads to a champion and closes; also closes by a click outside', async () => {
+describe('App: "Chess legends" in the School menu', () => {
+    it('there is no separate legends menu; the School item leads to the legends page', async () => {
         stubFetch({'/profile/me': ok(PROFILE)});
         await renderApp('/about');
-        const legends = screen.getByTestId('nav-group-legends');
-        fireEvent.click(legends);
-        const first = screen.getAllByRole('menuitem').find((l) => l.getAttribute('href')?.startsWith('/champions/'))!;
+        expect(screen.queryByTestId('nav-group-legends')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('nav-group-learn'));
         await act(async () => {
-            fireEvent.click(first);
+            fireEvent.click(within(screen.getByTestId('nav-panel-learn')).getByRole('menuitem', {name: 'Chess legends'}));
         });
-        expect(screen.getByTestId('where').textContent).toMatch(/^\/champions\//);
-        expect(screen.queryByTestId('nav-masters')).not.toBeInTheDocument();
-
-        fireEvent.click(legends);
-        fireEvent.mouseDown(document.body);
-        expect(screen.queryByTestId('nav-masters')).not.toBeInTheDocument();
-
-        fireEvent.click(legends);
-        await act(async () => {
-            fireEvent.click(screen.getByTestId('nav-masters'));
-        });
-        expect(screen.getByTestId('where')).toHaveTextContent('/masters');
+        expect(screen.getByTestId('where')).toHaveTextContent('/champions');
     });
 });
 

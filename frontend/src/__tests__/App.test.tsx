@@ -94,16 +94,17 @@ describe('App: header menu at medium widths', () => {
     it('every menu group has a tooltip, an accessible name and a label hidden on a narrow header', () => {
         renderApp('/library');
         const nav = screen.getByRole('navigation');
-        // Seven groups (owner decision 28.11) and the legends menu; a guest's "Tools" has one page and is a plain link.
+        // Seven groups (owner decision 28.11; the legends are a School page since 29.11); a guest's "Tools" has one page
+        // and is a plain link.
         const groups = [...within(nav).getAllByRole('button'), ...within(nav).getAllByRole('link')];
-        expect(groups).toHaveLength(8);
+        expect(groups).toHaveLength(7);
         for (const group of groups) {
             const name = group.getAttribute('aria-label');
             expect(name, group.textContent ?? '').toBeTruthy();
             expect(group.getAttribute('title')).toBe(name);
             if (group.tagName === 'BUTTON') expect(group.getAttribute('aria-haspopup')).toBe('menu');
             const label = within(group).getByText(name!);
-            expect(label.className).toMatch(/^hidden min-\[1(360|500)px\]:inline$/);
+            expect(label.className).toBe('hidden min-[1360px]:inline');
         }
         // Without labels the groups are told apart by their icons.
         const icons = groups.map((group) => group.querySelector('svg')?.getAttribute('class'));

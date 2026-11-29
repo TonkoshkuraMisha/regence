@@ -526,9 +526,11 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 
 - `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). The header menu is
   `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
-  (Play, Puzzles, School, Trainers, Watch, Community, Tools) plus "Chess legends"; below `md` one "Menu" button opens a
-  panel with all groups. A new page is an item in `NAV_GROUPS`; pages for signed-in players and kid-mode exclusions are
-  item flags. The account menu holds only the account: profile, messages, moderation, settings, report a problem, log out.
+  (Play, Puzzles, School, Trainers, Watch, Community, Tools); "Chess legends" is a School page (`/champions`,
+  `components/learn/LegendsPage.tsx`). Below `md` one "Menu" button opens a panel with all groups. A new page is an item
+  in `NAV_GROUPS`; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
+  plain link. The account menu holds the account and the site: profile, messages, moderation, settings, about, report a
+  problem, log out; a guest has a settings menu with settings, about and report a problem.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
   out into the hooks in `components/chessboard/hooks/`. A guest (task 23.7) gets the same hall: historical bots, the
   workshop, the free board and the coach; a guest's bot game is not saved, there is no ladder, and games against
