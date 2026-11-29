@@ -5,7 +5,7 @@
 // component stores nothing itself: the choice is remembered by Chessboard (localStorage: regence_piece_set, regence_board_theme,
 // regence_board_size_v2).
 
-import {Palette, ChevronDown, ChevronUp, X} from 'lucide-react';
+import {Palette, X} from 'lucide-react';
 import {BOARD_THEMES, PIECE_SETS, getPieceSvgUrl} from '../../config/boardAppearance';
 import type {BoardTheme} from '../../config/boardAppearance';
 import {MIN_BOARD_SIZE, getMaxViewportBoardSize} from './boardUtils';
@@ -19,7 +19,6 @@ export interface AppearancePickerDropdownProps {
     activeTheme: BoardTheme;
     pieceSetKey: string;
     activePieceSetName: string;
-    activePieceSetShortName: string;
     onPieceSetChange: (id: string) => void;
     onThemeChange: (id: string) => void;
     /** Saved board size (slider position). */
@@ -32,32 +31,29 @@ export interface AppearancePickerDropdownProps {
 /** Dropdown for choosing the piece set, board theme and its size: a button plus a settings panel. */
 export function AppearancePickerDropdown({
     isOpen, onToggleOpen, onClose, activeTheme, pieceSetKey, activePieceSetName,
-    activePieceSetShortName, onPieceSetChange, onThemeChange, boardSize, responsiveBoardPx,
+    onPieceSetChange, onThemeChange, boardSize, responsiveBoardPx,
     onBoardSizeChange,
 }: AppearancePickerDropdownProps) {
     const {t} = useI18n();
     const lockOf = useUnlocks();
     return (
         <div className="relative">
+            {/* A swatch of the current theme and set; the names are in the tooltip and the panel (29.11: the long
+                "Merida • Walnut" label crowded the column header). */}
             <button
                 type="button"
                 onClick={onToggleOpen}
-                className={`px-2.5 py-1 rounded-md border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm ${
-                    isOpen
-                        ? 'bg-amber-700 text-white border-amber-400'
-                        : 'bg-acacia-dark hover:bg-black/45 text-amber-200 border-amber-800/50'
-                }`}
+                aria-expanded={isOpen}
+                className={`p-1 rounded-md transition cursor-pointer ${isOpen ? 'bg-amber-700' : 'hover:bg-black/40'}`}
                 title={t('board.appearance')}
+                aria-label={t('board.appearance')}
             >
                 <span
-                    className="w-5 h-5 rounded-xs flex items-center justify-center border border-black/50 shrink-0"
+                    className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
                     style={{backgroundColor: activeTheme.dark}}
                 >
-                    <img src={getPieceSvgUrl(pieceSetKey, 'w', 'N')} alt="" className="w-4 h-4 object-contain"/>
+                    <img src={getPieceSvgUrl(pieceSetKey, 'w', 'N')} alt="" className="w-6 h-6 object-contain"/>
                 </span>
-                <span className="hidden sm:inline">{activePieceSetShortName} • {activeTheme.name}</span>
-                <span className="sm:hidden">{t('board.appearanceShort')}</span>
-                {isOpen ? <ChevronUp size={13}/> : <ChevronDown size={13}/>}
             </button>
 
             {isOpen && (

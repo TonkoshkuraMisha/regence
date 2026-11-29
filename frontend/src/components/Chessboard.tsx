@@ -108,7 +108,8 @@ import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../c
 import {squareLabel} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
 import type {Translate} from '../services/a11y/speech';
-import {BoardSpeech} from './chessboard/BoardSpeech';
+import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
+import {SandboxTools} from './chessboard/SandboxTools';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
@@ -134,6 +135,8 @@ export default function Chessboard() {
     const [lobbyTab, setLobbyTab] = useState<'lobby' | 'live'>('lobby');
     const [showInvitePanel, setShowInvitePanel] = useState(false);
     const [showAppearanceDropdown, setShowAppearanceDropdown] = useState(false);
+    // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
+    const [boardToolsOpen, setBoardToolsOpen] = useState(false);
     const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -1232,8 +1235,6 @@ export default function Chessboard() {
     const bottomPlayerInfo = topIsWhite ? shownBlackPlayer : shownWhitePlayer;
     const topPlayerTime = topIsWhite ? whiteTimeMs : blackTimeMs;
     const bottomPlayerTime = topIsWhite ? blackTimeMs : whiteTimeMs;
-    const topIdlePreviewMs = Math.round((topIsWhite ? effectiveWhiteBaseMinutes : effectiveBlackBaseMinutes) * 60 * 1000);
-    const bottomIdlePreviewMs = Math.round((!topIsWhite ? effectiveWhiteBaseMinutes : effectiveBlackBaseMinutes) * 60 * 1000);
     // "Captured pieces" are computed from the full set: for a game from a custom position this
     // would be almost the whole set from the first move. We show only the material advantage.
     const showCaptured = startFen === null;
@@ -1573,8 +1574,6 @@ export default function Chessboard() {
             onResetSandbox={handleResetSandbox}
             onUndoSandboxMove={handleUndoSandboxMove}
             undoLocked={isRatedBotGame && !gameOverResult}
-            hasCustomPosition={isSandbox && startFen !== null}
-            onLoadFen={handleLoadFen}
         />
     );
 
@@ -1622,7 +1621,7 @@ export default function Chessboard() {
                     {t('newGame.open')}
                 </Button>
 
-                {guest && <GuestNotice text="hall.guestBanner"/>}
+                {guest && <GuestNotice text="hall.guestShort" compact/>}
 
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
@@ -1788,7 +1787,6 @@ export default function Chessboard() {
                     capturedSymbols={topCaptured}
                     advantage={topAdvantage}
                     timeMs={topPlayerTime}
-                    idlePreviewMs={topIdlePreviewMs}
                 />
 
                 {/* CHESS BOARD WITH TOUCH / POINTER EVENTS SUPPORT */}
@@ -2039,7 +2037,6 @@ export default function Chessboard() {
                     capturedSymbols={bottomCaptured}
                     advantage={bottomAdvantage}
                     timeMs={bottomPlayerTime}
-                    idlePreviewMs={bottomIdlePreviewMs}
                 />
 
             </div>
@@ -2050,23 +2047,24 @@ export default function Chessboard() {
             <div
                 className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-y-auto relative">
 
-                <div
-                    className="border-b border-acacia-light pb-2 flex justify-between items-center gap-2 shrink-0 relative"
-                    ref={appearanceDropdownRef}
-                >
-                    <div className="min-w-0">
-                        <div
-                            className="text-sm text-boxwood/85 font-semibold flex items-center gap-1.5">
-                            <ListOrdered className="text-amber-400" size={15}/> {t('board.moveLog')}
+                {/* Tabs and the appearance swatch in one row (29.11: the "Move list / Free board" title above them repeated
+                    what the tabs and the player bars already say). */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                    {sideTabs.length > 1 && (
+                        <div className="flex-1 min-w-0">
+                            <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
+                                                      stretch testIdPrefix="side-tab"
+                                                      options={sideTabs.map((id) => {
+                                                          const Icon = SIDE_TAB_ICONS[id];
+                                                          return {
+                                                              id, icon: <Icon size={14} aria-hidden/>,
+                                                              label: id === 'chat' && chatUnread > 0
+                                                                  ? `${t('board.tabs.chat')} (${chatUnread})` : t(`board.tabs.${id}`),
+                                                          };
+                                                      })}/>
                         </div>
-                        <div className="text-xs sm:text-sm font-bold text-amber-200 mt-0.5 truncate">
-                            {(gameId || activeBot || spectatingGameId)
-                                ? t('board.versus', {white: shownWhitePlayer.username, black: shownBlackPlayer.username})
-                                : t('board.freeBoard')}
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    )}
+                    <div className="ml-auto shrink-0" ref={appearanceDropdownRef}>
                         <AppearancePickerDropdown
                             isOpen={showAppearanceDropdown}
                             onToggleOpen={() => setShowAppearanceDropdown(prev => !prev)}
@@ -2074,14 +2072,12 @@ export default function Chessboard() {
                             activeTheme={activeTheme}
                             pieceSetKey={pieceSetKey}
                             activePieceSetName={activePieceSet.name}
-                            activePieceSetShortName={activePieceSet.shortName}
                             onPieceSetChange={handlePieceSetChange}
                             onThemeChange={handleThemeChange}
                             boardSize={boardSize}
                             responsiveBoardPx={responsiveBoardPx}
                             onBoardSizeChange={handleBoardSizeChange}
                         />
-
                     </div>
                 </div>
 
@@ -2133,19 +2129,6 @@ export default function Chessboard() {
                     </div>
                 )}
 
-                {sideTabs.length > 1 && (
-                    <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
-                                              stretch testIdPrefix="side-tab"
-                                              options={sideTabs.map((id) => {
-                                                  const Icon = SIDE_TAB_ICONS[id];
-                                                  return {
-                                                      id, icon: <Icon size={14} aria-hidden/>,
-                                                      label: id === 'chat' && chatUnread > 0
-                                                          ? `${t('board.tabs.chat')} (${chatUnread})` : t(`board.tabs.${id}`),
-                                                  };
-                                              })}/>
-                )}
-
                 <div {...tabPanel('moves')}>
                 {!spectatingGameId && (
                     <BlindfoldPanel inGame={liveGame}
@@ -2175,7 +2158,18 @@ export default function Chessboard() {
                     onBack={handleNavigateBack}
                     onForward={handleNavigateForward}
                     onLast={handleNavigateLast}
+                    toolsOpen={boardToolsOpen}
+                    onToggleTools={() => setBoardToolsOpen((open) => !open)}
                 />
+                {boardToolsOpen && (
+                    <div data-testid="board-tools" className="shrink-0 flex flex-col gap-2 bg-acacia-dark/60 p-2 rounded-lg">
+                        {isSandbox && (
+                            <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
+                                          onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                        )}
+                        <PositionWords board={boardState} blind={Boolean(blindVisible)}/>
+                    </div>
+                )}
 
                 {gameOverResult && tournamentBar}
                 {!spectatingGameId && gameOverResult && controlsPanel}
@@ -2239,10 +2233,9 @@ export default function Chessboard() {
                 {xrayAvailable && <XrayPanel settings={xray} canSelect={!spectatingGameId}/>}
                 </div>
 
-                {/* Moves in words for screen readers and the position as text (task 26.3). Outside the tabs: the live
-                    region must stay mounted whichever tab is open; under the board it took height from the board. */}
-                <BoardSpeech lastMove={history.length ? history[history.length - 1] : null}
-                             board={boardState} blind={Boolean(blindVisible)}/>
+                {/* Moves in words for screen readers (task 26.3). Outside the tabs: the live region must stay mounted
+                    whichever tab is open. The position in words is in the "..." tools under the move list. */}
+                <MoveAnnouncer lastMove={history.length ? history[history.length - 1] : null}/>
 
             </div>
 

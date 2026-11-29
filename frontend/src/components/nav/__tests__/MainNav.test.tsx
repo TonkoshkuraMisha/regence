@@ -56,6 +56,22 @@ describe('navGroups', () => {
 });
 
 describe('MainNav', () => {
+    it('a group with a single visible page is a link to it, with more pages a dropdown', () => {
+        renderNav({signedIn: false, kidMode: false});
+        const tools = screen.getByTestId('nav-group-tools');
+        expect(tools.tagName).toBe('A');
+        expect(tools).toHaveAttribute('href', '/tools');
+        fireEvent.click(tools);
+        expect(screen.getByTestId('where')).toHaveTextContent('/tools');
+    });
+
+    it('a group icon is shown only where its label is hidden', () => {
+        renderNav();
+        const play = screen.getByTestId('nav-group-play');
+        expect(play.querySelector('svg')!.getAttribute('class')).toContain('min-[1360px]:hidden');
+        expect(within(play).getByText('Play').className).toBe('hidden min-[1360px]:inline');
+    });
+
     it('opens one menu at a time, switches by hover while open, closes on Escape and a click outside', () => {
         renderNav();
         fireEvent.click(screen.getByTestId('nav-group-play'));

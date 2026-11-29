@@ -23,7 +23,7 @@ describe('board appearance dropdown', () => {
             onToggleOpen: vi.fn(), onClose: vi.fn(), onPieceSetChange: vi.fn(), onThemeChange: vi.fn(), onBoardSizeChange: vi.fn(),
         };
         render(<AppearancePickerDropdown isOpen={isOpen} activeTheme={BOARD_THEMES.walnut} pieceSetKey="merida"
-                                         activePieceSetName="Merida" activePieceSetShortName="Merida" boardSize={560}
+                                         activePieceSetName="Merida" boardSize={560}
                                          responsiveBoardPx={560} {...handlers}/>);
         return handlers;
     }

@@ -12,7 +12,7 @@ function renderBar(playerInfo: GamePlayer, showGameInfo = true) {
         <MemoryRouter>
             <PlayerInfoBar boardWidthPx={480} isResizing={false} botProfile={null} isWhiteSide idleLabel="White"
                            showGameInfo={showGameInfo} playerInfo={playerInfo} hasRatingInfo={false} capturedSymbols={[]}
-                           advantage={0} timeMs={180000} idlePreviewMs={180000}/>
+                           advantage={0} timeMs={180000}/>
         </MemoryRouter>,
     );
 }

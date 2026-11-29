@@ -37,7 +37,8 @@ test('"Autumn park" theme: page background is visible, the choice survives a rel
 
 test('report a problem: a guest sends a message, the server accepts it', async ({page}) => {
     await page.goto('/about');
-    await page.getByTestId('report-problem-open').click();
+    await page.getByTestId('site-menu-open').click();
+    await page.getByTestId('report-problem-menu').click();
     await expect(page.getByTestId('report-problem')).toBeVisible();
     await page.getByTestId('report-problem-text').fill('End-to-end check: a guest message from the "About" page.');
     // The page address is sent with the message — it is shown in the dialog.
@@ -56,7 +57,8 @@ test('after a direct visit a logged-in player immediately sees the page with the
     // Direct visit: the session is restored from the cookie before the first page — the page area is never left empty.
     await page.goto('/library');
     await expect(page.getByTestId('session-restoring')).toHaveCount(0);
-    await page.getByTestId('report-problem-open').click();
+    await page.getByTestId('profile-menu-open').click();
+    await page.getByTestId('report-problem-menu').click();
     await expect(page.getByTestId('report-problem')).toBeVisible();
     await expect(page.getByTestId('report-problem-context')).toContainText('/library');
 });

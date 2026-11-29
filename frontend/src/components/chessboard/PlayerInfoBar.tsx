@@ -32,8 +32,6 @@ export interface PlayerInfoBarProps {
     /** This side's material advantage in pawns; 0 means no advantage, the badge is not shown. */
     advantage: number;
     timeMs: number;
-    /** Time of the selected control: shown on the clock while no game is in progress. */
-    idlePreviewMs: number;
 }
 
 /**
@@ -42,7 +40,7 @@ export interface PlayerInfoBarProps {
  */
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, idlePreviewMs, berserk = false,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, berserk = false,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
     return (
@@ -107,10 +105,14 @@ export function PlayerInfoBar({
                     </div>
                 </div>
             </div>
-            <div
-                className="bg-[#1A120B]/80 px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
-                {showGameInfo ? formatTime(timeMs) : formatTime(idlePreviewMs)}
-            </div>
+            {/* The clock belongs to a game: on the free board a "03:00" meant nothing (29.11). The bar keeps its height
+                without it: the avatar is as tall as the clock. */}
+            {showGameInfo && (
+                <div data-testid="player-clock"
+                    className="bg-[#1A120B]/80 px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
+                    {formatTime(timeMs)}
+                </div>
+            )}
         </div>
     );
 }

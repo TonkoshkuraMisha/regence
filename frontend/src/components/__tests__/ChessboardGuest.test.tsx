@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe('the game hall for a guest', () => {
-    it('shows the hall with a sign-in note instead of the old stub; the note button asks for sign-in', async () => {
+    it('shows the hall with a one-line sign-in note instead of the old stub; the note link asks for sign-in', async () => {
         renderHall();
         const note = await screen.findByTestId('guest-notice');
         expect(note).toHaveTextContent(/playing as a guest/);

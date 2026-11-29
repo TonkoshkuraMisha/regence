@@ -1,6 +1,6 @@
 // Game control buttons (GameControlsPanel): three modes. PvP — abort or resign, draw, berserk, rematch (offer,
 // accept, decline, waiting, refusal), "Review" and PGN after the game; bot — take back, resign, rematch, draw, review of
-// the saved game; free board — a position from FEN (success and error), take back and reset.
+// the saved game; free board — only take back (FEN and reset are in SandboxTools.test.tsx).
 
 import {fireEvent, render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
@@ -131,38 +131,16 @@ describe('GameControlsPanel: a game with a bot', () => {
 });
 
 describe('GameControlsPanel: free board', () => {
-    it('without moves take back and reset are unavailable, with a custom position reset is available', () => {
-        setup({mode: 'sandbox', historyLength: 0, hasCustomPosition: true});
+    it('only "Undo move" is on screen: unavailable without moves, calls the handler with them', () => {
+        setup({mode: 'sandbox', historyLength: 0});
         expect(button(t('controls.undoSandbox'))).toBeDisabled();
-        expect(button(t('controls.resetBoard'))).toBeEnabled();
+        expect(screen.queryByRole('button', {name: new RegExp(t('controls.resetBoard'))})).toBeNull();
+        expect(screen.queryByLabelText(t('controls.fenLabel'))).toBeNull();
     });
 
-    it('take back and reset call the handlers', () => {
+    it('take back calls the handler', () => {
         const props = setup({mode: 'sandbox'});
         fireEvent.click(button(t('controls.undoSandbox')));
-        fireEvent.click(button(t('controls.resetBoard')));
         expect(props.onUndoSandboxMove).toHaveBeenCalled();
-        expect(props.onResetSandbox).toHaveBeenCalled();
-    });
-
-    it('a position from FEN: the error is shown, success clears the field, empty input is ignored', () => {
-        const onLoadFen = vi.fn()
-            .mockReturnValueOnce('Invalid position')
-            .mockReturnValueOnce(null);
-        setup({mode: 'sandbox', onLoadFen});
-        const input = screen.getByLabelText(t('controls.fenLabel'));
-        const form = input.closest('form')!;
-        fireEvent.submit(form);
-        expect(onLoadFen).not.toHaveBeenCalled();
-        expect(button(t('controls.setPosition'))).toBeDisabled();
-
-        fireEvent.change(input, {target: {value: 'bad fen'}});
-        fireEvent.submit(form);
-        expect(screen.getByRole('alert')).toHaveTextContent('Invalid position');
-        fireEvent.change(input, {target: {value: '8/8/8/8/8/8/8/K6k w - - 0 1'}});
-        expect(screen.queryByRole('alert')).toBeNull();
-        fireEvent.submit(form);
-        expect(input).toHaveValue('');
-        expect(onLoadFen).toHaveBeenCalledTimes(2);
     });
 });

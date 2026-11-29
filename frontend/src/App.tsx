@@ -1,11 +1,13 @@
 // --- FILE: frontend/src/App.tsx ---
-// Application shell: the header (sections, language, player search, notifications, messages, profile menu), the sign-in window and all
+// Application shell: the header (sections, language, player search, notifications, messages, profile menu; a guest has a settings menu
+// instead, with "About" and "Report a problem", which a signed-in player finds in the profile menu), the sign-in window and all
 // site routes (<Routes> at the end of the file). On load it restores sign-in by the refresh cookie
 // (services/authToken.ts) and waits for that no longer than SESSION_RESTORE_WAIT_MS; the profile (/profile/me) sets the interface
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
 import {useState, useRef, useEffect} from 'react';
+import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
@@ -294,12 +296,30 @@ export default function App() {
     }, [token, profileRetry]);
 
     useEffect(() => {
-        if (!isProfileOpen) return;
+        // The ping line is in the profile menu only; a guest's settings menu has none.
+        if (!isProfileOpen || !token) return;
         const measurePing = async () => setServerPing(await pingServer());
         measurePing();
         const interval = setInterval(measurePing, 3000);
         return () => clearInterval(interval);
-    }, [isProfileOpen]);
+    }, [isProfileOpen, token]);
+
+    /** Closes the header menu (the profile menu or a guest's settings menu) and opens a page or the problem report. */
+    const go = (path: string) => {
+        setIsProfileOpen(false);
+        navigate(path);
+    };
+    const openReport = () => {
+        setIsProfileOpen(false);
+        setShowReport(true);
+    };
+    /** An item of a header menu: an icon and a label; testId marks the items the tests open directly. */
+    const menuButton = (icon: ReactNode, label: string, onClick: () => void, testId?: string) => (
+        <button type="button" onClick={onClick} data-testid={testId}
+                className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer">
+            {icon} {label}
+        </button>
+    );
 
     const handleLogout = () => {
         void auth.logout();
@@ -372,40 +392,37 @@ export default function App() {
                     <LanguageSwitcher compact/>
                     {token && userProfile && <PlayerSearch/>}
                     {token && userProfile && <NotificationBell/>}
-                    <Link
-                        to="/about"
-                        className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
-                        title={t('nav.about')}
-                        aria-label={t('nav.about')}
-                    >
-                        <Scale size={19}/>
-                    </Link>
-                    {/* For a signed-in player on a narrow screen the item is in the profile menu: there is not enough room in the header. */}
-                    <button
-                        type="button"
-                        onClick={() => setShowReport(true)}
-                        data-testid="report-problem-open"
-                        className={`${token && userProfile ? 'hidden sm:block' : ''} p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300 cursor-pointer`}
-                        title={t('nav.reportProblem')}
-                        aria-label={t('nav.reportProblem')}
-                    >
-                        <Bug size={19}/>
-                    </button>
+                    {/* A guest's settings menu: settings, "About" and "Report a problem" (29.11: three header icons became one). */}
                     {!(token && userProfile) && (
-                        <Link
-                            to="/settings"
-                            className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
-                            title={t('nav.settings')}
-                            aria-label={t('nav.settings')}
-                        >
-                            <SettingsIcon size={19}/>
-                        </Link>
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setIsProfileOpen(!isProfileOpen)}
+                                data-testid="site-menu-open"
+                                aria-haspopup="menu"
+                                aria-expanded={isProfileOpen}
+                                className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300 cursor-pointer"
+                                title={t('nav.settings')}
+                                aria-label={t('nav.settings')}
+                            >
+                                <SettingsIcon size={19}/>
+                            </button>
+                            {isProfileOpen && (
+                                <div role="menu" aria-label={t('nav.settings')}
+                                     className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-1 z-50 text-sm font-medium">
+                                    {menuButton(<SettingsIcon size={16} className="text-amber-500"/>, t('nav.settings'), () => go('/settings'))}
+                                    {menuButton(<Scale size={16} className="text-amber-500"/>, t('nav.about'), () => go('/about'))}
+                                    {menuButton(<Bug size={16} className="text-amber-500"/>, t('nav.reportProblem'), openReport, 'report-problem-menu')}
+                                </div>
+                            )}
+                        </>
                     )}
 
                     {token && userProfile ? (
                         <>
                             <div
                                 onClick={() => setIsProfileOpen(!isProfileOpen)}
+                                data-testid="profile-menu-open"
                                 className="flex items-center gap-1.5 sm:gap-2.5 border-l border-amber-900/50 cursor-pointer hover:opacity-90 transition select-none py-1 pl-1.5 pr-1 sm:pl-3 sm:pr-2.5 rounded-md hover:bg-black/25"
                             >
                                 <PlayerAvatar username={username} avatar={userProfile.avatar}
@@ -470,25 +487,9 @@ export default function App() {
                                                 <Gavel size={16} className="text-amber-500"/> {t('moderation.title')}
                                             </button>
                                         )}
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/settings');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <SettingsIcon size={16} className="text-amber-500"/> {t('nav.settings')}
-                                        </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                setShowReport(true);
-                                            }}
-                                            data-testid="report-problem-menu"
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <Bug size={16} className="text-amber-500"/> {t('nav.reportProblem')}
-                                        </button>
+                                        {menuButton(<SettingsIcon size={16} className="text-amber-500"/>, t('nav.settings'), () => go('/settings'))}
+                                        {menuButton(<Scale size={16} className="text-amber-500"/>, t('nav.about'), () => go('/about'))}
+                                        {menuButton(<Bug size={16} className="text-amber-500"/>, t('nav.reportProblem'), openReport, 'report-problem-menu')}
                                         <button
                                             onClick={handleLogout}
                                             className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-red-950/40 transition text-red-300 hover:text-red-200 cursor-pointer"

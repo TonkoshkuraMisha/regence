@@ -1,13 +1,12 @@
 // --- FILE: frontend/src/components/chessboard/GameControlsPanel.tsx ---
 // Game control buttons under the move list. Three modes with different sets of actions: a game against a human (cancel before the
 // first moves, resign, draw, berserk in an arena, rematch), a game against a bot (take back, resign, draw, rematch) and a
-// free board (reset, take back, position from FEN). After a game against a human or a bot: "Review" (the page
+// free board (take back; reset and a position from FEN are in the "..." tools, SandboxTools.tsx). After a game against a human or a bot: "Review" (the page
 // /game/{id}) and PGN download (GET /profile/games/{id}/pgn). The component itself sends nothing: the actions are
 // performed by Chessboard (WebSocket for a game against a human, the useBotGame hook for a bot).
 
 import type {GamePlayer} from './types';
-import {useState} from 'react';
-import {Flag, Handshake, X, RefreshCw, RotateCcw, Undo2, Eye, Download, Grid3x3, Zap, Pause, Play} from 'lucide-react';
+import {Flag, Handshake, X, RefreshCw, RotateCcw, Undo2, Eye, Download, Zap, Pause, Play} from 'lucide-react';
 import type {NavigateFunction} from 'react-router-dom';
 import {API_BASE_URL} from '../../config/api';
 import {useI18n} from '../../i18n';
@@ -45,10 +44,6 @@ export interface GameControlsPanelProps {
     onUndoSandboxMove: () => void;
     /** A club ladder or tournament game is in progress: taking back is forbidden. */
     undoLocked?: boolean;
-    /** The free board holds a position loaded from FEN (reset is available even without moves). */
-    hasCustomPosition?: boolean;
-    /** Sets a position from FEN on the free board; returns an error text or null. */
-    onLoadFen?: (fen: string) => string | null;
     /** Tournament game: no rematch; after the game the tournament banner leads on (next game, standings). */
     hideRematch?: boolean;
 }
@@ -60,20 +55,10 @@ export interface GameControlsPanelProps {
 export function GameControlsPanel({
     mode, gameId, savedBotGameId, historyLength, gameOverResult, rematchStatus, isBotThinking,
     whitePlayer, blackPlayer, navigate, onAbortGame, onResign, onOfferDraw, onAcceptRematch,
-    onDeclineRematch, onOfferRematch, onResetSandbox, onUndoSandboxMove, undoLocked = false, hasCustomPosition = false, onLoadFen,
+    onDeclineRematch, onOfferRematch, onResetSandbox, onUndoSandboxMove, undoLocked = false,
     hideRematch = false, onBerserk, onPauseToggle, paused = false,
 }: GameControlsPanelProps) {
     const {t} = useI18n();
-    const [fenInput, setFenInput] = useState('');
-    const [fenError, setFenError] = useState<string | null>(null);
-
-    const submitFen = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!onLoadFen || !fenInput.trim()) return;
-        const error = onLoadFen(fenInput);
-        setFenError(error);
-        if (!error) setFenInput('');
-    };
 
     // Going to the review: names, ratings and result are passed in the route state: the game page (GameViewer) takes
     // them first, and the PGN headers when there is no state (direct entry by address). The fallback rating is for a
@@ -289,54 +274,15 @@ export function GameControlsPanel({
         );
     }
 
+    // Free board: only "Undo move" is on screen; a position from FEN and reset are in the "..." tools (SandboxTools).
     return (
-        <div className="shrink-0 flex flex-col gap-1.5">
-            {onLoadFen && (
-                <form onSubmit={submitFen} className="flex flex-col gap-1">
-                    <div className="flex gap-1.5">
-                        <input
-                            type="text"
-                            value={fenInput}
-                            onChange={(e) => {
-                                setFenInput(e.target.value);
-                                setFenError(null);
-                            }}
-                            maxLength={100}
-                            spellCheck={false}
-                            aria-label={t('controls.fenLabel')}
-                            placeholder={t('controls.fenPlaceholder')}
-                            className="flex-1 min-w-0 px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light text-xs font-mono outline-none focus:border-amber-500"
-                        />
-                        <button
-                            type="submit"
-                            disabled={!fenInput.trim()}
-                            title={t('controls.setPositionHint')}
-                            className="px-2.5 py-1.5 rounded border border-amber-700/50 bg-black/45 text-amber-200 text-xs font-bold hover:bg-black/65 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5 shrink-0"
-                        >
-                            <Grid3x3 size={13}/> {t('controls.setPosition')}
-                        </button>
-                    </div>
-                    {fenError && <div role="alert" className="text-xs text-red-300">{fenError}</div>}
-                </form>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-                <button
-                    type="button"
-                    disabled={historyLength === 0}
-                    onClick={onUndoSandboxMove}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2 bg-acacia-dark text-boxwood-light text-xs sm:text-sm font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
-                >
-                    <Undo2 size={15}/> {t('controls.undoSandbox')}
-                </button>
-                <button
-                    type="button"
-                    disabled={historyLength === 0 && !hasCustomPosition}
-                    onClick={onResetSandbox}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2 bg-acacia-dark text-amber-300 text-xs sm:text-sm font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
-                >
-                    <RotateCcw size={15}/> {t('controls.resetBoard')}
-                </button>
-            </div>
-        </div>
+        <button
+            type="button"
+            disabled={historyLength === 0}
+            onClick={onUndoSandboxMove}
+            className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 bg-acacia-dark text-boxwood-light text-xs sm:text-sm font-bold rounded-md hover:bg-black/50 transition shadow border border-amber-700/30 disabled:opacity-40 cursor-pointer"
+        >
+            <Undo2 size={15}/> {t('controls.undoSandbox')}
+        </button>
     );
 }

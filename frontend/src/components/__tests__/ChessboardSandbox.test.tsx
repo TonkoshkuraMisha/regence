@@ -50,8 +50,14 @@ async function key(k: string) {
     });
 }
 
+/** Opens the position tools ("..." under the move list), where the FEN field lives. */
+async function fenField() {
+    if (!screen.queryByTestId('board-tools')) fireEvent.click(await screen.findByTestId('board-tools-toggle'));
+    return screen.findByLabelText('Position in FEN');
+}
+
 async function loadFen(fen: string) {
-    fireEvent.change(await screen.findByLabelText('Position in FEN'), {target: {value: fen}});
+    fireEvent.change(await fenField(), {target: {value: fen}});
     await act(async () => {
         fireEvent.click(screen.getByRole('button', {name: /Set up/}));
     });
@@ -113,7 +119,7 @@ describe('paging through moves on the free board', () => {
     it('keys in an input field do not page through the game, Esc clears the piece selection', async () => {
         await renderBoard();
         await playMove('e2', 'e4');
-        const input = await screen.findByLabelText('Position in FEN');
+        const input = await fenField();
         await act(async () => {
             fireEvent.keyDown(input, {key: 'ArrowLeft'});
         });
@@ -224,6 +230,24 @@ describe('dragging a piece', () => {
 });
 
 describe('board size and appearance', () => {
+    it('the free board is quiet: no clocks, no session score, the position tools open behind "..."', async () => {
+        await renderBoard();
+        expect(screen.queryByTestId('player-clock')).toBeNull();
+        expect(screen.queryByTestId('session-score')).toBeNull();
+        expect(screen.queryByLabelText('Position in FEN')).toBeNull();
+        expect(screen.queryByTestId('describe-position')).toBeNull();
+        const toggle = screen.getByTestId('board-tools-toggle');
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByLabelText('Position in FEN')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: /Reset board/})).toBeDisabled();
+        expect(screen.getByTestId('describe-position')).toBeInTheDocument();
+        fireEvent.click(toggle);
+        expect(screen.queryByTestId('board-tools')).toBeNull();
+        // "Undo move" stays on screen.
+        expect(screen.getByRole('button', {name: /Undo move/})).toBeInTheDocument();
+    });
+
     it('the corner shrinks the board and remembers the size, a double click returns the largest (and forgets the size)', async () => {
         await renderBoard();
         const handle = screen.getByTitle(/Drag to resize/);

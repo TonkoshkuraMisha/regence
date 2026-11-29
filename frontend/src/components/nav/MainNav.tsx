@@ -2,8 +2,10 @@
 // champions' portraits (config/champions.ts) and the masters of the past. On a narrow screen (below md) one "Menu" button
 // opens a panel with all groups under each other. One menu is open at a time; it closes on a click outside, on Escape
 // and after moving to another page. While one menu is open, hovering another group switches to it, as in a menu bar.
-// Labels are visible from the width where the whole header fits; narrower, icons with tooltips remain. Like Lichess, the
-// group buttons carry no arrow (seven arrows would push the labels off a laptop screen); only "Chess legends" keeps one.
+// Labels are visible from the width where the whole header fits; narrower, icons with tooltips take their place (never both:
+// eight icons next to the words made the header busy, 29.11). Like Lichess, the group buttons carry no arrow (seven arrows
+// would push the labels off a laptop screen); only "Chess legends" keeps one. A group the viewer sees with a single page
+// (a guest's "Tools") is a plain link to it, not a dropdown with one item.
 
 import {useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
@@ -17,8 +19,11 @@ import type {NavGroup} from './navGroups';
 const LEGENDS = 'legends';
 /** Header labels: from this width the whole header with labels fits (see the measurements in App.tsx). */
 const LABEL = 'hidden min-[1360px]:inline';
+/** A group icon is shown only where its label is hidden. */
+const ICON = 'min-[1360px]:hidden';
 /** The longest label ("Chess legends") appears later for a signed-in player, whose header holds more icons. */
 const LEGENDS_LABEL_SIGNED_IN = 'hidden min-[1500px]:inline';
+const LEGENDS_ICON_SIGNED_IN = 'min-[1500px]:hidden';
 
 const PANEL = 'absolute top-full left-0 mt-3 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1';
 const ITEM = 'block px-4 py-2 text-[15px] text-boxwood/90 hover:bg-black/40 hover:text-amber-300 transition outline-none whitespace-nowrap';
@@ -71,6 +76,16 @@ export function MainNav({signedIn, kidMode}: Props) {
         const Icon = group.icon;
         const label = t(group.label);
         const active = open === group.id || isGroupActive(group, location.pathname);
+        const groupClass = `flex items-center gap-1.5 transition outline-none cursor-pointer ${active ? 'text-amber-300' : 'hover:text-amber-300'}`;
+        const items = visibleItems(group, viewer);
+        if (items.length === 1) {
+            return (
+                <Link key={group.id} to={items[0].to} state={items[0].state} title={label} aria-label={label}
+                      data-testid={`nav-group-${group.id}`} className={groupClass}>
+                    <Icon size={17} className={ICON}/> <span className={LABEL}>{label}</span>
+                </Link>
+            );
+        }
         return (
             <div key={group.id} className="relative" onMouseEnter={() => hover(group.id)}>
                 <button
@@ -81,13 +96,13 @@ export function MainNav({signedIn, kidMode}: Props) {
                     aria-haspopup="menu"
                     aria-expanded={open === group.id}
                     data-testid={`nav-group-${group.id}`}
-                    className={`flex items-center gap-1.5 transition outline-none cursor-pointer ${active ? 'text-amber-300' : 'hover:text-amber-300'}`}
+                    className={groupClass}
                 >
-                    <Icon size={17}/> <span className={LABEL}>{label}</span>
+                    <Icon size={17} className={ICON}/> <span className={LABEL}>{label}</span>
                 </button>
                 {open === group.id && (
                     <div role="menu" aria-label={label} data-testid={`nav-panel-${group.id}`} className={`${PANEL} min-w-56`}>
-                        {visibleItems(group, viewer).map((item) => (
+                        {items.map((item) => (
                             <Link key={`${item.to}-${item.label}`} role="menuitem" to={item.to} state={item.state}
                                   onClick={() => setOpen(null)} className={ITEM}>
                                 {t(item.label)}
@@ -116,7 +131,8 @@ export function MainNav({signedIn, kidMode}: Props) {
                         className={`flex items-center gap-1.5 transition outline-none cursor-pointer ${
                             open === LEGENDS || legendsActive ? 'text-amber-300' : 'hover:text-amber-300'}`}
                     >
-                        <Crown size={17}/> <span className={signedIn ? LEGENDS_LABEL_SIGNED_IN : LABEL}>{legendsLabel}</span>
+                        <Crown size={17} className={signedIn ? LEGENDS_ICON_SIGNED_IN : ICON}/>
+                        <span className={signedIn ? LEGENDS_LABEL_SIGNED_IN : LABEL}>{legendsLabel}</span>
                         <ChevronDown size={13} className={`transition-transform ${open === LEGENDS ? 'rotate-180' : ''}`}/>
                     </button>
                     {open === LEGENDS && (
