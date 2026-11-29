@@ -15,6 +15,7 @@ import {controlLabel} from '../../services/arenas';
 import {gameSocket} from '../../services/gameSocket';
 import {messagesApi} from '../../services/messages';
 import {notificationLink, socialApi} from '../../services/social';
+import {PUSH_TEXTS, textParams} from '../../services/pushTexts';
 import {eventTitle} from '../../services/timeMachine';
 import {useKidMode} from '../../services/kidMode';
 import type {AppNotification, Inbox, PlayerCard} from '../../services/social';
@@ -31,6 +32,9 @@ function minutes(ms: unknown): string {
 /** Notification text by kind; strings come from the social.notify.* catalogue, an unknown kind is a report reply. */
 export function notificationText(n: AppNotification, t: ReturnType<typeof useI18n>['t']): string {
     const p = n.payload;
+    // The kinds whose text needs only the payload - one registry with the system notifications (task 24.2).
+    const registered = PUSH_TEXTS[n.kind];
+    if (registered) return t(registered.key, textParams(registered, p));
     if (n.kind === 'challenge') {
         return t('social.notify.challenge', {from: String(p.from), base: minutes(p.base_time_ms),
             inc: typeof p.increment_ms === 'number' ? Math.round(p.increment_ms / 1000) : 0});
@@ -38,7 +42,6 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     if (n.kind === 'rematch') return t('social.notify.rematch', {from: String(p.from)});
     if (n.kind === 'tournament_round') return t('social.notify.tournamentRound', {round: Number(p.round)});
     if (n.kind === 'workout_reminder') return t('social.notify.workoutReminder', {streak: Number(p.streak)});
-    if (n.kind === 'post_comment') return t('social.notify.postComment', {from: String(p.from)});
     if (n.kind === 'arena_reminder') {
         return t('social.notify.arenaReminder', {
             control: controlLabel({base_time_ms: Number(p.base_time_ms), increment_ms: Number(p.increment_ms)}),
@@ -46,16 +49,6 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     }
     if (n.kind === 'legends_week') return t('social.notify.legendsWeek', {title: eventTitle(String(p.event_key), t)});
     if (n.kind === 'arena_podium') return t('social.notify.arenaPodium', {place: Number(p.place)});
-    if (n.kind === 'correspondence_challenge') {
-        return t('social.notify.correspondenceChallenge', {from: String(p.from), days: Number(p.days)});
-    }
-    if (n.kind === 'correspondence_accepted') return t('social.notify.correspondenceAccepted', {opponent: String(p.opponent)});
-    if (n.kind === 'correspondence_move') return t('social.notify.correspondenceMove', {opponent: String(p.opponent)});
-    if (n.kind === 'correspondence_draw') return t('social.notify.correspondenceDraw', {opponent: String(p.opponent)});
-    if (n.kind === 'correspondence_over') return t('social.notify.correspondenceOver', {result: String(p.result)});
-    if (n.kind === 'simul_started') return t('social.notify.simulStarted', {host: String(p.host)});
-    if (n.kind === 'club_joined') return t('social.notify.clubJoined', {username: String(p.username), club: String(p.club)});
-    if (n.kind === 'club_assignment') return t('social.notify.clubAssignment', {club: String(p.club), title: String(p.title)});
     return t('social.notify.reportAnswer');
 }
 

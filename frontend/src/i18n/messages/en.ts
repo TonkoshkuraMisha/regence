@@ -279,6 +279,12 @@ export const en = {
         toHome: 'To the main page',
     },
     settings: {
+        push: {
+            title: 'Notifications on this device',
+            intro: 'A system notification when the site is closed: a correspondence move or challenge, the end of a correspondence game, a simul start, a club’s homework, a comment on your post.',
+            toggle: 'Send notifications to this device',
+            denied: 'Notifications are blocked for this site in the browser settings. Allow them there to turn this on.',
+        },
         app: {
             title: 'App on your phone',
             intro: 'Install regence on the home screen: it opens in its own window, without the browser bar, like a regular app. Games, puzzles and analysis still need the internet.',
@@ -1517,6 +1523,8 @@ export const en = {
         own_simul: 'You host this simul',
         simul_host_only: 'Only the host can do that',
         simul_empty: 'Nobody has joined the simul yet',
+        push_off: 'System notifications are not set up on this site',
+        push_subscription_invalid: 'The browser gave an invalid push subscription',
         club_not_found: 'There is no such club, or you are not in it',
         club_name_invalid: 'A club name must be {min} to {max} characters long',
         club_limit: 'You already lead {max} clubs',

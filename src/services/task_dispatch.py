@@ -15,7 +15,8 @@ Here the publishing:
   be computed on request on the game page.
 
 Called by: src/services/game_state.py and src/api/bots.py (game analysis), src/api/bots.py and src/api/tournaments.py
-(tournament bot games), src/api/game_import.py (review of imported games). The tasks themselves are in src/worker/tasks.py.
+(tournament bot games), src/api/game_import.py (review of imported games), src/services/notifications.py (Web Push,
+task 24.2). The tasks themselves are in src/worker/tasks.py.
 Settings: CELERY_PUBLISH_TIMEOUT_S, CELERY_BROKER_COOLDOWN_S (src/core/config.py).
 """
 
@@ -24,7 +25,12 @@ import logging
 import time
 
 from src.core.config import settings
-from src.worker.tasks import analyze_game_task, analyze_imported_game_task, simulate_tournament_game_task
+from src.worker.tasks import (
+    analyze_game_task,
+    analyze_imported_game_task,
+    send_web_push_task,
+    simulate_tournament_game_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +74,30 @@ def schedule_game_analysis_in_background(game_id: int) -> asyncio.Task:
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return task
+
+
+def _publish_web_push(user_id: int, notification: dict) -> None:
+    """Synchronous publishing of a Web Push task; called in a thread, without retries."""
+    send_web_push_task.apply_async(args=(user_id, notification), retry=False)
+
+
+async def schedule_web_push(user_id: int, notification: dict) -> bool:
+    """
+    Queues a Web Push of a delivered notification (task 24.2). Awaited by the caller (it is one quick publish), so it also
+    works at the end of a Celery task, whose event loop would drop an unfinished background task. True - published.
+    """
+    global _broker_down_until
+
+    if time.monotonic() < _broker_down_until:
+        return False
+    try:
+        await asyncio.wait_for(asyncio.to_thread(_publish_web_push, user_id, notification),
+                               timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
+        return True
+    except Exception as exc:  # including asyncio.TimeoutError
+        _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        logger.error("Could not schedule a web push for user %s (%s)", user_id, exc.__class__.__name__)
+        return False
 
 
 def reset_broker_cooldown() -> None:

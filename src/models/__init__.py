@@ -30,6 +30,7 @@ from src.models.move import Move
 from src.models.personality import BotPersonality
 from src.models.position import PositionGame, PositionLibraryGame, PositionStat
 from src.models.product_event import ProductEvent
+from src.models.push import PushSubscription
 from src.models.puzzle import (
     DefenseDrill,
     DrillRecord,
@@ -117,6 +118,7 @@ __all__ = [
     "TrainerResult",
     "StudyMaterial",
     "Club",
+    "PushSubscription",
     "ClubAssignment",
     "ClubMember",
     "Team",

@@ -123,6 +123,12 @@ class Settings(BaseSettings):
     # {"kind": "crypto", "network": "BTC", "address": "..."}; an empty list - the support page says the ways are coming.
     SUPPORT_METHODS: list[dict[str, str]] = []
 
+    # Web Push (task 24.2, src/services/web_push.py): the installation's VAPID private key, base64url (empty - push is
+    # off; make one with scripts/dev/make_vapid_keys.py and keep it: a new key ends every subscription), and the contact
+    # the push services may use when something is wrong with our messages (a mailto: or https: address).
+    WEB_PUSH_PRIVATE_KEY: str = ""
+    WEB_PUSH_SUBJECT: str = "https://regence.club"
+
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
     # The share of requests with performance tracing: 0 - errors only.
     SENTRY_DSN: str = ""

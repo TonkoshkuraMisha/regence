@@ -381,6 +381,20 @@ item is skipped with a warning in the log; an empty list shows "the ways are com
 claim from the page; it appears in the moderators' queue (`/moderation`, "Sponsor claim"): check the transaction or the
 platform and press "Confirm: give the badge". There are no webhooks yet: a Patreon pledge is confirmed the same way.
 
+## 8g. System notifications (Web Push)
+
+Players may turn on system notifications in the settings ("Notifications on this device"): a correspondence move, a
+challenge, the end of a correspondence game, a simul start, a club's homework and a comment on a post reach the phone or
+the desktop even when the site is closed. Push is off while `WEB_PUSH_PRIVATE_KEY` is empty. Make the key once and
+keep it in the server's `.env` (a new key ends every subscription):
+
+    uv run python scripts/dev/make_vapid_keys.py
+    # WEB_PUSH_PRIVATE_KEY=...      -> .env;  WEB_PUSH_SUBJECT=https://regence.club (or mailto:...)
+
+No account at any push service is needed: the browsers' services (Google, Mozilla, Apple) accept messages signed with
+this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
+push works only in the site installed to the home screen (iOS 16.4+).
+
 ## 9. Utility scripts
 
 | Script | What it does | When to run |

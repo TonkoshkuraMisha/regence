@@ -458,6 +458,13 @@ For each section: what it does → files → where the data comes from → how i
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).
 - **Installation on a phone:** a service worker and a manifest (`services/pwa.ts`, `public/sw.js`).
+- **System notifications (Web Push, task 24.2):** `src/services/web_push.py`, routes `src/api/push.py`, table
+  `push_subscriptions`, the Celery task `send_web_push`; client `services/push.ts`, `services/pushTexts.ts`,
+  `settings/PushSection.tsx`. A delivered notification of `PUSH_KINDS` (correspondence, simul start, club homework and
+  joining, a post comment) is queued and sent, encrypted and VAPID-signed, to the player's subscribed browsers; gone
+  subscriptions (404/410) are deleted. The message has no text: the service worker fills the templates of the player's
+  language stored by the client (`PUSH_TEXTS` — the same registry the bell uses) and stays silent while a tab is visible.
+  Off while `WEB_PUSH_PRIVATE_KEY` is empty (`DEPLOY.md` 8g).
 
 ### 4.15. System monitoring and the beta
 
