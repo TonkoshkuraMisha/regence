@@ -3,7 +3,8 @@
 Product metrics without third-party trackers (task 23.5).
 
 Events are written to their own table product_events (kind, player, UTC day) - at most once a day per kind and player.
-The owner's report (scripts/product_metrics.py) computes from them:
+The owner's report (scripts/product_metrics.py, and the moderators' panel on /moderation through GET /moderation/metrics -
+the "owner role" of the plan is the moderator role, owner's default of 29.11) computes from them:
 * registrations by day;
 * activation - the share of new players who played a first game within ACTIVATION_FAST_S of registration and on the first day;
 * retention D1/D7/D30 - the share of the registration cohort active exactly 1, 7 and 30 days later;
@@ -111,6 +112,37 @@ class Report:
     cohorts: list[Cohort]
     reached: dict[str, int]
     total_users: int
+
+
+def summary(report: Report, today: date | None = None) -> dict:
+    """
+    The report as data for the script and the panel: the cohorts with registrations (retention None on a day that has not
+    come yet), the totals over them - retention counted only over the cohorts that could already have returned, as
+    [returned, could have returned] - and the reach of the sections over all time.
+    """
+    today = today or utc_today()
+    cohorts, totals = [], {"registered": 0, "activated_fast": 0, "activated_day": 0}
+    retained_totals = {n: [0, 0] for n in RETENTION_DAYS}
+    for cohort in report.cohorts:
+        if cohort.registered == 0:
+            continue
+        totals["registered"] += cohort.registered
+        totals["activated_fast"] += cohort.activated_fast
+        totals["activated_day"] += cohort.activated_day
+        retained: dict[int, int | None] = {}
+        for n in RETENTION_DAYS:
+            if cohort.day + timedelta(days=n) > today:
+                retained[n] = None
+                continue
+            retained[n] = cohort.retained[n]
+            retained_totals[n][0] += cohort.retained[n]
+            retained_totals[n][1] += cohort.registered
+        cohorts.append({"day": cohort.day.isoformat(), "registered": cohort.registered,
+                        "activated_fast": cohort.activated_fast, "activated_day": cohort.activated_day,
+                        "retained": retained})
+    return {"retention_days": list(RETENTION_DAYS), "cohorts": cohorts,
+            "totals": {**totals, "retained": retained_totals}, "reached": report.reached,
+            "total_users": report.total_users}
 
 
 async def build_report(db: AsyncSession, since: date, until: date | None = None) -> Report:

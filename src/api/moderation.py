@@ -1,7 +1,12 @@
 # --- FILE: src/api/moderation.py ---
-"""Moderation (task 17.4): reports, appeal against the unfair-play flag, the queue and the moderator's decisions."""
+"""
+Moderation (task 17.4): reports, appeal against the unfair-play flag, the queue and the moderator's decisions; for the
+moderators also the product metrics (task 23.5, GET /metrics).
+"""
 
-from fastapi import APIRouter, Depends, status
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +17,7 @@ from src.core.errors import ApiError, DomainError
 from src.db.session import get_db
 from src.models.moderation import Report
 from src.models.user import User
-from src.services import moderation, moderation_report
+from src.services import moderation, moderation_report, product_metrics
 
 router = APIRouter(dependencies=[Depends(rate_limit("moderation", "RATE_LIMIT_PUZZLES"))])
 
@@ -126,6 +131,20 @@ async def violations_summary(db: AsyncSession = Depends(get_db), user: User = De
     """A summary of violations over 30 days (src/services/moderation_report.py) - for the moderator only."""
     _moderator(user)
     return await moderation_report.summary(db)
+
+
+# How many latest days of registration cohorts the metrics panel may ask for.
+METRICS_MAX_DAYS = 365
+
+
+@router.get("/metrics")
+async def product_report(days: int = Query(30, ge=1, le=METRICS_MAX_DAYS), db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)):
+    """Product metrics (task 23.5, src/services/product_metrics.py): cohorts of the last days and section reach."""
+    _moderator(user)
+    today = product_metrics.utc_today()
+    report = await product_metrics.build_report(db, since=today - timedelta(days=days - 1))
+    return product_metrics.summary(report, today)
 
 
 @router.post("/reports/{report_id}/resolve")
