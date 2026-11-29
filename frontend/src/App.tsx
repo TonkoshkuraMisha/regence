@@ -31,6 +31,9 @@ import {SupportPage} from './components/SupportPage';
 import {CorrespondenceGamePage} from './components/correspondence/CorrespondenceGamePage';
 import {SimulPage} from './components/simuls/SimulPage';
 import {SimulsPage} from './components/simuls/SimulsPage';
+import {ClubJoinPage} from './components/clubs/ClubJoinPage';
+import {ClubPage} from './components/clubs/ClubPage';
+import {ClubsPage} from './components/clubs/ClubsPage';
 import {ImportPage} from './components/gameImport/ImportPage';
 import {TransparencyPage} from './components/TransparencyPage';
 import {PrivacyPage} from './components/PrivacyPage';
@@ -547,6 +550,9 @@ export default function App() {
                         <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
                         <Route path="/conferences" element={<ConferencesPage/>}/>
                         <Route path="/teams" element={<TeamsPage/>}/>
+                        <Route path="/clubs" element={<ClubsPage/>}/>
+                        <Route path="/clubs/join/:code" element={<ClubJoinPage/>}/>
+                        <Route path="/clubs/:id" element={<ClubPage/>}/>
                         <Route path="/study" element={<StudyLobby/>}/>
                         <Route path="/study/:code" element={<StudyRoomPage/>}/>
                         <Route path="/moderation" element={<ModerationPage/>}/>

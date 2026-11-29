@@ -1,0 +1,143 @@
+"""
+Coaching clubs (task 25.3, src/services/clubs.py) through the HTTP routes: the coach opens a club, a student joins with
+the invite code and the coach is told, a homework reaches the students as a notification, the coach's progress table
+shows the students' course facts and recent games, and the club stays hidden from outsiders. Refusals: a student acting
+as the coach, joining one's own club, a replaced code, a block, the club limit, a past due date. The account export
+and deletion handle the club rows.
+"""
+
+import datetime as dt
+
+from sqlalchemy import select
+
+from src.core.security import create_user_token
+from src.models.club import Club, ClubMember
+from src.models.lesson import LessonProgress
+from src.models.social import Block, Notification
+from src.models.user import User
+from src.services import account, club_rules
+
+API = "/api/v1/clubs"
+
+
+def _auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _third(db_session) -> tuple[User, str]:
+    user = User(username="player3", hashed_password="x")
+    db_session.add(user)
+    await db_session.commit()
+    return user, create_user_token(user)
+
+
+def _club(client, token: str, name: str = "Kyiv juniors") -> dict:
+    response = client.post(API, json={"name": name, "about": "Tuesdays and Thursdays"}, headers=_auth(token))
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_coach_student_homework_and_progress(client, token_user_1, token_user_2, test_user_2, db_session):
+    club = _club(client, token_user_1)
+    assert club["is_coach"] and club["students"] == 0 and len(club["invite_code"]) == club_rules.CODE_LENGTH
+
+    code = club["invite_code"].lower()
+    preview = client.get(f"{API}/join/{code}", headers=_auth(token_user_2)).json()
+    assert preview["name"] == "Kyiv juniors" and preview["coach"] == "player1" and not preview["joined"]
+    joined = client.post(f"{API}/join", json={"code": code}, headers=_auth(token_user_2)).json()
+    assert joined["members"] == ["player2"] and not joined["is_coach"] and "invite_code" not in joined
+    kinds = (await db_session.execute(select(Notification.kind))).scalars().all()
+    assert "club_joined" in kinds
+
+    due = (dt.datetime.now(dt.UTC) + dt.timedelta(days=3)).isoformat()
+    homework = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1), json={
+        "title": "Pins", "note": "Two lessons", "due_at": due,
+        "items": [{"kind": "lesson", "id": "tactics-pin"}, {"kind": "theme", "id": "pin"}]})
+    assert homework.status_code == 201, homework.text
+    student_view = client.get(f"{API}/{club['id']}", headers=_auth(token_user_2)).json()
+    assert [a["title"] for a in student_view["assignments"]] == ["Pins"]
+    note = (await db_session.execute(select(Notification).where(Notification.kind == "club_assignment"))).scalar_one()
+    assert note.user_id == test_user_2.id and note.payload["title"] == "Pins"
+
+    db_session.add(LessonProgress(user_id=test_user_2.id, lesson_id="tactics-pin",
+                                  completed_at=dt.datetime.now(dt.UTC)))
+    await db_session.commit()
+    table = client.get(f"{API}/{club['id']}/progress", headers=_auth(token_user_1)).json()
+    row = table["students"][0]
+    assert row["username"] == "player2" and row["facts"]["lessons"] == ["tactics-pin"]
+    assert row["games_recent"] == 0 and table["active_days"] == 30
+
+    mine = client.get(API, headers=_auth(token_user_2)).json()
+    assert [c["name"] for c in mine["joined"]] == ["Kyiv juniors"] and mine["coached"] == []
+
+
+async def test_a_student_cannot_act_as_the_coach(client, token_user_1, token_user_2, db_session):
+    club = _club(client, token_user_1)
+    client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert client.get(f"{API}/{club['id']}/progress", headers=_auth(token_user_2)).status_code == 403
+    response = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_2),
+                           json={"title": "x", "items": [{"kind": "lesson", "id": "tactics-pin"}]})
+    assert response.json()["detail"]["code"] == "club_coach_only"
+
+
+async def test_outsiders_do_not_see_the_club(client, token_user_1, db_session):
+    club = _club(client, token_user_1)
+    _, outsider = await _third(db_session)
+    response = client.get(f"{API}/{club['id']}", headers=_auth(outsider))
+    assert response.status_code == 404 and response.json()["detail"]["code"] == "club_not_found"
+
+
+async def test_join_refusals(client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
+    club = _club(client, token_user_1)
+    own = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_1))
+    assert own.json()["detail"]["code"] == "own_club"
+
+    db_session.add(Block(blocker_id=test_user_1.id, blocked_id=test_user_2.id))
+    await db_session.commit()
+    blocked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "challenge_closed"
+
+    renewed = client.post(f"{API}/{club['id']}/code", headers=_auth(token_user_1)).json()
+    assert renewed["invite_code"] != club["invite_code"]
+    stale = client.get(f"{API}/join/{club['invite_code']}", headers=_auth(token_user_2))
+    assert stale.status_code == 404 and stale.json()["detail"]["code"] == "club_code_invalid"
+
+
+async def test_leave_remove_and_disband(client, token_user_1, token_user_2, db_session):
+    club = _club(client, token_user_1)
+    third, third_token = await _third(db_session)
+    for token in (token_user_2, third_token):
+        client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token))
+    assert client.delete(f"{API}/{club['id']}/membership", headers=_auth(token_user_2)).status_code == 204
+    removed = client.delete(f"{API}/{club['id']}/members/Player3", headers=_auth(token_user_1)).json()
+    assert removed["members"] == []
+    assert client.delete(f"{API}/{club['id']}", headers=_auth(token_user_1)).status_code == 204
+    assert (await db_session.execute(select(Club))).scalars().all() == []
+
+
+async def test_limits_and_bad_homework(client, token_user_1, db_session):
+    for index in range(club_rules.MAX_CLUBS_COACHED):
+        club = _club(client, token_user_1, f"Club {index}")
+    extra = client.post(API, json={"name": "One more"}, headers=_auth(token_user_1))
+    assert extra.status_code == 409 and extra.json()["detail"]["code"] == "club_limit"
+
+    past = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)).isoformat()
+    late = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1),
+                       json={"title": "Late", "due_at": past, "items": [{"kind": "theme", "id": "fork"}]})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "club_due_past"
+    unknown = client.post(f"{API}/{club['id']}/assignments", headers=_auth(token_user_1),
+                          json={"title": "Odd", "items": [{"kind": "theme", "id": "not_a_theme"}]})
+    assert unknown.json()["detail"]["code"] == "club_assignment_invalid"
+
+
+async def test_export_and_deletion(client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
+    club = _club(client, token_user_1)
+    client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    exported = await account.export_data(db_session, test_user_2)
+    assert exported["clubs"]["joined"][0]["name"] == "Kyiv juniors"
+    assert (await account.export_data(db_session, test_user_1))["clubs"]["coached"][0]["about"]
+
+    await account.anonymise(db_session, test_user_2)
+    assert (await db_session.execute(select(ClubMember))).scalars().all() == []
+    await account.anonymise(db_session, test_user_1)
+    assert (await db_session.execute(select(Club))).scalars().all() == []

@@ -54,6 +54,8 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     if (n.kind === 'correspondence_draw') return t('social.notify.correspondenceDraw', {opponent: String(p.opponent)});
     if (n.kind === 'correspondence_over') return t('social.notify.correspondenceOver', {result: String(p.result)});
     if (n.kind === 'simul_started') return t('social.notify.simulStarted', {host: String(p.host)});
+    if (n.kind === 'club_joined') return t('social.notify.clubJoined', {username: String(p.username), club: String(p.club)});
+    if (n.kind === 'club_assignment') return t('social.notify.clubAssignment', {club: String(p.club), title: String(p.title)});
     return t('social.notify.reportAnswer');
 }
 

@@ -1,0 +1,52 @@
+"""
+Coaching clubs (task 25.3): a club led by a coach, its students and its homework. The rules - src/services/club_rules.py,
+the flow - src/services/clubs.py. A player may lead several clubs and be a student of several clubs; the coach is not a
+member row. Student progress is not stored here: it is read from the existing progress tables
+(src/services/course_progress.py).
+"""
+
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from src.models.base import Base
+
+
+class Club(Base):
+    """A coaching club: a name, a description, the coach and the invite code students join with."""
+    __tablename__ = "clubs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    coach_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Player text (not an interface string).
+    name: Mapped[str] = mapped_column(String(40))
+    about: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # club_rules.new_code; the coach may replace it, so an old link stops working.
+    invite_code: Mapped[str] = mapped_column(String(12), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubMember(Base):
+    """A student of a club."""
+    __tablename__ = "club_members"
+    __table_args__ = (UniqueConstraint("club_id", "user_id", name="uq_club_member"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    club_id: Mapped[int] = mapped_column(Integer, ForeignKey("clubs.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ClubAssignment(Base):
+    """A homework: a title, the coach's note, an optional due date and the exercises (club_rules.items)."""
+    __tablename__ = "club_assignments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    club_id: Mapped[int] = mapped_column(Integer, ForeignKey("clubs.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(80))
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    # A list of {kind, id} - the Activity of frontend/src/content/programs.ts.
+    items: Mapped[list] = mapped_column(JSON)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

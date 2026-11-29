@@ -1,0 +1,301 @@
+"""
+Coaching clubs (task 25.3, owner decision 28.11.2026: no tariff - the coach's tools are free for everyone): a coach
+opens a club, students join it with the invite code, the coach gives homework made of the site's exercises and sees each
+student's progress.
+
+Flow. The coach creates a club (a name and a description; up to club_rules.MAX_CLUBS_COACHED clubs) and shares the
+invite link /clubs/join/<code>; the coach may replace the code, so an old link stops working. A student who opens the
+link sees the club and the coach and joins (up to club_rules.MAX_STUDENTS students); the coach is told (club_joined).
+A student may leave, the coach may remove a student or disband the club. A homework is a title, a note, an optional due
+date and up to club_rules.MAX_ITEMS exercises (lessons, puzzle themes, trainers, endgames, exams...); its students are
+told (club_assignment).
+
+Progress. Nothing new is stored: the coach's table reads the students' existing progress - the course facts of
+src/services/course_progress.py (completed lessons, passed puzzle themes, trainers, exam grades), the puzzle and game
+ratings from users and the games of the last ACTIVE_DAYS days from games. Whether a homework item is done is matched on
+the client by the same activityDone rule as the Grand Course (services/courseProgress.ts), so the norms stay in one place.
+By joining, a student agrees that the coach sees this progress (the join page says so).
+
+Privacy. A club is visible only to its coach and students (club_not_found for anyone else); the invite code opens only
+the preview of the club. A block between the coach and the player closes joining (challenge_closed). Accounts waiting
+for deletion are left out of the student lists. Tables clubs, club_members, club_assignments (src/models/club.py);
+routes src/api/clubs.py; the account export and deletion handle the rows (src/services/account.py).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.errors import DomainError
+from src.models.club import Club, ClubAssignment, ClubMember
+from src.models.game import Game, GameStatus
+from src.models.user import User
+from src.services import account_state, club_rules, course_progress, direct_messages, notifications
+
+# The progress table counts the games a student finished in the last ACTIVE_DAYS days.
+ACTIVE_DAYS = 30
+# How many times a fresh invite code is drawn before giving up (a clash of two random codes is very unlikely).
+CODE_ATTEMPTS = 5
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+async def _club(db: AsyncSession, club_id: int) -> Club:
+    club = await db.get(Club, club_id)
+    if club is None:
+        raise DomainError("club_not_found")
+    return club
+
+
+async def _students(db: AsyncSession, club_id: int) -> list[User]:
+    """The club's students with open accounts, by name."""
+    return list((await db.execute(
+        select(User).join(ClubMember, ClubMember.user_id == User.id)
+        .where(ClubMember.club_id == club_id, *account_state.open_account())
+        .order_by(func.lower(User.username)))).scalars().all())
+
+
+async def _member(db: AsyncSession, club_id: int, user_id: int) -> ClubMember | None:
+    return await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id))
+
+
+async def _visible(db: AsyncSession, club_id: int, viewer: User) -> Club:
+    """The club if the viewer is its coach or student; otherwise club_not_found (others do not learn it exists)."""
+    club = await _club(db, club_id)
+    if club.coach_id != viewer.id and await _member(db, club.id, viewer.id) is None:
+        raise DomainError("club_not_found")
+    return club
+
+
+async def _coached(db: AsyncSession, club_id: int, coach: User) -> Club:
+    """The club if the user is its coach: club_not_found for outsiders, club_coach_only for its students."""
+    club = await _visible(db, club_id, coach)
+    if club.coach_id != coach.id:
+        raise DomainError("club_coach_only")
+    return club
+
+
+async def _fresh_code(db: AsyncSession) -> str:
+    for _ in range(CODE_ATTEMPTS):
+        code = club_rules.new_code()
+        if await db.scalar(select(Club.id).where(Club.invite_code == code)) is None:
+            return code
+    raise DomainError("club_code_busy")
+
+
+async def _card(db: AsyncSession, club: Club, viewer: User) -> dict:
+    coach = await db.get(User, club.coach_id)
+    count = await db.scalar(select(func.count()).select_from(ClubMember).join(User, User.id == ClubMember.user_id)
+                            .where(ClubMember.club_id == club.id, *account_state.open_account()))
+    return {"id": club.id, "name": club.name, "about": club.about, "coach": coach.username if coach else None,
+            "students": count or 0, "is_coach": club.coach_id == viewer.id}
+
+
+def _assignment(row: ClubAssignment) -> dict:
+    return {"id": row.id, "title": row.title, "note": row.note, "items": row.items, "due_at": _iso(row.due_at),
+            "created_at": _iso(row.created_at)}
+
+
+async def mine(db: AsyncSession, user: User) -> dict:
+    """The clubs the player leads and the clubs the player studies in, oldest first."""
+    coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
+    joined = (await db.execute(select(Club).join(ClubMember, ClubMember.club_id == Club.id)
+                               .where(ClubMember.user_id == user.id).order_by(ClubMember.id))).scalars().all()
+    return {"coached": [await _card(db, club, user) for club in coached],
+            "joined": [await _card(db, club, user) for club in joined]}
+
+
+async def create(db: AsyncSession, coach: User, *, name: str, about: str | None) -> dict:
+    """Open a club with a fresh invite code."""
+    clean_name, clean_about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
+    count = await db.scalar(select(func.count()).select_from(Club).where(Club.coach_id == coach.id))
+    if (count or 0) >= club_rules.MAX_CLUBS_COACHED:
+        raise DomainError("club_limit", max=club_rules.MAX_CLUBS_COACHED)
+    club = Club(coach_id=coach.id, name=clean_name, about=clean_about, invite_code=await _fresh_code(db))
+    db.add(club)
+    await db.commit()
+    return await view(db, club.id, coach)
+
+
+async def view(db: AsyncSession, club_id: int, viewer: User) -> dict:
+    """
+    The club page: the card, the students' names and the latest homework. The coach also gets the invite code; a student
+    sees their classmates' names, not their progress.
+    """
+    club = await _visible(db, club_id, viewer)
+    homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
+                                 .order_by(ClubAssignment.id.desc()).limit(club_rules.ASSIGNMENTS_SHOWN))).scalars()
+    payload = {**await _card(db, club, viewer), "members": [u.username for u in await _students(db, club.id)],
+               "assignments": [_assignment(row) for row in homework], "max_students": club_rules.MAX_STUDENTS,
+               "max_items": club_rules.MAX_ITEMS}
+    if club.coach_id == viewer.id:
+        payload["invite_code"] = club.invite_code
+    return payload
+
+
+async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, about: str | None) -> dict:
+    """The coach renames the club or changes its description."""
+    club = await _coached(db, club_id, coach)
+    club.name, club.about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
+    await db.commit()
+    return await view(db, club.id, coach)
+
+
+async def new_code(db: AsyncSession, coach: User, club_id: int) -> dict:
+    """The coach replaces the invite code: the old link stops working, the students stay."""
+    club = await _coached(db, club_id, coach)
+    club.invite_code = await _fresh_code(db)
+    await db.commit()
+    return await view(db, club.id, coach)
+
+
+async def disband(db: AsyncSession, coach: User, club_id: int) -> None:
+    """The coach closes the club; its students and homework go with it."""
+    club = await _coached(db, club_id, coach)
+    await db.delete(club)
+    await db.commit()
+
+
+async def _by_code(db: AsyncSession, code: str) -> Club:
+    club = await db.scalar(select(Club).where(Club.invite_code == club_rules.normal_code(code)))
+    if club is None:
+        raise DomainError("club_code_invalid")
+    return club
+
+
+async def preview(db: AsyncSession, code: str, viewer: User) -> dict:
+    """What the invite link shows before joining: the card and whether the viewer is already in."""
+    club = await _by_code(db, code)
+    joined = club.coach_id == viewer.id or await _member(db, club.id, viewer.id) is not None
+    return {**await _card(db, club, viewer), "joined": joined}
+
+
+async def join(db: AsyncSession, user: User, code: str) -> dict:
+    """Join a club by its invite code (a repeated join changes nothing); the coach is told."""
+    club = await _by_code(db, code)
+    if club.coach_id == user.id:
+        raise DomainError("own_club")
+    if await _member(db, club.id, user.id) is not None:
+        return await view(db, club.id, user)
+    if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
+        raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
+    if await direct_messages.is_blocked(db, club.coach_id, user.id) or \
+            await direct_messages.is_blocked(db, user.id, club.coach_id):
+        raise DomainError("challenge_closed")
+    db.add(ClubMember(club_id=club.id, user_id=user.id))
+    try:
+        await db.flush()
+    except IntegrityError:
+        # The same player joined in a parallel request: the result is the same.
+        await db.rollback()
+        return await view(db, club.id, user)
+    sent = await notifications.record(db, club.coach_id, "club_joined",
+                                      {"club_id": club.id, "club": club.name, "username": user.username}, commit=False)
+    await db.commit()
+    await notifications.deliver(club.coach_id, sent)
+    return await view(db, club.id, user)
+
+
+async def leave(db: AsyncSession, user: User, club_id: int) -> None:
+    """A student leaves the club."""
+    club = await _visible(db, club_id, user)
+    if club.coach_id == user.id:
+        raise DomainError("own_club")
+    member = await _member(db, club.id, user.id)
+    if member is not None:
+        await db.delete(member)
+        await db.commit()
+
+
+async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> dict:
+    """The coach removes a student (they may join again with the code until it is replaced)."""
+    club = await _coached(db, club_id, coach)
+    member = await db.scalar(select(ClubMember).join(User, User.id == ClubMember.user_id)
+                             .where(ClubMember.club_id == club.id, func.lower(User.username) == username.lower()))
+    if member is None:
+        raise DomainError("club_not_member")
+    await db.delete(member)
+    await db.commit()
+    return await view(db, club.id, coach)
+
+
+async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, note: str | None,
+                 due_at: datetime | None, items: list[dict]) -> dict:
+    """The coach gives a homework; every student gets a notification."""
+    club = await _coached(db, club_id, coach)
+    if due_at is not None and due_at <= _now():
+        raise DomainError("club_due_past")
+    row = ClubAssignment(club_id=club.id, title=club_rules.title(title),
+                         note=club_rules.free_text(note, club_rules.NOTE_MAX), due_at=due_at,
+                         items=club_rules.items(items))
+    db.add(row)
+    await db.flush()
+    payload = {"club_id": club.id, "club": club.name, "title": row.title}
+    sent = [(student.id, await notifications.record(db, student.id, "club_assignment", payload, commit=False))
+            for student in await _students(db, club.id)]
+    await db.commit()
+    for user_id, notification in sent:
+        await notifications.deliver(user_id, notification)
+    return _assignment(row)
+
+
+async def unassign(db: AsyncSession, coach: User, club_id: int, assignment_id: int) -> None:
+    """The coach deletes a homework."""
+    club = await _coached(db, club_id, coach)
+    row = await db.get(ClubAssignment, assignment_id)
+    if row is None or row.club_id != club.id:
+        raise DomainError("club_assignment_not_found")
+    await db.delete(row)
+    await db.commit()
+
+
+async def _games_since(db: AsyncSession, user_id: int, since: datetime) -> tuple[int, datetime | None]:
+    count, last = (await db.execute(
+        select(func.count(Game.id), func.max(Game.finished_at)).where(
+            or_(Game.white_player_id == user_id, Game.black_player_id == user_id),
+            Game.status == GameStatus.COMPLETED, Game.finished_at >= since))).one()
+    return count or 0, last
+
+
+async def progress(db: AsyncSession, coach: User, club_id: int, now: datetime | None = None) -> dict:
+    """
+    The coach's progress table: per student the ratings, the games of the last ACTIVE_DAYS days and the course facts
+    (course_progress.summary), which the client matches to the homework items.
+    """
+    club = await _coached(db, club_id, coach)
+    since = (now or _now()) - timedelta(days=ACTIVE_DAYS)
+    rows = []
+    for student in await _students(db, club.id):
+        games, last = await _games_since(db, student.id, since)
+        rows.append({
+            "username": student.username, "puzzle_rating": student.puzzle_rating,
+            "ratings": {"blitz": student.blitz_rating, "rapid": student.rapid_rating,
+                        "classical": student.classical_rating},
+            "games_recent": games, "last_game_at": _iso(last),
+            "facts": await course_progress.summary(db, student.id),
+        })
+    return {"club_id": club.id, "active_days": ACTIVE_DAYS, "students": rows}
+
+
+async def export(db: AsyncSession, user: User) -> dict:
+    """The account export part (src/services/account.py): the clubs the player leads with their homework, and joined ones."""
+    coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
+    led = []
+    for club in coached:
+        homework = (await db.execute(select(ClubAssignment).where(ClubAssignment.club_id == club.id)
+                                     .order_by(ClubAssignment.id))).scalars()
+        led.append({"name": club.name, "about": club.about, "created_at": _iso(club.created_at),
+                    "assignments": [_assignment(row) for row in homework]})
+    joined = (await db.execute(select(Club.name, ClubMember.joined_at).join(ClubMember, ClubMember.club_id == Club.id)
+                               .where(ClubMember.user_id == user.id).order_by(ClubMember.id))).all()
+    return {"coached": led, "joined": [{"name": name, "joined_at": _iso(at)} for name, at in joined]}

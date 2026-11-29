@@ -1,0 +1,95 @@
+// Coaching clubs (task 25.3): the player's clubs, opening one, the invite preview and joining, leaving, removing a
+// student, a new invite code, homework and the coach's progress table. Requests go to /api/v1/clubs (routes in
+// src/api/clubs.py, rules in src/services/clubs.py and club_rules.py). Homework items are the Activity of
+// content/programs.ts; whether one is done is matched by services/courseProgress.ts (activityDone).
+
+import {apiRequest} from './http';
+import type {CourseFacts} from './courseProgress';
+import type {HomeworkItem} from '../content/homework';
+
+/** A club card (clubs._card). */
+export interface ClubCard {
+    id: number;
+    name: string;
+    about: string;
+    coach: string | null;
+    students: number;
+    is_coach: boolean;
+}
+
+export interface Assignment {
+    id: number;
+    title: string;
+    note: string;
+    items: HomeworkItem[];
+    due_at: string | null;
+    created_at: string | null;
+}
+
+/** The club page (clubs.view): the coach also gets the invite code. */
+export interface ClubView extends ClubCard {
+    members: string[];
+    assignments: Assignment[];
+    max_students: number;
+    max_items: number;
+    invite_code?: string;
+}
+
+export interface ClubPreview extends ClubCard {
+    joined: boolean;
+}
+
+export interface MyClubs {
+    coached: ClubCard[];
+    joined: ClubCard[];
+    max_clubs: number;
+}
+
+/** One row of the coach's progress table (clubs.progress). */
+export interface StudentProgress {
+    username: string;
+    puzzle_rating: number;
+    ratings: { blitz: number; rapid: number; classical: number };
+    games_recent: number;
+    last_game_at: string | null;
+    facts: CourseFacts;
+}
+
+export interface ClubProgress {
+    club_id: number;
+    active_days: number;
+    students: StudentProgress[];
+}
+
+export interface AssignmentDraft {
+    title: string;
+    note: string;
+    due_at: string | null;
+    items: HomeworkItem[];
+}
+
+const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/clubs${path}`, init);
+const json = (method: string, body: unknown): RequestInit => ({method, body: JSON.stringify(body)});
+
+export const clubsApi = {
+    mine: () => request<MyClubs>(''),
+    create: (name: string, about: string) => request<ClubView>('', json('POST', {name, about})),
+    get: (id: number) => request<ClubView>(`/${id}`),
+    update: (id: number, name: string, about: string) => request<ClubView>(`/${id}`, json('PATCH', {name, about})),
+    disband: (id: number) => request<void>(`/${id}`, {method: 'DELETE'}),
+    newCode: (id: number) => request<ClubView>(`/${id}/code`, {method: 'POST'}),
+    preview: (code: string) => request<ClubPreview>(`/join/${encodeURIComponent(code)}`),
+    join: (code: string) => request<ClubView>('/join', json('POST', {code})),
+    leave: (id: number) => request<void>(`/${id}/membership`, {method: 'DELETE'}),
+    remove: (id: number, username: string) =>
+        request<ClubView>(`/${id}/members/${encodeURIComponent(username)}`, {method: 'DELETE'}),
+    assign: (id: number, draft: AssignmentDraft) => request<Assignment>(`/${id}/assignments`, json('POST', draft)),
+    unassign: (id: number, assignmentId: number) =>
+        request<void>(`/${id}/assignments/${assignmentId}`, {method: 'DELETE'}),
+    progress: (id: number) => request<ClubProgress>(`/${id}/progress`),
+};
+
+/** The invite link a coach shares: it opens the club preview with the join button. */
+export function inviteLink(code: string): string {
+    return `${window.location.origin}/clubs/join/${code}`;
+}

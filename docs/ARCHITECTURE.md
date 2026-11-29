@@ -64,6 +64,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
+| Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
 | Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries` | `library.py`, `collection.py` |
 | Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
 | Beta | `invites`, `feedback`, `users.invite_id` (partner links: who came and started to play) | `beta.py` |
@@ -425,6 +426,14 @@ For each section: what it does → files → where the data comes from → how i
   offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
+- **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
+  `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
+  with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
+  (`club_joined`). A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
+  the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
+  (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
+  days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the
+  same norm as the Grand Course. A club is seen only by its coach and students; a block closes joining.
 - **Achievements** (`achievements.py`) — only for real results, computed from data already available.
 - **Supporting the project** (`sponsors.py`, routes `src/api/support.py`, page `/support`; task 25.4): no paid plans —
   the ways to support (platform links, crypto wallets) come from the `SUPPORT_METHODS` setting; a player's claim (the
@@ -434,7 +443,7 @@ For each section: what it does → files → where the data comes from → how i
   (`white_sponsor` / `black_sponsor` in `match_found`, spectating and `my-active`, `sponsors.pair`) and gives nothing in play.
   Claims and the badge are in the export and are erased with the account.
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
-  `sponsors`.
+  `sponsors`, `clubs`, `club_rules`.
 
 ### 4.14. Languages, appearance, the phone app
 
