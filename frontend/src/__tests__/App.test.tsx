@@ -94,14 +94,14 @@ describe('App: header menu at medium widths', () => {
     it('every menu group has a tooltip, an accessible name and a label hidden on a narrow header', () => {
         renderApp('/library');
         const nav = screen.getByRole('navigation');
-        const groups = within(nav).getAllByRole('button');
-        // Seven groups (owner decision 28.11) and the legends menu.
+        // Seven groups (owner decision 28.11) and the legends menu; a guest's "Tools" has one page and is a plain link.
+        const groups = [...within(nav).getAllByRole('button'), ...within(nav).getAllByRole('link')];
         expect(groups).toHaveLength(8);
         for (const group of groups) {
             const name = group.getAttribute('aria-label');
             expect(name, group.textContent ?? '').toBeTruthy();
             expect(group.getAttribute('title')).toBe(name);
-            expect(group.getAttribute('aria-haspopup')).toBe('menu');
+            if (group.tagName === 'BUTTON') expect(group.getAttribute('aria-haspopup')).toBe('menu');
             const label = within(group).getByText(name!);
             expect(label.className).toMatch(/^hidden min-\[1(360|500)px\]:inline$/);
         }
@@ -120,9 +120,10 @@ describe('App: header menu at medium widths', () => {
 });
 
 describe('App: beta programme (task 24.4)', () => {
-    it('a guest opens "Report a problem" from the header', () => {
+    it('a guest opens "Report a problem" from the settings menu in the header', () => {
         renderApp('/puzzles');
-        fireEvent.click(within(screen.getByRole('banner')).getByRole('button', {name: 'Report a problem'}));
+        fireEvent.click(screen.getByTestId('site-menu-open'));
+        fireEvent.click(screen.getByTestId('report-problem-menu'));
         expect(screen.getByTestId('report-problem')).toBeInTheDocument();
         expect(screen.getByTestId('report-problem-context')).toHaveTextContent('/puzzles');
         fireEvent.click(screen.getByRole('button', {name: 'Close'}));
@@ -194,9 +195,13 @@ describe('App: navigation', () => {
         expect(screen.getByRole('button', {name: 'Change password'})).toBeInTheDocument();
     });
 
-    it('a guest reaches the settings by the header link', async () => {
+    it('a guest reaches the settings and "About" through the settings menu in the header', async () => {
         renderApp();
         fireEvent.click(within(screen.getByRole('banner')).getByTitle('Settings'));
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('button', {name: /About and licenses/}));
+        expect(await screen.findByRole('heading', {name: 'About and licenses'})).toBeInTheDocument();
+        fireEvent.click(within(screen.getByRole('banner')).getByTitle('Settings'));
+        fireEvent.click(within(screen.getByRole('menu')).getByRole('button', {name: /Settings/}));
         // The page appears after an attempt to restore the login (for a guest it ends with nothing).
         expect(await screen.findByRole('heading', {name: 'Settings'})).toBeInTheDocument();
         expect(screen.getByText(/Log in to change your password/)).toBeInTheDocument();

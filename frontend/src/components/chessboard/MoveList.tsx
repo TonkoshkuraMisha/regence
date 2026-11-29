@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/components/chessboard/MoveList.tsx ---
 // Game move list on the main board: a move can be selected to view the position after it, a button returns to the live
 // position. The moves are the chess.js history from Chessboard, laid out in pairs by pairHalfMoves (boardUtils.ts).
-// The active move is marked with the active-move-btn class: Chessboard scrolls the list to it (scrollMove.ts).
+// The active move is marked with the active-move-btn class: Chessboard scrolls the list to it (scrollMove.ts). No column
+// header ("No. / White / Black"): the numbered pairs speak for themselves, as on other chess sites (29.11).
 
 import type {RefObject} from 'react';
 
@@ -34,13 +35,6 @@ export function MoveList({
     return (
         <div
             className="flex-1 min-h-36 max-h-[50dvh] xl:max-h-none flex flex-col bg-[#1A120B]/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
-            <div
-                className="grid grid-cols-[44px_1fr_1fr] px-3 py-1.5 bg-black/55 border-b border-amber-900/40 text-xs uppercase tracking-wider text-boxwood/65 font-bold shrink-0">
-                <span>{t('board.moveNumber')}</span>
-                <span>{t('common.white')}</span>
-                <span>{t('common.black')}</span>
-            </div>
-
             <div
                 ref={scrollRef}
                 className="flex-1 min-h-0 overflow-y-auto divide-y divide-amber-900/15 font-mono text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50"

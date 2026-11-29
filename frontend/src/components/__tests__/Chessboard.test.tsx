@@ -345,6 +345,8 @@ describe('a game with a bot from an arbitrary position', () => {
     }
 
     async function loadFen(fen: string) {
+        // The FEN field is in the position tools ("..." under the move list); they stay open after the first time.
+        if (!screen.queryByTestId('board-tools')) fireEvent.click(await screen.findByTestId('board-tools-toggle'));
         fireEvent.change(await screen.findByLabelText('Position in FEN'), {target: {value: fen}});
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Set up/}));
@@ -991,6 +993,7 @@ describe('board accessibility (task 26.3)', () => {
 
     it('position in words by a button', async () => {
         await startBotGame('white');
+        fireEvent.click(screen.getByTestId('board-tools-toggle'));
         fireEvent.click(screen.getByTestId('describe-position'));
         expect(screen.getByTestId('position-words')).toHaveTextContent(/^White: king on e1; queen on d1;/);
     });

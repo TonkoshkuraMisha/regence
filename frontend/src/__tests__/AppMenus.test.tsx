@@ -76,7 +76,7 @@ describe('App: profile menu', () => {
         const total = items().length;
         fireEvent.click(within(header).getByTitle('alice'));
         // The account menu keeps only the account (owner decision 28.11): the sections moved to the header groups.
-        expect(total).toBe(4);
+        expect(total).toBe(5);
         const visited: string[] = [];
         for (let i = 0; i < total; i++) {
             fireEvent.click(within(header).getByTitle('alice'));
@@ -87,10 +87,10 @@ describe('App: profile menu', () => {
             // The menu closed (otherwise the item path would be visible in the message).
             expect(screen.queryByTestId('report-problem-menu') ? `open after ${visited.join()}` : 'closed').toBe('closed');
         }
-        for (const path of ['/profile/alice', '/messages', '/moderation', '/settings']) {
+        for (const path of ['/profile/alice', '/messages', '/moderation', '/settings', '/about']) {
             expect(visited, path).toContain(path);
         }
-    }, SLOW_FLOW_TIMEOUT_MS);  // renders four pages one after another
+    }, SLOW_FLOW_TIMEOUT_MS);  // renders five pages one after another
 
     it('ping: on a network error the menu shows an error message', async () => {
         stubFetch({'/profile/me': ok(PROFILE), '/health': 'offline'});

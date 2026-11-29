@@ -542,7 +542,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
-  and there is "Position in words" (`chessboard/BoardSpeech.tsx`); the words — `services/a11y/speech.ts` (keys
+  and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
+  the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
   `a11y.*`). In blindfold play hidden pieces are not named.
 - `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window); rules —
   `docs/design-system.md`, showcase — `/design`.

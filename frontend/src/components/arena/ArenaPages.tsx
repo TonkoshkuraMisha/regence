@@ -315,9 +315,9 @@ export function ArenaBanner() {
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"
-              className="flex items-center justify-between gap-2 px-2 py-1.5 mb-2 rounded bg-amber-900/40 border border-amber-700/60 text-xs hover:border-amber-400">
-            <span className="flex items-center gap-1 font-bold text-amber-200"><Swords size={13}/> {arenaName(arena, t, false)}</span>
-            <span className="text-boxwood/80">{timing(arena, now, t)}</span>
+              className="flex items-center justify-between gap-2 px-1 pb-2 text-xs text-boxwood/75 hover:text-amber-200 transition">
+            <span className="flex items-center gap-1 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
+            <span className="shrink-0">{timing(arena, now, t)}</span>
         </Link>
     );
 }
