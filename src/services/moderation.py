@@ -18,9 +18,16 @@ Moderation (task 17.4).
   the sponsor badge (users.sponsor_since); the decision is accepted only on such a claim.
 * accept - accept a suggestion for an interface text (request kind="translation", task 17.7): the decision is only
   recorded in the request, the text in the catalogue is edited by a human.
+* Statement of reasons and appeal (the EU Digital Services Act, arts. 17 and 20; docs/owner-decisions/03, 1.12): after
+  a decision that penalises a player (PENALTIES: warn, chat_ban, hide) on a report about them or their text, the player
+  gets a moderation_action notification - what was done, the reason code and the kind of text - with a "disagree" link.
+  Within APPEAL_WINDOW_DAYS they may appeal it once (decision_appeal, kind="decision_appeal", subject "report:<id>"). A
+  moderator other than the one who decided reviews it: overturn reverses the decision (the chat ban is lifted, a hidden
+  post comes back - a deleted message or comment cannot - and the decision's action becomes overturn, so it no longer
+  makes the player a violator) or dismiss keeps it.
 
 Data: all requests are the reports table (src/models/moderation.py), kinds: player, message, cheat_review, appeal,
-translation, content, held, sponsor_claim. The decision is written into the request itself (status, action,
+translation, content, held, sponsor_claim, decision_appeal. The decision is written into the request itself (status, action,
 moderator_id, resolved_at).
 There is no separate "warning" record: warn, chat_ban and hide in a closed request within the last 30 days make a player
 a "violator" with reduced communication quotas (src/services/civility.py). The chat ban is users.chat_banned_until, the unfair
@@ -42,7 +49,15 @@ from src.services import notifications, sponsors
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
-           "grant_sponsor")
+           "grant_sponsor", "overturn")
+# Decisions that penalise the player a request is about: they get a statement of reasons and may appeal (DSA).
+PENALTIES = ("warn", "chat_ban", "hide")
+# Requests about a player's behaviour or text, whose penalising decisions are explained to the player.
+CONDUCT_KINDS = ("player", "message", "content", "held")
+# How long after a decision the player may appeal it (DSA art. 20: at least six months).
+APPEAL_WINDOW_DAYS = 180
+DECISION_APPEAL = "decision_appeal"
+
 TEXT_KINDS = ("content", "held")  # kinds of requests about a specific text: a report or a held text
 SUBJECT_KINDS = ("dm", "post", "comment")  # what can stand in subject before the colon: the kind of text
 LANGUAGES = ("en", "uk")  # languages for which translation suggestions are accepted
@@ -175,6 +190,55 @@ async def appeal(db: AsyncSession, user: User, comment: str | None) -> Report:
     return item
 
 
+def _decision_of(appeal_item: Report) -> int | None:
+    """The id of the decision a decision appeal is about (subject "report:<id>")."""
+    prefix, _, number = (appeal_item.subject or "").partition(":")
+    return int(number) if prefix == "report" and number.isdigit() else None
+
+
+async def decision_appeal(db: AsyncSession, user: User, report_id: int, comment: str | None,
+                          now: datetime | None = None) -> Report:
+    """
+    The player disagrees with a penalising decision against them: one open appeal per decision, within
+    APPEAL_WINDOW_DAYS. decision_appeal_invalid - not such a decision, not theirs, or too late.
+    """
+    decision = await db.get(Report, report_id)
+    window = timedelta(days=APPEAL_WINDOW_DAYS)
+    if decision is None or decision.target_id != user.id or decision.status != "resolved" \
+            or decision.action not in PENALTIES or decision.kind not in CONDUCT_KINDS \
+            or decision.resolved_at is None or _aware(decision.resolved_at) + window < (now or _now()):
+        raise DomainError("decision_appeal_invalid")
+    subject = f"report:{decision.id}"
+    exists = await db.scalar(select(Report.id).where(Report.kind == DECISION_APPEAL, Report.subject == subject))
+    if exists is not None:
+        raise DomainError("report_duplicate")
+    item = Report(kind=DECISION_APPEAL, reporter_id=user.id, target_id=user.id, reason="other", subject=subject,
+                  context=decision.action, message_text=decision.message_text,
+                  comment=" ".join((comment or "").split())[:300] or None)
+    db.add(item)
+    await db.commit()
+    await db.refresh(item)
+    return item
+
+
+def _aware(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> None:
+    """Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned."""
+    if target is not None and decision.action == "chat_ban":
+        target.chat_banned_until = None
+    if decision.subject and decision.kind in TEXT_KINDS:
+        try:
+            text = await load_text(db, decision.subject)
+        except DomainError:
+            text = None  # a deleted message or comment cannot come back
+        if isinstance(text, Post):
+            text.hidden_at = None
+    decision.action = "overturn"
+
+
 async def queue(db: AsyncSession) -> list[dict]:
     """
     Open requests, oldest first; each with the names and the total number of reports against that player: reports against
@@ -225,7 +289,14 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         raise DomainError("report_not_found")
     if (action == "grant_sponsor") != (item.kind == "sponsor_claim") and action != "dismiss":
         raise DomainError("report_invalid")  # a sponsor claim is granted or dismissed, nothing else grants the badge
+    if (action == "overturn") != (item.kind == DECISION_APPEAL) and action != "dismiss":
+        raise DomainError("report_invalid")  # a decision appeal is upheld or dismissed, and only it is
+    decision = await db.get(Report, _decision_of(item) or 0) if item.kind == DECISION_APPEAL else None
+    if decision is not None and decision.moderator_id == moderator.id:
+        raise DomainError("appeal_same_moderator")  # another person reviews an objection (the Terms, section 8)
     target = await db.get(User, item.target_id)
+    if decision is not None and action == "overturn":
+        await _overturn(db, decision, target)
     if target is not None:
         if action == "grant_sponsor":
             sponsors.grant(target, _now())
@@ -252,6 +323,11 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     await db.commit()
     if item.reporter_id is not None:
         await notifications.push(db, item.reporter_id, "report_answer", {"report_id": item.id, "action": action})
+    if action in PENALTIES and item.kind in CONDUCT_KINDS and target is not None and target.id != item.reporter_id:
+        # The statement of reasons (DSA art. 17): what was done and why, with the way to disagree.
+        kind = (item.subject or "").partition(":")[0] if item.kind in TEXT_KINDS else item.kind
+        await notifications.push(db, target.id, "moderation_action",
+                                 {"report_id": item.id, "action": action, "reason": item.reason, "about": kind})
     return item
 
 def _parse_subject(subject: str) -> tuple[str, int]:

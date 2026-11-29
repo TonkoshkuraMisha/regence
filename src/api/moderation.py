@@ -23,7 +23,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("moderation", "RATE_LIMIT_PU
 
 _CODES = {"report_not_found": status.HTTP_404_NOT_FOUND, "moderator_only": status.HTTP_403_FORBIDDEN,
           "translation_helper_off": status.HTTP_403_FORBIDDEN,
-          "report_duplicate": status.HTTP_409_CONFLICT}
+          "report_duplicate": status.HTTP_409_CONFLICT, "appeal_same_moderator": status.HTTP_409_CONFLICT}
 
 
 def _http(exc: DomainError):
@@ -48,6 +48,11 @@ class TranslationIn(BaseModel):
 
 
 class AppealIn(BaseModel):
+    comment: str | None = Field(None, max_length=300)
+
+
+class DecisionAppealIn(BaseModel):
+    report_id: int
     comment: str | None = Field(None, max_length=300)
 
 
@@ -115,6 +120,17 @@ async def suggest_translation(payload: TranslationIn, db: AsyncSession = Depends
 async def create_appeal(payload: AppealIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     try:
         item = await moderation.appeal(db, user, payload.comment)
+    except DomainError as exc:
+        raise _http(exc) from None
+    return {"id": item.id}
+
+
+@router.post("/decision-appeal", status_code=status.HTTP_201_CREATED)
+async def create_decision_appeal(payload: DecisionAppealIn, db: AsyncSession = Depends(get_db),
+                                 user: User = Depends(get_current_user)):
+    """The player disagrees with a moderator's decision against them (DSA; src/services/moderation.py)."""
+    try:
+        item = await moderation.decision_appeal(db, user, payload.report_id, payload.comment)
     except DomainError as exc:
         raise _http(exc) from None
     return {"id": item.id}

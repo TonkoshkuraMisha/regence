@@ -13,7 +13,7 @@ export type ReportReason = 'cheating' | 'abuse' | 'spam' | 'other';
  * fix); hide — remove the text; release — release what the filter held back.
  */
 export type ModerationAction = 'dismiss' | 'warn' | 'chat_ban' | 'mark_cheater' | 'clear_cheater' | 'accept' | 'hide' | 'release'
-    | 'grant_sponsor';
+    | 'grant_sponsor' | 'overturn';
 
 /** Ticket in the moderator queue (GET /moderation/queue). */
 export interface QueueItem {
@@ -23,7 +23,8 @@ export interface QueueItem {
      * appeal — appeal; translation — translation fix; content — a report on a direct message, post or
      * comment; held — text held back by the filter.
      */
-    kind: 'player' | 'message' | 'cheat_review' | 'appeal' | 'translation' | 'content' | 'held' | 'sponsor_claim';
+    kind: 'player' | 'message' | 'cheat_review' | 'appeal' | 'translation' | 'content' | 'held' | 'sponsor_claim'
+        | 'decision_appeal';
     reason: string;
     comment: string | null;
     /** Copy of the text being reported (saved at the moment of the report). */
@@ -89,6 +90,9 @@ export const moderationApi = {
         call<{ id: number }>('/translations', {method: 'POST', body: JSON.stringify(body)}),
     /** Appeal against an unfair play flag (one open per player). */
     appeal: (comment: string) => call<{ id: number }>('/appeal', {method: 'POST', body: JSON.stringify({comment})}),
+    /** Disagree with a moderator's decision against oneself (DSA: the moderation_action notification links here). */
+    appealDecision: (reportId: number, comment: string) =>
+        call<{ id: number }>('/decision-appeal', {method: 'POST', body: JSON.stringify({report_id: reportId, comment})}),
     queue: () => call<{ reports: QueueItem[] }>('/queue'),
     summary: () => call<ViolationsSummary>('/summary'),
     metrics: (days: number) => call<ProductMetrics>(`/metrics?days=${days}`),

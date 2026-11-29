@@ -28,12 +28,13 @@ logger = logging.getLogger(__name__)
 # a warm-up reminder, a comment on a post, an arena start reminder, the start of the legends
 # week, correspondence games (task 17.2: a challenge, an accepted challenge, the opponent's move, a draw offer, the
 # end), the start of a simul the player joined, coaching clubs (task 25.3: a student joined - to the coach, a new
-# homework - to the students). A new kind is added here and to the client catalogues; an unknown
+# homework - to the students), a moderator's decision against the player with its reason
+# (moderation_action, DSA). A new kind is added here and to the client catalogues; an unknown
 # kind is a programmer error (assert in ``record``).
 KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_reminder", "post_comment",
          "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
          "correspondence_move", "correspondence_draw", "correspondence_over", "simul_started", "club_joined",
-         "club_assignment")
+         "club_assignment", "moderation_action")
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
 
 

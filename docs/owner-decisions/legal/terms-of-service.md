@@ -78,11 +78,10 @@ texts; **every decision to remove content, warn, disable chat or close an accoun
   e-mail, unless the report concerns child sexual abuse material, where no name is needed.
 - **What happens after a violation.** A warning; then a temporary ban on chat; for serious or repeated violations,
   closing the account. Illegal content is removed at once.
-- **Reasons.** When we remove content or restrict your account, we tell you what we did and why, and where it is a
-  fair-play matter, how to appeal. *(This is a target for the product; until it is implemented in the Service the
-  notice may be sent by e-mail on request.)*
-- **Objecting.** Write to `{{CONTACT_EMAIL}}`; a person other than the one who decided will review it; we aim to
-  answer within 14 days.
+- **Reasons.** When we remove content or restrict your account, we tell you what we did and why in a notification on
+  the Service, with a link to disagree; a fair-play flag has its own appeal.
+- **Objecting.** Use "disagree" in the notification within six months, or write to `{{CONTACT_EMAIL}}`; a person other
+  than the one who decided will review it; we aim to answer within 14 days.
 
 ## 9. Donations and the sponsor badge
 
