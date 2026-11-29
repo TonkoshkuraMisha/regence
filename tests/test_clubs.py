@@ -141,3 +141,28 @@ async def test_export_and_deletion(client, token_user_1, token_user_2, test_user
     assert (await db_session.execute(select(ClubMember))).scalars().all() == []
     await account.anonymise(db_session, test_user_1)
     assert (await db_session.execute(select(Club))).scalars().all() == []
+
+
+async def test_listed_club_pages(client, token_user_1, token_user_2, db_session):
+    """Task 26.2: a listed club is in the public catalogue, shows guests its public page and is joined without the code."""
+    hidden = _club(client, token_user_1, "Private group")
+    listed = _club(client, token_user_1, "Open school")
+    assert client.get(f"{API}/catalog").json()["clubs"] == []
+    response = client.patch(f"{API}/{listed['id']}", headers=_auth(token_user_1),
+                            json={"name": "Open school", "about": "Everyone welcome", "listed": True})
+    assert response.json()["listed"] is True
+
+    catalog = client.get(f"{API}/catalog").json()["clubs"]
+    assert [c["name"] for c in catalog] == ["Open school"] and catalog[0]["coach"] == "player1"
+    page = client.get(f"{API}/{listed['id']}").json()
+    assert page["public"] and "members" not in page and "invite_code" not in page
+    assert client.get(f"{API}/{hidden['id']}").status_code == 404
+    assert client.post(f"{API}/{listed['id']}/join").status_code == 401
+
+    joined = client.post(f"{API}/{listed['id']}/join", headers=_auth(token_user_2)).json()
+    assert joined["public"] is False and joined["members"] == ["player2"]
+    refused = client.post(f"{API}/{hidden['id']}/join", headers=_auth(token_user_2))
+    assert refused.status_code == 404 and refused.json()["detail"]["code"] == "club_not_found"
+
+    kept = client.patch(f"{API}/{listed['id']}", headers=_auth(token_user_1), json={"name": "Open school 2"}).json()
+    assert kept["listed"] is True and kept["about"] == ""

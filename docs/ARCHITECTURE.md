@@ -433,7 +433,10 @@ For each section: what it does → files → where the data comes from → how i
   the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
   (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
   days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the
-  same norm as the Grand Course. A club is seen only by its coach and students; a block closes joining.
+  same norm as the Grand Course. A club is seen only by its coach and students; a block closes joining. Club pages
+  (task 26.2): the coach may list the club (`clubs.listed`) — it shows in the public catalogue (`GET /clubs/catalog`,
+  open to guests), anyone sees its public page (the card only) and a signed-in player joins without the code
+  (`POST /clubs/{id}/join`); members, homework and progress stay inside.
 - **Achievements** (`achievements.py`) — only for real results, computed from data already available.
 - **Supporting the project** (`sponsors.py`, routes `src/api/support.py`, page `/support`; task 25.4): no paid plans —
   the ways to support (platform links, crypto wallets) come from the `SUPPORT_METHODS` setting; a player's claim (the

@@ -1,7 +1,8 @@
 """
 Coaching clubs (task 25.3): the player's clubs, opening a club, the club page, the invite preview and joining, leaving,
-removing a student, the invite code, homework and the coach's progress table. Every route needs sign-in; the rules are
-src/services/clubs.py and src/services/club_rules.py.
+removing a student, the invite code, homework and the coach's progress table. Club pages (task 26.2): the public
+catalogue of listed clubs and the public page of a listed club are open to guests, joining a listed club needs no code.
+The other routes need sign-in; the rules are src/services/clubs.py and src/services/club_rules.py.
 """
 
 from datetime import datetime
@@ -10,7 +11,7 @@ from fastapi import APIRouter, Depends, Path, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user
+from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
 from src.db.session import get_db
@@ -39,6 +40,7 @@ def _http(exc: DomainError):
 class ClubIn(BaseModel):
     name: str = Field(..., max_length=80)
     about: str | None = Field(None, max_length=club_rules.ABOUT_MAX * 2)
+    listed: bool | None = None
 
 
 class JoinIn(BaseModel):
@@ -70,6 +72,11 @@ async def create(payload: ClubIn, user: User = Depends(get_current_user), db: As
         raise _http(exc) from exc
 
 
+@router.get("/catalog")
+async def catalog(user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)):
+    return {"clubs": await service.catalog(db, user)}
+
+
 @router.get("/join/{code}")
 async def preview(code: str = Path(..., pattern=CODE), user: User = Depends(get_current_user),
                   db: AsyncSession = Depends(get_db)):
@@ -88,9 +95,17 @@ async def join(payload: JoinIn, user: User = Depends(get_current_user), db: Asyn
 
 
 @router.get("/{club_id}")
-async def get_club(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def get_club(club_id: int, user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)):
     try:
         return await service.view(db, club_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{club_id}/join")
+async def join_listed(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.join_listed(db, user, club_id)
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -99,7 +114,7 @@ async def get_club(club_id: int, user: User = Depends(get_current_user), db: Asy
 async def update(club_id: int, payload: ClubIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)):
     try:
-        return await service.update(db, user, club_id, name=payload.name, about=payload.about)
+        return await service.update(db, user, club_id, name=payload.name, about=payload.about, listed=payload.listed)
     except DomainError as exc:
         raise _http(exc) from exc
 

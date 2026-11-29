@@ -1,6 +1,7 @@
 // Coaching clubs (task 25.3, owner decision 28.11.2026: free for everyone), route /clubs: the clubs the player studies
-// in and leads as cards, the form to join with a coach's invite code and the form to open a club. A club opens on its
-// own page (ClubPage). Data: services/clubs.ts; the club limit comes from the server.
+// in and leads as cards, the form to join with a coach's invite code and the form to open a club, and - for everyone,
+// guests too - the catalogue of the clubs their coaches listed (task 26.2). A club opens on its own page (ClubPage).
+// Data: services/clubs.ts; the club limit comes from the server.
 
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
@@ -38,6 +39,7 @@ export function ClubsPage() {
     const navigate = useNavigate();
     const signedIn = Boolean(getToken());
     const [data, setData] = useState<MyClubs | null>(null);
+    const [catalog, setCatalog] = useState<ClubCard[] | null>(null);
     const [code, setCode] = useState('');
     const [name, setName] = useState('');
     const [about, setAbout] = useState('');
@@ -54,6 +56,10 @@ export function ClubsPage() {
     useEffect(() => {
         if (signedIn) void load();
     }, [load, signedIn]);
+
+    useEffect(() => {
+        clubsApi.catalog().then((body) => setCatalog(body.clubs), () => setCatalog([]));
+    }, [signedIn]);
 
     const join = (event: FormEvent) => {
         event.preventDefault();
@@ -110,6 +116,10 @@ export function ClubsPage() {
                     </Section>
                 </>
             )}
+            <Section title={t('clubs.catalog')}>
+                <p className="text-sm text-boxwood/80">{t('clubs.catalogIntro')}</p>
+                {catalog && <ClubCards clubs={catalog} empty={t('clubs.catalogEmpty')}/>}
+            </Section>
         </Page>
     );
 }
