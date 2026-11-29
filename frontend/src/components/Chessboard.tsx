@@ -1617,7 +1617,7 @@ export default function Chessboard() {
             {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
                 BOT OPPONENT, TOURNAMENTS, LOBBY AND LIVE */}
             <div
-                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia p-3 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
+                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
 
                 <GameHallHeader
                     sessionStats={sessionStats}
@@ -1817,7 +1817,7 @@ export default function Chessboard() {
                         height: `${responsiveBoardPx}px`,
                         backgroundColor: activeTheme.border
                     }}
-                    className={`p-1 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
+                    className={`rounded-xl shadow-heavy relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                 >
                     <BoardTextureLayer theme={activeTheme} where="frame"/>
 
@@ -1845,7 +1845,7 @@ export default function Chessboard() {
                     )}
 
                     <div role="group" aria-label={t('a11y.board')}
-                        className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 relative z-10 shadow-inner-board rounded-[2px] overflow-hidden">
+                        className="grid grid-cols-8 grid-rows-8 w-full h-full relative z-10 rounded-xl overflow-hidden">
                         {xrayAvailable && xray.modes.size > 0 && (
                             <XrayOverlay fen={currentGame.fen()} flipped={isBoardFlipped} modes={xray.modes}
                                          selectedSquare={selectedSquare}
@@ -2056,7 +2056,7 @@ export default function Chessboard() {
                 by the tabs "Moves / Chat / Coach / X-ray" (sideTabs above).
                 On a wide screen the column height follows the window; what does not fit scrolls (it used to be cut off). */}
             <div
-                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia p-3 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-y-auto relative">
+                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-y-auto relative">
 
                 <div
                     className="border-b border-acacia-light pb-2 flex justify-between items-center gap-2 shrink-0 relative"
@@ -2064,7 +2064,7 @@ export default function Chessboard() {
                 >
                     <div className="min-w-0">
                         <div
-                            className="text-xs tracking-wider uppercase text-boxwood/75 font-bold flex items-center gap-1.5">
+                            className="text-sm text-boxwood/85 font-semibold flex items-center gap-1.5">
                             <ListOrdered className="text-amber-400" size={15}/> {t('board.moveLog')}
                         </div>
                         <div className="text-xs sm:text-sm font-bold text-amber-200 mt-0.5 truncate">

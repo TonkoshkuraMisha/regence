@@ -193,14 +193,14 @@ describe('dragging a piece', () => {
         await renderBoard();
         const frame = document.querySelector('[role="group"]')!.parentElement as HTMLElement;
         vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(
-            {left: 0, top: 0, width: 812, height: 812, right: 812, bottom: 812, x: 0, y: 0, toJSON: () => ({})} as DOMRect,
+            {left: 0, top: 0, width: 800, height: 800, right: 800, bottom: 800, x: 0, y: 0, toJSON: () => ({})} as DOMRect,
         );
         grab('d2');
         document.elementsFromPoint = vi.fn(() => []);
-        // The frame is 6 px (BOARD_FRAME_PX), the inner area is 800 px: column d — index 3 (x 300..400), row 4 — index 4
+        // No frame (BOARD_FRAME_PX = 0), the squares fill 800 px: column d — index 3 (x 300..400), row 4 — index 4
         // from the top (y 400..500).
         await act(async () => {
-            fireEvent.pointerUp(window, {clientX: 6 + 350, clientY: 6 + 450});
+            fireEvent.pointerUp(window, {clientX: 350, clientY: 450});
         });
         expect(pieceAt('d4')).toBe('wp');
     });

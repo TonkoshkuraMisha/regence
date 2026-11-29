@@ -48,7 +48,7 @@ export function PlayerInfoBar({
     return (
         <div
             style={{width: `${boardWidthPx}px`}}
-            className={`bg-acacia-dark px-3 py-0.5 rounded-lg shadow-heavy border-2 border-amber-900/50 flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
+            className={`bg-acacia-dark/60 px-2 py-0.5 rounded-xl flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
         >
             <div className="flex items-center gap-2.5 min-w-0">
                 {botProfile ? (
@@ -61,11 +61,11 @@ export function PlayerInfoBar({
                                 img.src = botProfile.fallbackAvatar;
                             }
                         }}
-                        className="w-8 h-8 rounded-md object-cover border-2 border-amber-500/70 shrink-0 shadow"
+                        className="w-8 h-8 rounded-full object-cover shrink-0"
                     />
                 ) : (
                     <div
-                        className={`w-8 h-8 rounded-md flex items-center justify-center border border-amber-600/30 font-bold text-lg shrink-0 ${
+                        className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-lg shrink-0 ${
                             isWhiteSide ? 'bg-boxwood text-acacia-dark' : 'bg-acacia text-amber-200'
                         }`}
                     >
@@ -108,7 +108,7 @@ export function PlayerInfoBar({
                 </div>
             </div>
             <div
-                className="bg-[#1A120B] px-3 py-0.5 rounded-md border-2 border-amber-700/50 shadow-inner font-mono text-lg sm:text-xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
+                className="bg-[#1A120B]/80 px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
                 {showGameInfo ? formatTime(timeMs) : formatTime(idlePreviewMs)}
             </div>
         </div>

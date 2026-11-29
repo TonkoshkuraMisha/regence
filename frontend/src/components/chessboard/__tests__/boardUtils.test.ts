@@ -3,7 +3,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
-    BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize,
+    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
     STANDARD_START_FEN, validateFen,
 } from '../boardUtils';
@@ -152,8 +152,8 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
     it('a laptop window (1531 x 706 at 125 % scaling) is limited by height', () => {
         windowOf(1531, 706);
         expect(getMaxViewportBoardSize()).toBe(706 - BOARD_VERTICAL_CHROME_PX);
-        // A square of the playing area is at least 66 px there (it was 58 before 29.11, smaller than on other chess sites).
-        expect((getMaxViewportBoardSize() - 12) / 8).toBeGreaterThanOrEqual(66);
+        // A square is at least 69 px there (87 physical; it was 58 before 29.11, smaller than lichess 59 and chess.com 67).
+        expect((getMaxViewportBoardSize() - 2 * BOARD_FRAME_PX) / 8).toBeGreaterThanOrEqual(69);
     });
 
     it('a narrow wide screen is limited by the side columns; never below the minimum', () => {

@@ -15,17 +15,20 @@ export const MIN_BOARD_SIZE = 280;
 export const MAX_BOARD_SIZE = 860;
 
 /**
- * Height of the markup around the board on the game page, in px: the site header (53), the page padding (2 x 8 from 1280 px
- * wide), the two player bars (2 x 42) and the gaps between them and the board (2 x 4), plus a few px of slack. The board takes the rest of the
+ * Height of the markup around the board on the game page, in px: the site header (53), the page padding (2 x 6 from 1280 px
+ * wide), the two player bars (2 x 36) and the gaps between them and the board (2 x 4), plus a few px of slack. The board takes the rest of the
  * window height: the larger it is, the larger the pieces (a smaller board than on other chess sites was a complaint, 29.11).
  */
-export const BOARD_VERTICAL_CHROME_PX = 164;
+export const BOARD_VERTICAL_CHROME_PX = 148;
 
 /** Width of the two side columns with their gaps on a screen from 1280 px (xl:w-[400px] + xl:w-[390px] + gaps). */
 export const BOARD_SIDE_COLUMNS_PX = 850;
 
-/** The board frame around the squares: padding p-1 (4 px) + border-2 (2 px); dropping a dragged piece counts from it. */
-export const BOARD_FRAME_PX = 6;
+/**
+ * The board frame around the squares, px; dropping a dragged piece counts from it. 0 since 29.11: the wooden frame was
+ * removed, the squares go to the rounded edge (more room for the pieces and a softer look).
+ */
+export const BOARD_FRAME_PX = 0;
 
 export type PromotionPiece = 'q' | 'n' | 'r' | 'b';
 

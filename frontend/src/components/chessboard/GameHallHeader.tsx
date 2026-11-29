@@ -23,7 +23,7 @@ export function GameHallHeader({sessionStats, isSoundMuted, onToggleSound, onFli
                     <Sword size={16}/>
                 </div>
                 <div>
-                    <div className="text-[11px] tracking-wider uppercase text-boxwood/75 font-bold">
+                    <div className="text-sm text-boxwood/85 font-semibold">
                         {t('hall.title')}
                     </div>
                     <div className="text-xs font-bold flex items-center gap-1.5 font-mono">
