@@ -52,7 +52,7 @@ import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
-    getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, savedBoardSize, saveBoardSize, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
+    getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, savedBoardSize, saveBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
@@ -110,6 +110,7 @@ import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
 import type {Translate} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
+import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
@@ -135,6 +136,9 @@ export default function Chessboard() {
     const [lobbyTab, setLobbyTab] = useState<'lobby' | 'live'>('lobby');
     const [showInvitePanel, setShowInvitePanel] = useState(false);
     const [showAppearanceDropdown, setShowAppearanceDropdown] = useState(false);
+    // Wide layout (three columns): the player bars stand in the right column beside the board, so the board takes their
+    // height (owner decision 29.11, as on lichess); narrower they are above and below the board.
+    const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
     // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
     const [boardToolsOpen, setBoardToolsOpen] = useState(false);
     const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
@@ -1577,6 +1581,44 @@ export default function Chessboard() {
         />
     );
 
+    // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
+    const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
+    const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
+    const topBar = (
+        <PlayerInfoBar
+            boardWidthPx={barWidthPx}
+            isResizing={isResizing}
+            botProfile={isBotOnTop ? activeBotProfile : null}
+            isWhiteSide={topIsWhite}
+            idleLabel={t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack')}
+            showGameInfo={showGameInfo}
+            playerInfo={topPlayerInfo}
+            berserk={isLivePvp && (topIsWhite ? berserk.white : berserk.black)}
+            hasRatingInfo={!!ratingInfo && isRatedGame}
+            ratingDelta={ratingInfo ? (topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
+            capturedSymbols={topCaptured}
+            advantage={topAdvantage}
+            timeMs={topPlayerTime}
+        />
+    );
+    const bottomBar = (
+        <PlayerInfoBar
+            boardWidthPx={barWidthPx}
+            isResizing={isResizing}
+            botProfile={isBotOnBottom ? activeBotProfile : null}
+            isWhiteSide={!topIsWhite}
+            idleLabel={t(!topIsWhite ? 'board.youWhite' : 'board.youBlack')}
+            showGameInfo={showGameInfo}
+            playerInfo={bottomPlayerInfo}
+            berserk={isLivePvp && (topIsWhite ? berserk.black : berserk.white)}
+            hasRatingInfo={!!ratingInfo && isRatedGame}
+            ratingDelta={ratingInfo ? (!topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
+            capturedSymbols={bottomCaptured}
+            advantage={bottomAdvantage}
+            timeMs={bottomPlayerTime}
+        />
+    );
+
     return (
         <div
             className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
@@ -1770,24 +1812,10 @@ export default function Chessboard() {
                 />
             </div>
 
-            {/* CENTRE COLUMN: PLAYERS AND THE CHESS BOARD */}
-            <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0">
+            {/* CENTRE COLUMN: THE CHESS BOARD (AND THE PLAYER BARS ON A NARROW SCREEN) */}
+            <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0" data-testid="board-column">
 
-                <PlayerInfoBar
-                    boardWidthPx={responsiveBoardPx}
-                    isResizing={isResizing}
-                    botProfile={isBotOnTop ? activeBotProfile : null}
-                    isWhiteSide={topIsWhite}
-                    idleLabel={t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack')}
-                    showGameInfo={Boolean(gameId || activeBot || spectatingGameId)}
-                    playerInfo={topPlayerInfo}
-                    berserk={isLivePvp && (topIsWhite ? berserk.white : berserk.black)}
-                    hasRatingInfo={!!ratingInfo && isRatedGame}
-                    ratingDelta={ratingInfo ? (topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
-                    capturedSymbols={topCaptured}
-                    advantage={topAdvantage}
-                    timeMs={topPlayerTime}
-                />
+                {!barsBeside && topBar}
 
                 {/* CHESS BOARD WITH TOUCH / POINTER EVENTS SUPPORT */}
                 <div
@@ -2023,219 +2051,214 @@ export default function Chessboard() {
                     </div>
                 </div>
 
-                <PlayerInfoBar
-                    boardWidthPx={responsiveBoardPx}
-                    isResizing={isResizing}
-                    botProfile={isBotOnBottom ? activeBotProfile : null}
-                    isWhiteSide={!topIsWhite}
-                    idleLabel={t(!topIsWhite ? 'board.youWhite' : 'board.youBlack')}
-                    showGameInfo={Boolean(gameId || activeBot || spectatingGameId)}
-                    playerInfo={bottomPlayerInfo}
-                    berserk={isLivePvp && (topIsWhite ? berserk.black : berserk.white)}
-                    hasRatingInfo={!!ratingInfo && isRatedGame}
-                    ratingDelta={ratingInfo ? (!topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
-                    capturedSymbols={bottomCaptured}
-                    advantage={bottomAdvantage}
-                    timeMs={bottomPlayerTime}
-                />
+                {!barsBeside && bottomBar}
 
             </div>
 
             {/* RIGHT COLUMN: MOVE LOG, APPEARANCE, STATUS, CHAT, RESULT, COACH, X-RAY AND GAME CONTROL -
-                by the tabs "Moves / Chat / Coach / X-ray" (sideTabs above).
-                On a wide screen the column height follows the window; what does not fit scrolls (it used to be cut off). */}
+                by the tabs "Moves / Chat / Coach / X-ray" (sideTabs above). On a wide screen the player bars are its first
+                and last rows, level with the top and the bottom edge of the board.
+                On a wide screen the column height follows the window; what does not fit between the bars scrolls. */}
             <div
-                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-y-auto relative">
+                data-testid="side-column"
+                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-hidden relative">
 
-                {/* Tabs and the appearance swatch in one row (29.11: the "Move list / Free board" title above them repeated
-                    what the tabs and the player bars already say). */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                    {sideTabs.length > 1 && (
-                        <div className="flex-1 min-w-0">
-                            <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
-                                                      stretch testIdPrefix="side-tab"
-                                                      options={sideTabs.map((id) => {
-                                                          const Icon = SIDE_TAB_ICONS[id];
-                                                          return {
-                                                              id, icon: <Icon size={14} aria-hidden/>,
-                                                              label: id === 'chat' && chatUnread > 0
-                                                                  ? `${t('board.tabs.chat')} (${chatUnread})` : t(`board.tabs.${id}`),
-                                                          };
-                                                      })}/>
-                        </div>
-                    )}
-                    <div className="ml-auto shrink-0" ref={appearanceDropdownRef}>
-                        <AppearancePickerDropdown
-                            isOpen={showAppearanceDropdown}
-                            onToggleOpen={() => setShowAppearanceDropdown(prev => !prev)}
-                            onClose={() => setShowAppearanceDropdown(false)}
-                            activeTheme={activeTheme}
-                            pieceSetKey={pieceSetKey}
-                            activePieceSetName={activePieceSet.name}
-                            onPieceSetChange={handlePieceSetChange}
-                            onThemeChange={handleThemeChange}
-                            boardSize={boardSize}
-                            responsiveBoardPx={responsiveBoardPx}
-                            onBoardSizeChange={handleBoardSizeChange}
-                        />
-                    </div>
-                </div>
+                {barsBeside && topBar}
 
-                {premove && (
-                    <div
-                        className="bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0">
-                        <span className="flex items-center gap-1.5 font-bold font-mono">
-                            <Zap size={14} className="text-rose-400"/>
-                            <span data-testid="premove-queue">
-                                {premoves.map((p) => t('controls.premove', {
-                                    from: p.from,
-                                    to: p.to,
-                                    promotion: p.promotion
-                                        ? t('controls.premovePromotion', {piece: p.promotion.toUpperCase()})
-                                        : '',
-                                })).join(' · ')}
-                            </span>
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => setPremove(null)}
-                            className="px-2 py-0.5 bg-black/40 hover:bg-black/70 rounded text-xs font-sans text-rose-200 transition cursor-pointer"
-                        >
-                            {t('common.cancel')}
-                        </button>
-                    </div>
-                )}
-
-                {drawOfferStatus && (
-                    <div
-                        className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                        <span>{renderStatus(drawOfferStatus, t)}</span>
-                        {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
-                            <div className="flex justify-center gap-2">
-                                <button
-                                    onClick={acceptDraw}
-                                    className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                >
-                                    {t('common.accept')}
-                                </button>
-                                <button
-                                    onClick={declineDraw}
-                                    className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                >
-                                    {t('common.decline')}
-                                </button>
+                {/* Everything between the player bars scrolls on its own: the bars and their clocks stay in view. */}
+                <div className="flex-1 min-h-0 flex flex-col gap-2 xl:overflow-y-auto">
+                    {/* Tabs and the appearance swatch in one row (29.11: the "Move list / Free board" title above them repeated
+                        what the tabs and the player bars already say). */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                        {sideTabs.length > 1 && (
+                            <div className="flex-1 min-w-0">
+                                <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
+                                                          stretch testIdPrefix="side-tab"
+                                                          options={sideTabs.map((id) => {
+                                                              const Icon = SIDE_TAB_ICONS[id];
+                                                              return {
+                                                                  id, icon: <Icon size={14} aria-hidden/>,
+                                                                  label: id === 'chat' && chatUnread > 0
+                                                                      ? `${t('board.tabs.chat')} (${chatUnread})` : t(`board.tabs.${id}`),
+                                                              };
+                                                          })}/>
                             </div>
                         )}
+                        <div className="ml-auto shrink-0" ref={appearanceDropdownRef}>
+                            <AppearancePickerDropdown
+                                isOpen={showAppearanceDropdown}
+                                onToggleOpen={() => setShowAppearanceDropdown(prev => !prev)}
+                                onClose={() => setShowAppearanceDropdown(false)}
+                                activeTheme={activeTheme}
+                                pieceSetKey={pieceSetKey}
+                                activePieceSetName={activePieceSet.name}
+                                onPieceSetChange={handlePieceSetChange}
+                                onThemeChange={handleThemeChange}
+                                boardSize={boardSize}
+                                responsiveBoardPx={responsiveBoardPx}
+                                onBoardSizeChange={handleBoardSizeChange}
+                            />
+                        </div>
                     </div>
-                )}
 
-                <div {...tabPanel('moves')}>
-                {!spectatingGameId && (
-                    <BlindfoldPanel inGame={liveGame}
-                                    myTurn={liveGame && viewIndex === -1 && (currentGame.turn() === 'w' ? 'white' : 'black') === myColor}
-                                    onMoveInput={(text) => {
-                                        const move = parseMoveInput(game.moves({verbose: true}), text);
-                                        if (!move) return false;
-                                        executeMove(move.from, move.to, move.promotion as PromotionPiece | undefined);
-                                        return true;
-                                    }}/>
-                )}
-                {!(blind.hideMoves && blind.level > 0 && liveGame) && <MoveList
-                    movePairs={movePairs}
-                    activeMoveIndex={activeMoveIndex}
-                    viewIndex={viewIndex}
-                    historyLength={history.length}
-                    hasActiveSession={Boolean(gameId || activeBot || spectatingGameId)}
-                    scrollRef={notationScrollRef}
-                    onSelectMove={handleSelectMoveFromList}
-                    onReturnToLive={() => setViewIndex(-1)}
-                />}
+                    {premove && (
+                        <div
+                            className="bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0">
+                            <span className="flex items-center gap-1.5 font-bold font-mono">
+                                <Zap size={14} className="text-rose-400"/>
+                                <span data-testid="premove-queue">
+                                    {premoves.map((p) => t('controls.premove', {
+                                        from: p.from,
+                                        to: p.to,
+                                        promotion: p.promotion
+                                            ? t('controls.premovePromotion', {piece: p.promotion.toUpperCase()})
+                                            : '',
+                                    })).join(' · ')}
+                                </span>
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setPremove(null)}
+                                className="px-2 py-0.5 bg-black/40 hover:bg-black/70 rounded text-xs font-sans text-rose-200 transition cursor-pointer"
+                            >
+                                {t('common.cancel')}
+                            </button>
+                        </div>
+                    )}
 
-                <BoardNavigationControls
-                    historyLength={history.length}
-                    viewIndex={viewIndex}
-                    onFirst={handleNavigateFirst}
-                    onBack={handleNavigateBack}
-                    onForward={handleNavigateForward}
-                    onLast={handleNavigateLast}
-                    toolsOpen={boardToolsOpen}
-                    onToggleTools={() => setBoardToolsOpen((open) => !open)}
-                />
-                {boardToolsOpen && (
-                    <div data-testid="board-tools" className="shrink-0 flex flex-col gap-2 bg-acacia-dark/60 p-2 rounded-lg">
-                        {isSandbox && (
-                            <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
-                                          onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
-                        )}
-                        <PositionWords board={boardState} blind={Boolean(blindVisible)}/>
+                    {drawOfferStatus && (
+                        <div
+                            className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
+                            <span>{renderStatus(drawOfferStatus, t)}</span>
+                            {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
+                                <div className="flex justify-center gap-2">
+                                    <button
+                                        onClick={acceptDraw}
+                                        className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
+                                    >
+                                        {t('common.accept')}
+                                    </button>
+                                    <button
+                                        onClick={declineDraw}
+                                        className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
+                                    >
+                                        {t('common.decline')}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <div {...tabPanel('moves')}>
+                    {!spectatingGameId && (
+                        <BlindfoldPanel inGame={liveGame}
+                                        myTurn={liveGame && viewIndex === -1 && (currentGame.turn() === 'w' ? 'white' : 'black') === myColor}
+                                        onMoveInput={(text) => {
+                                            const move = parseMoveInput(game.moves({verbose: true}), text);
+                                            if (!move) return false;
+                                            executeMove(move.from, move.to, move.promotion as PromotionPiece | undefined);
+                                            return true;
+                                        }}/>
+                    )}
+                    {!(blind.hideMoves && blind.level > 0 && liveGame) && <MoveList
+                        movePairs={movePairs}
+                        activeMoveIndex={activeMoveIndex}
+                        viewIndex={viewIndex}
+                        historyLength={history.length}
+                        hasActiveSession={Boolean(gameId || activeBot || spectatingGameId)}
+                        scrollRef={notationScrollRef}
+                        onSelectMove={handleSelectMoveFromList}
+                        onReturnToLive={() => setViewIndex(-1)}
+                    />}
+
+                    <BoardNavigationControls
+                        historyLength={history.length}
+                        viewIndex={viewIndex}
+                        onFirst={handleNavigateFirst}
+                        onBack={handleNavigateBack}
+                        onForward={handleNavigateForward}
+                        onLast={handleNavigateLast}
+                        toolsOpen={boardToolsOpen}
+                        onToggleTools={() => setBoardToolsOpen((open) => !open)}
+                    />
+                    {boardToolsOpen && (
+                        <div data-testid="board-tools" className="shrink-0 flex flex-col gap-2 bg-acacia-dark/60 p-2 rounded-lg">
+                            {isSandbox && (
+                                <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
+                                              onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                            )}
+                            <PositionWords board={boardState} blind={Boolean(blindVisible)}/>
+                        </div>
+                    )}
+
+                    {gameOverResult && tournamentBar}
+                    {!spectatingGameId && gameOverResult && controlsPanel}
+
+
+                    {activeBot && gameOverResult && savedBotGameId && (
+                        <GameSummaryPanel
+                            gameId={savedBotGameId}
+                            playerColor={myColor}
+                            recommendation={recommendationLabel}
+                            onPlayRecommended={handlePlayRecommended}
+                        />
+                    )}
+                    {/* Game result against a human: the review and "Club coach" cards after the game ends; a cancelled
+                        game has no moves, and a spectator does not need the result. */}
+                    {gameId && gameOverResult && gameOverResult !== '*' && !spectatingGameId && (
+                        <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}/>
+                    )}
+
+
+
+                    {!gameOverResult && tournamentBar}
+                    {!spectatingGameId && !gameOverResult && controlsPanel}
                     </div>
-                )}
 
-                {gameOverResult && tournamentBar}
-                {!spectatingGameId && gameOverResult && controlsPanel}
+                    <div {...tabPanel('chat')}>
+                    {(gameId || spectatingGameId) && (
+                        <GameChatPanel
+                            messages={chatMessages}
+                            chatInput={chatInput}
+                            onChatInputChange={setChatInput}
+                            onSendMessage={handleSendChatMessage}
+                            onSendPreset={handleSendChatPreset}
+                            isSpectator={!!spectatingGameId}
+                            onLeaveSpectate={handleLeaveSpectate}
+                            myName={currentUsername}
+                            gameId={gameId || spectatingGameId}
+                        />
+                    )}
+                    </div>
+                    <div {...tabPanel('coach')}>
+                    {!gameId && !spectatingGameId && (
+                        <CoachPanel
+                            coach={coach}
+                            locked={isRatedBotGame && !gameOverResult}
+                            inBotGame={Boolean(activeBot) && !gameOverResult}
+                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && !coach.pending && (!activeBot || game.turn() === myColor[0])}
+                            onAdvice={handleCoachAdvice}
+                            onTakeBack={handleCoachTakeBack}
+                            auxOpen={auxOpen}
+                            onToggleAux={() => setAuxOpen((open) => !open)}
+                        >
+                            <AuxBoard key={auxOpen ? 'aux-open' : 'aux-closed'} fen={game.fen()} flipped={isBoardFlipped}
+                                      lightColor={activeTheme.light} darkColor={activeTheme.dark}
+                                      renderPiece={renderPieceSvg} onClose={() => setAuxOpen(false)}
+                                      xrayModes={xrayAvailable ? xray.modes : undefined} xrayForOpponent={xray.forOpponent}/>
+                        </CoachPanel>
+                    )}
+                    </div>
+                    <div {...tabPanel('xray')}>
+                    {xrayAvailable && <XrayPanel settings={xray} canSelect={!spectatingGameId}/>}
+                    </div>
 
-
-                {activeBot && gameOverResult && savedBotGameId && (
-                    <GameSummaryPanel
-                        gameId={savedBotGameId}
-                        playerColor={myColor}
-                        recommendation={recommendationLabel}
-                        onPlayRecommended={handlePlayRecommended}
-                    />
-                )}
-                {/* Game result against a human: the review and "Club coach" cards after the game ends; a cancelled
-                    game has no moves, and a spectator does not need the result. */}
-                {gameId && gameOverResult && gameOverResult !== '*' && !spectatingGameId && (
-                    <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}/>
-                )}
-
-
-
-                {!gameOverResult && tournamentBar}
-                {!spectatingGameId && !gameOverResult && controlsPanel}
+                    {/* Moves in words for screen readers (task 26.3). Outside the tabs: the live region must stay mounted
+                        whichever tab is open. The position in words is in the "..." tools under the move list. */}
+                    <MoveAnnouncer lastMove={history.length ? history[history.length - 1] : null}/>
                 </div>
 
-                <div {...tabPanel('chat')}>
-                {(gameId || spectatingGameId) && (
-                    <GameChatPanel
-                        messages={chatMessages}
-                        chatInput={chatInput}
-                        onChatInputChange={setChatInput}
-                        onSendMessage={handleSendChatMessage}
-                        onSendPreset={handleSendChatPreset}
-                        isSpectator={!!spectatingGameId}
-                        onLeaveSpectate={handleLeaveSpectate}
-                        myName={currentUsername}
-                        gameId={gameId || spectatingGameId}
-                    />
-                )}
-                </div>
-                <div {...tabPanel('coach')}>
-                {!gameId && !spectatingGameId && (
-                    <CoachPanel
-                        coach={coach}
-                        locked={isRatedBotGame && !gameOverResult}
-                        inBotGame={Boolean(activeBot) && !gameOverResult}
-                        canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && !coach.pending && (!activeBot || game.turn() === myColor[0])}
-                        onAdvice={handleCoachAdvice}
-                        onTakeBack={handleCoachTakeBack}
-                        auxOpen={auxOpen}
-                        onToggleAux={() => setAuxOpen((open) => !open)}
-                    >
-                        <AuxBoard key={auxOpen ? 'aux-open' : 'aux-closed'} fen={game.fen()} flipped={isBoardFlipped}
-                                  lightColor={activeTheme.light} darkColor={activeTheme.dark}
-                                  renderPiece={renderPieceSvg} onClose={() => setAuxOpen(false)}
-                                  xrayModes={xrayAvailable ? xray.modes : undefined} xrayForOpponent={xray.forOpponent}/>
-                    </CoachPanel>
-                )}
-                </div>
-                <div {...tabPanel('xray')}>
-                {xrayAvailable && <XrayPanel settings={xray} canSelect={!spectatingGameId}/>}
-                </div>
-
-                {/* Moves in words for screen readers (task 26.3). Outside the tabs: the live region must stay mounted
-                    whichever tab is open. The position in words is in the "..." tools under the move list. */}
-                <MoveAnnouncer lastMove={history.length ? history[history.length - 1] : null}/>
+                {barsBeside && bottomBar}
 
             </div>
 

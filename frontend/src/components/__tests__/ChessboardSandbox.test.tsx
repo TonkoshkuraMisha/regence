@@ -4,7 +4,7 @@
 // and resetting by double click, saving the appearance in localStorage, parsing a position from the navigation state.
 // The network is stubbed as in the neighbouring Chessboard*.test.tsx tests; a move is made by clicks through test/boardMoves.ts.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import Chessboard from '../Chessboard';
@@ -230,6 +230,34 @@ describe('dragging a piece', () => {
 });
 
 describe('board size and appearance', () => {
+    it('a narrow window: the player bars are above and below the board; a wide one: in the right column beside it', async () => {
+        await renderBoard();
+        let bars = screen.getAllByTestId('player-bar');
+        expect(bars).toHaveLength(2);
+        for (const bar of bars) expect(screen.getByTestId('board-column')).toContainElement(bar);
+        cleanup();
+
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: query === '(min-width: 1280px)', media: query,
+            addEventListener: () => undefined, removeEventListener: () => undefined,
+        }));
+        try {
+            await renderBoard();
+            bars = screen.getAllByTestId('player-bar');
+            expect(bars).toHaveLength(2);
+            const side = screen.getByTestId('side-column');
+            for (const bar of bars) {
+                expect(side).toContainElement(bar);
+                expect(bar.style.width).toBe('');
+            }
+            // The top bar opens the column, the bottom bar closes it.
+            expect(side.firstElementChild).toBe(bars[0]);
+            expect(side.lastElementChild).toContainElement(bars[1]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('the free board is quiet: no clocks, no session score, the position tools open behind "..."', async () => {
         await renderBoard();
         expect(screen.queryByTestId('player-clock')).toBeNull();

@@ -540,7 +540,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   position is hidden; stored in the snapshot as `paused`); in a ladder or tournament game there is no pause, and there
   is no cancelling of a game with a bot at all. On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
-  lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". Accessibility (26.3): squares are buttons with a
+  lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
+  the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,
+  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys

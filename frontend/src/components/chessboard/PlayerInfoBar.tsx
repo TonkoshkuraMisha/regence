@@ -1,5 +1,6 @@
 // --- FILE: frontend/src/components/chessboard/PlayerInfoBar.tsx ---
-// Player bar above and below the board: avatar, name, rating (with the change after a game), berserk mark, captured pieces,
+// Player bar above and below the board (narrow screen, as wide as the board) or at the top and the bottom of the right column
+// beside it (wide screen, as wide as the column; owner decision 29.11): avatar, name, rating (with the change after a game), berserk mark, captured pieces,
 // material advantage and clock. Markup only, all numbers come from Chessboard: name and rating from the match_found event
 // (in a bot game, from the bot profile), rating change from game_over, time from the useClock hook, captured pieces
 // and advantage are computed from the position (calculateMaterialBalance).
@@ -12,7 +13,8 @@ import {useI18n} from '../../i18n';
 import type {HistoricalBotProfile} from '../../config/champions';
 
 export interface PlayerInfoBarProps {
-    boardWidthPx: number;
+    /** Width of the board the bar stands above or below; undefined means the bar fills its container (beside the board). */
+    boardWidthPx?: number;
     isResizing: boolean;
     /** Avatar of a historical bot instead of the default pawn placeholder, when the bot plays this side. */
     botProfile: HistoricalBotProfile | null;
@@ -45,8 +47,9 @@ export function PlayerInfoBar({
     const {t} = useI18n();
     return (
         <div
-            style={{width: `${boardWidthPx}px`}}
-            className={`bg-acacia-dark/60 px-2 py-0.5 rounded-xl flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
+            style={boardWidthPx === undefined ? undefined : {width: `${boardWidthPx}px`}}
+            data-testid="player-bar"
+            className={`${boardWidthPx === undefined ? 'w-full' : ''} bg-acacia-dark/60 px-2 py-0.5 rounded-xl flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
         >
             <div className="flex items-center gap-2.5 min-w-0">
                 {botProfile ? (
