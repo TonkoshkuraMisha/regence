@@ -3,7 +3,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
-    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
+    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
     STANDARD_START_FEN, validateFen,
 } from '../boardUtils';
@@ -169,11 +169,16 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
 
     afterEach(() => vi.unstubAllGlobals());
 
-    it('a laptop window (1531 x 706 at 125 % scaling) is limited by height', () => {
+    it('a laptop window (1531 x 706 at 125 % scaling) is limited by height; the player bars beside the board free it', () => {
         windowOf(1531, 706);
-        expect(getMaxViewportBoardSize()).toBe(706 - BOARD_VERTICAL_CHROME_PX);
-        // A square is at least 69 px there (87 physical; it was 58 before 29.11, smaller than lichess 59 and chess.com 67).
-        expect((getMaxViewportBoardSize() - 2 * BOARD_FRAME_PX) / 8).toBeGreaterThanOrEqual(69);
+        expect(getMaxViewportBoardSize()).toBe(706 - BOARD_WIDE_VERTICAL_CHROME_PX);
+        // A square is at least 79 px there (99 physical; 58 before 29.11, smaller than lichess 59 and chess.com 67).
+        expect((getMaxViewportBoardSize() - 2 * BOARD_FRAME_PX) / 8).toBeGreaterThanOrEqual(79);
+    });
+
+    it('a narrow window keeps the height of the bars above and below the board', () => {
+        windowOf(1024, 900);
+        expect(getMaxViewportBoardSize()).toBe(900 - BOARD_VERTICAL_CHROME_PX);
     });
 
     it('a narrow wide screen is limited by the side columns; never below the minimum', () => {

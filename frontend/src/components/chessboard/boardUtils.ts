@@ -15,13 +15,28 @@ export const MIN_BOARD_SIZE = 280;
 export const MAX_BOARD_SIZE = 860;
 
 /**
- * Height of the markup around the board on the game page, in px: the site header (53), the page padding (2 x 6 from 1280 px
- * wide), the two player bars (2 x 36) and the gaps between them and the board (2 x 4), plus a few px of slack. The board takes the rest of the
+ * Window width (px) from which the game page has three columns side by side (Tailwind xl): the player bars then stand in the
+ * right column beside the board, not above and below it (owner decision 29.11, as on lichess), and the board gains their height.
+ */
+export const WIDE_LAYOUT_MIN_WIDTH = 1280;
+
+/** The media query of the wide layout, for useMediaQuery (Chessboard.tsx). */
+export const WIDE_LAYOUT_QUERY = `(min-width: ${WIDE_LAYOUT_MIN_WIDTH}px)`;
+
+/**
+ * Height of the markup around the board on a narrow game page, in px: the site header (53), the page padding (2 x 6), the two
+ * player bars (2 x 36) and the gaps between them and the board (2 x 4), plus a few px of slack. The board takes the rest of the
  * window height: the larger it is, the larger the pieces (a smaller board than on other chess sites was a complaint, 29.11).
  */
 export const BOARD_VERTICAL_CHROME_PX = 148;
 
-/** Width of the two side columns with their gaps on a screen from 1280 px (xl:w-[400px] + xl:w-[390px] + gaps). */
+/**
+ * The same on the wide layout, where the player bars are beside the board: the site header (53), the page padding
+ * (2 x 6) and a few px of slack.
+ */
+export const BOARD_WIDE_VERTICAL_CHROME_PX = 68;
+
+/** Width of the two side columns with their gaps on the wide layout (xl:w-[400px] + xl:w-[390px] + gaps). */
 export const BOARD_SIDE_COLUMNS_PX = 850;
 
 /**
@@ -51,14 +66,16 @@ export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: st
 ];
 
 /**
- * The largest board side that fits the window: by height, the window minus BOARD_VERTICAL_CHROME_PX for the rest of the
- * markup, by width, minus BOARD_SIDE_COLUMNS_PX on a screen from 1280 px, otherwise the full width minus 24 px. Not less than
+ * The largest board side that fits the window. On the wide layout (from WIDE_LAYOUT_MIN_WIDTH): the window height minus
+ * BOARD_WIDE_VERTICAL_CHROME_PX and the width minus BOARD_SIDE_COLUMNS_PX; narrower: the height minus
+ * BOARD_VERTICAL_CHROME_PX (the player bars are above and below the board) and the full width minus 24 px. Not less than
  * MIN_BOARD_SIZE and not more than MAX_BOARD_SIZE.
  */
 export function getMaxViewportBoardSize(): number {
     if (typeof window === 'undefined') return 560;
-    const availableHeight = window.innerHeight - BOARD_VERTICAL_CHROME_PX;
-    const availableWidth = window.innerWidth >= 1280
+    const wide = window.innerWidth >= WIDE_LAYOUT_MIN_WIDTH;
+    const availableHeight = window.innerHeight - (wide ? BOARD_WIDE_VERTICAL_CHROME_PX : BOARD_VERTICAL_CHROME_PX);
+    const availableWidth = wide
         ? window.innerWidth - BOARD_SIDE_COLUMNS_PX
         : window.innerWidth - 24;
     const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
