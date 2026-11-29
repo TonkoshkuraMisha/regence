@@ -1,71 +1,106 @@
 <!-- --- FILE: README.md --- -->
 
-# Michess ♟️ — Full-Stack Шахматная Платформа
+# Regence ♟️ — a chess club in the browser
 
-Веб-платформа для игры в шахматы в реальном времени (PvP), матчей против исторических шахматных мастеров (с аутентичными
-дебютными книгами и стилем игры на базе Stockfish 19), изучения архивов чемпионов мира и компьютерного разбора партий.
+*Українською: [README.uk.md](README.uk.md).*
 
----
+A web platform for playing and learning chess: games against people and against bots modelled on historical masters,
+arenas and tournaments, puzzles and trainers, a school and an opening repertoire, game review with a mentor, a game
+library and a players' community. The interface is in two languages, English and Ukrainian. "Regence" is a working
+name; the final name and domain are the owner's choice.
 
-## 🛠 Технологический стек
-
-### Бэкенд (Python 3.11+)
-
-* **Framework:** FastAPI (REST API + WebSockets)
-* **База данных:** PostgreSQL 16 (асинхронный `asyncpg` + SQLAlchemy 2.0)
-* **Кэш, очереди и Pub/Sub:** Redis 7.4 (менеджер WebSocket-сессий, очереди матчмейкинга `Sorted Sets`, приватные вызовы)
-* **Шахматное ядро и движок:** `python-chess` + Stockfish 19 UCI
-* **Миграции:** Alembic
-* **Фоновые задачи:** Celery (разбор партий движком)
-* **Тестирование и качество:** Pytest (`pytest-asyncio` + `fakeredis` + `aiosqlite`, интеграционные тесты на реальных
-  PostgreSQL и Redis), `pytest-cov` с порогом покрытия, Ruff, mypy
-
-### Фронтенд (React 19 + TypeScript)
-
-* **Сборка и стили:** Vite 6 + Tailwind CSS v4
-* **Шахматная логика и графики:** `chess.js`, `recharts`, `lucide-react`
-* **Тестирование и линтеры:** Vitest, Oxlint
+How everything works inside (which files do what, where the data comes from, which tests check it) is described in
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ---
 
-## 🚀 Ключевые возможности
+## 🚀 What the site offers
 
-* **Асинхронный PvP-матчмейкинг:** Поиск соперника через Redis `Sorted Sets`; рейтинговые и товарищеские партии,
-  контроль времени в четырёх категориях — пуля, блиц, рапид, классика — с готовыми вариантами и ручной настройкой
-  (база и добавление за ход по Фишеру); предходы (`Premoves`), превращение пешки, авто-отмена на 1-м ходу, мгновенные
-  реванши со сменой цвета, приватные вызовы по ссылке (`/challenge/:code`), режим зрителя (`Live`) и игровой чат.
-* **Рейтинги по контролю времени:** отдельный ELO для пули, блица, рапида и классики; таблица лидеров по
-  категориям без ботов и архивных игроков.
-* **Исторические боты (7 персон):** Филидор, Лабурдонне, Стаунтон, Андерсен, Морфи, Паульсен, Цукерторт. Единый базовый
-  класс `HistoricalBot`, JSON-книги дебютов из реальных PGN-партий, тактический расчёт через Stockfish 19 с
-  индивидуальными стилевыми бонусами и имитацией человеческого времени раздумий.
-* **Студия разбора партий (`GameViewer`):** Экспресс-анализ всей партии движком Stockfish по кнопке (`Accuracy %`, поиск
-  зевков `??`, ошибок `?`, неточностей `?!`), вертикальная шкала оценки (`EvalBar`), интерактивный график перевеса
-  `Recharts` и рисование тактических стрелок правой кнопкой мыши.
-* **Архив Чемпионов мира:** Хронологическая база партий 21 чемпиона мира и претендентов с просмотром на доске и
-  скачиванием PGN.
-* **Античит-телеметрия:** Сбор детерминированных метрик каждого хода (`time_taken_ms`, `window_blurred_before_move`,
-  `is_premove`, `network_lag_ms`).
+**Play**
+
+* **Games between people:** a lobby with challenges and automatic pairing, invitations by link, rated and casual
+  games, four time-control categories (bullet, blitz, rapid, classical) with a separate Elo rating in each, premoves,
+  rematch, spectators and chat, odds games, Chess960. The server keeps the clocks; network lag is given back to the
+  player within a quota.
+* **Arenas and Swiss events between people:** a schedule across five world conferences, a "last start" (every game
+  that has started counts), entry open to any registered player with no split by strength, berserk, start reminders.
+  A player's points also count for their conference; once a month there is the Conference Cup.
+* **Bots:** seven historical masters of the 18th–19th centuries, masters of the late 19th and the 20th century,
+  participants of famous tournaments of the past and invented archetypes; players can also build an opponent from
+  character sliders. Bot strength is measured in matches against Stockfish references and shown as it is.
+* **A club ladder, tournaments with historical masters and the "Time machine":** famous tournaments of the past that
+  the player joins as an extra participant.
+* **Teams and a seasonal league.**
+
+**Learn**
+
+* **Puzzles:** by tactical theme (a registry of 125 themes), against the clock, the puzzle of the day, puzzles from
+  the player's own mistakes, defence, mating patterns, "Guess the master's move".
+* **School and the Big course:** the basics, lessons, classic games explained, an endgame trainer checked against
+  endgame tablebases, level exams, a diagnostic test, training programmes, a daily workout, a skill map.
+* **Trainers** for board vision, memory and calculation, blindfold play, learning mini-games.
+* **Openings:** an explorer with game statistics and a personal repertoire with spaced repetition.
+
+**Review and watch**
+
+* **Game review** by the engine and a **mentor** that explains moves in words and gives hints step by step.
+* **A game library**, the world champions' archive, live games to watch, import of the player's own games from
+  lichess and chess.com.
+
+**Club**
+
+* Follows, notifications, direct messages, a feed of posts, joint analysis with a coach, achievements, moderation.
+* Appearance: boards, piece sets, theme packs, sounds; the site installs on a phone as an app.
+
+**Fair play.** During their own rated game a player gets no engine evaluations or moves from the server. An anti-cheat
+analyses the rhythm of moves; the automation raises a flag, and a moderator makes the decision.
 
 ---
 
-## 📦 Быстрый старт (Разработка)
+## 🛠 Technology
 
-Для запуска проекта на любом ПК с Windows и Docker Desktop выполните в корне проекта:
+| Part | Built with |
+|---|---|
+| Server | Python 3.14, FastAPI (HTTP and WebSocket), SQLAlchemy 2.0 + asyncpg, Alembic, Celery; packages via `uv` |
+| Data | PostgreSQL 16; Redis 7.4 (state of games in progress, lobby, rate limits, Celery broker) |
+| Chess | `python-chess`, Stockfish (only through a process pool) |
+| Client | React 19, TypeScript, Vite 6, Tailwind CSS v4, `chess.js`, `recharts`, `lucide-react` |
+| Checks | Pytest (2,700+ tests, no engine or network), Ruff, mypy; Vitest (6,700+ tests), Oxlint, Playwright |
 
-    git clone [https://github.com/TonkoshkuraMisha/michess.git](https://github.com/TonkoshkuraMisha/michess.git) michess
-    cd michess
+---
+
+## 📦 Quick start (development)
+
+On a Windows PC with Docker Desktop, from the project root:
+
+    git clone https://github.com/TonkoshkuraMisha/regence.git regence
+    cd regence
     git checkout dev
     .\start_dev.ps1
 
-Скрипт `start_dev.ps1` автоматически создаст `.env`, виртуальное окружение `michess_env`, скачает движок Stockfish 19 в
-папку `bin/`, установит пакеты фронтенда, поднимет контейнеры PostgreSQL и Redis, применит миграции Alembic и откроет
-приложение в браузере:
+`start_dev.ps1` creates `.env` and the `.venv` environment (`uv sync`), downloads Stockfish into `bin/`, installs the
+client packages, starts PostgreSQL and Redis, applies the migrations, loads the puzzles and opens the app:
 
-* **Фронтенд:** [http://127.0.0.1:3000](http://127.0.0.1:3000)
-* **Swagger API:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+* **Client:** http://127.0.0.1:3000
+* **API description (Swagger):** http://127.0.0.1:8000/docs
 
-Подробная инструкция по ручному запуску и проверке тестов приведена в файле `QUICKSTART.md`, а регламент работы с
-Git-ветками — в `WORKFLOW.md`.
+Manual start and the checks are in `QUICKSTART.md`.
 
-Продакшен-развёртывание (Docker Compose, nginx, Celery-воркер, миграции) описано в `DEPLOY.md`.
+---
+
+## 📚 Documents
+
+| File | What it covers |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Project structure: sections, files, data, tests |
+| [QUICKSTART.md](QUICKSTART.md) | Installing from scratch, daily start, checks |
+| [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers |
+| [DEPLOY.md](DEPLOY.md) | Production: Docker Compose, settings, backups, monitoring, service scripts |
+| [ATTRIBUTION.md](ATTRIBUTION.md) | Licences and sources of data and assets, open questions |
+| [CLAUDE.md](CLAUDE.md) | Short rules and a module map for the AI assistant |
+| `docs/research/` | Designs and the owner's decisions: arenas, the Big course, the library, annotations |
+| `docs/training/tactical-themes.md` | The catalogue of tactical themes and how to add one |
+| `docs/db-audit-2026-11-17.md` | A database review and decisions waiting for the owner |
+| `ToDo.md`, `TodoMe.md`, `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
+
+A status summary (git, plan, migrations, bot calibration): `uv run python project_status.py`.

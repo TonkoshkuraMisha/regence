@@ -1,7 +1,13 @@
 // --- FILE: frontend/src/components/chessboard/LobbyPanel.tsx ---
+// "Lobby / Live" tab: open player challenges that can be accepted, and games in progress now, for spectating.
+// At the top is an announcement of the nearest arena. Both lists arrive as props from the useGameSocket hook, which polls the
+// server every 1.5 s: GET /profile/matchmaking/queue (challenges) and GET /profile/games/live (games). Chessboard removes one's own challenge from the
+// list. One cannot accept a challenge or start spectating while one's own game against a human is in progress.
 
 import {Radio, Play, Eye} from 'lucide-react';
+import {ArenaBanner} from '../arena/ArenaPages';
 import type {LiveGameItem, QueuePlayer} from './types';
+import {useI18n} from '../../i18n';
 
 export interface LobbyPanelProps {
     lobbyTab: 'lobby' | 'live';
@@ -15,13 +21,16 @@ export interface LobbyPanelProps {
     onSpectateGame: (gameId: number) => void;
 }
 
-/** Вкладка «Лобби/Live»: открытые вызовы на матчмейкинг и список идущих сейчас PvP-партий. */
+/** "Lobby/Live" tab: open matchmaking challenges and the list of PvP games in progress now. */
 export function LobbyPanel({
     lobbyTab, onLobbyTabChange, queuePlayers, liveGames, isSearching, gameId, gameOverResult,
     onAcceptChallenge, onSpectateGame,
 }: LobbyPanelProps) {
+    const {t, rich} = useI18n();
     return (
         <div className="flex-1 min-h-0 bg-acacia-dark rounded-md border border-amber-900/50 p-2.5 flex flex-col shadow-inner">
+            {/* Arena announcement (17.2). */}
+            <ArenaBanner/>
             <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/40 rounded border border-amber-900/40 mb-2 shrink-0">
                 <button
                     type="button"
@@ -32,7 +41,7 @@ export function LobbyPanel({
                             : 'text-boxwood/70 hover:text-amber-200'
                     }`}
                 >
-                    <span>Вызовы в лобби</span>
+                    <span>{t('lobby.challenges')}</span>
                     <span className="text-xs font-mono px-1.5 rounded bg-black/40">{queuePlayers.length}</span>
                 </button>
                 <button
@@ -45,7 +54,7 @@ export function LobbyPanel({
                     }`}
                 >
                     <Radio size={13} className={liveGames.length > 0 ? 'text-emerald-400 animate-pulse' : ''}/>
-                    <span>Идут сейчас (Live)</span>
+                    <span>{t('lobby.live')}</span>
                     <span className="text-xs font-mono px-1.5 rounded bg-black/40">{liveGames.length}</span>
                 </button>
             </div>
@@ -57,8 +66,8 @@ export function LobbyPanel({
                         <div className="h-full flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm">
                             <span>
                                 {isSearching
-                                    ? 'Вы в очереди. Ожидание соперников...'
-                                    : 'В лобби пока нет открытых вызовов. Нажмите «Найти соперника» выше.'}
+                                    ? t('lobby.waiting')
+                                    : t('lobby.empty')}
                             </span>
                         </div>
                     ) : (
@@ -68,12 +77,16 @@ export function LobbyPanel({
                                 className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition"
                             >
                                 <div>
-                                    <span className="text-amber-300 font-bold text-sm">{p.username}</span>
+                                    <span className="text-amber-300 font-bold text-sm">{p.username || t('lobby.unknownPlayer')}</span>
                                     <div className="text-xs text-boxwood/75 font-mono">
-                                        Рейтинг: {p.rating} • {Math.round(p.base_time_ms / 60000)}+{(p.increment_ms || 0) / 1000}
+                                        {t('lobby.challengeLine', {
+                                            rating: p.rating,
+                                            base: Math.round(p.base_time_ms / 60000),
+                                            inc: (p.increment_ms || 0) / 1000,
+                                        })}
                                         {p.rated === false && (
                                             <span className="ml-1.5 px-1.5 rounded bg-sky-900/60 text-sky-200 font-sans">
-                                                товарищеская
+                                                {t('lobby.casualBadge')}
                                             </span>
                                         )}
                                     </div>
@@ -84,7 +97,7 @@ export function LobbyPanel({
                                     onClick={() => onAcceptChallenge(p.user_id)}
                                     className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-700 disabled:opacity-40 text-emerald-100 rounded text-xs font-bold transition flex items-center gap-1.5 shadow cursor-pointer"
                                 >
-                                    <Play size={13}/> Принять
+                                    <Play size={13}/> {t('lobby.accept')}
                                 </button>
                             </div>
                         ))
@@ -92,7 +105,7 @@ export function LobbyPanel({
                 ) : (
                     liveGames.length === 0 ? (
                         <div className="h-full flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm">
-                            <span>Сейчас нет активных PvP-партий.</span>
+                            <span>{t('lobby.noLiveGames')}</span>
                         </div>
                     ) : (
                         liveGames.map((lg) => (
@@ -101,15 +114,18 @@ export function LobbyPanel({
                                 className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition gap-2"
                             >
                                 <div className="min-w-0">
-                                    <div className="text-amber-200 font-bold truncate text-sm">
-                                        {lg.white_username} <span className="text-boxwood/50">vs</span> {lg.black_username}
+                                    <div className="text-boxwood/50 font-bold truncate text-sm">
+                                        {rich('board.versus', {
+                                            white: <span key="white" className="text-amber-200">{lg.white_username || t('common.white')}</span>,
+                                            black: <span key="black" className="text-amber-200">{lg.black_username || t('common.black')}</span>,
+                                        })}
                                     </div>
                                     <div className="text-xs text-boxwood/75 font-mono">
                                         {Math.round(lg.base_time_ms / 60000)}+{(lg.increment_ms || 0) / 1000} •
                                         👁 {lg.spectators_count}
                                         {lg.is_rated === false && (
                                             <span className="ml-1.5 px-1.5 rounded bg-sky-900/60 text-sky-200 font-sans">
-                                                товарищеская
+                                                {t('lobby.casualBadge')}
                                             </span>
                                         )}
                                     </div>
@@ -120,7 +136,7 @@ export function LobbyPanel({
                                     onClick={() => onSpectateGame(lg.game_id)}
                                     className="px-3 py-1.5 bg-amber-800 hover:bg-amber-700 disabled:opacity-40 text-amber-100 rounded text-xs font-bold transition flex items-center gap-1.5 shrink-0 shadow cursor-pointer"
                                 >
-                                    <Eye size={13}/> Смотреть
+                                    <Eye size={13}/> {t('lobby.watch')}
                                 </button>
                             </div>
                         ))

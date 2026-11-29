@@ -1,0 +1,74 @@
+[
+    {
+        "id": "calculation",
+        "order": 6,
+        "title": {
+            "en": "Calculation and vision",
+            "uk": "Розрахунок і бачення"
+        },
+        "summary": {
+            "en": "See the board, count exchanges and calculate forcing lines: the skills behind every tactic.",
+            "uk": "Бачити дошку, рахувати розміни й розраховувати форсовані варіанти: навички, що стоять за кожним прийомом."
+        }
+    },
+    {
+        "id": "tactics",
+        "order": 1,
+        "title": {
+            "en": "Tactics: double attack, pin, deflection and more",
+            "uk": "Тактика: подвійний удар, зв'язка, відволікання та інші прийоми"
+        },
+        "summary": {
+            "en": "The basic tactical blows that win material in almost every game.",
+            "uk": "Базові тактичні удари, що виграють матеріал майже в кожній партії."
+        }
+    },
+    {
+        "id": "king-attack",
+        "order": 2,
+        "title": {
+            "en": "Attacking the king",
+            "uk": "Атака на короля"
+        },
+        "summary": {
+            "en": "Typical mating patterns and blows that decide the game at once.",
+            "uk": "Типові матові побудови й удари, що вирішують партію одразу."
+        }
+    },
+    {
+        "id": "endgame",
+        "order": 3,
+        "title": {
+            "en": "Endgame: converting an advantage",
+            "uk": "Ендшпіль: реалізація переваги"
+        },
+        "summary": {
+            "en": "How to turn an extra pawn and an active king into a win.",
+            "uk": "Як довести зайвого пішака й активного короля до перемоги."
+        }
+    },
+    {
+        "id": "strategy",
+        "order": 4,
+        "title": {
+            "en": "Strategy: pawn structures",
+            "uk": "Стратегія: пішакові структури"
+        },
+        "summary": {
+            "en": "Typical pawn structures and the plans they give both sides.",
+            "uk": "Типові пішакові структури й плани, які вони дають обом сторонам."
+        }
+    },
+    {
+        "id": "opening",
+        "order": 5,
+        "title": {
+            "en": "Opening: development and traps",
+            "uk": "Дебют: розвиток і пастки"
+        },
+        "summary": {
+            "en": "The opening in a few simple ideas: develop quickly, fight for the centre, castle and avoid classic traps.",
+            "uk": "Дебют у кількох простих ідеях: швидко розвивайтеся, боріться за центр, рокіруйте й уникайте класичних пасток."
+        }
+    }
+]

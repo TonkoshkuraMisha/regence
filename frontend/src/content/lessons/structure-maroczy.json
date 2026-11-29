@@ -1,0 +1,209 @@
+{
+  "id": "structure-maroczy",
+  "course": "strategy",
+  "order": 8,
+  "title": {
+    "en": "The Maróczy bind",
+    "uk": "Зажим Мароці"
+  },
+  "summary": {
+    "en": "Pawns on c4 and e4 clamp d5. White keeps the bind; Black trades pieces and prepares ...b5 or ...d5.",
+    "uk": "Пішаки c4 і e4 затискають d5. Білі тримають зажим; чорні розмінюють фігури й готують …b5 чи …d5."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "highlights": [
+        "c4",
+        "e4",
+        "d5",
+        "b5"
+      ],
+      "text": {
+        "en": "White's pawns on c4 and e4 control d5 and b5 — the squares Black needs for the freeing breaks ...d5 and ...b5. Black has no weaknesses but less space. Such positions arise in the Sicilian with ...g6; the bind is named after Géza Maróczy.",
+        "uk": "Пішаки білих c4 і e4 контролюють d5 і b5 — поля, потрібні чорним для звільнювальних проривів …d5 та …b5. У чорних немає слабкостей, але менше простору. Такі позиції виникають у сицилійському захисті з …g6; зажим названо на честь Ґези Мароці."
+      }
+    },
+    {
+      "type": "demo",
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "text": {
+        "en": "White's plan: keep the bind and avoid exchanges. f3 or Qd2 supports the centre, b3 protects c4, rooks go to c1 and d1. Every trade gives Black more room, so White keeps the pieces and slowly expands.",
+        "uk": "План білих: тримати зажим і уникати розмінів. f3 чи Qd2 підтримують центр, b3 захищає c4, тури йдуть на c1 і d1. Кожен розмін дає чорним більше місця, тож білі зберігають фігури й повільно наступають."
+      },
+      "actions": [
+        {
+          "do": "arrow",
+          "from": "f2",
+          "to": "f3",
+          "color": "green"
+        },
+        {
+          "do": "arrow",
+          "from": "b2",
+          "to": "b3",
+          "color": "green"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "arrow",
+          "from": "a1",
+          "to": "c1",
+          "color": "blue"
+        },
+        {
+          "do": "arrow",
+          "from": "d1",
+          "to": "d2",
+          "color": "blue"
+        }
+      ]
+    },
+    {
+      "type": "demo",
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "text": {
+        "en": "Black's plan: trade pieces and hit the c4 pawn. ...Nxd4 and ...Be6 remove the central knight and attack c4; ...Qa5, ...a5 and ...Nd7–c5 add pressure on the queenside. Only when the pieces are ready does Black try ...b5 or ...d5.",
+        "uk": "План чорних: розмінювати фігури й бити по пішаку c4. …Nxd4 і …Be6 прибирають центрального коня й атакують c4; …Qa5, …a5 і …Nd7–c5 посилюють тиск на ферзевому фланзі. Лише коли фігури готові, чорні пробують …b5 чи …d5."
+      },
+      "actions": [
+        {
+          "do": "arrow",
+          "from": "c6",
+          "to": "d4",
+          "color": "red"
+        },
+        {
+          "do": "arrow",
+          "from": "c8",
+          "to": "e6",
+          "color": "blue"
+        },
+        {
+          "do": "arrow",
+          "from": "e6",
+          "to": "c4",
+          "color": "red"
+        },
+        {
+          "do": "pause",
+          "ms": 900
+        },
+        {
+          "do": "arrow",
+          "from": "d8",
+          "to": "a5",
+          "color": "blue"
+        },
+        {
+          "do": "arrow",
+          "from": "f6",
+          "to": "d7",
+          "color": "blue"
+        },
+        {
+          "do": "arrow",
+          "from": "d7",
+          "to": "c5",
+          "color": "blue"
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "text": {
+        "en": "Who should avoid piece exchanges in the Maróczy bind?",
+        "uk": "Кому слід уникати розмінів фігур у зажимі Мароці?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "White: trades free the cramped side.",
+            "uk": "Білим: розміни звільняють стиснуту сторону."
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "Black: trades lose the endgame.",
+            "uk": "Чорним: розміни програють ендшпіль."
+          },
+          "feedback": {
+            "en": "The opposite: Black has no weaknesses and welcomes simpler positions.",
+            "uk": "Навпаки: у чорних немає слабкостей, і спрощення їм на руку."
+          }
+        },
+        {
+          "text": {
+            "en": "Both equally.",
+            "uk": "Обом однаково."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "text": {
+        "en": "Which squares does the bind take away from Black?",
+        "uk": "Які поля зажим забирає в чорних?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "d5 and b5",
+            "uk": "d5 і b5"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "e5 and f5",
+            "uk": "e5 і f5"
+          }
+        },
+        {
+          "text": {
+            "en": "c5 and a5",
+            "uk": "c5 і a5"
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Which pawn is the usual target of Black's queenside play?",
+        "uk": "Який пішак — звична мішень гри чорних на ферзевому фланзі?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "c4",
+            "uk": "c4"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "a2",
+            "uk": "a2"
+          }
+        },
+        {
+          "text": {
+            "en": "g2",
+            "uk": "g2"
+          }
+        }
+      ]
+    }
+  ]
+}

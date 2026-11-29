@@ -1,4 +1,24 @@
 # --- FILE: src/db/seed.py ---
+"""
+The champions' game archive: loading PGN into the users and games tables.
+
+Who is in the archive: 21 masters from CHAMPIONS_META - 17 world champions from Steinitz to Ding Liren and four challengers
+(Rubinstein, Keres, Geller, Korchnoi). In the code and below they are all called "champion".
+
+Where the data comes from: a champion's game file is looked up in src/db/data/pgns and data/pgns; if it is absent - it is
+downloaded from
+pgnmentor.com (PGN_MENTOR_BASE_URL) and saved to src/db/data/pgns. The list of champions, their canonical names and
+historical ratings - CHAMPIONS_META. Rights to the source - ATTRIBUTION.md, the "Open questions" section.
+
+How it is stored: the champion and their opponents are users records with the is_bot flag and a marker instead of a password
+(one cannot log in as them,
+they do not get into the leaderboard); games - games with the COMPLETED status, date, place and opening code
+from the PGN headers. A rerun creates no duplicates: a game with the same PGN already exists - it is skipped.
+
+ensure_champion_seeded is also called lazily - when a champion's page is opened (src/api/profile._find_user): while the
+champion has no games in the database, their file is read; when there are games, the call returns the record at once. The full
+import is `python -m src.db.seed`.
+"""
 
 import asyncio
 import io
@@ -16,6 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.session import AsyncSessionLocal
 from src.models.game import Game, GameStatus
 from src.models.user import User
+from src.services.game_engine import normalize_pgn_text, normalize_result
+from src.services.player_kinds import archive_player
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +50,11 @@ PGNS_DIRS = [
 
 PGN_MENTOR_BASE_URL = "https://www.pgnmentor.com/players"
 
+# The key is the surname in lower case (the champion is found by it from the profile address). id is the PGN file name
+# (Steinitz.pgn),
+# canonical is the record name in users and on the page, rating is a nominal historical rating (set in all four
+# categories), exclude is parts of names of namesakes whose games occur in the same file and are not attributed to the
+# champion.
 CHAMPIONS_META: dict[str, dict] = {
     "steinitz": {"id": "Steinitz", "canonical": "Steinitz, Wilhelm", "rating": 2650, "exclude": ()},
     "lasker": {"id": "Lasker", "canonical": "Lasker, Emanuel", "rating": 2720,
@@ -61,10 +88,22 @@ DATE_TAG_RE = re.compile(r'\[(?:Event)?Date\s+"([^"]+)"\]')
 SITE_TAG_RE = re.compile(r'\[Site\s+"([^"]+)"\]')
 ECO_TAG_RE = re.compile(r'\[ECO\s+"([^"]+)"\]')
 
+# A lock per champion - in the memory of one process: two simultaneous opens of the page do not import the file twice.
+# There is no lock between uvicorn processes; there only the comparison by PGN text before insertion protects against
+# duplicates.
 _SEED_LOCKS: dict[str, asyncio.Lock] = {}
 
 
 def extract_pgn_metadata(raw_pgn: str, fallback_result: str = "*") -> dict[str, str | None]:
+    """
+    The result, date, place and opening code from the PGN headers; what is absent from the headers is an empty value (for the
+    result -
+    fallback_result, and if that is "*" too - the result at the end of the move record; the result is normalised by
+    game_engine.normalize_result).
+    The date is the first of the Date and EventDate headers that does not start with "?". Values are truncated to the column
+    lengths
+    games.
+    """
     result_str = fallback_result or "*"
     pgn_date: str | None = None
     site: str | None = None
@@ -96,7 +135,8 @@ def extract_pgn_metadata(raw_pgn: str, fallback_result: str = "*") -> dict[str, 
         eco = e_match.group(1).strip()[:10]
 
     return {
-        "result": result_str,
+        # A non-standard result record (½-½, 1:0, "?") - to one of the values accepted by the CHECK games.result.
+        "result": normalize_result(result_str),
         "pgn_date": pgn_date,
         "site": site,
         "eco": eco,
@@ -104,6 +144,11 @@ def extract_pgn_metadata(raw_pgn: str, fallback_result: str = "*") -> dict[str, 
 
 
 def get_champion_meta(username_or_id: str) -> dict | None:
+    """
+    A CHAMPIONS_META record by the surname key ("tal") or by the canonical name ("Tal, Mikhail"), case-insensitively;
+    None - this is not a champion. The same function is used by registration to check that a champion's name cannot be taken
+    (src/api/auth.py).
+    """
     key = (username_or_id or "").strip().lower()
     if key in CHAMPIONS_META:
         return CHAMPIONS_META[key]
@@ -114,6 +159,7 @@ def get_champion_meta(username_or_id: str) -> dict | None:
 
 
 def find_champion_pgn_file(champ_id: str) -> Path | None:
+    """The champion's local PGN file in the archive folders (PGNS_DIRS) or None if there is none."""
     target_lower = f"{champ_id.lower()}.pgn"
     alt_lower = f"{champ_id.lower()}_all_games.pgn"
 
@@ -128,6 +174,11 @@ def find_champion_pgn_file(champ_id: str) -> Path | None:
 
 
 def _download_champion_pgn_sync(champ_id: str) -> Path | None:
+    """
+    Downloads a champion's game file from pgnmentor.com and puts it into src/db/data/pgns: first the archive <id>.zip, on
+    failure - <id>.pgn. An already downloaded file is not requested again. In tests the network is not touched (returns None).
+    The call is synchronous (requests, up to 30 s per request) - from async code only via asyncio.to_thread.
+    """
     if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
         return None
 
@@ -153,40 +204,55 @@ def _download_champion_pgn_sync(champ_id: str) -> Path | None:
                     raw_bytes = zf.read(pgn_members[0])
                     text = raw_bytes.decode("utf-8", errors="ignore")
                     if "[Event " in text:
-                        target_path.write_text(text, encoding="utf-8")
+                        target_path.write_text(text, encoding="utf-8", newline="")
                         return target_path
     except Exception as exc:
-        logger.warning("Не удалось скачать ZIP для %s (%s), пробуем прямой .pgn...", champ_id, exc)
+        logger.warning("Failed to download the ZIP for %s (%s), trying the direct .pgn...", champ_id, exc)
 
     try:
         resp = requests.get(pgn_url, headers=headers, timeout=30)
         if resp.status_code == 200 and "[Event " in resp.text:
-            target_path.write_text(resp.text, encoding="utf-8")
+            target_path.write_text(resp.text, encoding="utf-8", newline="")
             return target_path
     except Exception as exc:
-        logger.error("Ошибка загрузки PGN для %s: %s", champ_id, exc)
+        logger.error("PGN download error for %s: %s", champ_id, exc)
 
     return None
 
 
 def _is_target_champion_name(raw_name: str, champ_key: str, meta: dict) -> bool:
+    """Is the name from the PGN header the champion themselves (and not a namesake from the exclude list)?"""
     low = raw_name.lower()
     if any(ex in low for ex in meta.get("exclude", ())):
         return False
-    # Надёжное сопоставление по фамилии (даже при сокращении инициалов в PGN Mentor)
+    # Reliable matching by surname (even when initials are abbreviated in PGN Mentor)
     surname = meta["canonical"].split(",")[0].strip().lower()
     return surname in low or champ_key in low
 
 
 def _split_pgn_games(content: str) -> list[str]:
-    cleaned = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
+    """Splits a PGN file into separate games (by the Event header) and brings their text to a uniform form."""
+    # Files written on Windows in text mode on top of the archive's Windows line endings
+    # contain "\r\r\n" - such ones already lie on developers' machines. "\r+\n" is one line break.
+    cleaned = re.sub(r"\r+\n|\r", "\n", content.lstrip("\ufeff")).strip()
     if not cleaned:
         return []
     chunks = re.split(r'(?m)^(?=\[Event\s+")', cleaned)
-    return [c.strip() for c in chunks if c.strip() and "[White " in c]
+    return [normalize_pgn_text(c) for c in chunks if c.strip() and "[White " in c]
 
 
 async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User | None:
+    """
+    Guarantees that the champion and their games are in the database; returns the champion record (None - the name is not from
+    CHAMPIONS_META).
+
+    If the champion already has at least one finished game, nothing more is done - the file is not re-read,
+    and games added to the file later will not get into the database by themselves. Otherwise the champion's and their
+    opponents' records are created,
+    the PGN is read (local or downloaded) and the games that are not there yet are added. The file also contains games
+    of namesakes - only those where one of the sides is the champion themselves are taken. Simultaneous calls for one champion
+    in one process run one after another (_SEED_LOCKS).
+    """
     meta = get_champion_meta(username_or_id)
     if not meta:
         return None
@@ -216,19 +282,7 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
         users_by_name: dict[str, User] = {u.username: u for u in all_users_res.scalars().all()}
 
         if champ_user is None:
-            champ_user = User(
-                username=canonical_name,
-                hashed_password="!historical_archive_no_login!",
-                # Фиксированный исторический рейтинг — одинаковый во всех категориях,
-                # архивные партии никогда не рейтингуются и не играются заново.
-                bullet_rating=meta["rating"],
-                blitz_rating=meta["rating"],
-                rapid_rating=meta["rating"],
-                classical_rating=meta["rating"],
-                is_cheater=False,
-                trust_factor=100,
-                is_bot=True,
-            )
+            champ_user = archive_player(canonical_name, meta["rating"])
             db.add(champ_user)
             await db.flush()
             users_by_name[canonical_name] = champ_user
@@ -268,19 +322,10 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
 
             for opp_name in (w_name, b_name):
                 if opp_name not in users_by_name and opp_name not in new_opponents:
+                    # An opponent who is not in CHAMPIONS_META gets the nominal archive rating.
                     opp_meta = get_champion_meta(opp_name)
-                    opp_rating = opp_meta["rating"] if opp_meta else 2450
-                    new_opponents[opp_name] = User(
-                        username=opp_name,
-                        hashed_password="!historical_archive_no_login!",
-                        bullet_rating=opp_rating,
-                        blitz_rating=opp_rating,
-                        rapid_rating=opp_rating,
-                        classical_rating=opp_rating,
-                        is_cheater=False,
-                        trust_factor=100,
-                        is_bot=True,
-                    )
+                    new_opponents[opp_name] = (archive_player(opp_name, opp_meta["rating"]) if opp_meta
+                                               else archive_player(opp_name))
 
             parsed_entries.append((w_name, b_name, meta_fields, raw_pgn))
 
@@ -314,6 +359,8 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
                     pgn_date=meta_fields["pgn_date"],
                     site=meta_fields["site"],
                     eco=meta_fields["eco"],
+                    # The flag stays True, but the rating is not computed from archive games: they have no
+                    # *_initial_rating and *_rating_delta, so they do not get into the rating history.
                     is_rated=True,
                 )
             )
@@ -323,7 +370,7 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
 
         await db.commit()
         logger.info(
-            "Импортировано %d партий для чемпиона %s из %s",
+            "Imported %d games for champion %s from %s",
             len(games_to_insert),
             canonical_name,
             pgn_file.name,
@@ -332,7 +379,8 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
 
 
 async def seed_all_champions() -> None:
-    print(f"=== Полный импорт архивов 21 чемпиона мира (Корень: {PROJECT_ROOT}) ===")
+    """Full archive import: all champions from CHAMPIONS_META, printing the number of games of each."""
+    print(f"=== Full import of the archives of 21 world champions (Root: {PROJECT_ROOT}) ===")
     async with AsyncSessionLocal() as db:
         for _, meta in CHAMPIONS_META.items():
             user = await ensure_champion_seeded(db, meta["id"])
@@ -342,8 +390,8 @@ async def seed_all_champions() -> None:
                     Game.status == GameStatus.COMPLETED,
                 )
                 total = (await db.execute(count_q)).scalar() or 0
-                print(f"[+] {meta['id']:12s} ({meta['canonical']:24s}): в базе {total:4d} партий")
-    print("=== Импорт всех чемпионов успешно завершён! ===")
+                print(f"[+] {meta['id']:12s} ({meta['canonical']:24s}): {total:4d} games in the database")
+    print("=== Import of all champions completed successfully! ===")
 
 
 if __name__ == "__main__":

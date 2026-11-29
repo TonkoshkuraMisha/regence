@@ -1,0 +1,257 @@
+# --- FILE: tests/test_ladder.py ---
+"""
+Club ladder (task 10.4): opponents by measured strength, a separate rating, rungs, and a
+server-side fairness check: engine hints, takebacks and opponent substitution do not count.
+Since 18.11 (plan item 7) the ladder holds all bots and archetypes, and progress is the set of beaten rungs (ladder_beaten):
+an opponent added below the beaten ones does not push the player back; it is "skipped".
+"""
+
+import chess
+import pytest
+
+from src.api.bots import AVAILABLE_BOTS
+from src.models.ladder import LadderBeaten
+from src.services import ladder
+from src.services.bots import base as bots_base
+from src.services.bots import calibration
+from src.services.bots.archetypes import ARCHETYPES
+
+API = "/api/v1/bots"
+FOOLS_MATE = ["f2f3", "e7e5", "g2g4", "d8h4"]  # mate for White on ply 4
+# White mates in 4 moves (Scholar's mate): the player as White wins.
+SCHOLARS_MATE = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"]
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture(autouse=True)
+def no_engine(monkeypatch):
+    monkeypatch.setattr(bots_base, "analyse_with_stockfish", lambda **kwargs: {})
+
+
+@pytest.fixture
+def fake_calibration(monkeypatch):
+    """Measured strength: "Rusher" is the weakest, Morphy is stronger than claimed."""
+    data = {
+        "meta": {"date": "2026-11-12", "games": 10},
+        "players": {
+            "archetype:rusher": {"rating": 650, "games": 40, "ci95": 90},
+            "morphy": {"rating": 2050, "games": 40, "ci95": 80},
+        },
+    }
+    calibration.load_calibration.cache_clear()
+    monkeypatch.setattr(calibration, "load_calibration", lambda: data)
+    return data
+
+
+def fens_along(moves: list[str]) -> list[chess.Board]:
+    board = chess.Board()
+    boards = []
+    for uci in moves:
+        boards.append(board.copy())
+        board.push_uci(uci)
+    return boards
+
+
+def play_ladder_moves(client, token, opponent: dict, moves: list[str], player_color: str):
+    """Opponent move requests, as the client makes them, for positions where the opponent is to move."""
+    for board in fens_along(moves):
+        bot_to_move = (board.turn == chess.WHITE) != (player_color == "white")
+        if not bot_to_move:
+            continue
+        if opponent["kind"] == "historical":
+            body = {"bot_id": opponent["bot_id"], "fen": board.fen()}
+            url = f"{API}/move"
+        else:
+            body = {"config": opponent["config"], "fen": board.fen()}
+            url = f"{API}/custom-move"
+        assert client.post(url, headers=auth(token), json=body).status_code == 200
+
+
+def save(client, token, opponent: dict, moves: list[str], color: str, result: str, **extra):
+    body = {"player_color": color, "result": result, "moves_uci": moves, "ladder": True, **extra}
+    if opponent["kind"] == "historical":
+        body["bot_id"] = opponent["bot_id"]
+    else:
+        body.update(bot_id="custom", personality_name=opponent["key"])
+    return client.post(f"{API}/save-game", headers=auth(token), json=body)
+
+
+# --- Ladder and catalog --------------------------------------------------------------------------
+
+def test_rungs_are_ordered_by_measured_strength(fake_calibration):
+    items = ladder.rungs()
+    assert len(items) == len(AVAILABLE_BOTS) + len(ARCHETYPES)  # all bots and all archetypes, including the beginner ones
+    assert [r.rating for r in items] == sorted(r.rating for r in items)
+    rusher = next(r for r in items if r.key == "archetype:rusher")
+    assert rusher.measured and rusher.rating == 650
+    assert items[0].kind == "archetype" and items[0].rating < 650  # a beginner opponent at the bottom
+    morphy = next(r for r in items if r.key == "morphy")
+    assert morphy.rating == 2050 and morphy.measured
+    assert not next(r for r in items if r.key == "philidor").measured
+
+
+def test_catalog_lists_archetypes_with_configs(client, fake_calibration):
+    body = client.get(f"{API}/catalog").json()
+    assert len(body["archetypes"]) == len(ARCHETYPES)
+    first = next(a for a in body["archetypes"] if a["id"] == "rusher")
+    assert first["measured"] and first["rating"] == 650 and first["declared_rating"] == 700
+    assert first["config"]["target_elo"] == 700
+    assert {h["id"] for h in body["historical"]} >= {"morphy", "philidor"}
+    assert body["calibration"]["games"] == 10
+
+
+def test_new_player_starts_at_the_bottom(client, token_user_1, fake_calibration):
+    state = client.get(f"{API}/ladder", headers=auth(token_user_1)).json()
+    assert state["rating"] == 1000 and state["step"] == 0 and state["games"] == 0
+    assert state["rungs"][0]["status"] == "current"
+    assert all(r["status"] == "locked" for r in state["rungs"][1:])
+    assert client.get(f"{API}/ladder").status_code == 401
+
+
+# --- Fair win ------------------------------------------------------------------------------
+
+def test_clean_win_raises_rating_and_unlocks_next_rung(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    opponent = start["opponent"]
+    assert opponent["key"] == ladder.rungs()[0].key and opponent["kind"] == "archetype" and start["color"] == "white"
+
+    play_ladder_moves(client, token_user_1, opponent, SCHOLARS_MATE, "white")
+    saved = save(client, token_user_1, opponent, SCHOLARS_MATE, "white", "1-0")
+    assert saved.status_code == 200, saved.text
+    outcome = saved.json()["ladder"]
+    assert outcome["counted"] and outcome["delta"] > 0 and outcome["promoted"] and outcome["step"] == 1
+
+    state = client.get(f"{API}/ladder", headers=auth(token_user_1)).json()
+    assert state["rating"] == 1000 + outcome["delta"] and state["games"] == 1
+    assert state["rungs"][0]["status"] == "beaten" and state["rungs"][1]["status"] == "current"
+    assert state["active_opponent"] is None
+
+    profile = client.get("/api/v1/profile/player1").json()
+    assert profile["ladder"] == {"rating": state["rating"], "games": 1, "step": 1, "total": len(state["rungs"])}
+
+
+def test_loss_lowers_rating_and_keeps_the_rung(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    play_ladder_moves(client, token_user_1, start["opponent"], FOOLS_MATE, "white")
+    outcome = save(client, token_user_1, start["opponent"], FOOLS_MATE, "white", "0-1").json()["ladder"]
+    assert outcome["counted"] and outcome["delta"] < 0 and not outcome["promoted"] and outcome["step"] == 0
+
+
+# --- An unfair game does not count -----------------------------------------------------------
+
+def test_engine_hint_for_players_side_voids_the_game(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    # The player asks the engine for a move in his own position (White to move).
+    client.post(f"{API}/move", headers=auth(token_user_1), json={"bot_id": "morphy", "fen": chess.STARTING_FEN})
+    play_ladder_moves(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white")
+
+    outcome = save(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white", "1-0").json()["ladder"]
+    assert not outcome["counted"] and outcome["reason"] == "engine_hint"
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["rating"] == 1000
+
+
+def test_position_analysis_voids_the_game(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    client.post("/api/v1/analysis/position", headers=auth(token_user_1), json={"moves": ["e2e4"]})
+    play_ladder_moves(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white")
+    outcome = save(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white", "1-0").json()["ladder"]
+    assert not outcome["counted"] and outcome["reason"] == "engine_analysis"
+
+
+def test_takeback_voids_the_game(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    opponent = start["opponent"]
+    play_ladder_moves(client, token_user_1, opponent, SCHOLARS_MATE[:4], "white")
+    # Takeback: the opponent is asked again about a position it has already passed.
+    play_ladder_moves(client, token_user_1, opponent, SCHOLARS_MATE, "white")
+    outcome = save(client, token_user_1, opponent, SCHOLARS_MATE, "white", "1-0").json()["ladder"]
+    assert not outcome["counted"] and outcome["reason"] == "takeback"
+
+
+def test_retried_request_for_the_same_position_is_not_a_takeback(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    opponent = start["opponent"]
+    # The opponent's move after 1.e4 was requested twice (a retry after a connection failure), then the game goes on.
+    play_ladder_moves(client, token_user_1, opponent, SCHOLARS_MATE[:2], "white")
+    play_ladder_moves(client, token_user_1, opponent, SCHOLARS_MATE[:2], "white")
+    play_ladder_moves(client, token_user_1, opponent, SCHOLARS_MATE, "white")
+    outcome = save(client, token_user_1, opponent, SCHOLARS_MATE, "white", "1-0").json()["ladder"]
+    assert outcome["counted"], outcome
+
+
+def test_weakened_opponent_voids_the_game(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    weakened = {**start["opponent"], "config": {**start["opponent"]["config"], "target_elo": 600}}
+    play_ladder_moves(client, token_user_1, weakened, SCHOLARS_MATE, "white")
+    outcome = save(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white", "1-0").json()["ladder"]
+    assert not outcome["counted"] and outcome["reason"] == "opponent_swapped"
+
+
+def test_save_must_match_the_open_ladder_game(client, token_user_1, fake_calibration):
+    no_session = save(client, token_user_1, {"kind": "historical", "bot_id": "morphy"}, FOOLS_MATE, "white", "0-1")
+    assert no_session.status_code == 409
+
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    wrong_color = save(client, token_user_1, start["opponent"], FOOLS_MATE, "black", "0-1")
+    assert wrong_color.status_code == 409
+    wrong_bot = save(client, token_user_1, {"kind": "historical", "bot_id": "morphy"}, FOOLS_MATE, "white", "0-1")
+    assert wrong_bot.status_code == 409
+
+
+def test_abandoned_started_game_counts_as_loss(client, token_user_1, fake_calibration):
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    # The opponent (White) made the first move: the game started, but the player abandoned it.
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+
+    restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert restart["forfeited"]["counted"] and restart["forfeited"]["delta"] < 0
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 1
+
+
+def test_unstarted_session_can_be_reopened_for_free(client, token_user_1, fake_calibration):
+    client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"})
+    restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert restart["forfeited"] is None
+
+
+def test_regular_bot_games_do_not_touch_the_ladder(client, token_user_1, fake_calibration):
+    saved = client.post(f"{API}/save-game", headers=auth(token_user_1), json={
+        "bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": FOOLS_MATE,
+    })
+    assert saved.status_code == 200 and saved.json()["ladder"] is None
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 0
+
+
+def test_current_rung_is_above_the_strongest_beaten():
+    items = [ladder.Rung(k, "archetype", k, r, False) for k, r in (("a", 400), ("b", 600), ("c", 800), ("d", 1000))]
+    assert ladder.current_index(items, set()) == 0
+    assert ladder.current_index(items, {"a", "b"}) == 2
+    # "a" was added to the ladder after the player beat "b": the current one is "c", "a" is skipped, not current.
+    assert ladder.current_index(items, {"b"}) == 2
+    assert [ladder.rung_status(i, r, 2, {"b"}) for i, r in enumerate(items)] == ["skipped", "beaten", "current", "locked"]
+    assert ladder.current_index(items, {"a", "b", "c", "d"}) == 3  # all beaten: the last one
+
+
+async def test_progress_carried_over_from_the_old_ladder_stays(client, db_session, test_user_1, token_user_1,
+                                                               fake_calibration):
+    # As after migration b4d2e8f1a6c3: the first five rungs of the old ladder are beaten.
+    old = ["archetype:rusher", "archetype:quiet", "archetype:pawn_keeper", "archetype:cavalier", "archetype:centralist"]
+    db_session.add_all(LadderBeaten(user_id=test_user_1.id, rung_key=key) for key in old)
+    await db_session.commit()
+    state = client.get(f"{API}/ladder", headers=auth(token_user_1)).json()
+    statuses = {r["key"]: r["status"] for r in state["rungs"]}
+    assert all(statuses[key] == "beaten" for key in old)
+    current = next(r for r in state["rungs"] if r["status"] == "current")
+    strongest = max(r["rating"] for r in state["rungs"] if r["status"] == "beaten")
+    assert current["rating"] >= strongest  # not pushed down to beginner opponents
+    assert "skipped" in statuses.values() and statuses[ladder.rungs()[0].key] == "skipped"
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert start["opponent"]["key"] == current["key"] and start["step"] == state["step"]
+
+
+def test_expected_score_and_k_factor():
+    assert ladder.expected_score(1500, 1500) == pytest.approx(0.5)
+    assert ladder.expected_score(1900, 1500) == pytest.approx(0.909, abs=0.01)

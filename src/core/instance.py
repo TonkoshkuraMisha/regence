@@ -1,5 +1,10 @@
 # --- FILE: src/core/instance.py ---
-"""Идентификатор текущего процесса-воркера (uvicorn / gunicorn worker) для координации через Redis."""
+"""
+The identifier of the current API process (host name, process number and a random tail) for coordination via Redis.
+
+It signs the leader of the game clock loop (key timeouts:leader, src/services/game_state.py) and the event broadcast
+between processes (src/services/connection_manager.py). It is created anew at every process start.
+"""
 
 import os
 import socket

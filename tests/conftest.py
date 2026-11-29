@@ -1,8 +1,16 @@
 # --- FILE: tests/conftest.py ---
 
 import asyncio
+import os
 
-import pytest
+# Tests never send events to the real Sentry, even if the developer's .env sets SENTRY_DSN: the environment variable
+# takes precedence over .env and must be set before src.main is imported (init_sentry runs on import).
+os.environ["SENTRY_DSN"] = ""
+# Tests sign tokens with their own key of the recommended HS256 length (>= 32 bytes), not with the developer's .env
+# key: a shorter one makes PyJWT warn on every encode and decode and floods the test output.
+os.environ["SECRET_KEY"] = "test-only-signing-key-0123456789abcdef0123456789"
+
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -35,7 +43,7 @@ async def setup_database():
 
 
 class MockPubSub:
-    """Заглушка для Redis Pub/Sub, чтобы фоновый таск не падал."""
+    """Stub for Redis Pub/Sub so the background task does not crash."""
 
     async def subscribe(self, *args, **kwargs):
         pass
@@ -44,7 +52,7 @@ class MockPubSub:
         pass
 
     async def listen(self):
-        while True:  # noqa: ASYNC110 — заглушка «вечной» подписки, ждать нечего
+        while True:  # noqa: ASYNC110 — stub for an "endless" subscription, nothing to wait for
             await asyncio.sleep(3600)
 
 
@@ -106,7 +114,7 @@ class MockPipeline:
 
 
 class MockAsyncRedis:
-    """Высокопроизводительный асинхронный мок Redis в оперативной памяти для тестов."""
+    """High-performance asynchronous in-memory Redis mock for tests."""
 
     def __init__(self):
         self.store = {}
@@ -133,6 +141,11 @@ class MockAsyncRedis:
     async def hgetall(self, name):
         return self.store.get(name, {})
 
+    async def hdel(self, name, *keys):
+        bucket = self.store.get(name, {})
+        removed = sum(1 for key in keys if bucket.pop(str(key), None) is not None)
+        return removed
+
     async def delete(self, *names):
         count = 0
         for name in names:
@@ -151,6 +164,13 @@ class MockAsyncRedis:
                 self.sets[name].add(str(v))
                 added += 1
         return added
+
+    # HyperLogLog (daily active players, task 23.3) — in tests the count is exact, using a set.
+    async def pfadd(self, name, *values):
+        return 1 if await self.sadd(name, *values) else 0
+
+    async def pfcount(self, name):
+        return len(self.sets.get(name, set()))
 
     async def srem(self, name, *values):
         if name not in self.sets:
@@ -215,6 +235,20 @@ class MockAsyncRedis:
         for v in values:
             self.lists[name].append(v)
         return len(self.lists[name])
+
+    async def lpush(self, name, *values):
+        lst = self.lists.setdefault(name, [])
+        for v in values:
+            lst.insert(0, v)
+        return len(lst)
+
+    async def llen(self, name):
+        return len(self.lists.get(name, []))
+
+    async def ltrim(self, name, start, end):
+        lst = self.lists.get(name, [])
+        self.lists[name] = lst[start:] if end == -1 else lst[start:end + 1]
+        return True
 
     async def lrange(self, name, start, end):
         lst = self.lists.get(name, [])
@@ -282,22 +316,68 @@ def override_redis(monkeypatch):
 @pytest.fixture(autouse=True)
 def service_sessions_use_test_db(monkeypatch):
     """
-    Сервисы, которые сами открывают сессию (восстановление состояния партии из БД, цикл таймаутов,
-    матчмейкер без переданной сессии), берут фабрику из своего модуля, а не через зависимости
-    FastAPI. Без подмены они ходили бы в базу из .env — тесты читали бы настоящую базу разработчика
-    и зависели от её содержимого.
+    Services that open their own session (restoring game state from the DB, the timeout loop,
+    the matchmaker without a passed session) take the factory from their own module, not through
+    FastAPI dependencies. Without the patch they would hit the database from .env — tests would read the
+    developer's real database and depend on its contents.
     """
     monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", TestSessionLocal)
     monkeypatch.setattr("src.services.matchmaker.AsyncSessionLocal", TestSessionLocal)
 
 
 @pytest.fixture(autouse=True)
+def no_strength_reference(monkeypatch):
+    """
+    The strength reference move (task 10.5) is off by default: tests with a patched engine analysis stay
+    deterministic even where a real Stockfish is installed. Strength tests enable it themselves.
+    """
+    from src.services.bots import base as bots_base
+
+    monkeypatch.setattr(bots_base, "strength_reference_move", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def terms_consent_not_required(monkeypatch):
+    """Registrations in tests do not pass consent to the terms (task 23.1); test_legal_consent.py tests it."""
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "REQUIRE_TERMS_CONSENT", False)
+
+
+_PUBLISHED_SIMULATIONS: list[int] = []
+
+
+@pytest.fixture
+def published_simulations() -> list[int]:
+    """IDs of tournament games queued for simulation in this test."""
+    return _PUBLISHED_SIMULATIONS
+
+
+_PUBLISHED_PUSHES: list[tuple[int, dict]] = []
+
+
+@pytest.fixture
+def published_pushes() -> list[tuple[int, dict]]:
+    """Web Push tasks queued in this test: (user id, notification)."""
+    return _PUBLISHED_PUSHES
+
+
+@pytest.fixture(autouse=True)
 def no_celery_publish(monkeypatch):
-    """Тесты не публикуют задачи в брокер: список опубликованных id партий — для проверок."""
+    """Tests do not publish tasks to the broker: the list of published game ids is for assertions."""
     from src.services import task_dispatch
 
     published: list[int] = []
     monkeypatch.setattr(task_dispatch, "_publish_analysis", published.append)
+    # Tournament games (task 15.2) — a separate list: published_simulations.
+    monkeypatch.setattr(task_dispatch, "_publish_simulation", _PUBLISHED_SIMULATIONS.append)
+    # Parsing of games from other sites (task 24.1) is also in the background; tests call it directly.
+    monkeypatch.setattr(task_dispatch, "_publish_imported_analysis", lambda imported_id: None)
+    # Web Push (task 24.2): the queued (user id, notification) pairs - the published_pushes fixture.
+    monkeypatch.setattr(task_dispatch, "_publish_web_push",
+                        lambda user_id, notification: _PUBLISHED_PUSHES.append((user_id, notification)))
+    _PUBLISHED_PUSHES.clear()
+    _PUBLISHED_SIMULATIONS.clear()
     task_dispatch.reset_broker_cooldown()
     yield published
     task_dispatch.reset_broker_cooldown()
@@ -306,9 +386,9 @@ def no_celery_publish(monkeypatch):
 @pytest.fixture
 def freeze_rate_limit_window(monkeypatch):
     """
-    Фиксирует время для расчёта окна в rate_limit.py (кратно RATE_LIMIT_WINDOW_S от начала
-    эпохи): несколько запросов подряд в тесте должны попасть в одно и то же окно независимо от
-    реальной скорости выполнения — иначе тест изредка падает, если окно сменится между запросами.
+    Pins the time for the window calculation in rate_limit.py (a multiple of RATE_LIMIT_WINDOW_S from the start of
+    the epoch): several requests in a row within a test must land in the same window regardless of the
+    actual execution speed — otherwise the test occasionally fails if the window changes between requests.
     """
     from src.api import rate_limit as rate_limit_module
 
@@ -328,6 +408,21 @@ app.dependency_overrides[get_session_factory] = lambda: TestSessionLocal
 async def db_session():
     async with TestSessionLocal() as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def _health_database_answers(monkeypatch):
+    """/health checks PostgreSQL with its own session, outside get_db, so the overrides above do not reach it.
+
+    Without this stub a test that calls /health opens a real asyncpg connection (or waits for the timeout when Docker
+    is down) and leaves its cancel coroutine un-awaited. A test of the "database is down" branch patches it again.
+    """
+    import src.main as main_module
+
+    async def answers() -> None:
+        return None
+
+    monkeypatch.setattr(main_module, "_check_database", answers)
 
 
 @pytest.fixture

@@ -1,33 +1,129 @@
 // --- FILE: frontend/src/components/chessboard/boardUtils.ts ---
-// Константы и чистые функции доски (вынесено из Chessboard.tsx).
+// Constants and pure functions of the board (extracted from Chessboard.tsx): board size by window, material
+// advantage, a copy of the chess.js game, a game's starting position, FEN validation, laying moves out in pairs. No server needed:
+// the chess rules are the chess.js library, the texts are the message catalog (board.* keys).
 
 import {Chess} from 'chess.js';
+import {t} from '../../i18n';
 
+/** Files left to right and ranks top to bottom, as White sees them. */
 export const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 
+/** Board side limits in pixels (the size slider and the resize corner). */
 export const MIN_BOARD_SIZE = 280;
 export const MAX_BOARD_SIZE = 860;
 
+/**
+ * Window width (px) from which the game page has three columns side by side (Tailwind xl): the player bars then stand in the
+ * right column beside the board, not above and below it (owner decision 29.11, as on lichess), and the board gains their height.
+ */
+export const WIDE_LAYOUT_MIN_WIDTH = 1280;
+
+/** The media query of the wide layout, for useMediaQuery (Chessboard.tsx). */
+export const WIDE_LAYOUT_QUERY = `(min-width: ${WIDE_LAYOUT_MIN_WIDTH}px)`;
+
+/**
+ * Height of the markup around the board on a narrow game page, in px: the site header (53), the page padding (2 x 6), the two
+ * player bars (2 x 36) and the gaps between them and the board (2 x 4), plus a few px of slack. The board takes the rest of the
+ * window height: the larger it is, the larger the pieces (a smaller board than on other chess sites was a complaint, 29.11).
+ */
+export const BOARD_VERTICAL_CHROME_PX = 148;
+
+/**
+ * The same on the wide layout, where the player bars are beside the board: the site header (53), the page padding
+ * (2 x 6) and a few px of slack.
+ */
+export const BOARD_WIDE_VERTICAL_CHROME_PX = 68;
+
+/** Width of the two side columns with their gaps on the wide layout (xl:w-[400px] + xl:w-[390px] + gaps). */
+export const BOARD_SIDE_COLUMNS_PX = 850;
+
+/**
+ * The board frame around the squares, px; dropping a dragged piece counts from it. 0 since 29.11: the wooden frame was
+ * removed, the squares go to the rounded edge (more room for the pieces and a softer look).
+ */
+export const BOARD_FRAME_PX = 0;
+
 export type PromotionPiece = 'q' | 'n' | 'r' | 'b';
 
-export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; label: string }> = [
-    {type: 'q', label: 'Ферзь'},
-    {type: 'n', label: 'Конь'},
-    {type: 'r', label: 'Ладья'},
-    {type: 'b', label: 'Слон'}
+// The piece name is read from the catalog at display time (a getter): a language change updates the label without a reload.
+function promotionOption(type: PromotionPiece): { type: PromotionPiece; readonly label: string } {
+    return {
+        type,
+        get label() {
+            return t(`board.pieces.${type}`);
+        },
+    };
+}
+
+/** Pieces to choose on pawn promotion, in display order (PromotionDialog). */
+export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: string }> = [
+    promotionOption('q'),
+    promotionOption('n'),
+    promotionOption('r'),
+    promotionOption('b'),
 ];
 
+/**
+ * The largest board side that fits the window. On the wide layout (from WIDE_LAYOUT_MIN_WIDTH): the window height minus
+ * BOARD_WIDE_VERTICAL_CHROME_PX and the width minus BOARD_SIDE_COLUMNS_PX; narrower: the height minus
+ * BOARD_VERTICAL_CHROME_PX (the player bars are above and below the board) and the full width minus 24 px. Not less than
+ * MIN_BOARD_SIZE and not more than MAX_BOARD_SIZE.
+ */
 export function getMaxViewportBoardSize(): number {
     if (typeof window === 'undefined') return 560;
-    const availableHeight = window.innerHeight - 220;
-    const availableWidth = window.innerWidth >= 1280
-        ? window.innerWidth - 850
+    const wide = window.innerWidth >= WIDE_LAYOUT_MIN_WIDTH;
+    const availableHeight = window.innerHeight - (wide ? BOARD_WIDE_VERTICAL_CHROME_PX : BOARD_VERTICAL_CHROME_PX);
+    const availableWidth = wide
+        ? window.innerWidth - BOARD_SIDE_COLUMNS_PX
         : window.innerWidth - 24;
     const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
     return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - 24));
 }
 
+/**
+ * localStorage key of the board side the player set by hand (the resize corner or the size slider). No entry means "the
+ * largest that fits": the board follows the window and the markup around it. The key is _v2 since 29.11: the old
+ * regence_board_size also kept the "largest" choice as a number, and that number then capped the board after the markup
+ * around it got smaller (the owner saw a board smaller than the page allowed). Old values are ignored.
+ */
+export const BOARD_SIZE_STORAGE_KEY = 'regence_board_size_v2';
+
+/** The board side saved by the player; unavailable storage (private mode) counts as "not saved". */
+export function savedBoardSize(): string | null {
+    try {
+        return localStorage.getItem(BOARD_SIZE_STORAGE_KEY);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Remembers the board side the player set: a side smaller than fits is stored; the largest that fits (or more) clears
+ * the entry, so the board stays the largest when the window or the page grows. Unavailable storage (private mode) only
+ * means the size is not remembered after a reload.
+ */
+export function saveBoardSize(size: number, maxFit: number = getMaxViewportBoardSize()): void {
+    try {
+        if (size >= maxFit) localStorage.removeItem(BOARD_SIZE_STORAGE_KEY);
+        else localStorage.setItem(BOARD_SIZE_STORAGE_KEY, String(size));
+    } catch {
+        // Private mode: the size lives until the page is reloaded.
+    }
+}
+
+/**
+ * Board side for the current window: the one saved by the player (savedBoardSize), but no larger than
+ * fits; without a saved one, the largest that fits. Called on opening and on every window change,
+ * so the board both shrinks and grows again when the window is enlarged (before, it only shrank).
+ */
+export function fittedBoardSize(saved: string | null, maxFit: number = getMaxViewportBoardSize()): number {
+    const parsed = saved === null ? NaN : Number(saved);
+    return !Number.isNaN(parsed) && parsed >= MIN_BOARD_SIZE ? Math.min(parsed, maxFit) : maxFit;
+}
+
+/** Default board size: the largest that fits the window (double-click on the resize corner). */
 export function getDefaultBoardSize(): number {
     if (typeof window !== 'undefined') {
         return getMaxViewportBoardSize();
@@ -35,8 +131,15 @@ export function getDefaultBoardSize(): number {
     return 540;
 }
 
+/** Nominal piece values in pawns: only for the advantage line by the player's name, it does not affect the game. */
 export const PIECE_VALUES: Record<string, number> = {p: 1, n: 3, b: 3, r: 5, q: 9, k: 0};
 
+/**
+ * Material advantage and "captured" pieces by the board position (boardState is the board() result from chess.js).
+ * Captured pieces are computed as the difference from the full starting set, not from the capture history: a promoted pawn
+ * looks captured, and in a game from a non-standard position the list is meaningless (Chessboard then does not show it).
+ * whiteCapturedSymbols are the black pieces captured by White, and vice versa.
+ */
 export function calculateMaterialBalance(boardState: any[][]) {
     const startCounts: Record<string, number> = {p: 8, n: 2, b: 2, r: 2, q: 1};
     const currentWhite: Record<string, number> = {p: 0, n: 0, b: 0, r: 0, q: 0};
@@ -80,6 +183,10 @@ export function calculateMaterialBalance(boardState: any[][]) {
     };
 }
 
+/**
+ * Independent copy of the game. Copied via PGN to keep the move history (and the FEN header of a game with
+ * a custom position); for a position without moves and headers the PGN is empty, then only the FEN is copied.
+ */
 export function cloneChessInstance(source: Chess): Chess {
     const copy = new Chess();
     const currentPgn = source.pgn();
@@ -93,26 +200,30 @@ export function cloneChessInstance(source: Chess): Chess {
 
 export const STANDARD_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-/** Начальная позиция партии, если она не обычная расстановка (из заголовка FEN в PGN), иначе null. */
+/** Starting position of the game if it is not the ordinary setup (from the FEN header in the PGN), otherwise null. */
 export function customStartFen(source: Chess): string | null {
     const fen = source.header().FEN;
     return fen && fen !== STANDARD_START_FEN ? fen : null;
 }
 
-/** Проверяет FEN теми же правилами, что и доска; возвращает текст ошибки или null. */
+/**
+ * Validates a FEN by the same rules as the board (chess.js); returns an error text in the player's language or null.
+ * A position in which the game is already over (mate, stalemate, draw) is also rejected: there is nothing to play from it.
+ */
 export function validateFen(fen: string): string | null {
     try {
         const probe = new Chess(fen.trim());
-        if (probe.isGameOver()) return 'В этой позиции партия уже окончена';
+        if (probe.isGameOver()) return t('board.fenGameOver');
         return null;
     } catch {
-        return 'Некорректная позиция: проверьте запись FEN';
+        return t('board.fenInvalid');
     }
 }
 
+/** Move list row: move number, White's move and Black's move with their indices in the ply history. */
 export interface HalfMovePair {
     moveNumber: number;
-    /** undefined и whiteIdx === -1 — партия начата с хода чёрных, у первой пары нет хода белых. */
+    /** undefined and whiteIdx === -1 mean the game started with Black's move, the first pair has no White move. */
     whiteSan?: string;
     whiteIdx: number;
     blackSan?: string;
@@ -120,8 +231,8 @@ export interface HalfMovePair {
 }
 
 /**
- * Раскладывает полуходы по парам «белые / чёрные». Партия с произвольной позиции может
- * начинаться с хода чёрных и не с первого хода — номер и сторона берутся из её FEN.
+ * Lays plies out in "white / black" pairs. A game from a custom position may
+ * start with Black's move and not at move one: the number and side are taken from its FEN.
  */
 export function pairHalfMoves(history: Array<{ san: string }>, startFen?: string | null): HalfMovePair[] {
     const fenParts = (startFen ?? '').trim().split(/\s+/);
@@ -144,6 +255,7 @@ export function pairHalfMoves(history: Array<{ san: string }>, startFen?: string
     return pairs;
 }
 
+/** Index of the ply currently on the board: for the live position (viewIndex === -1) it is the last move of the history. */
 export function prevIndexHelper(viewIndex: number, historyLength: number): number {
     return viewIndex === -1 ? historyLength - 1 : viewIndex;
 }

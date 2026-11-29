@@ -1,9 +1,13 @@
 // --- FILE: frontend/src/components/Profile.tsx ---
+// Player page (/profile/:username): ratings by category, a rating graph over played games (a point
+// opens the game), results and game history, achievements and the club title, the club ladder, tournament history,
+// posts, subscription and challenge; for the player themselves also the skill map. Data is GET /api/v1/profile/<name> (the profile and
+// the ladder), /stats (results over all games), /games (in pages of GAMES_PAGE_SIZE), /rating-history; the rating
+// history is taken from values saved by the server when games finished. Route is App.tsx.
 
 import {useState, useEffect} from 'react';
 import {useParams, Link, useNavigate} from 'react-router-dom';
 import {format, parseISO} from 'date-fns';
-import {ru} from 'date-fns/locale';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -16,99 +20,74 @@ import {
     Target
 } from 'lucide-react';
 import {API_BASE_URL} from '../config/api';
+import type {Locale} from 'date-fns';
+import {gameDisplayDate} from '../services/gameDates';
+import {errorMessage} from '../services/apiErrors';
+import {profileApi} from '../services/profile';
+import type {PlayerStats, ProfileGame, RatingCategory, RatingPoint, UserProfile} from '../services/profile';
+import {getDateLocale, renderUiMessage, useI18n} from '../i18n';
+import type {UiMessage} from '../i18n';
+import {displayPlayerName} from '../config/players';
+import {ProfileSocial} from './social/ProfileSocial';
+import {ProfilePosts} from './social/FeedPage';
+import {SponsorBadge} from './SponsorBadge';
+import {PlayerAvatar} from './PlayerAvatar';
+import {TournamentHistory} from './tournaments/TournamentHistory';
+import {Achievements} from './social/Achievements';
+import {SkillMap} from './SkillMap';
 
-interface UserProfile {
-    id: number;
-    username: string;
-    bullet_rating: number;
-    blitz_rating: number;
-    rapid_rating: number;
-    classical_rating: number;
-    created_at: string;
-}
-
-const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_rating' | 'classical_rating'; label: string }> = [
-    {key: 'bullet_rating', label: 'Пуля'},
-    {key: 'blitz_rating', label: 'Блиц'},
-    {key: 'rapid_rating', label: 'Рапид'},
-    {key: 'classical_rating', label: 'Классика'},
+// Mapping of a profile field to a time control category, in display order.
+const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_rating' | 'classical_rating'; category: RatingCategory }> = [
+    {key: 'bullet_rating', category: 'bullet'},
+    {key: 'blitz_rating', category: 'blitz'},
+    {key: 'rapid_rating', category: 'rapid'},
+    {key: 'classical_rating', category: 'classical'},
 ];
 
-interface GameData {
-    game_id: number;
-    white_username: string;
-    white_rating: number;
-    black_username: string;
-    black_rating: number;
-    status: string;
-    is_rated: boolean;
-    result: string;
-    pgn_date: string | null;
-    site: string | null;
-    eco: string | null;
-    finished_at: string | null;
-}
+// Categories the rating graph switches between.
+const CHART_CATEGORIES: RatingCategory[] = ['bullet', 'blitz', 'rapid', 'classical'];
+// Arena trophy colour by place.
+const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 'text-orange-400'} as const;
 
-type RatingCategoryKey = 'bullet' | 'blitz' | 'rapid' | 'classical';
-
-const CHART_CATEGORIES: Array<{ key: RatingCategoryKey; label: string }> = [
-    {key: 'bullet', label: 'Пуля'},
-    {key: 'blitz', label: 'Блиц'},
-    {key: 'rapid', label: 'Рапид'},
-    {key: 'classical', label: 'Классика'},
-];
-
-interface PlayerStats {
-    total: number;
-    wins: number;
-    draws: number;
-    losses: number;
-    rated_games: Record<RatingCategoryKey, number>;
-}
-
-interface RatingPoint {
-    game_id: number;
-    finished_at: string;
-    rating: number;
-    delta: number;
-}
-
+// How many history games are loaded per request.
 const GAMES_PAGE_SIZE = 30;
 
-/** Точка графика рейтинга: рейтинг после партии, изменение за неё и ссылка на партию. */
+/** Rating graph point: the rating after a game, the change from it and a link to the game. */
 export interface RatingChartPoint {
     game_id: number;
     rating: number;
     delta: number;
-    /** Подпись оси: день партии. */
+    /** Axis label: the day of the game. */
     date: string;
-    /** Подсказка: дата и время завершения партии. */
+    /** Tooltip: the date and time the game finished. */
     fullDate: string;
 }
 
-export function toRatingChartPoint(point: RatingPoint): RatingChartPoint {
+/** Prepares a graph point: axis and tooltip labels in the interface language. */
+export function toRatingChartPoint(point: RatingPoint, locale: Locale = getDateLocale()): RatingChartPoint {
     const finished = parseISO(point.finished_at);
     return {
         game_id: point.game_id,
         rating: point.rating,
         delta: point.delta,
-        date: format(finished, 'd MMM', {locale: ru}),
-        fullDate: format(finished, 'd MMMM yyyy, HH:mm', {locale: ru}),
+        date: format(finished, 'd MMM', {locale}),
+        fullDate: format(finished, 'PPP, HH:mm', {locale}),
     };
 }
 
-/** «+12», «-8», «0»: изменение рейтинга со знаком. */
+/** "+12", "-8", "0": a signed rating change. */
 export function formatRatingDelta(delta: number): string {
     if (delta > 0) return `+${delta}`;
     if (delta < 0) return `${delta}`;
     return '0';
 }
 
-/** Подсказка графика: когда сыграна партия, рейтинг после неё и изменение за неё. */
+/** Graph tooltip: when the game was played, the rating after it and the change from it. */
 export function RatingTooltip({active, payload}: {
     active?: boolean;
     payload?: Array<{ payload: RatingChartPoint }>;
 }) {
+    const {t} = useI18n();
     const point = active ? payload?.[0]?.payload : undefined;
     if (!point) return null;
     const deltaColor = point.delta > 0 ? 'text-emerald-400' : point.delta < 0 ? 'text-red-400' : 'text-boxwood/60';
@@ -118,14 +97,14 @@ export function RatingTooltip({active, payload}: {
             <div className="font-bold text-amber-400 font-mono">
                 {point.rating} <span className={deltaColor}>({formatRatingDelta(point.delta)})</span>
             </div>
-            <div className="text-[11px] text-boxwood/50 mt-0.5">Нажмите, чтобы открыть партию</div>
+            <div className="text-[11px] text-boxwood/50 mt-0.5">{t('profile.chartOpenHint')}</div>
         </div>
     );
 }
 
 /**
- * Точка графика, по которой можно открыть партию. Recharts передаёт в свой элемент точки
- * координаты и данные точки (payload).
+ * A graph point from which a game can be opened. Recharts passes into its point element
+ * the coordinates and point data (payload).
  */
 export function RatingDot({cx, cy, payload, r = 4, active = false, onSelect}: {
     cx?: number;
@@ -135,6 +114,7 @@ export function RatingDot({cx, cy, payload, r = 4, active = false, onSelect}: {
     active?: boolean;
     onSelect: (gameId: number) => void;
 }) {
+    const {t} = useI18n();
     if (cx === undefined || cy === undefined || !payload) return null;
     return (
         <circle
@@ -146,18 +126,18 @@ export function RatingDot({cx, cy, payload, r = 4, active = false, onSelect}: {
             strokeWidth={2}
             style={{cursor: 'pointer'}}
             role="link"
-            aria-label={`Партия от ${payload.fullDate}: рейтинг ${payload.rating}`}
+            aria-label={t('profile.chartPoint', {date: payload.fullDate, rating: payload.rating})}
             data-game-id={payload.game_id}
             onClick={() => onSelect(payload.game_id)}
         />
     );
 }
 
-/** Категория с наибольшим числом рейтинговых партий — её график показываем первым. */
-function mostPlayedCategory(stats: PlayerStats | null): RatingCategoryKey {
-    let best: RatingCategoryKey = 'blitz';
+/** Category with the most rated games: its graph is shown first. */
+function mostPlayedCategory(stats: PlayerStats | null): RatingCategory {
+    let best: RatingCategory = 'blitz';
     let bestCount = 0;
-    for (const {key} of CHART_CATEGORIES) {
+    for (const key of CHART_CATEGORIES) {
         const count = stats?.rated_games?.[key] ?? 0;
         if (count > bestCount) {
             best = key;
@@ -167,32 +147,22 @@ function mostPlayedCategory(stats: PlayerStats | null): RatingCategoryKey {
     return best;
 }
 
-const displayDate = (game: GameData) => {
-    if (game.pgn_date && !game.pgn_date.includes('????')) {
-        return game.pgn_date.replace(/\?/g, '').replace(/\.+$/, '');
-    }
-    if (game.finished_at) {
-        return format(parseISO(game.finished_at), 'd MMM yyyy', {locale: ru});
-    }
-    return '—';
-};
-
+/** Player profile page by the name from the address; loading the profile, results, games and rating history. */
 export default function Profile() {
+    const {t, dateLocale} = useI18n();
     const {targetUsername} = useParams<{ targetUsername: string }>();
     const navigate = useNavigate();
     const [profile, setProfile] = useState<UserProfile | null>(null);
-    const [games, setGames] = useState<GameData[]>([]);
+    const [games, setGames] = useState<ProfileGame[]>([]);
     const [gamesTotal, setGamesTotal] = useState(0);
     const [gamesPage, setGamesPage] = useState(0);
     const [stats, setStats] = useState<PlayerStats | null>(null);
-    const [chartCategory, setChartCategory] = useState<RatingCategoryKey>('blitz');
+    const [chartCategory, setChartCategory] = useState<RatingCategory>('blitz');
     const [ratingPoints, setRatingPoints] = useState<RatingPoint[]>([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
 
-    const profileApi = `${API_BASE_URL}/api/v1/profile/${encodeURIComponent(targetUsername ?? '')}`;
-
-    // Профиль и итоги — один раз на игрока.
+    // The profile and results are loaded once per player.
     useEffect(() => {
         if (!targetUsername) return;
         let cancelled = false;
@@ -204,15 +174,12 @@ export default function Profile() {
             setStats(null);
             setRatingPoints([]);
             try {
-                const profileRes = await fetch(profileApi);
-                if (!profileRes.ok) throw new Error('Пользователь не найден');
-                const profileData = await profileRes.json();
+                const profileData = await profileApi.get(targetUsername);
                 if (cancelled) return;
                 setProfile(profileData);
 
-                // Итоги считаются на сервере по всем партиям, а не по загруженной странице.
-                const statsRes = await fetch(`${profileApi}/stats`).catch(() => null);
-                const statsData: PlayerStats | null = statsRes?.ok ? await statsRes.json() : null;
+                // Results are computed on the server over all games, not over the loaded page; the page works without them.
+                const statsData = await profileApi.stats(targetUsername).catch(() => null);
                 if (cancelled) return;
                 if (statsData && typeof statsData.total === 'number') {
                     setStats(statsData);
@@ -220,8 +187,8 @@ export default function Profile() {
                 } else {
                     setChartCategory('blitz');
                 }
-            } catch (err: any) {
-                if (!cancelled) setError(err.message);
+            } catch (err) {
+                if (!cancelled) setError(errorMessage(err, 'profile.loadFailed'));
             } finally {
                 if (!cancelled) setLoading(false);
             }
@@ -231,14 +198,13 @@ export default function Profile() {
         return () => {
             cancelled = true;
         };
-    }, [targetUsername, profileApi]);
+    }, [targetUsername]);
 
-    // Страница истории партий.
+    // Game history page.
     useEffect(() => {
         if (!targetUsername) return;
         let cancelled = false;
-        fetch(`${profileApi}/games?limit=${GAMES_PAGE_SIZE}&offset=${gamesPage * GAMES_PAGE_SIZE}`)
-            .then((res) => (res.ok ? res.json() : null))
+        profileApi.games(targetUsername, GAMES_PAGE_SIZE, gamesPage * GAMES_PAGE_SIZE)
             .then((data) => {
                 if (cancelled) return;
                 setGames(data?.items || []);
@@ -250,14 +216,13 @@ export default function Profile() {
         return () => {
             cancelled = true;
         };
-    }, [targetUsername, profileApi, gamesPage]);
+    }, [targetUsername, gamesPage]);
 
-    // История рейтинга выбранной категории — сохранённые сервером значения после каждой партии.
+    // Rating history of the selected category: values saved by the server after each game.
     useEffect(() => {
         if (!targetUsername) return;
         let cancelled = false;
-        fetch(`${profileApi}/rating-history?category=${chartCategory}`)
-            .then((res) => (res.ok ? res.json() : null))
+        profileApi.ratingHistory(targetUsername, chartCategory)
             .then((data) => {
                 if (!cancelled) setRatingPoints(Array.isArray(data?.points) ? data.points : []);
             })
@@ -267,13 +232,13 @@ export default function Profile() {
         return () => {
             cancelled = true;
         };
-    }, [targetUsername, profileApi, chartCategory]);
+    }, [targetUsername, chartCategory]);
 
     if (loading) {
         return (
             <div className="flex flex-col items-center justify-center w-full h-full text-boxwood-light font-serif">
                 <div className="animate-spin text-amber-500 mb-4"><Swords size={40}/></div>
-                <div>Загрузка профиля...</div>
+                <div>{t('profile.loading')}</div>
             </div>
         );
     }
@@ -281,9 +246,9 @@ export default function Profile() {
     if (error || !profile) {
         return (
             <div className="bg-red-950/80 border border-red-800 p-6 rounded text-red-200 text-center font-serif">
-                <h2 className="text-xl font-bold mb-2">Ошибка</h2>
-                <p>{error || 'Не удалось загрузить профиль'}</p>
-                <Link to="/" className="mt-4 inline-block text-amber-400 hover:underline">На главную</Link>
+                <h2 className="text-xl font-bold mb-2">{t('common.error')}</h2>
+                <p>{error ? renderUiMessage(error, t) : t('profile.loadFailed')}</p>
+                <Link to="/" className="mt-4 inline-block text-amber-400 hover:underline">{t('common.home')}</Link>
             </div>
         );
     }
@@ -294,9 +259,8 @@ export default function Profile() {
     const losses = stats?.losses ?? 0;
     const winRate = totalGames > 0 ? Math.round((wins / totalGames) * 100) : 0;
 
-    const chartData = ratingPoints.map(toRatingChartPoint);
+    const chartData = ratingPoints.map((point) => toRatingChartPoint(point, dateLocale));
     const openGame = (gameId: number) => navigate(`/game/${gameId}`);
-    const chartCategoryLabel = CHART_CATEGORIES.find((c) => c.key === chartCategory)?.label ?? '';
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
 
     return (
@@ -304,33 +268,61 @@ export default function Profile() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div
                     className="bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy flex flex-col items-center justify-center text-center relative overflow-hidden">
-                    <img
-                        src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(profile.username)}&backgroundColor=D0A972`}
-                        alt="Avatar Background"
-                        className="absolute top-0 right-0 w-48 h-48 opacity-10 pointer-events-none translate-x-10 -translate-y-10"
-                    />
-                    <img
-                        src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(profile.username)}&backgroundColor=E6C998`}
-                        alt="Avatar"
-                        className="w-24 h-24 rounded-lg bg-black/40 shadow-inner border-2 border-amber-600/40 mb-3 z-10"
-                    />
-                    <h1 className="text-3xl font-bold text-amber-200 z-10">{profile.username}</h1>
+                    <PlayerAvatar username={profile.username} avatar={profile.avatar} sponsor={profile.sponsor}
+                                  className="w-24 h-24 rounded-lg shadow-inner border-2 border-amber-600/40 mb-3 z-10"/>
+                    {/* A long name (up to 30 characters, without spaces) wraps inside the card: on a tablet the column is narrow,
+                        and the name on one line stuck out past its edges. */}
+                    <h1 className="text-3xl font-bold text-amber-200 z-10 max-w-full break-all">
+                        {displayPlayerName(profile.username, t)} <SponsorBadge sponsor={profile.sponsor} size={20}/>
+                    </h1>
+                    <ProfileSocial username={profile.username} kidMode={profile.kid_mode}/>
 
                     <div className="flex items-center gap-2 mt-3 text-boxwood-light/80 text-sm z-10">
                         <Calendar size={16} className="text-amber-600"/>
-                        На сайте с {format(parseISO(profile.created_at), 'd MMMM yyyy', {locale: ru})}
+                        {t('profile.memberSince', {date: format(parseISO(profile.created_at), 'PPP', {locale: dateLocale})})}
                     </div>
                 </div>
 
                 <div className="md:col-span-2 flex flex-col gap-4">
+                    <Achievements username={profile.username}/>
+                    <SkillMap username={profile.username}/>
+                    <TournamentHistory username={profile.username}/>
+                    {profile.arena_trophies && profile.arena_trophies.gold + profile.arena_trophies.silver + profile.arena_trophies.bronze > 0 && (
+                        <div className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center gap-4"
+                             data-testid="profile-arena-trophies">
+                            <div className="text-boxwood/70 text-xs uppercase tracking-widest flex-1">{t('profile.arenaTrophies')}</div>
+                            {(['gold', 'silver', 'bronze'] as const).map((medal) => (
+                                <span key={medal} className={`flex items-center gap-1 font-mono font-bold ${MEDAL_COLORS[medal]}`}
+                                      title={t(`profile.medals.${medal}`)} data-testid={`profile-trophy-${medal}`}>
+                                    <Trophy size={14} aria-label={t(`profile.medals.${medal}`)}/>{profile.arena_trophies![medal]}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    <ProfilePosts username={profile.username}/>
+                    {profile.ladder && profile.ladder.games > 0 && (
+                        <div className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex items-center justify-between gap-3"
+                             data-testid="profile-ladder">
+                            <div className="text-boxwood/70 text-xs uppercase tracking-widest">{t('profile.ladder')}</div>
+                            <div className="flex-1 h-1.5 rounded bg-black/50 overflow-hidden">
+                                <div className="h-full bg-amber-500"
+                                     style={{width: `${Math.round((Math.min(profile.ladder.step, profile.ladder.total) / profile.ladder.total) * 100)}%`}}/>
+                            </div>
+                            <div className="font-mono text-amber-300 text-sm"
+                                 title={t('profile.ladderStep', {step: Math.min(profile.ladder.step, profile.ladder.total), total: profile.ladder.total})}>
+                                {Math.min(profile.ladder.step, profile.ladder.total)}/{profile.ladder.total}
+                            </div>
+                            <div className="text-xl font-mono font-bold text-amber-400">{profile.ladder.rating}</div>
+                        </div>
+                    )}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        {RATING_CATEGORIES.map(({key, label}) => (
+                        {RATING_CATEGORIES.map(({key, category}) => (
                             <div
                                 key={key}
                                 className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col items-center justify-center"
                             >
                                 <div className="text-boxwood/60 text-[11px] uppercase tracking-widest mb-0.5 flex items-center gap-1">
-                                    <Trophy size={11}/> {label}
+                                    <Trophy size={11}/> {t(`ratingCategory.${category}`)}
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-amber-400">{profile[key]}</div>
                             </div>
@@ -341,7 +333,7 @@ export default function Profile() {
                             className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
                                 className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
-                                <Swords size={14}/> Игр сыграно
+                                <Swords size={14}/> {t('profile.gamesPlayed')}
                             </div>
                             <div className="text-4xl font-mono font-bold text-blue-400">{totalGames}</div>
                         </div>
@@ -349,7 +341,7 @@ export default function Profile() {
                             className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
                                 className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
-                                <Target size={14}/> Винрейт
+                                <Target size={14}/> {t('profile.winRate')}
                             </div>
                             <div className="text-4xl font-mono font-bold text-emerald-400">{winRate}%</div>
                         </div>
@@ -357,7 +349,7 @@ export default function Profile() {
                             className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
                                 className="text-boxwood/60 text-[10px] xl:text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5 whitespace-nowrap">
-                                <Crosshair size={14}/> WIN / DRAW / LOSE
+                                <Crosshair size={14}/> {t('profile.winDrawLoss')}
                             </div>
                             <div className="text-2xl font-mono font-bold flex gap-2">
                                 <span className="text-emerald-400">{wins}</span>
@@ -374,10 +366,10 @@ export default function Profile() {
             <div className="bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy">
                 <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                     <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">
-                        Динамика рейтинга — {chartCategoryLabel.toLowerCase()}
+                        {t('profile.ratingTrend', {category: t(`ratingCategoryInline.${chartCategory}`)})}
                     </h2>
                     <div className="flex gap-1 p-0.5 bg-black/40 rounded border border-amber-900/40 font-sans">
-                        {CHART_CATEGORIES.map(({key, label}) => (
+                        {CHART_CATEGORIES.map((key) => (
                             <button
                                 key={key}
                                 type="button"
@@ -389,7 +381,7 @@ export default function Profile() {
                                         : 'text-boxwood/70 hover:text-amber-200'
                                 }`}
                             >
-                                {label}
+                                {t(`ratingCategory.${key}`)}
                             </button>
                         ))}
                     </div>
@@ -411,7 +403,7 @@ export default function Profile() {
                         </ResponsiveContainer>
                     ) : (
                         <div className="h-full flex items-center justify-center text-boxwood/50">
-                            Недостаточно рейтинговых партий в этой категории для графика
+                            {t('profile.notEnoughGames')}
                         </div>
                     )}
                 </div>
@@ -419,19 +411,19 @@ export default function Profile() {
 
             <div className="bg-acacia-dark border border-amber-900/40 rounded shadow-heavy overflow-hidden">
                 <div className="p-5 border-b border-amber-900/40 bg-black/20">
-                    <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">История партий</h2>
+                    <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">{t('profile.gameHistory')}</h2>
                 </div>
 
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm font-sans whitespace-nowrap">
                         <thead className="bg-black/40 text-boxwood/60 uppercase text-xs tracking-wider">
                         <tr>
-                            <th className="px-4 py-4 font-medium">Белые</th>
-                            <th className="px-4 py-4 font-medium">Черные</th>
-                            <th className="px-4 py-4 font-medium text-center">Результат</th>
-                            <th className="px-4 py-4 font-medium text-center">Дебют</th>
-                            <th className="px-4 py-4 font-medium text-center">Место</th>
-                            <th className="px-4 py-4 font-medium text-center">Дата</th>
+                            <th className="px-4 py-4 font-medium">{t('common.white')}</th>
+                            <th className="px-4 py-4 font-medium">{t('common.black')}</th>
+                            <th className="px-4 py-4 font-medium text-center">{t('common.result')}</th>
+                            <th className="px-4 py-4 font-medium text-center">{t('common.opening')}</th>
+                            <th className="px-4 py-4 font-medium text-center">{t('common.site')}</th>
+                            <th className="px-4 py-4 font-medium text-center">{t('common.date')}</th>
                             <th className="px-4 py-4 font-medium text-right">PGN</th>
                         </tr>
                         </thead>
@@ -439,21 +431,21 @@ export default function Profile() {
                         {games.length === 0 ? (
                             <tr>
                                 <td colSpan={7} className="px-6 py-8 text-center text-boxwood/50 font-serif">
-                                    Партий пока нет.
+                                    {t('profile.noGames')}
                                 </td>
                             </tr>
                         ) : (
                             games.map((game) => {
                                 const isWhite = game.white_username === profile.username;
                                 let resultColor = 'text-gray-400';
-                                let resultText = 'Ничья';
+                                let resultText = t('common.draw');
 
                                 if (game.result === '1-0') {
                                     resultColor = isWhite ? 'text-emerald-400' : 'text-red-400';
-                                    resultText = isWhite ? 'Победа' : 'Поражение';
+                                    resultText = t(isWhite ? 'common.win' : 'common.loss');
                                 } else if (game.result === '0-1') {
                                     resultColor = isWhite ? 'text-red-400' : 'text-emerald-400';
-                                    resultText = isWhite ? 'Поражение' : 'Победа';
+                                    resultText = t(isWhite ? 'common.loss' : 'common.win');
                                 }
 
                                 return (
@@ -461,7 +453,7 @@ export default function Profile() {
                                         key={game.game_id}
                                         onClick={() => navigate(`/game/${game.game_id}`, {state: {game}})}
                                         className="hover:bg-black/30 transition group cursor-pointer"
-                                        title="Нажмите, чтобы просмотреть партию"
+                                        title={t('profile.openGameHint')}
                                     >
                                         <td className="px-4 py-4">
                                             <div className="flex items-center gap-2">
@@ -472,7 +464,7 @@ export default function Profile() {
                                                     onClick={(e) => e.stopPropagation()}
                                                     className={`font-bold hover:underline ${isWhite ? 'text-amber-300' : ''}`}
                                                 >
-                                                    {game.white_username}
+                                                    {displayPlayerName(game.white_username, t)}
                                                 </Link>
                                                 <span
                                                     className="text-xs font-mono text-boxwood/50">({game.white_rating})</span>
@@ -487,7 +479,7 @@ export default function Profile() {
                                                     onClick={(e) => e.stopPropagation()}
                                                     className={`font-bold hover:underline ${!isWhite ? 'text-amber-300' : ''}`}
                                                 >
-                                                    {game.black_username}
+                                                    {displayPlayerName(game.black_username, t)}
                                                 </Link>
                                                 <span
                                                     className="text-xs font-mono text-boxwood/50">({game.black_rating})</span>
@@ -498,6 +490,16 @@ export default function Profile() {
                                                 {resultText} <span
                                                 className="text-xs opacity-70 ml-1">({game.result})</span>
                                             </div>
+                                            {game.blindfold && (
+                                                <div className="text-[10px] text-sky-300/90" data-testid="blindfold-badge">
+                                                    {t('blindfold.archiveBadge', {level: game.blindfold, peeks: game.peeks ?? 0})}
+                                                </div>
+                                            )}
+                                            {game.assisted && (
+                                                <div className="text-[10px] text-amber-300/80" data-testid="assisted-badge">
+                                                    {t('coachMode.archiveBadge')}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-4 py-4 text-center font-mono text-amber-500/80">
                                             {game.eco || '—'}
@@ -506,7 +508,7 @@ export default function Profile() {
                                             {game.site || '—'}
                                         </td>
                                         <td className="px-4 py-4 text-center text-boxwood/70 font-mono">
-                                            {displayDate(game)}
+                                            {gameDisplayDate(game.pgn_date, game.finished_at, dateLocale) ?? '—'}
                                         </td>
                                         <td className="px-4 py-4 text-right">
                                             <a
@@ -514,7 +516,8 @@ export default function Profile() {
                                                 download
                                                 onClick={(e) => e.stopPropagation()}
                                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-black/30 hover:bg-amber-900/60 text-amber-400 rounded transition border border-amber-900/40 text-xs font-bold"
-                                                title="Скачать PGN"
+                                                title={t('common.downloadPgn')}
+                                                aria-label={t('common.downloadPgn')}
                                             >
                                                 <Download size={14}/>
                                             </a>
@@ -535,10 +538,10 @@ export default function Profile() {
                             onClick={() => setGamesPage((page) => Math.max(0, page - 1))}
                             className="px-3 py-1.5 rounded border border-amber-900/60 bg-black/35 text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                            ← Новее
+                            {t('profile.newer')}
                         </button>
                         <span className="text-boxwood/70 font-mono">
-                            Стр. {gamesPage + 1} из {totalPages} · всего {gamesTotal}
+                            {t('profile.page', {page: gamesPage + 1, pages: totalPages, total: gamesTotal})}
                         </span>
                         <button
                             type="button"
@@ -546,7 +549,7 @@ export default function Profile() {
                             onClick={() => setGamesPage((page) => page + 1)}
                             className="px-3 py-1.5 rounded border border-amber-900/60 bg-black/35 text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                            Старее →
+                            {t('profile.older')}
                         </button>
                     </div>
                 )}

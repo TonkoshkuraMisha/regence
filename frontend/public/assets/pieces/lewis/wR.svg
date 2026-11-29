@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="45" height="45" viewBox="4 0 37.5 43">
+  <!-- Набор «Льюис» по мотивам льюисских шахмат XII века: собственная работа проекта regence, CC0. -->
+  <g stroke="#3A2816" stroke-width="1.5" stroke-linejoin="round">
+  <path d="M13.5 39 V26 Q13.5 19.5 22.5 19.5 Q31.5 19.5 31.5 26 V39 Z" fill="#F3E7CF"/>
+  <path d="M17 13.5 L22.5 3 L28 13.5 Z" fill="#D9C29A"/>
+  <circle cx="22.5" cy="15.6" r="4.4" fill="#F3E7CF"/>
+  <path d="M17 13.6 H28 M22.5 13.6 V17" stroke-width="1.3"/>
+  <path d="M20.2 16 h1 M23.8 16 h1 M21.2 18.4 h2.6" stroke-width="0.9"/>
+  <path d="M15 21 H30 V31.5 Q22.5 40 15 31.5 Z" fill="#D9C29A"/>
+  <path d="M22.5 21.5 V36 M15.5 25.5 H29.5" stroke-width="1"/>
+  <circle cx="22.5" cy="25.5" r="1.6" fill="#F3E7CF"/>
+  <rect x="8" y="38" width="29" height="4" rx="1.2" fill="#F3E7CF"/>
+  </g>
+</svg>

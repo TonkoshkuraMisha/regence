@@ -1,6 +1,11 @@
 // --- FILE: frontend/src/components/chessboard/GameHallHeader.tsx ---
+// Header of the main board's left column: section name, current session score, sound and board flip. The session
+// score is computed by Chessboard from the results of games against humans and bots played since the page was opened; it is
+// never saved, resets on reload and is shown only after the first finished game (a row of zeros said nothing, 29.11).
+// A muted sound is remembered by services/soundEngine.ts (localStorage). Sound and flip are icon buttons with tooltips.
 
-import {Sword, RefreshCw, Volume2, VolumeX} from 'lucide-react';
+import {RefreshCw, Volume2, VolumeX} from 'lucide-react';
+import {useI18n} from '../../i18n';
 
 export interface GameHallHeaderProps {
     sessionStats: { wins: number; losses: number; draws: number };
@@ -9,47 +14,44 @@ export interface GameHallHeaderProps {
     onFlipBoard: () => void;
 }
 
-/** Заголовок левой колонки: название раздела, счёт текущей сессии, звук и переворот доски. */
+const ICON_BUTTON = 'p-1.5 rounded-md transition cursor-pointer';
+
+/** Left column header: section name, current session score, sound and board flip. */
 export function GameHallHeader({sessionStats, isSoundMuted, onToggleSound, onFlipBoard}: GameHallHeaderProps) {
+    const {t} = useI18n();
+    const played = sessionStats.wins + sessionStats.losses + sessionStats.draws > 0;
     return (
-        <div className="border-b border-acacia-light pb-2 flex justify-between items-center shrink-0">
-            <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-acacia-dark rounded-md border border-amber-600/30 text-amber-400">
-                    <Sword size={16}/>
-                </div>
-                <div>
-                    <div className="text-[11px] tracking-wider uppercase text-boxwood/75 font-bold">
-                        Игровой зал
-                    </div>
-                    <div className="text-xs font-bold flex items-center gap-1.5 font-mono">
-                        <span className="text-boxwood/80 font-sans">Счёт сессии:</span>
+        <div className="flex justify-between items-center shrink-0 px-1">
+            <div className="flex items-baseline gap-2 min-w-0">
+                <div className="text-sm text-boxwood/85 font-semibold">{t('hall.title')}</div>
+                {played && (
+                    <div className="text-xs font-bold flex items-center gap-1.5 font-mono" data-testid="session-score">
+                        <span className="text-boxwood/70 font-sans font-normal">{t('hall.sessionScore')}</span>
                         <span className="text-emerald-400">+{sessionStats.wins}</span>
                         <span className="text-red-400">-{sessionStats.losses}</span>
                         <span className="text-gray-300">={sessionStats.draws}</span>
                     </div>
-                </div>
+                )}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-0.5">
                 <button
                     type="button"
                     onClick={onToggleSound}
-                    className={`p-1.5 rounded-md border transition cursor-pointer shadow-sm ${
-                        isSoundMuted
-                            ? 'bg-red-950/60 border-red-800/60 text-red-300 hover:bg-red-900/60'
-                            : 'bg-acacia-dark hover:bg-black/50 border-amber-800/50 text-amber-300'
-                    }`}
-                    title={isSoundMuted ? 'Включить звук' : 'Выключить звук'}
+                    className={`${ICON_BUTTON} ${isSoundMuted ? 'text-red-300 hover:bg-red-950/50' : 'text-boxwood/80 hover:text-amber-200 hover:bg-black/30'}`}
+                    title={t(isSoundMuted ? 'common.soundOn' : 'common.soundOff')}
+                    aria-label={t(isSoundMuted ? 'common.soundOn' : 'common.soundOff')}
                 >
-                    {isSoundMuted ? <VolumeX size={15}/> : <Volume2 size={15}/>}
+                    {isSoundMuted ? <VolumeX size={16}/> : <Volume2 size={16}/>}
                 </button>
                 <button
                     type="button"
                     onClick={onFlipBoard}
-                    className="px-2.5 py-1 rounded-md bg-acacia-dark hover:bg-black/50 border border-amber-800/50 text-xs font-bold text-amber-200 flex items-center gap-1.5 transition cursor-pointer shadow-sm"
-                    title="Перевернуть доску"
+                    className={`${ICON_BUTTON} text-boxwood/80 hover:text-amber-200 hover:bg-black/30`}
+                    title={t('common.flipBoard')}
+                    aria-label={t('common.flipBoard')}
                 >
-                    <RefreshCw size={13} className="text-amber-400"/> Перевернуть
+                    <RefreshCw size={16}/>
                 </button>
             </div>
         </div>

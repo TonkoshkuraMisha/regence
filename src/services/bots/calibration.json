@@ -1,0 +1,326 @@
+{
+  "meta": {
+    "date": "2026-11-16",
+    "games": 116,
+    "anchors": [
+      1350,
+      1600,
+      1850,
+      2100,
+      2400
+    ],
+    "anchor_movetime_s": 1.0,
+    "minutes": 35.4,
+    "scale": "Stockfish UCI_Elo anchors at our time control (not FIDE)"
+  },
+  "players": {
+    "archetype:quiet": {
+      "rating": 848,
+      "games": 96,
+      "score": 16.5,
+      "ci95": 109,
+      "declared": 900
+    },
+    "archetype:strategist": {
+      "rating": 1762,
+      "games": 28,
+      "score": 12.5,
+      "ci95": 145,
+      "declared": 1800
+    },
+    "philidor": {
+      "rating": 1937,
+      "games": 56,
+      "score": 31.0,
+      "ci95": 98,
+      "declared": 1850
+    },
+    "zukertort": {
+      "rating": 2104,
+      "games": 56,
+      "score": 25.0,
+      "ci95": 100,
+      "declared": 2120
+    },
+    "labourdonnais": {
+      "rating": 1932,
+      "games": 56,
+      "score": 30.0,
+      "ci95": 97,
+      "declared": 1950
+    },
+    "archetype:combinator": {
+      "rating": 2264,
+      "games": 20,
+      "score": 13.0,
+      "ci95": 175,
+      "declared": 2200
+    },
+    "archetype:rusher": {
+      "rating": 792,
+      "games": 80,
+      "score": 11.0,
+      "ci95": 126,
+      "declared": 700
+    },
+    "anderssen": {
+      "rating": 2110,
+      "games": 56,
+      "score": 29.5,
+      "ci95": 101,
+      "declared": 2100
+    },
+    "archetype:centralist": {
+      "rating": 1395,
+      "games": 112,
+      "score": 47.5,
+      "ci95": 81,
+      "declared": 1400
+    },
+    "archetype:fortress": {
+      "rating": 1563,
+      "games": 28,
+      "score": 13.0,
+      "ci95": 144,
+      "declared": 1550
+    },
+    "archetype:hunter": {
+      "rating": 1947,
+      "games": 28,
+      "score": 12.0,
+      "ci95": 149,
+      "declared": 2000
+    },
+    "paulsen": {
+      "rating": 2048,
+      "games": 56,
+      "score": 27.0,
+      "ci95": 99,
+      "declared": 2080
+    },
+    "archetype:pawn_keeper": {
+      "rating": 1022,
+      "games": 112,
+      "score": 33.0,
+      "ci95": 95,
+      "declared": 1100
+    },
+    "archetype:adventurer": {
+      "rating": 1707,
+      "games": 28,
+      "score": 16.0,
+      "ci95": 146,
+      "declared": 1650
+    },
+    "staunton": {
+      "rating": 2004,
+      "games": 56,
+      "score": 34.0,
+      "ci95": 99,
+      "declared": 2000
+    },
+    "morphy": {
+      "rating": 2223,
+      "games": 48,
+      "score": 28.5,
+      "ci95": 110,
+      "declared": 2150
+    },
+    "archetype:cavalier": {
+      "rating": 1198,
+      "games": 112,
+      "score": 38.0,
+      "ci95": 90,
+      "declared": 1250
+    },
+    "archetype:oddball": {
+      "rating": 571,
+      "games": 28,
+      "score": 4.0,
+      "ci95": 194,
+      "declared": 800
+    },
+    "archetype:trapper": {
+      "rating": 798,
+      "games": 28,
+      "score": 8.5,
+      "ci95": 178,
+      "declared": 900
+    },
+    "archetype:trap_victim": {
+      "rating": 507,
+      "games": 28,
+      "score": 7.5,
+      "ci95": 173,
+      "declared": 500
+    },
+    "archetype:gambiteer": {
+      "rating": 969,
+      "games": 28,
+      "score": 11.0,
+      "ci95": 170,
+      "declared": 1000
+    },
+    "archetype:peacemaker": {
+      "rating": 876,
+      "games": 28,
+      "score": 7.0,
+      "ci95": 168,
+      "declared": 1100
+    },
+    "archetype:trader": {
+      "rating": 746,
+      "games": 28,
+      "score": 10.5,
+      "ci95": 182,
+      "declared": 750
+    },
+    "archetype:knight_rider": {
+      "rating": 612,
+      "games": 28,
+      "score": 9.5,
+      "ci95": 174,
+      "declared": 600
+    },
+    "archetype:pawn_grabber": {
+      "rating": 531,
+      "games": 28,
+      "score": 8.5,
+      "ci95": 173,
+      "declared": 550
+    },
+    "archetype:pawn_pusher": {
+      "rating": 980,
+      "games": 28,
+      "score": 6.5,
+      "ci95": 182,
+      "declared": 1200
+    },
+    "archetype:blunderer": {
+      "rating": 568,
+      "games": 20,
+      "score": 5.5,
+      "ci95": 250,
+      "declared": 350
+    },
+    "archetype:queen_rusher": {
+      "rating": 416,
+      "games": 24,
+      "score": 4.0,
+      "ci95": 208,
+      "declared": 450
+    },
+    "archetype:homebody": {
+      "rating": 501,
+      "games": 28,
+      "score": 5.0,
+      "ci95": 185,
+      "declared": 650
+    },
+    "steinitz": {
+      "rating": 2144,
+      "games": 28,
+      "score": 14.5,
+      "ci95": 142,
+      "declared": 2050
+    },
+    "alekhine": {
+      "rating": 2190,
+      "games": 20,
+      "score": 10.5,
+      "ci95": 170,
+      "declared": 2300
+    },
+    "capablanca": {
+      "rating": 2163,
+      "games": 24,
+      "score": 11.5,
+      "ci95": 152,
+      "declared": 2300
+    },
+    "lasker": {
+      "rating": 2268,
+      "games": 28,
+      "score": 18.0,
+      "ci95": 143,
+      "declared": 2250
+    },
+    "rubinstein": {
+      "rating": 2146,
+      "games": 28,
+      "score": 13.0,
+      "ci95": 141,
+      "declared": 2200
+    },
+    "botvinnik": {
+      "rating": 2151,
+      "games": 14,
+      "score": 6.5,
+      "ci95": 202,
+      "declared": 2400
+    },
+    "nimzowitsch": {
+      "rating": 2169,
+      "games": 14,
+      "score": 8.5,
+      "ci95": 208,
+      "declared": 2250
+    },
+    "marshall": {
+      "rating": 2117,
+      "games": 14,
+      "score": 6.5,
+      "ci95": 199,
+      "declared": 2200
+    },
+    "tarrasch": {
+      "rating": 2158,
+      "games": 14,
+      "score": 8.0,
+      "ci95": 201,
+      "declared": 2200
+    },
+    "petrosian": {
+      "rating": 2370,
+      "games": 12,
+      "score": 9.0,
+      "ci95": 243,
+      "declared": 2400
+    },
+    "tal": {
+      "rating": 2166,
+      "games": 10,
+      "score": 4.5,
+      "ci95": 246,
+      "declared": 2450
+    },
+    "tartakower": {
+      "rating": 2015,
+      "games": 14,
+      "score": 6.0,
+      "ci95": 203,
+      "declared": 2150
+    },
+    "reti": {
+      "rating": 2199,
+      "games": 14,
+      "score": 8.5,
+      "ci95": 207,
+      "declared": 2200
+    },
+    "pillsbury": {
+      "rating": 2077,
+      "games": 14,
+      "score": 6.5,
+      "ci95": 205,
+      "declared": 2250
+    },
+    "chigorin": {
+      "rating": 1833,
+      "games": 14,
+      "score": 3.5,
+      "ci95": 221,
+      "declared": 2150
+    }
+  }
+}

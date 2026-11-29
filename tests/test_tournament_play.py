@@ -1,0 +1,233 @@
+# --- FILE: tests/test_tournament_play.py ---
+"""
+The player's game in a tournament (tasks 15.3, A.1-A.3): server-side game start, saving records the result in the tournament,
+a repeated start and an unfair game are a loss, leaving the tournament, queueing bot games without an avalanche.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import chess
+import pytest
+from sqlalchemy import update
+
+from src.models.tournament import TournamentGame
+
+API = "/api/v1/tournaments"
+SAVE = "/api/v1/bots/save-game"
+# Black mates: White moves first, so a game where the player has White loses and with Black wins.
+FOOLS_MATE = ["f2f3", "e7e5", "g2g4", "d8h4"]
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def create(client, token, participants=None, fmt="round_robin"):
+    participants = participants or [{"kind": "bot", "id": b} for b in ("morphy", "philidor", "staunton")]
+    body = {"format": fmt, "size": 4, "participants": participants, "base_time_ms": 300_000, "increment_ms": 2_000}
+    return client.post(API, headers=auth(token), json=body).json()
+
+
+def my_game(t):
+    me = t["my_seat"]
+    game = next(g for g in t["games"] if g["round"] == t["current_round"] and g["result"] is None
+                and me in (g["white_seat"], g["black_seat"]))
+    color = "white" if game["white_seat"] == me else "black"
+    opponent_seat = game["black_seat"] if color == "white" else game["white_seat"]
+    opponent = next(p for p in t["players"] if p["seat"] == opponent_seat)
+    return game, color, opponent
+
+
+def start(client, token, t, game):
+    return client.post(f"{API}/{t['id']}/games/{game['id']}/start", headers=auth(token))
+
+
+def loss(color):
+    return "0-1" if color == "white" else "1-0"
+
+
+def save_body(game, color, opponent, **extra):
+    body = {
+        "player_color": color, "result": "0-1", "moves_uci": FOOLS_MATE,
+        "base_time_ms": game["base_time_ms"], "increment_ms": game["increment_ms"], "tournament_game_id": game["id"],
+    }
+    if opponent["kind"] == "bot":
+        body["bot_id"] = opponent["bot_key"]
+    else:
+        body.update(bot_id="custom", personality_name=opponent["bot_key"] or opponent["personality_name"])
+    return {**body, **extra}
+
+
+def test_players_game_result_goes_into_the_tournament(client, token_user_1, published_simulations):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    assert start(client, token_user_1, t, game).json()["forfeited"] is False
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tournament_id"] == t["id"] and saved.json()["tournament_forfeit"] is None
+
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    recorded = next(g for g in state["games"] if g["id"] == game["id"])
+    assert recorded["result"] == "0-1" and recorded["game_id"] == saved.json()["game_id"]
+
+
+def test_archetype_and_personality_opponents_are_playable(client, token_user_1):
+    pid = client.post("/api/v1/bots/personalities", headers=auth(token_user_1),
+                      json={"name": "Romantic", "config": {"aggression": 80, "target_elo": 2500}}).json()["id"]
+    t = create(client, token_user_1, [
+        {"kind": "personality", "id": pid}, {"kind": "archetype", "id": "combinator"}, {"kind": "bot", "id": "morphy"},
+    ])
+    custom = [p for p in t["players"] if p["kind"] in ("personality", "archetype")]
+    assert all(p["config"]["target_elo"] for p in custom)  # the client has what it needs to play via /custom-move
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert saved.status_code == 200, saved.text
+
+
+@pytest.mark.parametrize("change", [
+    {"bot_id": "paulsen"},  # a different opponent
+    {"base_time_ms": 60_000},  # a different time control
+    {"start_fen": "8/8/8/8/8/8/8/K6k w - - 0 1"},  # a custom position
+])
+def test_game_must_match_the_tournament_game(client, token_user_1, change):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    response = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent, **change))
+    assert response.status_code in (400, 409)
+    if response.status_code == 409:
+        assert response.json()["detail"]["code"] == "tournament_game_mismatch"
+
+
+def test_wrong_color_is_rejected(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    other = "black" if color == "white" else "white"
+    response = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent, player_color=other))
+    assert response.status_code == 409
+
+
+def test_cannot_play_someone_elses_or_a_closed_game(client, token_user_1, token_user_2):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    stranger = client.post(SAVE, headers=auth(token_user_2), json=save_body(game, color, opponent))
+    assert stranger.status_code == 404 and stranger.json()["detail"]["code"] == "tournament_not_found"
+    assert start(client, token_user_2, t, game).status_code == 404
+
+    start(client, token_user_1, t, game)
+    assert client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent)).status_code == 200
+    again = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "tournament_game_closed"
+
+
+def test_bot_vs_bot_game_cannot_be_reported_by_the_player(client, token_user_1):
+    t = create(client, token_user_1)
+    me = t["my_seat"]
+    bots_game = next(g for g in t["games"] if g["round"] == 1 and me not in (g["white_seat"], g["black_seat"]))
+    response = client.post(SAVE, headers=auth(token_user_1), json={
+        "bot_id": "morphy", "player_color": "white", "result": "1-0", "moves_uci": FOOLS_MATE,
+        "base_time_ms": 300_000, "increment_ms": 2_000, "tournament_game_id": bots_game["id"],
+    })
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "tournament_game_mismatch"
+
+
+# --- A.2: server-side game start, an unfair game is a loss --------------------------------------------------
+
+def test_save_requires_a_started_game(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    response = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "tournament_game_not_started"
+
+
+def test_restarting_an_abandoned_game_is_a_loss(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, _ = my_game(t)
+    assert start(client, token_user_1, t, game).json()["forfeited"] is False
+    # The player abandoned a lost game and starts it again.
+    again = start(client, token_user_1, t, game).json()
+    assert again["forfeited"] is True and again["game"]["result"] == loss(color)
+
+
+def test_engine_hint_during_the_game_turns_it_into_a_loss(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    # An engine move for the player's own side is a hint.
+    board = chess.Board()
+    if color == "black":
+        board.push_san("e4")
+    client.post("/api/v1/bots/move", headers=auth(token_user_1), json={"bot_id": "morphy", "fen": board.fen()})
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent)).json()
+    assert saved["tournament_forfeit"] == "engine_hint"
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == loss(color)
+
+
+def test_coach_during_a_tournament_game_is_a_loss(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent, assisted=True)).json()
+    assert saved["tournament_forfeit"] == "coach"
+
+
+# --- A.3: leaving the tournament -------------------------------------------------------------------------------------------
+
+def test_withdraw_loses_remaining_games_and_frees_the_player(client, token_user_1):
+    t = create(client, token_user_1)
+    me = t["my_seat"]
+    after = client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1))
+    assert after.status_code == 200, after.text
+    mine = [g for g in after.json()["games"] if me in (g["white_seat"], g["black_seat"])]
+    assert len(mine) == 3 and all(g["result"] == loss("white" if g["white_seat"] == me else "black") for g in mine)
+    # The bots finish on their own, and a new tournament can be started right away.
+    assert create(client, token_user_1)["status"] == "active"
+    assert client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 409
+
+
+def test_withdraw_from_knockout_eliminates_the_player(client, token_user_1):
+    t = create(client, token_user_1, fmt="knockout")
+    me = t["my_seat"]
+    state = client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1)).json()
+    # The player's match is lost; they are marked eliminated once the bots finish the round's second pair.
+    my_match = next(g for g in state["games"] if me in (g["white_seat"], g["black_seat"]))
+    assert my_match["result"] == loss("white" if my_match["white_seat"] == me else "black")
+    assert not any(g["result"] is None and me in (g["white_seat"], g["black_seat"]) for g in state["games"])
+
+
+# --- A.1: bot games are not queued on every page poll ------------------------------------------
+
+@pytest.mark.asyncio
+async def test_polling_does_not_flood_the_queue(client, db_session, token_user_1, published_simulations):
+    t = create(client, token_user_1)
+    first = list(published_simulations)
+    assert len(first) == 1
+    for _ in range(5):  # the page polls every 3 s
+        client.get(f"{API}/{t['id']}", headers=auth(token_user_1))
+    assert published_simulations == first
+
+    # Queued long ago and never started (the broker lost the task) - queued again.
+    stale = datetime.now(UTC) - timedelta(minutes=5)
+    await db_session.execute(update(TournamentGame).where(TournamentGame.id == first[0]).values(queued_at=stale))
+    await db_session.commit()
+    client.get(f"{API}/{t['id']}", headers=auth(token_user_1))
+    assert published_simulations == first + first
+
+
+def test_resigning_before_the_first_move_is_recorded(client, token_user_1, published_simulations):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    saved = client.post(SAVE, headers=auth(token_user_1),
+                        json=save_body(game, color, opponent, moves_uci=[], termination="resignation"))
+    assert saved.status_code == 200, saved.text
+    state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
+    assert next(g for g in state["games"] if g["id"] == game["id"])["result"] == loss(color)
+
+
+def test_an_ordinary_empty_game_is_still_rejected(client, token_user_1):
+    body = {"bot_id": "morphy", "player_color": "white", "result": "0-1", "moves_uci": [],
+            "termination": "resignation", "base_time_ms": 300_000, "increment_ms": 0}
+    response = client.post(SAVE, headers=auth(token_user_1), json=body)
+    assert response.status_code == 400 and response.json()["detail"]["code"] == "empty_moves"

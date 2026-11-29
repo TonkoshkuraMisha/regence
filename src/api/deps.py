@@ -1,23 +1,48 @@
-from fastapi import Depends, HTTPException, Query, WebSocketException, status
+"""
+Login checks - route dependencies.
+
+* get_current_user - for HTTP: the player by the token from the "Authorization: Bearer" header. The token is accepted only
+  while its version matches users.token_version (user_from_token): a password change and "log out everywhere" revoke all
+  earlier tokens. On the way the player is marked as active for the day - for metrics (src/core/observability.py,
+  src/services/product_metrics.py).
+* get_current_user_ws - for WebSocket: login by a one-time ticket. The ticket is issued by POST /auth/ws-ticket and put into
+  Redis (key ws_ticket:<ticket>, TTL WS_TICKET_TTL_S); here it is taken by the GETDEL command and therefore works
+  exactly once. A token in the WebSocket address is not used: addresses end up in server and proxy logs.
+* optional_user - the player by a valid token, or None: for pages open to guests too (a revoked or expired token is a
+  guest, not a refusal).
+* get_user_or_guest_id - the player by the token, otherwise the guest id from the X-Guest-Id header (a UUID the browser
+  keeps): for puzzles a guest may solve (task 23.7); neither - 401 not_authenticated.
+* refuse_kid_mode - a router dependency that closes a whole section to players in kid mode (src/services/kid_mode.py).
+"""
+
+import uuid
+
+from fastapi import Depends, Query, Request, WebSocketException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.core.config import settings
+from src.core.errors import ApiError
+from src.core.logging_setup import bind_log_context
+from src.core.observability import note_active_player
 from src.core.security import InvalidTokenError, decode_user_token
 from src.db import redis as redis_module
 from src.db.session import get_db, get_session_factory
 from src.models.user import User
+from src.services import kid_mode, product_metrics
 
-# Схема для извлечения токена из заголовка Authorization: Bearer
+# The scheme for extracting the token from the Authorization: Bearer header
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
 
 WS_TICKET_PREFIX = "ws_ticket:"
+# Header with the random id of a guest's browser (frontend/src/services/guestId.ts).
+GUEST_ID_HEADER = "X-Guest-Id"
 
 
 async def user_from_token(db: AsyncSession, token: str) -> User | None:
     """
-    Пользователь по JWT или None. Токен действителен, только пока его версия совпадает с
-    users.token_version: смена пароля и «выйти на всех устройствах» её увеличивают.
+    The user by JWT or None. The token is valid only while its version matches
+    users.token_version: a password change and "log out on all devices" increase it.
     """
     try:
         user_id, version = decode_user_token(token)
@@ -31,19 +56,57 @@ async def user_from_token(db: AsyncSession, token: str) -> User | None:
 
 async def get_current_user(
         token: str = Depends(oauth2_scheme),
-        db: AsyncSession = Depends(get_db)
+        db: AsyncSession = Depends(get_db),
+        session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> User:
     """
-    Dependency for HTTP endpoints to authenticate users via Bearer token in headers.
+    The dependency of "logged-in only" HTTP endpoints: the player by the token from the Authorization: Bearer header, otherwise
+    401 not_authenticated. It also marks the player as active for the day: a counter in Redis for the metric
+    regence_active_players_today and an event in product_events (at most once a day).
     """
     user = await user_from_token(db, token)
     if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _not_authenticated()
+    await _mark_active(user, session_factory)
     return user
+
+
+def _not_authenticated() -> ApiError:
+    return ApiError(status.HTTP_401_UNAUTHORIZED, "not_authenticated", headers={"WWW-Authenticate": "Bearer"})
+
+
+async def _mark_active(user: User, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """A signed-in request: the player goes into the log context and the daily activity metrics."""
+    bind_log_context(user_id=user.id)  # every log line of this request carries the player (src/core/logging_setup.py)
+    await note_active_player(user.id)  # for the "CPU per active player" metric (task 23.3)
+    await product_metrics.mark_active(session_factory, user.id)  # D1/D7/D30 retention (task 23.5)
+
+
+async def optional_user(request: Request, db: AsyncSession = Depends(get_db)) -> User | None:
+    """The player by a valid "Authorization: Bearer" token, otherwise None (a guest)."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return None
+    return await user_from_token(db, token)
+
+
+async def get_user_or_guest_id(
+        request: Request,
+        db: AsyncSession = Depends(get_db),
+        session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
+) -> User | str:
+    """
+    The player by the token (marked active like get_current_user), otherwise the guest id from GUEST_ID_HEADER in the
+    canonical hex form of a UUID; without either - 401 not_authenticated.
+    """
+    user = await optional_user(request, db)
+    if user is not None:
+        await _mark_active(user, session_factory)
+        return user
+    try:
+        return uuid.UUID(request.headers.get(GUEST_ID_HEADER, "")).hex
+    except ValueError:
+        raise _not_authenticated() from None
 
 
 async def get_current_user_ws(
@@ -51,15 +114,18 @@ async def get_current_user_ws(
         session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> User:
     """
-    Dependency for WebSocket endpoints: authenticates by a one-time ticket.
+    The WebSocket dependency: login by a one-time ticket from the address parameter ?ticket=. A wrong, expired or already
+    used ticket - closing with code 1008; Redis unavailable - 1011.
 
-    JWT в адресе WebSocket попадал бы в access-логи uvicorn и прокси и жил там сутки. Вместо него
-    клиент получает по HTTP (токен в заголовке) одноразовый тикет на WS_TICKET_TTL_S секунд;
-    GETDEL гарантирует, что тикет сработает ровно один раз.
+    A JWT in the WebSocket address would end up in the uvicorn and proxy access logs and would stay valid there until the end
+    of its
+    lifetime. Instead the client gets over HTTP (token in the header) a one-time ticket for WS_TICKET_TTL_S seconds;
+    GETDEL guarantees that the ticket works exactly once. In Redis under the key ws_ticket:<ticket> lies
+    "player id:token version".
 
-    Пользователь читается в короткой сессии, которая закрывается сразу: зависимость с get_db
-    держала бы соединение пула всё время, пока открыт WebSocket. Возвращаемый объект
-    отсоединён от сессии, его поля уже загружены.
+    The user is read in a short session that is closed immediately: a dependency with get_db
+    would hold a pool connection for as long as the WebSocket is open. The returned object
+    is detached from the session, its fields are already loaded.
     """
     rejected = WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid or expired ticket")
     try:
@@ -73,7 +139,22 @@ async def get_current_user_ws(
     async with session_factory() as db:
         user = await db.get(User, int(user_id_str))
 
-    # Токены отозвали между выдачей тикета и подключением — тикет тоже недействителен.
+    # The tokens were revoked between the ticket being issued and the connection - the ticket is invalid too.
     if user is None or str(user.token_version) != version_str:
         raise rejected
     return user
+
+
+def refuse_kid_mode(code: str):
+    """
+    A router dependency: 403 with the given code for a player in kid mode (the messages and feed sections). A guest or an
+    invalid token passes - the routes themselves decide whether a login is needed.
+    """
+    async def guard(request: Request, db: AsyncSession = Depends(get_db)) -> None:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            return
+        if kid_mode.is_kid(await user_from_token(db, token)):
+            raise ApiError(status.HTTP_403_FORBIDDEN, code)
+
+    return guard

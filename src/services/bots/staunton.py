@@ -1,93 +1,116 @@
 # --- FILE: src/services/bots/staunton.py ---
+"""
+Historical bot "Howard Staunton": opening book and style rules.
+
+Opening — a book from the prototype's games (books/staunton.json, built by scripts/build_opening_books.py) and several
+"signature" openings set here (DEFAULT_STAUNTON_BOOK).
+
+Style (STAUNTON_STYLE) — bonuses in centipawns for engine candidates: flank control of the centre with the "c" pawn,
+development and
+castling, after the opening — prophylaxis and preserving the pawn structure. The bonuses only choose among moves close
+in evaluation to the best one (the window is blunder_guard_cp); they do not change the position evaluation.
+
+Strength: the declared rating and the engine's UCI_Elo limit — 2000; the match-measured one — calibration.json. The move
+selection
+order is base.HistoricalBot; the bot's remarks are the botComments.staunton.* catalog keys on the client.
+"""
 
 import chess
 
-from src.services.bots.base import (
+from src.services.bots.base import BookEntry, HistoricalBot, load_bot_opening_book
+from src.services.bots.style import (
+    ALWAYS,
+    CAPTURE,
+    CASTLING,
     CENTER_SQUARES,
+    CHECK,
     EXTENDED_CENTER,
-    HistoricalBot,
-    load_bot_opening_book,
+    FROM_BACK_RANK,
+    MINOR_PIECES,
+    QUIET,
+    FirstOf,
+    Group,
+    Note,
+    Rule,
+    Style,
+    after_move,
+    by_move,
+    pawn_structure_delta,
+    piece,
+    prophylaxis,
+    to,
 )
 
+# Width of the move selection window, cp (base.HistoricalBot._window): with a strength reference move the bot may fall short of
+# it by at most
+# half of this value, without an engine — short of the best move by at most the whole value. The wider, the more room for
+# style.
 STAUNTON_BLUNDER_GUARD_CP = 110.0
 
-DEFAULT_STAUNTON_BOOK: dict[str, list[tuple[str, int, str]]] = {
+# Signature lines: position (FEN without move counters) → [(UCI, weight, remark key botComments.*)]. On top of the book from
+# books/*.json (load_bot_opening_book): a move from the file replaces the matching one, and signature moves absent from the
+# file
+# are added.
+DEFAULT_STAUNTON_BOOK: dict[str, list[BookEntry]] = {
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -": [
-        ("e2e4", 82, "Классический открытый дебют в традициях лондонской школы."),
-        ("c2c4", 12, "Английское начало (1. c4) — фирменное позиционное оружие Говарда Стаунтона!"),
-        ("d2d4", 6, "Солидная закрытая игра ферзевой пешкой."),
+        ("e2e4", 82, "staunton.bookE4"),
+        ("c2c4", 12, "staunton.bookC4"),
+        ("d2d4", 6, "staunton.bookD4"),
     ],
     "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -": [
-        ("c7c5", 52, "Сицилианская защита — любимый асимметричный ответ Стаунтона чёрными!"),
-        ("e7e5", 38, "Классический симметричный ответ в центре."),
-        ("e7e6", 10, "Французская защита для прочной позиционной борьбы."),
+        ("c7c5", 52, "staunton.bookSicilian"),
+        ("e7e5", 38, "staunton.bookE5"),
+        ("e7e6", 10, "staunton.bookFrench"),
     ],
 }
 
 STAUNTON_OPENING_BOOK = load_bot_opening_book("staunton", DEFAULT_STAUNTON_BOOK)
 
 
-def evaluate_staunton_style_bonus(board_before: chess.Board, move: chess.Move) -> tuple[float, str | None]:
-    piece = board_before.piece_at(move.from_square)
-    if not piece:
-        return 0.0, None
-
-    bonus = 0.0
-    note = None
-
-    if board_before.is_castling(move):
-        bonus += 40.0
-        note = "Рокировка в духе английской классической школы: король в безопасности, ладья входит в игру."
-
-    if piece.piece_type == chess.PAWN and board_before.fullmove_number <= 12:
-        if move.to_square in {chess.C4, chess.C5}:
-            bonus += 30.0
-            note = "Берём под фланговый контроль центральный пункт по системе Стаунтона!"
-        elif move.to_square in CENTER_SQUARES:
-            bonus += 24.0
-            note = "Укрепляем позиции в центре доски."
-
-    if piece.piece_type in {chess.KNIGHT, chess.BISHOP} and board_before.fullmove_number <= 12:
-        back_rank = 0 if board_before.turn == chess.WHITE else 7
-        if chess.square_rank(move.from_square) == back_rank:
-            bonus += 26.0
-            if not note:
-                note = "Развиваем фигуры на стратегически важные поля."
-        if move.to_square in EXTENDED_CENTER:
-            bonus += 16.0
-
-    if board_before.gives_check(move):
-        bonus += 18.0
-        if not note:
-            note = "Тактический шах для перехвата инициативы."
-    elif board_before.is_capture(move):
-        bonus += 14.0
-
-    return bonus, note
+STAUNTON_STYLE = Style(
+    "staunton",
+    Rule(
+        CASTLING, 40.0,
+        "staunton.castle",
+    ),
+    Group(
+        piece(chess.PAWN) & by_move(12),
+        FirstOf(
+            Rule(to({chess.C4, chess.C5}), 30.0, "staunton.flankControl"),
+            Rule(to(CENTER_SQUARES), 24.0, "staunton.center"),
+        ),
+    ),
+    Group(
+        piece(*MINOR_PIECES) & by_move(12),
+        Rule(FROM_BACK_RANK, 26.0, "staunton.develop", Note.FILL),
+        Rule(to(EXTENDED_CENTER), 16.0),
+    ),
+    FirstOf(
+        Rule(CHECK, 18.0, "staunton.check", Note.FILL),
+        Rule(CAPTURE, 14.0),
+    ),
+    Group(
+        after_move(12),
+        Rule(QUIET, prophylaxis),
+        Rule(ALWAYS, pawn_structure_delta),
+    ),
+)
+# The style evaluation function as a standalone name (bot tests import it).
+evaluate_staunton_style_bonus = STAUNTON_STYLE.evaluate
 
 
 class StauntonBot(HistoricalBot):
-    """Говард Стаунтон (~1750 UCI Эло, depth=6, skill=7)."""
+    """Howard Staunton: UCI_Elo 2000, depth 6, level 7; random spread +-6 cp, MultiPV 6."""
 
     bot_id = "staunton"
     engine_source_name = "staunton_style_engine"
-    default_comment = "Фундаментальная позиционная игра по канонам «The Chess-Player's Handbook»."
+    default_comment = "staunton.default"
     blunder_guard_cp = STAUNTON_BLUNDER_GUARD_CP
     jitter_range = 6.0
     multipv = 6
     opening_book = STAUNTON_OPENING_BOOK
-
-    def __init__(
-            self,
-            stockfish_path: str | None = None,
-            skill_level: int = 7,
-            uci_elo: int = 1750,
-            search_depth: int = 6,
-    ):
-        super().__init__(stockfish_path, skill_level, uci_elo, search_depth)
-
-    def evaluate_style_bonus(self, board_before: chess.Board, move: chess.Move) -> tuple[float, str | None]:
-        return evaluate_staunton_style_bonus(board_before, move)
+    style = STAUNTON_STYLE
+    default_uci_elo = 2000
 
 
 staunton_bot = StauntonBot()

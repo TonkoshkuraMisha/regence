@@ -1,0 +1,49 @@
+# Insult filter dictionary (task 30.3) — moderation data, not interface strings.
+# Line format:  word    — beginning of a word (idiot → idiots, idiotic);
+#                 =word  — the whole word only;
+#                 *root  — a root anywhere in a word (only for roots without harmless matches);
+#                 a phrase of several words — consecutively in the text.
+# Entries are compared after normalisation (src/services/civility.py): lower case, "digit-letters" (0→o, 3→e…),
+# repeated letters collapsed. A false positive is not punished: the text is only held until the moderator decides.
+
+# Normalisation tables: @name pairs "from=to".
+@leet 0=o 1=i 3=e 4=a 5=s @=a $=s
+@leet-cyr 0=о 1=и 3=з 4=ч 6=б @=а
+# Latin lookalikes of Cyrillic letters (in a word that has Cyrillic).
+@lookalike a=а e=е o=о p=р c=с x=х y=у k=к m=м t=т h=н i=і
+
+# --- en ---
+idiot
+moron
+retard
+imbecil
+dumbas
+dickhead
+asshole
+bastard
+bitch
+cunt
+scumbag
+*fuck
+shit
+bulshit
+=loser
+=kys
+kil yourself
+go die
+
+# --- uk ---
+ідіот
+дебіл
+придур
+тупиц
+покидьок
+виродок
+мерзот
+курва
+=курви
+їба
+єба
+заїб
+вбий себе
+здохни

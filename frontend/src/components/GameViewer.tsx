@@ -1,171 +1,139 @@
 // --- FILE: frontend/src/components/GameViewer.tsx ---
+// Game viewing and review (/game/:id, /library/game/:id, /import/game/:id): a board with move paging, a full review
+// by the engine (side accuracy, move classification, evaluation bar and graph), coach comments, the game summary,
+// the openings reference, a board x-ray, arrows and right-button marks, deviations from one's own repertoire, PGN export.
+// The review is computed by the server (/analysis/game/{id}) and stored; a library game has no engine review, and
+// an imported one has its own (/imports).
+//
+// Where the data comes from. Moves and headers are the game PGN: GET /profile/games/{id}/pgn, /library/games/{id}/pgn or
+// /imports/games/{id}/pgn (the last one only for the owner, with a token). A ready review is a GET at the review address on
+// open; the page does not start a new review by itself, only on a button (POST; the server limits the number of
+// reviews). Names, ratings, result and date come from the route state if the game was opened from a list, otherwise from the PGN
+// headers. The coach text is assembled from coach.* catalog keys; the library game annotation is the annotation field of the
+// GET /library/games/{id} response; "Guess the move" is GET /guess/game/{id}; one's own mistake puzzles are GET
+// /puzzles/personal/game/{id} or the puzzle_plies field of an imported game (GET /imports/games/{id}). While there is
+// no review, the evaluation bar shows a rough material count
+// on the client (not the engine). Styling is the review theme from the settings or, if not set, the game theme.
+// Paging here works differently from the main board: viewIndex is the index of the shown ply, -1 is the starting
+// position; there is no "live" position.
 
 import {useState, useEffect, useRef, useMemo, useCallback} from 'react';
-import {useParams, useLocation, Link} from 'react-router-dom';
+import {useParams, useLocation, useNavigate, Link} from 'react-router-dom';
 import {Chess} from 'chess.js';
-import {
-    AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine, ResponsiveContainer
-} from 'recharts';
-import {
-    ChevronFirst, ChevronLeft, ChevronRight, ChevronLast, ArrowLeft,
-    Download, Loader2, Sword, RefreshCw, Palette, Cpu, Sparkles, X, Volume2, VolumeX
-} from 'lucide-react';
-import {format, parseISO} from 'date-fns';
-import {ru} from 'date-fns/locale';
+import {ArrowLeft, Download, Loader2, Sword, Palette, Cpu, Sparkles, Volume2, VolumeX, Crown, Share2} from 'lucide-react';
+import {gameDisplayDate} from '../services/gameDates';
 import {
     BOARD_THEMES,
     MIN_BOARD_SIZE,
     getMaxViewportBoardSize,
     getDefaultBoardSize
 } from './Chessboard';
-import {API_BASE_URL} from '../config/api';
-import {readErrorDetail} from '../services/apiErrors';
+import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
+import {errorMessage} from '../services/apiErrors';
+import {analysisApi} from '../services/analysis';
+import {positionWords, squareLabel} from '../services/a11y/speech';
+import type {Translate} from '../services/a11y/speech';
+import type {GameSource} from '../services/analysis';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
 import type {SoundEventType} from '../services/soundEngine';
 import {
-    PIECE_SETS,
-    getSavedBoardThemeKey,
-    getSavedPieceSetKey,
+    getAnalysisBoardThemeKey,
+    getAnalysisPieceSetKey,
+    hasAnalysisAppearance,
+    setAnalysisAppearance,
     getPieceSvgUrl,
-    getHarmoniousPieceStyle
+    getHarmoniousPieceStyle,
+    lastMoveColor
 } from '../config/boardAppearance';
+import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
+import {renderUiMessage, uiMessage, useI18n} from '../i18n';
+import type {UiMessage} from '../i18n';
+import {displayPlayerName} from '../config/players';
+import {coachArrows, coachHighlights, coachText} from '../services/coach';
+import type {CoachArrowKind} from '../services/coach';
+import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
+import {isSummaryKind} from '../services/gameSummary';
+import {XrayOverlay} from './xray/XrayOverlay';
+import {puzzlesApi} from '../services/puzzles';
+import {guessApi} from '../services/guess';
+import {OpeningExplorer} from './OpeningExplorer';
+import {AddToRepertoire} from './repertoire/AddToRepertoire';
+import {RepertoireDeviations} from './repertoire/RepertoireDeviations';
+import {buildPgn, downloadText} from '../services/pgnExport';
+import {XrayPanel} from './xray/XrayPanel';
+import {useXraySettings} from './xray/useXraySettings';
+import {getToken} from '../services/authToken';
+import {libraryApi} from '../services/library';
+import {importApi} from '../services/gameImport';
+import type {LibraryAnnotation} from '../services/library';
+import {LibraryAnnotationPanel} from './library/LibraryAnnotationPanel';
 
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
+import {
+    COACH_ARROW_COLORS, FILES, RANKS, annotatedMoves, chartPoints, computeStaticWhiteEvalCp, evalCpToWhitePercentage,
+} from './gameViewer/viewerModel';
+import type {FullGameAnalysisReport} from './gameViewer/viewerModel';
+import {CoachCommentBox, CriticalMoments, EvalChart, SideStatsCard} from './gameViewer/AnalysisSummary';
+import {MoveList} from './gameViewer/MoveList';
+import {scrollMoveIntoList} from './chessboard/scrollMove';
+import {NavigationControls} from './gameViewer/NavigationControls';
+import {ViewerAppearancePanel} from './gameViewer/ViewerAppearancePanel';
+import {useKidMode} from '../services/kidMode';
 
-interface MoveEvaluationItem {
-    ply: number;
-    move_number: number;
-    color: string;
-    san: string;
-    uci: string;
-    eval_cp: number;
-    eval_display: string;
-    mate: number | null;
-    best_move_uci: string | null;
-    cp_loss: number;
-    classification: string;
-    symbol: string;
-}
-
-interface SideSummaryStats {
-    accuracy: number;
-    best: number;
-    good: number;
-    inaccuracies: number;
-    mistakes: number;
-    blunders: number;
-    avg_cp_loss: number;
-}
-
-interface FullGameAnalysisReport {
-    game_id: number;
-    engine: string;
-    white: SideSummaryStats;
-    black: SideSummaryStats;
-    moves: MoveEvaluationItem[];
-}
-
-interface DrawnArrow {
-    from: string;
-    to: string;
-}
-
-const PIECE_MAT_VALUES: Record<string, number> = {p: 100, n: 320, b: 330, r: 500, q: 900, k: 0};
-
-function computeStaticWhiteEvalCp(gameInstance: Chess): { cp: number; display: string } {
-    if (gameInstance.isCheckmate()) {
-        const whiteMated = gameInstance.turn() === 'w';
-        return {
-            cp: whiteMated ? -1000 : 1000,
-            display: whiteMated ? '-M1' : 'M1'
-        };
-    }
-    if (gameInstance.isDraw()) {
-        return {cp: 0, display: '0.0'};
-    }
-    let score = 0;
-    for (const row of gameInstance.board()) {
-        for (const cell of row) {
-            if (!cell) continue;
-            const v = PIECE_MAT_VALUES[cell.type] || 0;
-            score += cell.color === 'w' ? v : -v;
-        }
-    }
-    const pawns = score / 100;
-    const sign = pawns > 0 ? '+' : '';
-    return {cp: score, display: `${sign}${pawns.toFixed(1)}`};
-}
-
-function evalCpToWhitePercentage(evalCp: number): number {
-    const clamped = Math.max(-1000, Math.min(1000, evalCp));
-    const pct = 50 + (clamped / 1000) * 46;
-    return Math.max(4, Math.min(96, Math.round(pct)));
-}
-
-function classificationBadgeClass(classification?: string): string {
-    switch (classification) {
-        case 'Best':
-            return 'text-emerald-400 font-extrabold';
-        case 'Inaccuracy':
-            return 'text-sky-400 font-bold';
-        case 'Mistake':
-            return 'text-amber-400 font-bold';
-        case 'Blunder':
-            return 'text-rose-400 font-extrabold';
-        default:
-            return 'text-boxwood/70';
-    }
-}
-
-export default function GameViewer() {
+/**
+ * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
+ * as they are tied to games of players and bots.
+ * imported is a game of a player from another site (task 24.1): PGN and review from /imports (only for the owner, with a token),
+ * "a puzzle was made from this move" badges; no "Guess the move" and no repertoire deviations for site games.
+ */
+export default function GameViewer({library = false, imported = false}: { library?: boolean; imported?: boolean }) {
+    const {t, dateLocale} = useI18n();
+    // Kid mode (task 23.1): no sharing to the feed.
+    const kidMode = useKidMode();
     const {gameId} = useParams<{ gameId: string }>();
     const location = useLocation();
+    const navigate = useNavigate();
     const gameDataFromState = location.state?.game;
 
     const [history, setHistory] = useState<any[]>([]);
     const [pgnHeaders, setPgnHeaders] = useState<Record<string, string>>({});
-    // Партия могла начаться не с обычной расстановки (заголовок FEN в PGN) — тогда позиции
-    // восстанавливаются от неё.
+    // The game may have started from a non-standard setup (a FEN header in the PGN): then positions
+    // are restored from it.
     const [startFen, setStartFen] = useState<string | null>(null);
     const [viewIndex, setViewIndex] = useState<number>(-1);
+    const [libraryAnnotation, setLibraryAnnotation] = useState<LibraryAnnotation | null>(null);
     const [isFlipped, setIsFlipped] = useState(false);
     const [showAppearancePanel, setShowAppearancePanel] = useState(false);
     const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
 
     const [analysisReport, setAnalysisReport] = useState<FullGameAnalysisReport | null>(null);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
-    const [analysisError, setAnalysisError] = useState<string | null>(null);
+    const [analysisError, setAnalysisError] = useState<UiMessage | null>(null);
 
-    const [arrows, setArrows] = useState<DrawnArrow[]>([]);
-    const [highlightedSquares, setHighlightedSquares] = useState<Set<string>>(new Set());
-    const rightClickStartRef = useRef<string | null>(null);
+    // Right-button marks are a shared layer of the boards (task B.1). In review they survive move paging (a plan several
+    // moves ahead) and are cleared by changing the game, a left click on the board or Escape.
+    const notes = useBoardAnnotations(library ? `library-${gameId ?? ''}` : imported ? `imported-${gameId ?? ''}` : gameId ?? '');
+    // Where the game comes from: the PGN and review addresses depend on it (services/analysis.ts).
+    const source: GameSource = library ? 'library' : imported ? 'imported' : 'played';
+    const pgnUrl = analysisApi.pgnUrl(source, gameId ?? '');
+    // Games from other sites are seen only by the owner: requests carry a token.
+    const clearNotes = notes.clear;
 
-    const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getSavedBoardThemeKey());
-    const [pieceSetKey, setPieceSetKey] = useState<string>(() => getSavedPieceSetKey());
+    // Review theme (task 18.3): one's own if set in the settings, otherwise as in the game.
+    const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getAnalysisBoardThemeKey());
+    const [pieceSetKey, setPieceSetKey] = useState<string>(() => getAnalysisPieceSetKey());
 
-    const [boardSize, setBoardSize] = useState<number>(() => {
-        const maxFit = getMaxViewportBoardSize();
-        const savedSize = localStorage.getItem('michess_board_size');
-        if (savedSize) {
-            const parsed = Number(savedSize);
-            if (!Number.isNaN(parsed) && parsed >= MIN_BOARD_SIZE) {
-                return Math.min(parsed, maxFit);
-            }
-        }
-        return getDefaultBoardSize();
-    });
+    // The same board side as on the game page: set smaller by hand, otherwise the largest that fits (boardUtils).
+    const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
     const [isResizing, setIsResizing] = useState(false);
     const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
 
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
 
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
     const activeTheme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
-    const activePieceSet = PIECE_SETS[pieceSetKey] || PIECE_SETS.merida;
 
     const playAudio = useCallback((type: SoundEventType) => {
         soundEngine.play(type);
@@ -180,22 +148,21 @@ export default function GameViewer() {
     };
 
     useEffect(() => {
-        const handleWindowResize = () => {
-            const maxFit = getMaxViewportBoardSize();
-            setBoardSize(prev => Math.min(prev, maxFit));
-        };
+        const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));
         window.addEventListener('resize', handleWindowResize);
         return () => window.removeEventListener('resize', handleWindowResize);
     }, []);
 
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
-        localStorage.setItem('michess_board_theme', themeId);
+        if (hasAnalysisAppearance()) setAnalysisAppearance(themeId, pieceSetKey);
+        else localStorage.setItem('regence_board_theme', themeId);
     };
 
     const handlePieceSetChange = (setId: string) => {
         setPieceSetKey(setId);
-        localStorage.setItem('michess_piece_set', setId);
+        if (hasAnalysisAppearance()) setAnalysisAppearance(boardThemeKey, setId);
+        else localStorage.setItem('regence_piece_set', setId);
     };
 
     useEffect(() => {
@@ -216,7 +183,7 @@ export default function GameViewer() {
             const dynamicMax = getMaxViewportBoardSize();
             const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
             setBoardSize(nextSize);
-            localStorage.setItem('michess_board_size', String(nextSize));
+            saveBoardSize(nextSize, dynamicMax);
         };
 
         const handleResizeEnd = () => {
@@ -253,7 +220,7 @@ export default function GameViewer() {
         e.stopPropagation();
         const defaultSize = getDefaultBoardSize();
         setBoardSize(defaultSize);
-        localStorage.setItem('michess_board_size', String(defaultSize));
+        saveBoardSize(defaultSize);
     };
 
     useEffect(() => {
@@ -262,17 +229,15 @@ export default function GameViewer() {
             setError(null);
             setAnalysisReport(null);
             try {
-                const [pgnRes, cachedAnalysisRes] = await Promise.all([
-                    fetch(`${API_BASE_URL}/api/v1/profile/games/${gameId}/pgn`),
-                    fetch(`${API_BASE_URL}/api/v1/analysis/game/${gameId}`).catch(() => null)
+                const [pgnText, cachedData] = await Promise.all([
+                    analysisApi.pgn(source, gameId ?? ''),
+                    library ? Promise.resolve(null) : analysisApi.cached(source, gameId ?? ''),
                 ]);
-
-                if (!pgnRes.ok) {
-                    setError('Не удалось загрузить данные партии');
+                // A Fischer random game: the client chess library has no 960 rules, the 960 viewer gets the positions from the server.
+                if (source !== 'library' && pgnText.includes('[Variant "Chess960"]')) {
+                    navigate(source === 'imported' ? `/import/game/${gameId}/960` : `/play/960/game/${gameId}`, {replace: true});
                     return;
                 }
-
-                const pgnText = await pgnRes.text();
                 const newGame = new Chess();
                 newGame.loadPgn(pgnText);
 
@@ -280,100 +245,101 @@ export default function GameViewer() {
                 setPgnHeaders(newGame.header());
                 setStartFen(customStartFen(newGame));
                 setHistory(newHistory);
-                // По умолчанию показываем финальную позицию партии, а не начальную —
-                // это разбор только что сыгранной (или архивной) партии, а не пустая доска.
+                // By default we show the final position of the game, not the starting one:
+                // this is a review of a game just played (or an archived one), not an empty board.
                 setViewIndex(newHistory.length - 1);
 
-                if (cachedAnalysisRes && cachedAnalysisRes.ok) {
-                    const cachedData = await cachedAnalysisRes.json().catch(() => null);
-                    if (cachedData && Array.isArray(cachedData.moves)) {
-                        setAnalysisReport(cachedData);
-                    }
+                // An empty report for a game with moves is not an analysis but a PGN parsing failure on the server:
+                // showing "100 %" without a graph is wrong, let the player run the analysis again.
+                if (cachedData && Array.isArray(cachedData.moves)
+                    && (cachedData.moves.length > 0 || newHistory.length === 0)) {
+                    setAnalysisReport(cachedData);
                 }
-            } catch (err: any) {
-                setError(err.message);
+            } catch {
+                setError(uiMessage('viewer.loadFailed'));
             } finally {
                 setLoading(false);
             }
         };
 
         if (gameId) loadGame();
-    }, [gameId]);
+        setLibraryAnnotation(null);
+        if (gameId && library) libraryApi.annotation(gameId).then(setLibraryAnnotation).catch(() => undefined);
+    }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleRunFullAnalysis = async () => {
         if (!gameId || isAnalyzing) return;
         setIsAnalyzing(true);
         setAnalysisError(null);
         try {
-            const authToken = localStorage.getItem('token');
-            const res = await fetch(`${API_BASE_URL}/api/v1/analysis/game/${gameId}`, {
-                method: 'POST',
-                // С токеном лимит запросов считается на пользователя, а не на общий IP.
-                headers: authToken ? {'Authorization': `Bearer ${authToken}`} : undefined,
-            });
-            if (!res.ok) {
-                // detail бывает списком ошибок валидации — без разбора React упал бы на рендере объекта.
-                setAnalysisError(await readErrorDetail(res, 'Ошибка при анализе партии'));
+            // With a token (if the player is signed in) the request limit is counted per user, not per shared IP.
+            const data = await analysisApi.run(source, gameId);
+            if (!Array.isArray(data.moves) || (data.moves.length === 0 && history.length > 0)) {
+                setAnalysisError(uiMessage('viewer.analysisEmpty'));
                 return;
             }
-            const data: FullGameAnalysisReport = await res.json();
             setAnalysisReport(data);
             playAudio('start');
-        } catch (err: any) {
-            setAnalysisError(err.message || 'Не удалось выполнить компьютерный анализ');
+        } catch (err) {
+            setAnalysisError(errorMessage(err, 'viewer.analysisUnavailable'));
         } finally {
             setIsAnalyzing(false);
         }
     };
 
+    // The key handler hangs on window and outlives renders. It reads the history and the current move through a ref
+    // updated on every render, not from the effect closure: the effect is re-registered only after
+    // rendering, and a key press right after the game loaded saw an empty history and was silently lost.
+    const navigationRef = useRef({history, viewIndex});
+    navigationRef.current = {history, viewIndex};
+
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
-                setArrows([]);
-                setHighlightedSquares(new Set());
+                clearNotes();
                 setShowAppearancePanel(false);
                 return;
             }
-            // setViewIndex принимает готовое значение, а не функцию-обновитель: React StrictMode
-            // в разработке вызывает такую функцию дважды, и звук из побочного эффекта внутри неё
-            // проигрывался бы два раза подряд (рассинхронизированно, по разным тикам Audio).
-            // Текущий viewIndex читаем из замыкания — он в зависимостях эффекта.
+            // setViewIndex takes a ready value, not an updater function: React StrictMode
+            // in development calls such a function twice, and the sound from a side effect inside it
+            // would play twice in a row (out of sync, on different Audio ticks).
+            const {history: moves, viewIndex: current} = navigationRef.current;
             if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                const nextIdx = Math.max(-1, viewIndex - 1);
-                if (nextIdx === viewIndex) return;
+                const nextIdx = Math.max(-1, current - 1);
+                if (nextIdx === current) return;
                 setViewIndex(nextIdx);
-                playAudio(nextIdx >= 0 ? resolveMoveSound(history[nextIdx].san) : 'move');
+                playAudio(nextIdx >= 0 ? resolveMoveSound(moves[nextIdx].san) : 'move');
             } else if (e.key === 'ArrowRight') {
                 e.preventDefault();
-                const nextIdx = Math.min(history.length - 1, viewIndex + 1);
-                if (nextIdx === viewIndex) return;
+                const nextIdx = Math.min(moves.length - 1, current + 1);
+                if (nextIdx === current) return;
                 setViewIndex(nextIdx);
-                playAudio(resolveMoveSound(history[nextIdx].san));
+                playAudio(resolveMoveSound(moves[nextIdx].san));
             } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                if (viewIndex === -1) return;
+                if (current === -1) return;
                 setViewIndex(-1);
                 playAudio('move');
             } else if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                const lastIdx = history.length - 1;
-                if (viewIndex === lastIdx) return;
+                const lastIdx = moves.length - 1;
+                if (current === lastIdx) return;
                 setViewIndex(lastIdx);
-                if (lastIdx >= 0) playAudio(resolveMoveSound(history[lastIdx].san));
+                if (lastIdx >= 0) playAudio(resolveMoveSound(moves[lastIdx].san));
             }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [history, playAudio, viewIndex]);
+    }, [playAudio, clearNotes]);
 
     useEffect(() => {
-        if (notationScrollRef.current) {
-            const activeElement = notationScrollRef.current.querySelector('.active-move');
-            if (activeElement) {
-                activeElement.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-            }
-        }
+        // Only the move list window scrolls: the page and the board stay in place (scrollMove.ts).
+        const list = notationScrollRef.current;
+        if (!list) return;
+        const activeElement = list.querySelector<HTMLElement>('.active-move');
+        if (activeElement) scrollMoveIntoList(list, activeElement);
+        else if (viewIndex === -1) list.scrollTop = 0;
     }, [viewIndex]);
 
     const currentGame = useMemo(() => {
@@ -404,17 +370,35 @@ export default function GameViewer() {
 
     const whiteBarPercent = evalCpToWhitePercentage(currentEval.cp);
 
-    const chartData = useMemo(() => {
-        if (!analysisReport) return [];
-        return analysisReport.moves.map((m, idx) => ({
-            idx,
-            ply: m.ply,
-            label: `${m.move_number}${m.color === 'white' ? '.' : '...'} ${m.san}`,
-            evalPawns: Number((Math.max(-1000, Math.min(1000, m.eval_cp)) / 100).toFixed(2)),
-            display: m.eval_display,
-            classification: m.classification
-        }));
-    }, [analysisReport]);
+    // The coach for the current move: the text, arrows (best move, threat, idea) and highlighted targets.
+    const [showCoachArrows, setShowCoachArrows] = useState(true);
+    // Board x-ray (task 12.1): in review, for the side that is to move in the shown position.
+    const xray = useXraySettings();
+    // Selected moments for "Guess the master's move" (task 14.3): if present, the button leads to the first.
+    const [guessFirstId, setGuessFirstId] = useState<number | null>(null);
+    // Openings reference for the shown position (task 16.2): opens on a button, the request only then.
+    const [showExplorer, setShowExplorer] = useState(false);
+    useEffect(() => {
+        if (!gameId || library || imported) return;
+        guessApi.ofGame(Number(gameId))
+            .then((r) => setGuessFirstId(r.positions[0]?.id ?? null))
+            .catch(() => setGuessFirstId(null));
+    }, [gameId]);
+    // Moves of this game from which "Your mistakes" puzzles were made (task 13.5): only one's own, only with a token.
+    const [personalPlies, setPersonalPlies] = useState<Set<number>>(new Set());
+    useEffect(() => {
+        if (!gameId || library || !getToken()) return;
+        const plies = imported
+            ? importApi.game(gameId).then((body) => body.puzzle_plies)
+            : puzzlesApi.personalPlies(Number(gameId)).then((body) => body.plies);
+        plies.then((list) => setPersonalPlies(new Set(list))).catch(() => undefined);
+    }, [gameId]);
+    const currentCoach = viewIndex >= 0 ? analysisReport?.moves[viewIndex]?.coach ?? null : null;
+    const currentCoachText = coachText(currentCoach, t);
+    const visibleCoachArrows = showCoachArrows ? coachArrows(currentCoach) : [];
+    const coachTargets = showCoachArrows ? coachHighlights(currentCoach) : new Set<string>();
+
+    const chartData = useMemo(() => chartPoints(analysisReport), [analysisReport]);
 
     const renderPieceSvg = (piece: { type: string; color: string }) => {
         const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
@@ -431,9 +415,10 @@ export default function GameViewer() {
         );
     };
 
-    const whiteName = gameDataFromState?.white_username || pgnHeaders.White || 'Белые';
+    // Names of bots and archetypes from the archive are in the player's language; PGN headers are as recorded.
+    const whiteName = displayPlayerName(gameDataFromState?.white_username, t) || pgnHeaders.White || t('common.white');
     const whiteRating = gameDataFromState?.white_rating || pgnHeaders.WhiteElo || '?';
-    const blackName = gameDataFromState?.black_username || pgnHeaders.Black || 'Чёрные';
+    const blackName = displayPlayerName(gameDataFromState?.black_username, t) || pgnHeaders.Black || t('common.black');
     const blackRating = gameDataFromState?.black_rating || pgnHeaders.BlackElo || '?';
     const resultStr = gameDataFromState?.result || pgnHeaders.Result || '*';
 
@@ -451,13 +436,8 @@ export default function GameViewer() {
     const topIconBg = isFlipped ? 'bg-boxwood text-acacia-dark' : 'bg-acacia text-amber-200';
     const bottomIconBg = isFlipped ? 'bg-acacia text-amber-200' : 'bg-boxwood text-acacia-dark';
 
-    let displayDate = 'Архивная партия';
-    const rawDate = gameDataFromState?.pgn_date || pgnHeaders.Date;
-    if (rawDate && !rawDate.includes('????')) {
-        displayDate = rawDate.replace(/\?/g, '').replace(/\.+$/, '');
-    } else if (gameDataFromState?.finished_at) {
-        displayDate = format(parseISO(gameDataFromState.finished_at), 'd MMM yyyy', {locale: ru});
-    }
+    const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
+        dateLocale) ?? t('viewer.archivedGame');
 
     const squareToSvgCoords = (sq: string): { x: number; y: number } | null => {
         if (!sq || sq.length < 2) return null;
@@ -470,47 +450,11 @@ export default function GameViewer() {
         };
     };
 
-    const handleSquareMouseDown = (e: React.MouseEvent, squareId: string) => {
-        if (e.button === 2) {
-            e.preventDefault();
-            rightClickStartRef.current = squareId;
-        } else if (e.button === 0) {
-            if (arrows.length > 0 || highlightedSquares.size > 0) {
-                setArrows([]);
-                setHighlightedSquares(new Set());
-            }
-        }
-    };
-
-    const handleSquareMouseUp = (e: React.MouseEvent, targetSquareId: string) => {
-        if (e.button !== 2 || !rightClickStartRef.current) return;
-        e.preventDefault();
-        const startSq = rightClickStartRef.current;
-        rightClickStartRef.current = null;
-
-        if (startSq === targetSquareId) {
-            setHighlightedSquares(prev => {
-                const next = new Set(prev);
-                if (next.has(targetSquareId)) next.delete(targetSquareId);
-                else next.add(targetSquareId);
-                return next;
-            });
-        } else {
-            setArrows(prev => {
-                const exists = prev.some(a => a.from === startSq && a.to === targetSquareId);
-                if (exists) {
-                    return prev.filter(a => !(a.from === startSq && a.to === targetSquareId));
-                }
-                return [...prev, {from: startSq, to: targetSquareId}];
-            });
-        }
-    };
-
     if (loading) {
         return (
             <div className="my-auto flex flex-col items-center justify-center w-full text-boxwood-light">
                 <Loader2 className="animate-spin text-amber-500 mb-3" size={40}/>
-                <div className="text-base font-bold">Загрузка студии разбора...</div>
+                <div className="text-base font-bold">{t('viewer.loading')}</div>
             </div>
         );
     }
@@ -518,13 +462,13 @@ export default function GameViewer() {
     if (error) {
         return (
             <div className="my-auto bg-red-950/80 border border-red-800 p-6 rounded-lg text-red-200 text-center">
-                <h2 className="text-xl font-bold mb-2">Ошибка</h2>
-                <p>{error}</p>
+                <h2 className="text-xl font-bold mb-2">{t('common.error')}</h2>
+                <p>{renderUiMessage(error, t)}</p>
                 <button
                     onClick={() => window.history.back()}
                     className="mt-4 inline-block px-4 py-2 bg-black/40 rounded hover:bg-black/60 transition text-amber-400 border border-amber-900/50 cursor-pointer"
                 >
-                    Вернуться
+                    {t('viewer.backButton')}
                 </button>
             </div>
         );
@@ -551,7 +495,7 @@ export default function GameViewer() {
                     className={`w-6 sm:w-7 rounded-md overflow-hidden border-2 border-amber-950/90 shadow-heavy flex flex-col relative select-none shrink-0 ${
                         isFlipped ? 'flex-col-reverse' : 'flex-col'
                     }`}
-                    title={`Оценка позиции: ${currentEval.display}`}
+                    title={t('viewer.evaluation', {value: currentEval.display})}
                 >
                     <div
                         style={{height: `${100 - whiteBarPercent}%`}}
@@ -596,13 +540,15 @@ export default function GameViewer() {
                         {analysisReport && (
                             <div
                                 className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-black/50 border border-amber-700/40 text-emerald-300">
-                                Точность: {isFlipped ? analysisReport.white.accuracy : analysisReport.black.accuracy}%
+                                {t('viewer.accuracy', {value: isFlipped ? analysisReport.white.accuracy : analysisReport.black.accuracy})}
                             </div>
                         )}
                     </div>
 
                     <div
                         onContextMenu={(e) => e.preventDefault()}
+                        onPointerDown={notes.handlers.onPointerDown}
+                        onPointerUp={notes.handlers.onPointerUp}
                         style={{
                             width: `${responsiveBoardPx}px`,
                             height: `${responsiveBoardPx}px`,
@@ -610,14 +556,10 @@ export default function GameViewer() {
                         }}
                         className={`p-3 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                     >
-                        {activeTheme.useWoodGrain && (
-                            <div
-                                className="absolute inset-0 opacity-25 mix-blend-multiply pointer-events-none"
-                                style={{backgroundImage: "url('/assets/textures/wood-grain.svg')"}}
-                            />
-                        )}
+                        <BoardTextureLayer theme={activeTheme} where="frame"/>
 
                         <div
+                            role="group" aria-label={positionWords(boardState, t as Translate)}
                             className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 relative z-10 shadow-inner-board rounded-xs overflow-hidden">
                             {displayedRanks.map((rank) =>
                                 displayedFiles.map((file) => {
@@ -629,34 +571,30 @@ export default function GameViewer() {
 
                                     const lastMove = viewIndex >= 0 ? history[viewIndex] : null;
                                     const isLastMoveSquare = lastMove && (lastMove.from === squareId || lastMove.to === squareId);
-                                    const isRightHighlighted = highlightedSquares.has(squareId);
+                                    const isNoted = squareId in notes.squares;
+                                    const isCoachTarget = coachTargets.has(squareId);
 
                                     return (
                                         <div
                                             key={squareId}
                                             data-square={squareId}
-                                            onMouseDown={(e) => handleSquareMouseDown(e, squareId)}
-                                            onMouseUp={(e) => handleSquareMouseUp(e, squareId)}
+                                            aria-label={squareLabel(squareId, piece, t as Translate)}
                                             style={{
                                                 backgroundColor: isDark ? activeTheme.dark : activeTheme.light
                                             }}
                                             className="w-full h-full flex items-center justify-center relative"
                                         >
-                                            {activeTheme.useWoodGrain && (
-                                                <div
-                                                    className="absolute inset-0 opacity-15 mix-blend-multiply pointer-events-none"
-                                                    style={{backgroundImage: "url('/assets/textures/wood-grain.svg')"}}
-                                                />
-                                            )}
+                                            <BoardTextureLayer theme={activeTheme} where="square" isDark={isDark}/>
 
                                             {isLastMoveSquare && (
                                                 <div
-                                                    className="absolute inset-0 bg-amber-300/40 z-10 pointer-events-none"/>
+                                                    className="absolute inset-0 z-10 pointer-events-none" style={{backgroundColor: lastMoveColor(activeTheme)}}/>
                                             )}
 
-                                            {isRightHighlighted && (
+                                            {isCoachTarget && !isNoted && (
                                                 <div
-                                                    className="absolute inset-0 bg-emerald-500/45 ring-2 ring-inset ring-emerald-300 z-10 pointer-events-none"/>
+                                                    data-testid="coach-target"
+                                                    className="absolute inset-0 ring-[3px] ring-inset ring-rose-400/90 z-10 pointer-events-none"/>
                                             )}
 
                                             {piece && (
@@ -687,43 +625,46 @@ export default function GameViewer() {
                                 })
                             )}
 
-                            {arrows.length > 0 && (
+                            {xray.modes.size > 0 && (
+                                <XrayOverlay fen={currentGame.fen()} flipped={isFlipped} modes={xray.modes}
+                                             side={xray.forOpponent ? (currentGame.turn() === 'w' ? 'b' : 'w') : currentGame.turn()}/>
+                            )}
+                            {visibleCoachArrows.length > 0 && (
                                 <svg
                                     viewBox="0 0 100 100"
                                     className="absolute inset-0 w-full h-full z-30 pointer-events-none"
                                 >
                                     <defs>
-                                        <marker
-                                            id="viewer-arrowhead"
-                                            markerWidth="3.5"
-                                            markerHeight="3.5"
-                                            refX="2.3"
-                                            refY="1.75"
-                                            orient="auto"
-                                        >
-                                            <polygon points="0 0, 3.5 1.75, 0 3.5" fill="rgba(245, 158, 11, 0.88)"/>
-                                        </marker>
+                                        {(Object.keys(COACH_ARROW_COLORS) as CoachArrowKind[]).map((kind) => (
+                                            <marker key={kind} id={`coach-arrowhead-${kind}`} markerWidth="3.5"
+                                                    markerHeight="3.5" refX="2.3" refY="1.75" orient="auto">
+                                                <polygon points="0 0, 3.5 1.75, 0 3.5" fill={COACH_ARROW_COLORS[kind]}/>
+                                            </marker>
+                                        ))}
                                     </defs>
-                                    {arrows.map((arr, idx) => {
+                                    {visibleCoachArrows.map((arr, idx) => {
                                         const start = squareToSvgCoords(arr.from);
                                         const end = squareToSvgCoords(arr.to);
                                         if (!start || !end) return null;
                                         return (
                                             <line
-                                                key={`${arr.from}-${arr.to}-${idx}`}
+                                                key={`coach-${arr.kind}-${arr.from}-${arr.to}-${idx}`}
+                                                data-testid={`coach-arrow-${arr.kind}`}
                                                 x1={start.x}
                                                 y1={start.y}
                                                 x2={end.x}
                                                 y2={end.y}
-                                                stroke="rgba(245, 158, 11, 0.88)"
+                                                stroke={COACH_ARROW_COLORS[arr.kind]}
                                                 strokeWidth="2.1"
                                                 strokeLinecap="round"
-                                                markerEnd="url(#viewer-arrowhead)"
+                                                markerEnd={`url(#coach-arrowhead-${arr.kind})`}
                                             />
                                         );
                                     })}
                                 </svg>
                             )}
+                            <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={isFlipped}
+                                                idPrefix="viewer-notes"/>
                         </div>
 
                         {isResizing && (
@@ -736,7 +677,7 @@ export default function GameViewer() {
                         <div
                             onPointerDown={handleResizePointerDown}
                             onDoubleClick={handleResizeDoubleClick}
-                            title="Потяните, чтобы изменить размер доски (двойной клик — сбросить)"
+                            title={t('viewer.resizeHint')}
                             className={`absolute bottom-0 right-0 w-6 h-6 z-40 cursor-nwse-resize flex items-end justify-end p-0.5 rounded-tl transition-opacity ${
                                 isResizing
                                     ? 'opacity-100 text-amber-400'
@@ -781,7 +722,7 @@ export default function GameViewer() {
                         {analysisReport && (
                             <div
                                 className="text-xs font-mono font-bold px-2.5 py-1 rounded bg-black/50 border border-amber-700/40 text-emerald-300">
-                                Точность: {isFlipped ? analysisReport.black.accuracy : analysisReport.white.accuracy}%
+                                {t('viewer.accuracy', {value: isFlipped ? analysisReport.black.accuracy : analysisReport.white.accuracy})}
                             </div>
                         )}
                     </div>
@@ -796,14 +737,15 @@ export default function GameViewer() {
                         <button
                             onClick={() => window.history.back()}
                             className="p-1.5 bg-black/25 hover:bg-black/45 rounded-md transition border border-amber-900/50 cursor-pointer shrink-0"
-                            title="Назад"
+                            title={t('common.back')}
+                            aria-label={t('common.back')}
                         >
                             <ArrowLeft size={16} className="text-amber-400"/>
                         </button>
                         <div className="min-w-0">
                             <div
                                 className="text-xs tracking-wider uppercase text-boxwood/75 font-bold flex items-center gap-1.5">
-                                <Sword size={13} className="text-amber-400"/> Студия разбора партии
+                                <Sword size={13} className="text-amber-400"/> {t('viewer.studio')}
                             </div>
                             <div className="text-xs text-amber-300 mt-0.5 font-mono truncate">
                                 {displayDate} {pgnHeaders.ECO ? `• ECO ${pgnHeaders.ECO}` : ''}
@@ -820,7 +762,7 @@ export default function GameViewer() {
                                     ? 'bg-red-950/60 border-red-800/60 text-red-300 hover:bg-red-900/60'
                                     : 'bg-acacia-dark hover:bg-black/45 border-amber-800/50 text-amber-300'
                             }`}
-                            title={isSoundMuted ? 'Включить звук' : 'Выключить звук'}
+                            title={t(isSoundMuted ? 'common.soundOn' : 'common.soundOff')}
                         >
                             {isSoundMuted ? <VolumeX size={15}/> : <Volume2 size={15}/>}
                         </button>
@@ -833,7 +775,7 @@ export default function GameViewer() {
                                     : 'bg-acacia-dark hover:bg-black/45 text-amber-200 border-amber-800/50'
                             }`}
                         >
-                            <Palette size={14} className="text-amber-400"/> Вид
+                            <Palette size={14} className="text-amber-400"/> {t('viewer.look')}
                         </button>
                         <span
                             className="bg-acacia-dark px-2.5 py-1 rounded-md border border-amber-700/50 text-amber-400 font-mono text-xs font-bold">
@@ -843,64 +785,22 @@ export default function GameViewer() {
                 </div>
 
                 {showAppearancePanel && (
-                    <div
-                        className="bg-acacia-dark p-3 rounded-md border border-amber-700/50 flex flex-col gap-2 shadow-lg shrink-0">
-                        <div className="flex justify-between items-center text-xs text-boxwood/90">
-                            <span className="font-bold">♟ Фигуры: <span
-                                className="text-amber-400">{activePieceSet.name}</span></span>
-                            <button
-                                type="button"
-                                onClick={() => setShowAppearancePanel(false)}
-                                className="text-boxwood/60 hover:text-white cursor-pointer"
-                            >
-                                <X size={14}/>
-                            </button>
-                        </div>
-                        <div className="grid grid-cols-5 gap-1">
-                            {Object.values(PIECE_SETS).map((pset) => (
-                                <button
-                                    key={pset.id}
-                                    type="button"
-                                    onClick={() => handlePieceSetChange(pset.id)}
-                                    className={`py-1 px-1 rounded border text-xs font-bold transition cursor-pointer truncate ${
-                                        pset.id === activePieceSet.id
-                                            ? 'bg-amber-900/50 border-amber-400 text-amber-200'
-                                            : 'bg-black/35 border-amber-900/40 text-boxwood/75 hover:text-amber-200'
-                                    }`}
-                                >
-                                    {pset.shortName}
-                                </button>
-                            ))}
-                        </div>
-                        <div className="grid grid-cols-5 gap-1 pt-1 border-t border-amber-900/30">
-                            {Object.values(BOARD_THEMES).map((theme) => (
-                                <button
-                                    key={theme.id}
-                                    type="button"
-                                    onClick={() => handleThemeChange(theme.id)}
-                                    className={`py-1 px-1 rounded border text-xs font-bold transition cursor-pointer truncate ${
-                                        theme.id === activeTheme.id
-                                            ? 'bg-amber-900/50 border-amber-400 text-amber-200'
-                                            : 'bg-black/35 border-amber-900/40 text-boxwood/75 hover:text-amber-200'
-                                    }`}
-                                >
-                                    {theme.name}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
+                    <ViewerAppearancePanel pieceSetKey={pieceSetKey} themeKey={activeTheme.id} onPieceSetChange={handlePieceSetChange}
+                                           onThemeChange={handleThemeChange} onClose={() => setShowAppearancePanel(false)}/>
                 )}
 
                 <div
-                    className="bg-acacia-dark p-3 rounded-md border border-amber-800/50 flex flex-col gap-2.5 shrink-0">
-                    {!analysisReport ? (
+                    className="bg-acacia-dark p-3 rounded-md border border-amber-800/50 flex flex-col gap-2.5 xl:shrink xl:min-h-0 xl:overflow-y-auto shrink-0 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
+                    {library ? (libraryAnnotation && (
+                        <LibraryAnnotationPanel annotation={libraryAnnotation} viewIndex={viewIndex} onSelect={setViewIndex}/>
+                    )) : !analysisReport ? (
                         <div className="flex items-center justify-between gap-3">
                             <div className="text-xs text-boxwood/85 leading-snug">
                                 <div className="font-bold text-amber-200 flex items-center gap-1.5">
-                                    <Cpu size={14} className="text-amber-400"/> Компьютерный разбор Stockfish
+                                    <Cpu size={14} className="text-amber-400"/> {t('viewer.engineTitle')}
                                 </div>
                                 <div className="text-boxwood/65 mt-0.5">
-                                    Точность игроков, поиск зевков (??) и интерактивный график перевеса
+                                    {t('viewer.engineSubtitle')}
                                 </div>
                             </div>
                             <button
@@ -910,265 +810,109 @@ export default function GameViewer() {
                                 className="px-3.5 py-2 rounded-md bg-boxwood hover:bg-boxwood-light disabled:opacity-50 text-acacia-dark font-bold text-xs flex items-center gap-1.5 shrink-0 shadow cursor-pointer transition"
                             >
                                 {isAnalyzing ? <Loader2 size={15} className="animate-spin"/> : <Sparkles size={15}/>}
-                                {isAnalyzing ? 'Анализ...' : 'Компьютерный анализ'}
+                                {t(isAnalyzing ? 'viewer.analyzing' : 'viewer.runAnalysis')}
                             </button>
                         </div>
                     ) : (
                         <>
+                            {analysisReport.summary && isSummaryKind(analysisReport.summary.kind) && (
+                                <div className="text-xs p-2 rounded bg-black/40 border border-amber-900/40" data-testid="viewer-summary">
+                                    <span className="font-bold text-amber-200">
+                                        {t(`summary.kinds.${analysisReport.summary.kind}.name`)}
+                                    </span>
+                                    {' — '}
+                                    <span className="text-boxwood/80">{t(`summary.kinds.${analysisReport.summary.kind}.text`)}</span>
+                                </div>
+                            )}
+                            <CriticalMoments report={analysisReport} viewIndex={viewIndex} onSelect={setViewIndex}/>
                             <div className="grid grid-cols-2 gap-2 text-xs">
-                                <div className="p-2 rounded bg-black/40 border border-amber-900/40 flex flex-col gap-1">
-                                    <div className="flex justify-between items-center">
-                                        <span className="font-bold text-amber-200 truncate">♔ {whiteName}</span>
-                                        <span className="font-mono font-extrabold text-sm text-emerald-400">
-                                            {analysisReport.white.accuracy}%
-                                        </span>
-                                    </div>
-                                    <div
-                                        className="flex items-center justify-between text-[11px] font-mono text-boxwood/80">
-                                        <span className="text-emerald-400"
-                                              title="Лучшие ходы">! {analysisReport.white.best}</span>
-                                        <span className="text-sky-400"
-                                              title="Неточности">?! {analysisReport.white.inaccuracies}</span>
-                                        <span className="text-amber-400"
-                                              title="Ошибки">? {analysisReport.white.mistakes}</span>
-                                        <span className="text-rose-400 font-bold"
-                                              title="Зевки">?? {analysisReport.white.blunders}</span>
-                                    </div>
-                                </div>
-
-                                <div className="p-2 rounded bg-black/40 border border-amber-900/40 flex flex-col gap-1">
-                                    <div className="flex justify-between items-center">
-                                        <span className="font-bold text-amber-200 truncate">♚ {blackName}</span>
-                                        <span className="font-mono font-extrabold text-sm text-emerald-400">
-                                            {analysisReport.black.accuracy}%
-                                        </span>
-                                    </div>
-                                    <div
-                                        className="flex items-center justify-between text-[11px] font-mono text-boxwood/80">
-                                        <span className="text-emerald-400"
-                                              title="Лучшие ходы">! {analysisReport.black.best}</span>
-                                        <span className="text-sky-400"
-                                              title="Неточности">?! {analysisReport.black.inaccuracies}</span>
-                                        <span className="text-amber-400"
-                                              title="Ошибки">? {analysisReport.black.mistakes}</span>
-                                        <span className="text-rose-400 font-bold"
-                                              title="Зевки">?? {analysisReport.black.blunders}</span>
-                                    </div>
-                                </div>
+                                <SideStatsCard symbol="♔" name={whiteName} stats={analysisReport.white} side="white"/>
+                                <SideStatsCard symbol="♚" name={blackName} stats={analysisReport.black} side="black"/>
                             </div>
 
-                            <div className="h-24 w-full bg-room-dark rounded border border-amber-900/50 p-1">
-                                <ResponsiveContainer width="100%" height="100%">
-                                    <AreaChart
-                                        data={chartData}
-                                        onClick={(state: any) => {
-                                            if (!state || typeof state.activeTooltipIndex !== 'number') return;
-                                            const idx = state.activeTooltipIndex;
-                                            if (idx === viewIndex) return;
-                                            setViewIndex(idx);
-                                            const san = analysisReport?.moves[idx]?.san;
-                                            playAudio(san ? resolveMoveSound(san) : 'move');
-                                        }}
-                                    >
-                                        <XAxis dataKey="ply" hide/>
-                                        <YAxis domain={[-10, 10]} hide/>
-                                        <ReferenceLine y={0} stroke="#7A4B31" strokeDasharray="3 3"/>
-                                        <Tooltip
-                                            contentStyle={{
-                                                backgroundColor: '#1A120B',
-                                                borderColor: '#7A4B31',
-                                                fontSize: '12px',
-                                                padding: '4px 8px'
-                                            }}
-                                            formatter={(_val: any, _name: any, props: any) => [
-                                                `${props.payload.display} (${props.payload.classification})`,
-                                                props.payload.label
-                                            ]}
-                                            labelFormatter={() => ''}
-                                        />
-                                        <Area
-                                            type="monotone"
-                                            dataKey="evalPawns"
-                                            stroke="#f59e0b"
-                                            fill="#E6C998"
-                                            fillOpacity={0.35}
-                                            strokeWidth={2}
-                                        />
-                                    </AreaChart>
-                                </ResponsiveContainer>
-                            </div>
+                            <EvalChart data={chartData} onSelect={(idx) => {
+                                if (idx === viewIndex) return;
+                                setViewIndex(idx);
+                                const san = analysisReport?.moves[idx]?.san;
+                                playAudio(san ? resolveMoveSound(san) : 'move');
+                            }}/>
                         </>
                     )}
 
                     {analysisError && (
                         <div
                             className="text-xs text-rose-300 bg-rose-950/60 border border-rose-700/50 rounded px-2.5 py-1.5">
-                            {analysisError}
+                            {renderUiMessage(analysisError, t)}
                         </div>
+                    )}
+
+                    <XrayPanel settings={xray} canSelect={false}/>
+
+                    {currentCoachText && (
+                        <CoachCommentBox text={currentCoachText} hasArrows={coachArrows(currentCoach).length > 0}
+                                         showArrows={showCoachArrows} onShowArrowsChange={setShowCoachArrows}/>
                     )}
                 </div>
 
-                <div
-                    className="flex-1 min-h-0 flex flex-col bg-room-dark/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
-                    <div
-                        className="grid grid-cols-[44px_1fr_1fr] px-3 py-1.5 bg-black/55 border-b border-amber-900/40 text-xs uppercase tracking-wider text-boxwood/65 font-bold shrink-0">
-                        <span>№</span>
-                        <span>Белые</span>
-                        <span>Чёрные</span>
-                    </div>
-
-                    <div
-                        ref={notationScrollRef}
-                        className="flex-1 min-h-0 overflow-y-auto p-1.5 font-mono text-sm divide-y divide-amber-900/15 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50"
-                    >
-                        {movePairs.map((pair: any, idx: number) => {
-                            const isActiveWhite = viewIndex === pair.whiteIndex;
-                            const isActiveBlack = viewIndex === pair.blackIndex;
-                            const whiteAnalysis = analysisReport?.moves[pair.whiteIndex];
-                            const blackAnalysis = pair.blackIndex >= 0 ? analysisReport?.moves[pair.blackIndex] : undefined;
-
-                            return (
-                                <div key={idx}
-                                     className="grid grid-cols-[44px_1fr_1fr] items-center px-2 py-1 hover:bg-white/5 rounded">
-                                    <span className="text-xs text-amber-500/70 font-bold">{pair.moveNumber}.</span>
-
-                                    <button
-                                        onClick={() => {
-                                            if (isActiveWhite) return;
-                                            setViewIndex(pair.whiteIndex);
-                                            playAudio(resolveMoveSound(pair.white));
-                                        }}
-                                        className={`text-left px-2 py-0.5 rounded flex items-center justify-between gap-1 cursor-pointer transition ${
-                                            isActiveWhite
-                                                ? 'active-move bg-amber-600/40 text-white font-bold border border-amber-500/50'
-                                                : 'text-amber-100/90 hover:bg-amber-900/30 hover:text-white'
-                                        }`}
-                                    >
-                                        <span className="truncate">
-                                            {pair.white}
-                                            {whiteAnalysis?.symbol && (
-                                                <span
-                                                    className={`ml-0.5 ${classificationBadgeClass(whiteAnalysis.classification)}`}>
-                                                    {whiteAnalysis.symbol}
-                                                </span>
-                                            )}
-                                        </span>
-                                        {whiteAnalysis && (
-                                            <span className="text-[10px] text-boxwood/55 shrink-0">
-                                                {whiteAnalysis.eval_display}
-                                            </span>
-                                        )}
-                                    </button>
-
-                                    {pair.black ? (
-                                        <button
-                                            onClick={() => {
-                                                if (isActiveBlack) return;
-                                                setViewIndex(pair.blackIndex);
-                                                playAudio(resolveMoveSound(pair.black));
-                                            }}
-                                            className={`text-left px-2 py-0.5 rounded flex items-center justify-between gap-1 cursor-pointer transition ${
-                                                isActiveBlack
-                                                    ? 'active-move bg-amber-600/40 text-white font-bold border border-amber-500/50'
-                                                    : 'text-amber-100/90 hover:bg-amber-900/30 hover:text-white'
-                                            }`}
-                                        >
-                                            <span className="truncate">
-                                                {pair.black}
-                                                {blackAnalysis?.symbol && (
-                                                    <span
-                                                        className={`ml-0.5 ${classificationBadgeClass(blackAnalysis.classification)}`}>
-                                                        {blackAnalysis.symbol}
-                                                    </span>
-                                                )}
-                                            </span>
-                                            {blackAnalysis && (
-                                                <span className="text-[10px] text-boxwood/55 shrink-0">
-                                                    {blackAnalysis.eval_display}
-                                                </span>
-                                            )}
-                                        </button>
-                                    ) : (
-                                        <span/>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
+                <MoveList pairs={movePairs} viewIndex={viewIndex} moves={analysisReport?.moves} personalPlies={personalPlies}
+                          scrollRef={notationScrollRef} onSelect={(index, san) => {
+                              setViewIndex(index);
+                              playAudio(resolveMoveSound(san));
+                          }}/>
 
                 <div className="flex flex-col gap-2 shrink-0">
-                    <div
-                        className="flex justify-between items-center bg-acacia-dark p-2 rounded-md border border-amber-900/40">
-                        <span className="text-xs font-semibold text-boxwood/80 pl-1">
-                            Управление (ПКМ по доске — стрелки):
-                        </span>
-                        <div className="flex gap-1 items-center">
-                            <button
-                                onClick={() => {
-                                    if (viewIndex === -1) return;
-                                    setViewIndex(-1);
-                                    playAudio('move');
-                                }}
-                                className="p-1.5 bg-acacia rounded hover:bg-boxwood hover:text-acacia-dark transition cursor-pointer"
-                                title="Начало партии"
-                            >
-                                <ChevronFirst size={17}/>
-                            </button>
-                            <button
-                                onClick={() => {
-                                    const nextIdx = Math.max(-1, viewIndex - 1);
-                                    if (nextIdx === viewIndex) return;
-                                    setViewIndex(nextIdx);
-                                    playAudio(nextIdx >= 0 ? resolveMoveSound(history[nextIdx].san) : 'move');
-                                }}
-                                className="p-1.5 bg-acacia rounded hover:bg-boxwood hover:text-acacia-dark transition cursor-pointer"
-                                title="Ход назад"
-                            >
-                                <ChevronLeft size={17}/>
-                            </button>
-                            <button
-                                onClick={() => {
-                                    const nextIdx = Math.min(history.length - 1, viewIndex + 1);
-                                    if (nextIdx === viewIndex) return;
-                                    setViewIndex(nextIdx);
-                                    playAudio(resolveMoveSound(history[nextIdx].san));
-                                }}
-                                className="p-1.5 bg-acacia rounded hover:bg-boxwood hover:text-acacia-dark transition cursor-pointer"
-                                title="Ход вперед"
-                            >
-                                <ChevronRight size={17}/>
-                            </button>
-                            <button
-                                onClick={() => {
-                                    const lastIdx = history.length - 1;
-                                    if (viewIndex === lastIdx) return;
-                                    setViewIndex(lastIdx);
-                                    if (lastIdx >= 0) playAudio(resolveMoveSound(history[lastIdx].san));
-                                }}
-                                className="p-1.5 bg-acacia rounded hover:bg-boxwood hover:text-acacia-dark transition cursor-pointer"
-                                title="Конец партии"
-                            >
-                                <ChevronLast size={17}/>
-                            </button>
-                            <div className="w-px h-4 bg-amber-900/50 mx-1"/>
-                            <button
-                                onClick={() => setIsFlipped(!isFlipped)}
-                                className="p-1.5 bg-acacia rounded hover:bg-boxwood hover:text-acacia-dark transition text-amber-400 cursor-pointer"
-                                title="Перевернуть доску"
-                            >
-                                <RefreshCw size={15}/>
-                            </button>
-                        </div>
-                    </div>
+                    <NavigationControls viewIndex={viewIndex} total={history.length} onFlip={() => setIsFlipped(!isFlipped)}
+                                        onGo={(index) => {
+                                            setViewIndex(index);
+                                            playAudio(index >= 0 ? resolveMoveSound(history[index].san) : 'move');
+                                        }}/>
 
+                    {!library && !imported && !startFen && gameId && <RepertoireDeviations gameId={gameId}/>}
+                    {!startFen && (
+                        <button type="button" onClick={() => setShowExplorer((v) => !v)} aria-expanded={showExplorer}
+                                data-testid="explorer-toggle"
+                                className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-room-dark text-amber-300 font-bold text-sm rounded-md hover:bg-black transition shadow border border-amber-800/60">
+                            {t('explorer.title')}
+                        </button>
+                    )}
+                    {showExplorer && !startFen && (
+                        <>
+                            <OpeningExplorer moves={history.slice(0, viewIndex + 1).map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)}/>
+                            {viewIndex >= 0 && (
+                                <AddToRepertoire moves={history.slice(0, Math.min(viewIndex + 1, 40)).map((m) => `${m.from}${m.to}${m.promotion ?? ''}`)}/>
+                            )}
+                        </>
+                    )}
+                    {analysisReport && history.length > 0 && (
+                        <button type="button" data-testid="download-annotated"
+                                onClick={() => downloadText(`regence-${gameId}-annotated.pgn`, buildPgn({
+                                    headers: pgnHeaders, startFen, result: pgnHeaders.Result,
+                                    moves: annotatedMoves(history, analysisReport, (coach) => coachText(coach, t)),
+                                }))}
+                                className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-room-dark text-amber-400 font-bold text-sm rounded-md hover:bg-black transition shadow border border-amber-800/60">
+                            <Download size={16}/> {t('tools.exportAnnotated')}
+                        </button>
+                    )}
+                    {guessFirstId !== null && (
+                        <Link to={`/guess/${guessFirstId}?whole=1`} data-testid="guess-from-game"
+                              className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-amber-800 text-white font-bold text-sm rounded-md hover:bg-amber-700 transition shadow border border-amber-500/60">
+                            <Crown size={16}/> {t('guess.openFromGame')}
+                        </Link>
+                    )}
                     <a
-                        href={`${API_BASE_URL}/api/v1/profile/games/${gameId}/pgn`}
+                        href={pgnUrl}
                         download
                         className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-room-dark text-amber-400 font-bold text-sm rounded-md hover:bg-black transition shadow border border-amber-800/60"
                     >
-                        <Download size={16}/> Скачать PGN файл
+                        <Download size={16}/> {t('viewer.downloadPgnFile')}
                     </a>
+                    {/* Share to the feed (task 30.2): one's own or someone else's portal game, a library game; imported ones are private. */}
+                    {!imported && gameId && getToken() && !kidMode && (
+                        <Link to="/feed" state={{attach: {kind: library ? 'library' : 'game', ref: gameId}}} data-testid="share-to-feed"
+                              className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-room-dark text-amber-400 font-bold text-sm rounded-md hover:bg-black transition shadow border border-amber-800/60">
+                            <Share2 size={16}/> {t('feed.share')}
+                        </Link>
+                    )}
                 </div>
 
             </div>

@@ -1,0 +1,122 @@
+"""
+Correspondence games (task 17.2): the player's page (games and challenges), challenges, moves, resignation and draws.
+Every route needs sign-in; the rules are src/services/correspondence.py (pure ones in correspondence_rules.py), the
+tables correspondence_challenges and correspondence_games. A game page is open to any signed-in player; only the two
+players can act in it.
+"""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_user
+from src.api.rate_limit import rate_limit
+from src.core.errors import DomainError
+from src.db.session import get_db
+from src.models.user import User
+from src.services import correspondence as service
+
+router = APIRouter(dependencies=[Depends(rate_limit("correspondence", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
+
+# HTTP statuses of the service refusals; the others are 409 (a conflict with the game or challenge state).
+_CODES = {
+    "game_not_found": status.HTTP_404_NOT_FOUND, "player_not_found": status.HTTP_404_NOT_FOUND,
+    "correspondence_days_invalid": status.HTTP_400_BAD_REQUEST, "illegal_move": status.HTTP_400_BAD_REQUEST,
+    "self_play": status.HTTP_400_BAD_REQUEST, "not_a_player": status.HTTP_403_FORBIDDEN,
+    "challenge_closed": status.HTTP_403_FORBIDDEN,
+}
+
+
+def _http(exc: DomainError):
+    return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
+
+
+class ChallengeRequest(BaseModel):
+    opponent: str | None = Field(default=None, min_length=1, max_length=50,
+                                 description="The player's name; none - an open challenge for anyone")
+    days: int = Field(..., description="Days per move, one of correspondence_rules.DAYS_PER_MOVE")
+    color: Literal["white", "black", "random"] = "random"
+
+
+class MoveRequest(BaseModel):
+    move: str = Field(..., min_length=4, max_length=5, description="The move in UCI")
+    ply: int = Field(..., ge=0, description="How many moves the player's page had (a move from an old page is refused)")
+
+
+@router.get("")
+async def overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Games in progress (own move first), finished ones, challenges to me, mine and open ones; the days choices."""
+    return await service.overview(db, user)
+
+
+@router.post("/challenges")
+async def create_challenge(payload: ChallengeRequest, user: User = Depends(get_current_user),
+                           db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.create_challenge(db, user, opponent=payload.opponent, days=payload.days,
+                                              color=payload.color)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/challenges/{challenge_id}/accept")
+async def accept_challenge(challenge_id: int, user: User = Depends(get_current_user),
+                           db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.accept(db, user, challenge_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.delete("/challenges/{challenge_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def withdraw_challenge(challenge_id: int, user: User = Depends(get_current_user),
+                             db: AsyncSession = Depends(get_db)):
+    """The author cancels a challenge, or the addressee declines it."""
+    try:
+        await service.withdraw(db, user, challenge_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/games/{game_id}")
+async def get_game(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.get(db, game_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/games/{game_id}/move")
+async def move(game_id: int, payload: MoveRequest, user: User = Depends(get_current_user),
+               db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.move(db, user, game_id, payload.move, payload.ply)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/games/{game_id}/resign")
+async def resign(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.resign(db, user, game_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/games/{game_id}/draw")
+async def offer_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Offer a draw, or accept the opponent's offer."""
+    try:
+        return await service.offer_draw(db, user, game_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/games/{game_id}/draw/decline")
+async def decline_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.decline_draw(db, user, game_id)
+    except DomainError as exc:
+        raise _http(exc) from exc

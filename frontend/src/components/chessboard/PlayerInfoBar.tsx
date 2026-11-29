@@ -1,40 +1,55 @@
 // --- FILE: frontend/src/components/chessboard/PlayerInfoBar.tsx ---
+// Player bar above and below the board (narrow screen, as wide as the board) or at the top and the bottom of the right column
+// beside it (wide screen, as wide as the column; owner decision 29.11): avatar, name, rating (with the change after a game), berserk mark, captured pieces,
+// material advantage and clock. Markup only, all numbers come from Chessboard: name and rating from the match_found event
+// (in a bot game, from the bot profile), rating change from game_over, time from the useClock hook, captured pieces
+// and advantage are computed from the position (calculateMaterialBalance).
 
+import type {GamePlayer} from './types';
+import {SponsorBadge} from '../SponsorBadge';
+import {Zap} from 'lucide-react';
 import {formatTime} from './hooks/useClock';
+import {useI18n} from '../../i18n';
 import type {HistoricalBotProfile} from '../../config/champions';
 
 export interface PlayerInfoBarProps {
-    boardWidthPx: number;
+    /** Width of the board the bar stands above or below; undefined means the bar fills its container (beside the board). */
+    boardWidthPx?: number;
     isResizing: boolean;
-    /** Аватар исторического бота вместо дефолтной пешки-заглушки — когда бот играет этой стороной. */
+    /** Avatar of a historical bot instead of the default pawn placeholder, when the bot plays this side. */
     botProfile: HistoricalBotProfile | null;
     isWhiteSide: boolean;
-    /** Подпись, когда партия ещё не идёт (свободный анализ) — задаётся вызывающим, т.к. отличается для верхней/нижней панели. */
+    /** Label when no game is in progress yet (free analysis); set by the caller because it differs for the top/bottom bar. */
     idleLabel: string;
-    /** Партия (PvP/бот/просмотр) идёт — иначе показываем idleLabel и превью времени вместо часов. */
+    /** A game (PvP/bot/spectating) is in progress; otherwise idleLabel and a time preview are shown instead of the clock. */
     showGameInfo: boolean;
-    playerInfo: { username: string; rating: string };
-    /** Партия только что завершилась и сервер прислал изменение рейтинга (может отсутствовать для конкретной стороны). */
+    playerInfo: GamePlayer;
+    /** The player played "berserk" in an arena game (33.3): half the time without increment. */
+    berserk?: boolean;
+    /** The game has just ended and the server sent a rating change (may be absent for a particular side). */
     hasRatingInfo: boolean;
     ratingDelta?: number;
+    /** Icons of the opponent's pieces captured by this side; empty in a game from a non-standard starting position. */
     capturedSymbols: string[];
+    /** This side's material advantage in pawns; 0 means no advantage, the badge is not shown. */
     advantage: number;
     timeMs: number;
-    idlePreviewMs: number;
 }
 
 /**
- * Панель игрока над/под доской: аватар, имя, рейтинг (с изменением после партии), взятые
- * фигуры, перевес в материале и часы. Используется зеркально для верхней и нижней стороны.
+ * Player bar above/below the board: avatar, name, rating (with the change after a game), captured
+ * pieces, material advantage and clock. Used mirrored for the top and bottom side.
  */
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, idlePreviewMs,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, berserk = false,
 }: PlayerInfoBarProps) {
+    const {t} = useI18n();
     return (
         <div
-            style={{width: `${boardWidthPx}px`}}
-            className={`bg-acacia-dark px-3 py-1.5 rounded-lg shadow-heavy border-2 border-amber-900/50 flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
+            style={boardWidthPx === undefined ? undefined : {width: `${boardWidthPx}px`}}
+            data-testid="player-bar"
+            className={`${boardWidthPx === undefined ? 'w-full' : ''} bg-acacia-dark/60 px-2 py-0.5 rounded-xl flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
         >
             <div className="flex items-center gap-2.5 min-w-0">
                 {botProfile ? (
@@ -47,11 +62,11 @@ export function PlayerInfoBar({
                                 img.src = botProfile.fallbackAvatar;
                             }
                         }}
-                        className="w-9 h-9 rounded-md object-cover border-2 border-amber-500/70 shrink-0 shadow"
+                        className="w-8 h-8 rounded-full object-cover shrink-0"
                     />
                 ) : (
                     <div
-                        className={`w-9 h-9 rounded-md flex items-center justify-center border border-amber-600/30 font-bold text-lg shrink-0 ${
+                        className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-lg shrink-0 ${
                             isWhiteSide ? 'bg-boxwood text-acacia-dark' : 'bg-acacia text-amber-200'
                         }`}
                     >
@@ -63,6 +78,8 @@ export function PlayerInfoBar({
                         <span className="truncate">
                             {showGameInfo ? playerInfo.username : idleLabel}
                         </span>
+                        {/* Not a link during a game: a click must not take the player away from the board. */}
+                        {showGameInfo && <SponsorBadge sponsor={playerInfo.sponsor} link={false}/>}
                         {showGameInfo && (
                             <span
                                 className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono">
@@ -74,8 +91,14 @@ export function PlayerInfoBar({
                                 )}
                             </span>
                         )}
+                        {showGameInfo && berserk && (
+                            <span role="img" aria-label={t('board.berserk')} title={t('board.berserk')}
+                                  data-testid="berserk-mark" className="shrink-0 text-orange-400">
+                                <Zap size={15} aria-hidden="true"/>
+                            </span>
+                        )}
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[16px]">
+                    <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[14px] leading-none">
                         <span className="tracking-tight truncate">{capturedSymbols.join('')}</span>
                         {advantage > 0 && (
                             <span className="text-[11px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">
@@ -85,10 +108,14 @@ export function PlayerInfoBar({
                     </div>
                 </div>
             </div>
-            <div
-                className="bg-[#1A120B] px-3.5 py-1 rounded-md border-2 border-amber-700/50 shadow-inner font-mono text-xl sm:text-2xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
-                {showGameInfo ? formatTime(timeMs) : formatTime(idlePreviewMs)}
-            </div>
+            {/* The clock belongs to a game: on the free board a "03:00" meant nothing (29.11). The bar keeps its height
+                without it: the avatar is as tall as the clock. */}
+            {showGameInfo && (
+                <div data-testid="player-clock"
+                    className="bg-[#1A120B]/80 px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
+                    {formatTime(timeMs)}
+                </div>
+            )}
         </div>
     );
 }

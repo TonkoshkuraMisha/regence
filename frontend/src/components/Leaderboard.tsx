@@ -1,45 +1,44 @@
 // --- FILE: frontend/src/components/Leaderboard.tsx ---
+// Leaderboard (/leaderboard): the best players in each time control category: bullet, blitz, rapid, classical.
+// Data is GET /api/v1/profile/leaderboard (src/api/profile.py): the top 50 by the category's current rating; bots,
+// archive players, deleted accounts and players with the unfair play flag are not in it. Route is App.tsx.
 
 import {useState, useEffect} from 'react';
+import {SponsorBadge} from './SponsorBadge';
+import {PlayerAvatar} from './PlayerAvatar';
 import {Link, useNavigate} from 'react-router-dom';
 import {Trophy, Medal, Crown, ArrowLeft, Swords, User} from 'lucide-react';
-import {API_BASE_URL} from '../config/api';
+import {renderUiMessage, useI18n} from '../i18n';
+import type {UiMessage} from '../i18n';
+import {errorMessage} from '../services/apiErrors';
+import {profileApi} from '../services/profile';
+import type {LeaderboardEntry, RatingCategory} from '../services/profile';
 
-interface LeaderboardEntry {
-    rank: number;
-    username: string;
-    rating: number;
-}
+/** How many top players the table shows. */
+const LEADERBOARD_SIZE = 50;
 
-type RatingCategory = 'bullet' | 'blitz' | 'rapid' | 'classical';
 
-const CATEGORY_TABS: Array<{ key: RatingCategory; label: string }> = [
-    {key: 'bullet', label: 'Пуля'},
-    {key: 'blitz', label: 'Блиц'},
-    {key: 'rapid', label: 'Рапид'},
-    {key: 'classical', label: 'Классика'},
-];
+// Order of category tabs in the interface.
+const CATEGORY_TABS: RatingCategory[] = ['bullet', 'blitz', 'rapid', 'classical'];
 
+/** Leaderboard page with a category switcher; a row leads to the player's profile. */
 export default function Leaderboard() {
+    const {t} = useI18n();
     const navigate = useNavigate();
     const [category, setCategory] = useState<RatingCategory>('blitz');
     const [players, setPlayers] = useState<LeaderboardEntry[]>([]);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
 
     useEffect(() => {
         const fetchLeaderboard = async () => {
             setLoading(true);
             setError(null);
             try {
-                const res = await fetch(`${API_BASE_URL}/api/v1/profile/leaderboard?limit=50&category=${category}`);
-                if (!res.ok) {
-                    throw new Error('Не удалось загрузить таблицу лидеров');
-                }
-                const data = await res.json();
+                const data = await profileApi.leaderboard(category, LEADERBOARD_SIZE);
                 setPlayers(Array.isArray(data) ? data : []);
-            } catch (err: any) {
-                setError(err.message || 'Ошибка сети');
+            } catch (err) {
+                setError(errorMessage(err, 'leaderboard.loadFailed'));
             } finally {
                 setLoading(false);
             }
@@ -83,7 +82,7 @@ export default function Leaderboard() {
     return (
         <div className="w-full max-w-5xl flex flex-col gap-6 font-serif">
             <div
-                className="bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy flex items-center justify-between gap-4 relative overflow-hidden">
+                className="bg-acacia-dark border border-amber-900/40 p-4 sm:p-6 rounded shadow-heavy flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
                 <div className="flex items-center gap-4 z-10">
                     <div
                         className="w-14 h-14 rounded-lg bg-black/40 border-2 border-amber-600/50 flex items-center justify-center text-amber-400 shadow-inner shrink-0">
@@ -91,13 +90,13 @@ export default function Leaderboard() {
                     </div>
                     <div>
                         <div className="text-amber-500 text-xs font-bold uppercase tracking-widest mb-1">
-                            Рейтинговый зачёт Fair Play
+                            {t('leaderboard.badge')}
                         </div>
                         <h1 className="text-2xl sm:text-3xl font-bold text-amber-200">
-                            Таблица лидеров Michess
+                            {t('leaderboard.title')}
                         </h1>
                         <p className="text-xs sm:text-sm text-boxwood/75 mt-0.5">
-                            Топ-50 лучших игроков по рейтингу Эло — {CATEGORY_TABS.find(t => t.key === category)?.label.toLowerCase()}
+                            {t('leaderboard.subtitle', {category: t(`ratingCategoryInline.${category}`)})}
                         </p>
                     </div>
                 </div>
@@ -106,29 +105,29 @@ export default function Leaderboard() {
                     onClick={() => navigate('/')}
                     className="px-3.5 py-2 bg-black/35 hover:bg-black/55 text-amber-300 rounded-md border border-amber-800/50 text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer z-10 shrink-0"
                 >
-                    <ArrowLeft size={16}/> На доску
+                    <ArrowLeft size={16}/> {t('leaderboard.toBoard')}
                 </button>
             </div>
 
             {error && (
                 <div className="bg-red-950/80 border border-red-800 p-5 rounded text-red-200 text-center">
-                    {error}
+                    {renderUiMessage(error, t)}
                 </div>
             )}
 
             <div className="flex gap-2">
                 {CATEGORY_TABS.map((tab) => (
                     <button
-                        key={tab.key}
+                        key={tab}
                         type="button"
-                        onClick={() => setCategory(tab.key)}
+                        onClick={() => setCategory(tab)}
                         className={`flex-1 px-3.5 py-2.5 rounded-md border text-sm font-bold transition cursor-pointer ${
-                            category === tab.key
+                            category === tab
                                 ? 'bg-amber-700 text-white border-amber-400'
                                 : 'bg-acacia-dark hover:bg-black/45 text-amber-200 border-amber-800/50'
                         }`}
                     >
-                        {tab.label}
+                        {t(`ratingCategory.${tab}`)}
                     </button>
                 ))}
             </div>
@@ -138,7 +137,7 @@ export default function Leaderboard() {
                 {loading ? (
                     <div className="py-20 flex flex-col items-center justify-center text-amber-500">
                         <Swords size={38} className="animate-spin mb-3"/>
-                        <span className="font-bold">Загрузка рейтинга...</span>
+                        <span className="font-bold">{t('leaderboard.loading')}</span>
                     </div>
                 ) : (
                     <div className="overflow-x-auto">
@@ -146,10 +145,10 @@ export default function Leaderboard() {
                             <thead
                                 className="bg-[#1A120B] text-boxwood/60 uppercase text-xs tracking-wider border-b border-amber-900/50">
                             <tr>
-                                <th className="px-5 py-4 font-medium w-20">Место</th>
-                                <th className="px-5 py-4 font-medium">Игрок</th>
-                                <th className="px-5 py-4 font-medium text-right">Рейтинг Эло</th>
-                                <th className="px-5 py-4 font-medium text-right">Профиль</th>
+                                <th className="px-5 py-4 font-medium w-20">{t('leaderboard.place')}</th>
+                                <th className="px-5 py-4 font-medium">{t('leaderboard.player')}</th>
+                                <th className="px-5 py-4 font-medium text-right">{t('leaderboard.elo')}</th>
+                                <th className="px-5 py-4 font-medium text-right">{t('leaderboard.profile')}</th>
                             </tr>
                             </thead>
                             <tbody className="divide-y divide-amber-900/20 text-boxwood-light">
@@ -157,7 +156,7 @@ export default function Leaderboard() {
                                 <tr>
                                     <td colSpan={4}
                                         className="px-6 py-12 text-center text-boxwood/50 font-serif text-base">
-                                        Список лидеров пока пуст.
+                                        {t('leaderboard.empty')}
                                     </td>
                                 </tr>
                             ) : (
@@ -172,15 +171,14 @@ export default function Leaderboard() {
                                         </td>
                                         <td className="px-5 py-3.5">
                                             <div className="flex items-center gap-3">
-                                                <img
-                                                    src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${player.username}&backgroundColor=D0A972`}
-                                                    alt={player.username}
-                                                    className="w-9 h-9 rounded bg-black/40 border border-amber-900/50 shadow shrink-0"
-                                                />
+                                                <PlayerAvatar username={player.username} avatar={player.avatar} alt={player.username}
+                                                              sponsor={player.sponsor}
+                                                              className="w-9 h-9 rounded border border-amber-900/50 shadow"/>
                                                 <span
                                                     className="font-bold text-base text-amber-200 group-hover:text-white transition">
                                                     {player.username}
                                                 </span>
+                                                <SponsorBadge sponsor={player.sponsor}/>
                                             </div>
                                         </td>
                                         <td className="px-5 py-3.5 text-right">
@@ -195,7 +193,7 @@ export default function Leaderboard() {
                                                 onClick={(e) => e.stopPropagation()}
                                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-black/30 hover:bg-amber-900/60 text-amber-300 rounded border border-amber-900/40 text-xs font-bold transition"
                                             >
-                                                <User size={14}/> Открыть
+                                                <User size={14}/> {t('leaderboard.open')}
                                             </Link>
                                         </td>
                                     </tr>

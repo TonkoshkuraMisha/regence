@@ -1,0 +1,305 @@
+{
+  "id": "endgame-wrong-bishop",
+  "course": "endgame",
+  "order": 12,
+  "title": {
+    "en": "The wrong bishop",
+    "uk": "«Не той» слон"
+  },
+  "summary": {
+    "en": "Why a rook pawn and a bishop of the wrong colour draw, and how the defending king gets to the corner.",
+    "uk": "Чому крайній пішак і слон «не того» кольору дають нічию і як король, що захищається, потрапляє в кут."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "3k4/8/P4K2/8/8/8/8/4B3 b - - 0 1",
+      "highlights": [
+        "a6",
+        "a8",
+        "e1"
+      ],
+      "arrows": [
+        {
+          "from": "d8",
+          "to": "b8",
+          "color": "green"
+        }
+      ],
+      "text": {
+        "en": "A rook pawn (on the a- or h-file) with the \"wrong\" bishop is a classic draw. The bishop is wrong when it cannot control the queening square: here the pawn queens on a8, a light square, and the white bishop is dark-squared. The defending king only has to reach the corner or the squares next to it — then it cannot be driven out, and the pawn cannot pass.",
+        "uk": "Крайній пішак (на лінії a чи h) зі «не тим» слоном — класична нічия. Слон «не той», якщо не контролює поле перетворення: тут пішак ходить у ферзі на a8, світле поле, а білий слон темнопільний. Королю, що захищається, досить дійти до кута або полів поруч — тоді його не виженуть, а пішак не пройде."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3k4/8/P4K2/8/8/8/8/4B3 b - - 0 1",
+      "text": {
+        "en": "Black to move. Head for the corner: which move keeps the draw?",
+        "uk": "Чорні ходять. Прямуйте до кута: який хід зберігає нічию?"
+      },
+      "highlights": [
+        "a8",
+        "b8"
+      ],
+      "line": [
+        {
+          "answers": [
+            "d8c7"
+          ],
+          "correct": {
+            "en": "Right! The king goes towards the corner b8 / a8 and White cannot stop it.",
+            "uk": "Правильно! Король іде до кута b8 / a8, і білі не можуть цьому завадити."
+          },
+          "wrong": {
+            "d8c8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "d8d7": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "d8e8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            }
+          }
+        }
+      ],
+      "hint": {
+        "en": "The king must go to the corner by the shortest road.",
+        "uk": "Король має йти до кута найкоротшою дорогою."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "3k4/8/P4K2/8/8/8/8/3B4 b - - 0 1",
+      "highlights": [
+        "a8",
+        "d1"
+      ],
+      "text": {
+        "en": "Now the same position, but the bishop stands on the light square d1 and controls a8. This is the \"right\" bishop, and White wins: the endgame tables confirm it. The only difference is the colour of the bishop.",
+        "uk": "Тепер та сама позиція, але слон стоїть на світлому полі d1 і контролює a8. Це «той» слон, і білі виграють: це підтверджують таблиці закінчень. Різниця лише в кольорі слона."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/2k5/P7/2K5/8/8/8/2B5 b - - 0 1",
+      "text": {
+        "en": "Black to move. The white king is already close. Which move saves the game?",
+        "uk": "Чорні ходять. Білий король уже поруч. Який хід рятує партію?"
+      },
+      "highlights": [
+        "b8"
+      ],
+      "line": [
+        {
+          "answers": [
+            "c7b8"
+          ],
+          "correct": {
+            "en": "Right! The king gets to b8 first and cannot be dislodged.",
+            "uk": "Правильно! Король першим потрапляє на b8, і його не вижену."
+          },
+          "wrong": {
+            "c7c8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "c7d7": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "c7d8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            }
+          }
+        }
+      ],
+      "hint": {
+        "en": "Which corner square can the king reach in one move?",
+        "uk": "Яке кутове поле король може зайняти за хід?"
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "3k4/8/P7/8/8/4K3/8/B7 b - - 0 1",
+      "text": {
+        "en": "Black to move. The white king is far away. Show that the draw is in no danger.",
+        "uk": "Чорні ходять. Білий король далеко. Покажіть, що нічия не під загрозою."
+      },
+      "highlights": [
+        "a8",
+        "b8"
+      ],
+      "line": [
+        {
+          "answers": [
+            "d8c7"
+          ],
+          "correct": {
+            "en": "Right! Even with time to spare the king keeps heading for the corner.",
+            "uk": "Правильно! Навіть маючи запас часу, король йде до кута."
+          },
+          "wrong": {
+            "d8c8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "d8d7": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "d8e7": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "d8e8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            }
+          }
+        }
+      ],
+      "hint": {
+        "en": "Do not wait: go for the corner.",
+        "uk": "Не чекайте: ідіть до кута."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "1k6/8/P7/2B5/3K4/8/8/8 b - - 0 1",
+      "text": {
+        "en": "Black to move. Find the only move that holds the draw.",
+        "uk": "Чорні ходять. Знайдіть єдиний хід, що тримає нічию."
+      },
+      "line": [
+        {
+          "answers": [
+            "b8a8"
+          ],
+          "correct": {
+            "en": "Right! The king reaches the corner.",
+            "uk": "Правильно! Король потрапляє в кут."
+          },
+          "wrong": {
+            "b8c7": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "b8c8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "3k4/8/P3K3/8/8/8/3B4/8 b - - 0 1",
+      "text": {
+        "en": "Black to move. Find the move that heads for the draw.",
+        "uk": "Чорні ходять. Знайдіть хід до нічиєї."
+      },
+      "line": [
+        {
+          "answers": [
+            "d8c7"
+          ],
+          "correct": {
+            "en": "Right! The king goes towards the corner.",
+            "uk": "Правильно! Король іде до кута."
+          },
+          "wrong": {
+            "d8e8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            },
+            "d8c8": {
+              "en": "This lets White win: the endgame tables show that the king must head for the corner at once.",
+              "uk": "Це дає білим виграти: за таблицями закінчень король має негайно йти до кутка."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "When is the bishop \"wrong\" in an ending with a rook pawn?",
+        "uk": "Коли слон «не той» у закінченні з крайнім пішаком?"
+      },
+      "options": [
+        {
+          "correct": true,
+          "text": {
+            "en": "When it does not control the queening square.",
+            "uk": "Коли не контролює поле перетворення."
+          }
+        },
+        {
+          "text": {
+            "en": "When it stands on the edge.",
+            "uk": "Коли стоїть на краю."
+          },
+          "feedback": {
+            "en": "The place of the bishop does not matter, only the colour of its squares.",
+            "uk": "Місце слона не має значення, лише колір його полів."
+          }
+        },
+        {
+          "text": {
+            "en": "When it is attacked by the king.",
+            "uk": "Коли його атакує король."
+          },
+          "feedback": {
+            "en": "Attacks have nothing to do with it: the issue is the colour of the queening square.",
+            "uk": "Атаки тут ні до чого: річ у кольорі поля перетворення."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "What must the defending king do?",
+        "uk": "Що має зробити король, що захищається?"
+      },
+      "options": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Reach the corner of the queening square and stay there.",
+            "uk": "Дійти до кута поля перетворення й залишитися там."
+          }
+        },
+        {
+          "text": {
+            "en": "Attack the pawn from afar.",
+            "uk": "Атакувати пішака здалеку."
+          },
+          "feedback": {
+            "en": "The pawn is protected by the bishop and the king; the corner is what matters.",
+            "uk": "Пішака захищають слон і король; головне — кут."
+          }
+        },
+        {
+          "text": {
+            "en": "Give up the pawn's file at once.",
+            "uk": "Одразу віддати лінію пішака."
+          },
+          "feedback": {
+            "en": "The king has to stay on the pawn's file, in front of it.",
+            "uk": "Король має лишатися на лінії пішака, перед ним."
+          }
+        }
+      ]
+    }
+  ]
+}

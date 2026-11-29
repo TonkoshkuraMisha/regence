@@ -1,0 +1,356 @@
+{
+ "id": "geller-larsen-1966",
+ "white": "Geller, Efim P",
+ "black": "Larsen, Bent",
+ "event": "Copenhagen cm-3pl",
+ "year": "1966",
+ "result": "0-1",
+ "moves": [
+  "c2c4",
+  "e7e6",
+  "g2g3",
+  "d7d5",
+  "f1g2",
+  "g8f6",
+  "g1f3",
+  "f8e7",
+  "e1g1",
+  "e8g8",
+  "d2d4",
+  "b8d7",
+  "d1c2",
+  "c7c6",
+  "b2b3",
+  "b7b5",
+  "b1d2",
+  "b5c4",
+  "b3c4",
+  "c8a6",
+  "c1b2",
+  "a8b8",
+  "a1b1",
+  "d8a5",
+  "b2c3",
+  "e7b4",
+  "b1b4",
+  "b8b4",
+  "f1c1",
+  "a5a4",
+  "c3b4",
+  "a4b4",
+  "e2e3",
+  "f8c8",
+  "c2b3",
+  "b4a5",
+  "g2f1",
+  "h7h6",
+  "c1c3",
+  "c6c5",
+  "c4d5",
+  "f6d5",
+  "c3c1",
+  "a6f1",
+  "d2f1",
+  "c8b8",
+  "b3c2",
+  "d5b4",
+  "c2d2",
+  "a5a2",
+  "d4c5",
+  "a2d2",
+  "f1d2",
+  "b8c8",
+  "c1a1",
+  "c8c7",
+  "d2b3",
+  "e6e5",
+  "a1a4",
+  "b4d3",
+  "c5c6",
+  "d7b6",
+  "a4a1",
+  "b6c4",
+  "a1a4",
+  "c7c6",
+  "a4a7",
+  "c6f6",
+  "a7d7",
+  "d3f2",
+  "g1f2",
+  "e5e4",
+  "b3d4",
+  "c4e5",
+  "d7d8",
+  "g8h7",
+  "d8e8",
+  "e5f3",
+  "f2e2",
+  "f3h2",
+  "e8e4",
+  "h2f1",
+  "e4g4",
+  "g7g5",
+  "d4b5",
+  "h7g6",
+  "b5c3",
+  "h6h5"
+ ],
+ "evals": [
+  18,
+  20,
+  28,
+  14,
+  22,
+  29,
+  29,
+  35,
+  37,
+  31,
+  33,
+  49,
+  47,
+  39,
+  36,
+  70,
+  14,
+  12,
+  7,
+  5,
+  5,
+  19,
+  15,
+  17,
+  10,
+  31,
+  29,
+  29,
+  38,
+  38,
+  38,
+  28,
+  32,
+  30,
+  26,
+  21,
+  19,
+  37,
+  9,
+  9,
+  -5,
+  -6,
+  -5,
+  -1,
+  -13,
+  -14,
+  -12,
+  -19,
+  -26,
+  -15,
+  -16,
+  -14,
+  -15,
+  -7,
+  -4,
+  -3,
+  -4,
+  -1,
+  -12,
+  -10,
+  -8,
+  -7,
+  -15,
+  -14,
+  -19,
+  -19,
+  -17,
+  -17,
+  -14,
+  -16,
+  -18,
+  -25,
+  -27,
+  -24,
+  -34,
+  -26,
+  -26,
+  -15,
+  -373,
+  -388,
+  -395,
+  -371,
+  -405,
+  -418,
+  -479,
+  -482,
+  -482,
+  -464
+ ],
+ "comments": {
+  "16": {
+   "comment": [
+    {
+     "key": "coach.verdict.inaccuracy.v1",
+     "params": {
+      "move": "♘bd2"
+     }
+    },
+    {
+     "key": "coach.best.generic.v2",
+     "params": {
+      "move": "c5"
+     }
+    }
+   ],
+   "arrows": [
+    {
+     "from": "c4",
+     "to": "c5",
+     "kind": "best"
+    }
+   ],
+   "highlights": []
+  },
+  "50": {
+   "comment": [
+    {
+     "key": "coach.good.discovered_attack.v2",
+     "params": {
+      "attacker": "♕d2",
+      "target": "♞d7"
+     }
+    }
+   ],
+   "arrows": [
+    {
+     "from": "d2",
+     "to": "d7",
+     "kind": "idea"
+    }
+   ],
+   "highlights": [
+    {
+     "square": "d7",
+     "kind": "target"
+    }
+   ]
+  },
+  "78": {
+   "comment": [
+    {
+     "key": "coach.verdict.blunder.v1",
+     "params": {
+      "move": "♔e2"
+     }
+    },
+    {
+     "key": "coach.best.generic.v1",
+     "params": {
+      "move": "♔g2"
+     }
+    }
+   ],
+   "arrows": [
+    {
+     "from": "f2",
+     "to": "g2",
+     "kind": "best"
+    }
+   ],
+   "highlights": []
+  },
+  "84": {
+   "comment": [
+    {
+     "key": "coach.verdict.inaccuracy.v1",
+     "params": {
+      "move": "♘b5"
+     }
+    },
+    {
+     "key": "coach.best.generic.v1",
+     "params": {
+      "move": "e4"
+     }
+    }
+   ],
+   "arrows": [
+    {
+     "from": "e3",
+     "to": "e4",
+     "kind": "best"
+    }
+   ],
+   "highlights": []
+  }
+ },
+ "stops": [
+  {
+   "ply": 71,
+   "move": "e5e4",
+   "best_cp": 8,
+   "gap_cp": 374,
+   "lines": [
+    [
+     "e5e4",
+     8
+    ],
+    [
+     "f6b6",
+     -366
+    ],
+    [
+     "f6a6",
+     -438
+    ]
+   ]
+  },
+  {
+   "ply": 79,
+   "move": "f3h2",
+   "best_cp": 448,
+   "gap_cp": 433,
+   "lines": [
+    [
+     "f3h2",
+     448
+    ],
+    [
+     "f3g5",
+     15
+    ],
+    [
+     "g7g5",
+     13
+    ]
+   ]
+  },
+  {
+   "ply": 85,
+   "move": "h7g6",
+   "best_cp": 505,
+   "gap_cp": 326,
+   "lines": [
+    [
+     "h7g6",
+     505
+    ],
+    [
+     "f1h2",
+     179
+    ],
+    [
+     "h7g8",
+     138
+    ]
+   ]
+  }
+ ],
+ "intro": {
+  "uk": "Копенгаген, 1966, матч за третє місце турніру претендентів. Каталонський початок, закритий варіант: чорні тримають пішака d5 і розширюються на ферзевому фланзі — 7...c6 і 8...b5.",
+  "en": "Copenhagen 1966, the match for third place of the Candidates. A Catalan Opening, Closed Variation: Black holds the d5 pawn and expands on the queenside with 7...c6 and 8...b5."
+ },
+ "summary": {
+  "uk": "Вирішили прорив 36...e4 і наскок коня: 39...Nxf3 і 40...Nxh2 — чорні забирають пішаків королівського флангу й із зайвим матеріалом виграють ендшпіль. Урок: кінь, що вдерся до пішаків суперника, збирає їх одного за одним.",
+  "en": "The break 36...e4 and a knight raid decided it: 39...Nxf3 and 40...Nxh2 — Black collects the kingside pawns and wins the endgame with the extra material. Lesson: a knight that breaks into the opponent's pawns picks them off one by one."
+ }
+}

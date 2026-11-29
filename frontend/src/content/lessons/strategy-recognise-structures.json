@@ -1,0 +1,353 @@
+{
+  "id": "strategy-recognise-structures",
+  "course": "strategy",
+  "order": 28,
+  "title": {
+    "en": "Name the structure: reading the pawns",
+    "uk": "Назвіть структуру: читаємо пішаки"
+  },
+  "summary": {
+    "en": "Look only at the pawns: the blocked centre, the open files and the isolated pawns give the structure its name, and the name gives the plan.",
+    "uk": "Дивіться лише на пішаки: заблокований центр, відкриті вертикалі й ізольовані пішаки дають структурі назву, а назва - план."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r1bqrnk1/pp2bppp/2p2n2/3p2B1/3P4/2NBPN2/PPQ2PPP/1R3RK1 b - - 10 11",
+      "text": {
+        "en": "Pieces move every turn, pawns rarely, so the pawn structure is the skeleton of a position: it tells you where to play and with which plan. Look only at the pawns and ask three questions: where do the d- and e-pawns stand and are they blocked; which files are open or half-open; is there a pawn without neighbours. The answers give the structure's name, and the name brings its typical plans. The answers in this lesson are checked by the same structure detector that marks the games of the library.",
+        "uk": "Фігури ходять щоходу, пішаки - рідко, тож пішакова структура - кістяк позиції: вона підказує, де грати і за яким планом. Дивіться лише на пішаки і ставте три запитання: де стоять пішаки d і e і чи заблоковані вони; які вертикалі відкриті чи напіввідкриті; чи є пішак без сусідів. Відповіді дають назву структури, а назва - її типові плани. Відповіді в цьому уроці перевіряє той самий детектор структур, що розмічає партії бібліотеки."
+      }
+    },
+    {
+      "type": "choice",
+      "fen": "r1bqrnk1/pp2bppp/2p2n2/3p2B1/3P4/2NBPN2/PPQ2PPP/1R3RK1 b - - 10 11",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Carlsbad",
+            "uk": "Карлсбадська"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "White's d4 against Black's d5 and c6, the c-file half-open for White: Carlsbad, with the minority attack b4-b5.",
+            "uk": "Білий d4 проти чорних d5 і c6, вертикаль c напіввідкрита для білих: Карлсбадська, з атакою меншості b4-b5."
+          }
+        },
+        {
+          "text": {
+            "en": "Isolated queen's pawn",
+            "uk": "Ізольований пішак"
+          },
+          "feedback": {
+            "en": "White's d4 against Black's d5 and c6, the c-file half-open for White: Carlsbad, with the minority attack b4-b5.",
+            "uk": "Білий d4 проти чорних d5 і c6, вертикаль c напіввідкрита для білих: Карлсбадська, з атакою меншості b4-b5."
+          }
+        },
+        {
+          "text": {
+            "en": "French pawn chain",
+            "uk": "Французький пішаковий ланцюг"
+          },
+          "feedback": {
+            "en": "White's d4 against Black's d5 and c6, the c-file half-open for White: Carlsbad, with the minority attack b4-b5.",
+            "uk": "Білий d4 проти чорних d5 і c6, вертикаль c напіввідкрита для білих: Карлсбадська, з атакою меншості b4-b5."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r1bq1rk1/pp2bppp/2n1p3/3n4/3P4/2NB1N2/PP3PPP/R1BQR1K1 b - - 4 10",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Isolated queen's pawn",
+            "uk": "Ізольований пішак"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "White's d4 has no pawns on the c- and e-files beside it: an isolated queen's pawn.",
+            "uk": "Білий d4 не має поруч пішаків на вертикалях c і e: ізольований пішак."
+          }
+        },
+        {
+          "text": {
+            "en": "Carlsbad",
+            "uk": "Карлсбадська"
+          },
+          "feedback": {
+            "en": "White's d4 has no pawns on the c- and e-files beside it: an isolated queen's pawn.",
+            "uk": "Білий d4 не має поруч пішаків на вертикалях c і e: ізольований пішак."
+          }
+        },
+        {
+          "text": {
+            "en": "Hanging pawns",
+            "uk": "Висячі пішаки"
+          },
+          "feedback": {
+            "en": "White's d4 has no pawns on the c- and e-files beside it: an isolated queen's pawn.",
+            "uk": "Білий d4 не має поруч пішаків на вертикалях c і e: ізольований пішак."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r1bq1rk1/pp2ppbp/2np1np1/8/2PNP3/2N1B3/PP2BPPP/R2Q1RK1 b - - 1 9",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Maróczy bind",
+            "uk": "Система Мароці"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "White's pawns on c4 and e4 hold d5 against Black's d6: the Maróczy bind.",
+            "uk": "Білі пішаки c4 і e4 тримають d5 проти чорного d6: система Мароці."
+          }
+        },
+        {
+          "text": {
+            "en": "Hedgehog",
+            "uk": "Їжак"
+          },
+          "feedback": {
+            "en": "White's pawns on c4 and e4 hold d5 against Black's d6: the Maróczy bind.",
+            "uk": "Білі пішаки c4 і e4 тримають d5 проти чорного d6: система Мароці."
+          }
+        },
+        {
+          "text": {
+            "en": "Pawn wedge in the centre",
+            "uk": "Пішаковий клин у центрі"
+          },
+          "feedback": {
+            "en": "White's pawns on c4 and e4 hold d5 against Black's d6: the Maróczy bind.",
+            "uk": "Білі пішаки c4 і e4 тримають d5 проти чорного d6: система Мароці."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r1b1kbnr/pp3ppp/1qn1p3/2ppP3/3P4/P1P2N2/1P3PPP/RNBQKB1R b KQkq - 0 6",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "French pawn chain",
+            "uk": "Французький пішаковий ланцюг"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "The chain d4-e5 against e6-d5: the French pawn chain; Black hits its base d4 with the pawn on c5.",
+            "uk": "Ланцюг d4-e5 проти e6-d5: французький пішаковий ланцюг; чорні б'ють в основу d4 пішаком c5."
+          }
+        },
+        {
+          "text": {
+            "en": "King's Indian chain",
+            "uk": "Староіндійський ланцюг"
+          },
+          "feedback": {
+            "en": "The chain d4-e5 against e6-d5: the French pawn chain; Black hits its base d4 with the pawn on c5.",
+            "uk": "Ланцюг d4-e5 проти e6-d5: французький пішаковий ланцюг; чорні б'ють в основу d4 пішаком c5."
+          }
+        },
+        {
+          "text": {
+            "en": "Stonewall",
+            "uk": "Кам'яна стіна"
+          },
+          "feedback": {
+            "en": "The chain d4-e5 against e6-d5: the French pawn chain; Black hits its base d4 with the pawn on c5.",
+            "uk": "Ланцюг d4-e5 проти e6-d5: французький пішаковий ланцюг; чорні б'ють в основу d4 пішаком c5."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r1bq1rk1/pppnn1bp/3p2p1/3Ppp2/2P1P3/2NN4/PP2BPPP/R1BQ1RK1 w - - 0 11",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "King's Indian chain",
+            "uk": "Староіндійський ланцюг"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "White's d5-e4 against Black's e5-d6, with ...f5 already played: the King's Indian chain.",
+            "uk": "Білі d5-e4 проти чорних e5-d6, хід ...f5 уже зроблено: староіндійський ланцюг."
+          }
+        },
+        {
+          "text": {
+            "en": "French pawn chain",
+            "uk": "Французький пішаковий ланцюг"
+          },
+          "feedback": {
+            "en": "White's d5-e4 against Black's e5-d6, with ...f5 already played: the King's Indian chain.",
+            "uk": "Білі d5-e4 проти чорних e5-d6, хід ...f5 уже зроблено: староіндійський ланцюг."
+          }
+        },
+        {
+          "text": {
+            "en": "Modern Benoni",
+            "uk": "Модерн-Бенуні"
+          },
+          "feedback": {
+            "en": "White's d5-e4 against Black's e5-d6, with ...f5 already played: the King's Indian chain.",
+            "uk": "Білі d5-e4 проти чорних e5-d6, хід ...f5 уже зроблено: староіндійський ланцюг."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "fen": "rnr3k1/4qpp1/4b2p/p1pp4/8/Q3PN2/PP2BPPP/2R2RK1 b - - 1 16",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Hanging pawns",
+            "uk": "Висячі пішаки"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Black's pawns on c5 and d5 stand side by side with no pawns on the b- and e-files: hanging pawns.",
+            "uk": "Чорні пішаки c5 і d5 стоять поруч без пішаків на вертикалях b і e: висячі пішаки."
+          }
+        },
+        {
+          "text": {
+            "en": "Isolated queen's pawn",
+            "uk": "Ізольований пішак"
+          },
+          "feedback": {
+            "en": "Black's pawns on c5 and d5 stand side by side with no pawns on the b- and e-files: hanging pawns.",
+            "uk": "Чорні пішаки c5 і d5 стоять поруч без пішаків на вертикалях b і e: висячі пішаки."
+          }
+        },
+        {
+          "text": {
+            "en": "Carlsbad",
+            "uk": "Карлсбадська"
+          },
+          "feedback": {
+            "en": "Black's pawns on c5 and d5 stand side by side with no pawns on the b- and e-files: hanging pawns.",
+            "uk": "Чорні пішаки c5 і d5 стоять поруч без пішаків на вертикалях b і e: висячі пішаки."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "rnb1k2r/pp2q1pp/2pbpn2/3p1p2/2PP4/1P3NP1/P3PPBP/RNBQ1RK1 w kq - 1 8",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Stonewall",
+            "uk": "Кам'яна стіна"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Black's pawns on c6, d5, e6 and f5: the Stonewall, with the outpost on e4.",
+            "uk": "Чорні пішаки c6, d5, e6 і f5: кам'яна стіна з форпостом на e4."
+          }
+        },
+        {
+          "text": {
+            "en": "French pawn chain",
+            "uk": "Французький пішаковий ланцюг"
+          },
+          "feedback": {
+            "en": "Black's pawns on c6, d5, e6 and f5: the Stonewall, with the outpost on e4.",
+            "uk": "Чорні пішаки c6, d5, e6 і f5: кам'яна стіна з форпостом на e4."
+          }
+        },
+        {
+          "text": {
+            "en": "Carlsbad",
+            "uk": "Карлсбадська"
+          },
+          "feedback": {
+            "en": "Black's pawns on c6, d5, e6 and f5: the Stonewall, with the outpost on e4.",
+            "uk": "Чорні пішаки c6, d5, e6 і f5: кам'яна стіна з форпостом на e4."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "fen": "r2qk2r/1b1nbppp/pp1ppn2/8/2PQP3/2N2NP1/PP3PBP/R1BR2K1 w kq - 1 11",
+      "text": {
+        "en": "Which pawn structure is this?",
+        "uk": "Яка це пішакова структура?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "Hedgehog",
+            "uk": "Їжак"
+          },
+          "correct": true,
+          "feedback": {
+            "en": "Black's pawns on a6, b6, d6 and e6 against c4 and e4: the Hedgehog, waiting for ...b5 or ...d5.",
+            "uk": "Чорні пішаки a6, b6, d6 і e6 проти c4 і e4: їжак, що чекає на ...b5 чи ...d5."
+          }
+        },
+        {
+          "text": {
+            "en": "Maróczy bind",
+            "uk": "Система Мароці"
+          },
+          "feedback": {
+            "en": "Black's pawns on a6, b6, d6 and e6 against c4 and e4: the Hedgehog, waiting for ...b5 or ...d5.",
+            "uk": "Чорні пішаки a6, b6, d6 і e6 проти c4 і e4: їжак, що чекає на ...b5 чи ...d5."
+          }
+        },
+        {
+          "text": {
+            "en": "Symmetrical centre (e4 against e5)",
+            "uk": "Симетрія в центрі (e4 проти e5)"
+          },
+          "feedback": {
+            "en": "Black's pawns on a6, b6, d6 and e6 against c4 and e4: the Hedgehog, waiting for ...b5 or ...d5.",
+            "uk": "Чорні пішаки a6, b6, d6 і e6 проти c4 і e4: їжак, що чекає на ...b5 чи ...d5."
+          }
+        }
+      ]
+    }
+  ]
+}

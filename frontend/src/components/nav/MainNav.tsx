@@ -1,0 +1,149 @@
+// Header menu (owner decision 28.11.2026): the groups of navGroups.ts as dropdown buttons. On a narrow screen (below md)
+// one "Menu" button opens a panel with all groups under each other. One menu is open at a time; it closes on a click
+// outside, on Escape and after moving to another page. While one menu is open, hovering another group switches to it, as
+// in a menu bar. Labels are visible from the width where the whole header fits; narrower, icons with tooltips take their
+// place (never both: eight icons next to the words made the header busy, 29.11). Like Lichess, the group buttons carry no
+// arrow. A group the viewer sees with a single page (a guest's "Tools") is a plain link to it, not a dropdown with one
+// item. "Chess legends" was a separate menu with the champions' portraits until 29.11; it is now a School page
+// (/champions, learn/LegendsPage.tsx).
+import {useEffect, useRef, useState} from 'react';
+import {Link, useLocation} from 'react-router-dom';
+import {Menu, X} from 'lucide-react';
+import {useI18n} from '../../i18n';
+import {isGroupActive, NAV_GROUPS, visibleItems} from './navGroups';
+import type {NavGroup} from './navGroups';
+
+/** Header labels: from this width the whole header with labels fits (see the measurements in App.tsx). */
+const LABEL = 'hidden min-[1360px]:inline';
+/** A group icon is shown only where its label is hidden. */
+const ICON = 'min-[1360px]:hidden';
+
+const PANEL = 'absolute top-full left-0 mt-3 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1';
+const ITEM = 'block px-4 py-2 text-[15px] text-boxwood/90 hover:bg-black/40 hover:text-amber-300 transition outline-none whitespace-nowrap';
+
+interface Props {
+    signedIn: boolean;
+    kidMode: boolean;
+}
+
+/** Desktop dropdown groups and the mobile menu button with its panel. */
+export function MainNav({signedIn, kidMode}: Props) {
+    const {t} = useI18n();
+    const location = useLocation();
+    const [open, setOpen] = useState<string | null>(null);
+    const [mobileOpen, setMobileOpen] = useState(false);
+    const rootRef = useRef<HTMLDivElement>(null);
+    const viewer = {signedIn, kidMode};
+
+    useEffect(() => {
+        setOpen(null);
+        setMobileOpen(false);
+    }, [location.key]);
+
+    useEffect(() => {
+        const onDown = (event: MouseEvent) => {
+            if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+                setOpen(null);
+                setMobileOpen(false);
+            }
+        };
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setOpen(null);
+                setMobileOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, []);
+
+    const toggle = (id: string) => setOpen((current) => (current === id ? null : id));
+    const hover = (id: string) => setOpen((current) => (current !== null ? id : current));
+
+    const groupButton = (group: NavGroup) => {
+        const Icon = group.icon;
+        const label = t(group.label);
+        const active = open === group.id || isGroupActive(group, location.pathname);
+        const groupClass = `flex items-center gap-1.5 transition outline-none cursor-pointer ${active ? 'text-amber-300' : 'hover:text-amber-300'}`;
+        const items = visibleItems(group, viewer);
+        if (items.length === 1) {
+            return (
+                <Link key={group.id} to={items[0].to} state={items[0].state} title={label} aria-label={label}
+                      data-testid={`nav-group-${group.id}`} className={groupClass}>
+                    <Icon size={17} className={ICON}/> <span className={LABEL}>{label}</span>
+                </Link>
+            );
+        }
+        return (
+            <div key={group.id} className="relative" onMouseEnter={() => hover(group.id)}>
+                <button
+                    type="button"
+                    onClick={() => toggle(group.id)}
+                    title={label}
+                    aria-label={label}
+                    aria-haspopup="menu"
+                    aria-expanded={open === group.id}
+                    data-testid={`nav-group-${group.id}`}
+                    className={groupClass}
+                >
+                    <Icon size={17} className={ICON}/> <span className={LABEL}>{label}</span>
+                </button>
+                {open === group.id && (
+                    <div role="menu" aria-label={label} data-testid={`nav-panel-${group.id}`} className={`${PANEL} min-w-56`}>
+                        {items.map((item) => (
+                            <Link key={`${item.to}-${item.label}`} role="menuitem" to={item.to} state={item.state}
+                                  onClick={() => setOpen(null)} className={ITEM}>
+                                {t(item.label)}
+                            </Link>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    return (
+        <div ref={rootRef} className="flex items-center">
+            <nav className="hidden md:flex items-center gap-3 2xl:gap-4 whitespace-nowrap text-[15px] font-semibold text-boxwood/90">
+                {NAV_GROUPS.map(groupButton)}
+            </nav>
+
+            <button
+                type="button"
+                onClick={() => setMobileOpen((value) => !value)}
+                title={t('nav.menu')}
+                aria-label={t('nav.menu')}
+                aria-expanded={mobileOpen}
+                data-testid="nav-mobile-toggle"
+                className="md:hidden p-2 rounded-md text-boxwood/85 hover:text-amber-300 hover:bg-black/30 transition cursor-pointer"
+            >
+                {mobileOpen ? <X size={20}/> : <Menu size={20}/>}
+            </button>
+            {mobileOpen && (
+                <div data-testid="nav-mobile-panel"
+                     className="md:hidden fixed inset-x-0 top-14 bottom-0 overflow-y-auto bg-[#261C14] border-t-2 border-amber-900/60 z-40 px-4 py-3 flex flex-col gap-4">
+                    {NAV_GROUPS.map((group) => {
+                        const Icon = group.icon;
+                        return (
+                            <section key={group.id} aria-label={t(group.label)}>
+                                <h2 className="flex items-center gap-2 text-amber-300 font-bold text-sm uppercase tracking-wide mb-1">
+                                    <Icon size={16}/> {t(group.label)}
+                                </h2>
+                                {visibleItems(group, viewer).map((item) => (
+                                    <Link key={`${item.to}-${item.label}`} to={item.to} state={item.state}
+                                          onClick={() => setMobileOpen(false)} className={`${ITEM} px-2`}>
+                                        {t(item.label)}
+                                    </Link>
+                                ))}
+                            </section>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}

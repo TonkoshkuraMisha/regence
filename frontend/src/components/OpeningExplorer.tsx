@@ -1,0 +1,137 @@
+// --- FILE: frontend/src/components/OpeningExplorer.tsx ---
+// Opening tree (task 16.2): moves from the current position with game statistics (shares of White wins / draws / Black
+// wins), the opening name and master games from the archive and the library (a library game leads to the library and is marked
+// "in the library" or "with explanations"). Structures and tactical themes of those library games (task 27.5) are links to
+// the library search with that mark (/library?structure= / ?theme=). Data is services/openingExplorer.ts (exploreOpening,
+// the server response for a list of moves; libraryMarks). Used in "Tools" (/tools), in the game viewer (GameViewer) and in the repertoire section.
+
+import {useEffect, useState} from 'react';
+import {Link} from 'react-router-dom';
+import {BookOpen} from 'lucide-react';
+import {renderUiMessage, useI18n} from '../i18n';
+import type {UiMessage} from '../i18n';
+import {errorMessage} from '../services/apiErrors';
+import {exploreOpening, libraryMarks, shares} from '../services/openingExplorer';
+import type {ExplorerResult} from '../services/openingExplorer';
+
+interface Props {
+    /** Moves from the starting position in UCI. */
+    moves: string[];
+    /** A click on a move plays it (in "Tools"); without a handler the moves are only shown. */
+    onPlay?: (uci: string) => void;
+}
+
+/**
+ * Opening tree block for the position after moves. The request is repeated when the moves change; a stale response is dropped
+ * (the alive flag). A segment share below 15% gets no label: it does not fit in the bar.
+ */
+export function OpeningExplorer({moves, onPlay}: Props) {
+    const {t} = useI18n();
+    const [data, setData] = useState<ExplorerResult | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
+    const key = moves.join(' ');
+
+    useEffect(() => {
+        let alive = true;
+        setError(null);
+        exploreOpening(key ? key.split(' ') : [])
+            .then((result) => alive && setData(result))
+            .catch((err) => {
+                if (!alive) return;
+                setData(null);
+                setError(errorMessage(err, 'common.networkError'));
+            });
+        return () => {
+            alive = false;
+        };
+    }, [key]);
+    const marks = libraryMarks(data?.games ?? []);
+
+    return (
+        <section className="bg-black/30 rounded-lg p-3 flex flex-col gap-2 text-sm" data-testid="opening-explorer">
+            <h3 className="font-bold text-amber-200 flex items-center gap-1.5"><BookOpen size={16}/> {t('explorer.title')}</h3>
+            {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
+            {data && (
+                <>
+                    <p className="text-amber-300" data-testid="explorer-opening">
+                        {data.opening ? `${data.opening.eco} · ${data.opening.name}` : t('explorer.noName')}
+                    </p>
+                    {data.moves.length === 0 ? (
+                        <p className="text-boxwood/70" data-testid="explorer-empty">{t('explorer.noGames')}</p>
+                    ) : (
+                        <table className="w-full" data-testid="explorer-moves">
+                            <thead>
+                                <tr className="text-xs text-boxwood/60 text-left">
+                                    <th className="font-normal">{t('explorer.move')}</th>
+                                    <th className="font-normal text-right pr-2">{t('explorer.games')}</th>
+                                    <th className="font-normal">{t('explorer.results')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {data.moves.map((m) => {
+                                    const [white, draw, black] = shares(m);
+                                    return (
+                                        <tr key={m.uci} className="align-middle">
+                                            <td className="py-0.5">
+                                                {onPlay
+                                                    ? <button type="button" onClick={() => onPlay(m.uci)} title={m.opening?.name}
+                                                              className="font-mono font-bold text-amber-200 hover:underline">{m.san}</button>
+                                                    : <span className="font-mono font-bold" title={m.opening?.name}>{m.san}</span>}
+                                            </td>
+                                            <td className="text-right pr-2 font-mono text-boxwood/80">{m.games}</td>
+                                            <td className="w-1/2">
+                                                <div className="flex h-3.5 rounded overflow-hidden text-[10px] leading-[14px] font-mono"
+                                                     aria-label={t('explorer.share', {white, draw, black})}>
+                                                    <span className="bg-stone-100 text-stone-800 text-center" style={{width: `${white}%`}}>{white >= 15 ? white : ''}</span>
+                                                    <span className="bg-stone-400 text-stone-900 text-center" style={{width: `${draw}%`}}>{draw >= 15 ? draw : ''}</span>
+                                                    <span className="bg-stone-800 text-stone-100 text-center" style={{width: `${black}%`}}>{black >= 15 ? black : ''}</span>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    )}
+                    {data.games.length > 0 && (
+                        <div className="flex flex-col gap-0.5" data-testid="explorer-games">
+                            <h4 className="text-xs text-boxwood/60">{t('explorer.masterGames')}</h4>
+                            {data.games.map((g) => (
+                                <Link key={`${g.source}-${g.id}`} to={g.source === 'library' ? `/library/game/${g.id}` : `/game/${g.id}`}
+                                      data-testid={`explorer-game-${g.source}-${g.id}`}
+                                      className="text-xs hover:underline flex justify-between gap-2">
+                                    <span className="truncate">
+                                        {g.white} — {g.black}
+                                        {g.source === 'library' && (
+                                            <span className="ml-1.5 text-amber-300/90 no-underline">
+                                                · {t(g.annotated ? 'explorer.withNotes' : 'explorer.inLibrary')}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span className="font-mono text-boxwood/70 shrink-0">{g.result} {g.year}</span>
+                                </Link>
+                            ))}
+                        </div>
+                    )}
+                    {(marks.structures.length > 0 || marks.themes.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1 text-xs" data-testid="explorer-library-marks">
+                            <span className="text-boxwood/60">{t('explorer.libraryMarks')}</span>
+                            {marks.structures.map((code) => (
+                                <Link key={`s-${code}`} to={`/library?structure=${code}`} data-testid={`explorer-structure-${code}`}
+                                      className="px-1.5 rounded bg-amber-900/50 text-amber-200 hover:underline">
+                                    {t(`structures.${code}`)}
+                                </Link>
+                            ))}
+                            {marks.themes.map((code) => (
+                                <Link key={`t-${code}`} to={`/library?theme=${code}`} data-testid={`explorer-theme-${code}`}
+                                      className="px-1.5 rounded bg-emerald-900/50 text-emerald-200 hover:underline">
+                                    {t(`themes.${code}.name`)}
+                                </Link>
+                            ))}
+                        </div>
+                    )}
+                </>
+            )}
+        </section>
+    );
+}

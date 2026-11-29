@@ -1,0 +1,134 @@
+{
+  "id": "opening-to-middlegame",
+  "course": "opening",
+  "order": 9,
+  "title": {
+    "en": "From opening to middlegame: the last piece",
+    "uk": "Від дебюту до мітельшпілю: остання фігура"
+  },
+  "summary": {
+    "en": "The opening ends when every piece is in play. Before starting a plan, bring out the last one - best of all with a threat.",
+    "uk": "Дебют закінчується, коли всі фігури в грі. Перш ніж починати план, виведіть останню - найкраще із загрозою."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r2qr3/ppp2kpp/1b1p1n2/n3P3/3P4/2N2Q2/P4PPP/R1B1R1K1 w - - 1 18",
+      "highlights": [
+        "c1",
+        "a1"
+      ],
+      "text": {
+        "en": "Blackburne - Steinitz, 1863. White's king has castled and most pieces are out, but the bishop on c1 and the rook on a1 have not moved yet. A middlegame plan played with two idle pieces is played a piece down. The transition from the opening is the moment to ask: which of my pieces is not working yet? The best way to bring it out is with a threat, so the opponent has no time for his own plans.",
+        "uk": "Блекберн - Стейніц, 1863. Білий король рокірував, більшість фігур виведено, але слон c1 і тура a1 ще не ходили. План мітельшпілю з двома бездіяльними фігурами - це гра без фігури. Перехід від дебюту - момент спитати: яка моя фігура ще не працює? Найкраще виводити її із загрозою, щоб суперник не мав часу на власні плани."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r2qr3/ppp2kpp/1b1p1n2/n3P3/3P4/2N2Q2/P4PPP/R1B1R1K1 w - - 1 18",
+      "text": {
+        "en": "Blackburne - Steinitz, 1863. White to move. Bring the bishop on c1 into play with a threat.",
+        "uk": "Блекберн - Стейніц, 1863. Хід білих. Введіть у гру слона c1 із загрозою."
+      },
+      "line": [
+        {
+          "answers": [
+            "c1g5"
+          ],
+          "correct": {
+            "en": "The bishop pins the knight on f6 to the queen on d8, and the pawn on e5 attacks the knight as well: it cannot be saved. Other moves leave White worse. White won the game.",
+            "uk": "Слон зв'язує коня f6 із ферзем d8, а пішак e5 теж нападає на коня: його не врятувати. Інші ходи лишають білих у гіршій позиції. Білі виграли партію."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The knight on f6 stands in front of the queen on d8.",
+        "uk": "Кінь f6 стоїть перед ферзем d8."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r1bqr1k1/ppp2ppp/2np1n2/6N1/2B2Q2/2B5/PPP2PPP/2KR3R b - - 1 12",
+      "text": {
+        "en": "Winawer - Steinitz, 1896. Black to move. White's knight and bishop aim at f7. Bring out the last minor piece.",
+        "uk": "Вінавер - Стейніц, 1896. Хід чорних. Білі кінь і слон цілять у f7. Виведіть останню легку фігуру."
+      },
+      "line": [
+        {
+          "answers": [
+            "c8e6"
+          ],
+          "correct": {
+            "en": "The bishop develops and blocks the diagonal of the bishop on c4 towards f7. The engine finds the position level; other moves lose more than two pawns.",
+            "uk": "Слон розвивається і закриває діагональ слона c4 на f7. Рушій вважає позицію рівною; інші ходи програють понад два пішаки."
+          }
+        }
+      ],
+      "hint": {
+        "en": "The bishop on c8 can stand between c4 and f7.",
+        "uk": "Слон c8 може стати між c4 і f7."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "r1bb1rk1/pppp1ppp/3q1n2/8/3P4/1P3B2/P4PPP/RNBQR1K1 w - - 1 14",
+      "text": {
+        "en": "Golmayo - Steinitz, 1883. White to move. Develop the bishop on c1 with a threat.",
+        "uk": "Гольмайо - Стейніц, 1883. Хід білих. Розвиньте слона c1 із загрозою."
+      },
+      "line": [
+        {
+          "answers": [
+            "c1a3"
+          ],
+          "correct": {
+            "en": "The bishop attacks the queen on d6 along the diagonal a3-f8. In the game the queen ran, Bc5 followed and then Bxf8 won the exchange. White won.",
+            "uk": "Слон нападає на ферзя d6 по діагоналі a3-f8. У партії ферзь відійшов, далі пішло Сc5, а потім Сxf8 виграло якість. Білі виграли."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Look at the diagonal a3-f8.",
+        "uk": "Подивіться на діагональ a3-f8."
+      }
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "When is the opening over?",
+        "uk": "Коли дебют закінчився?"
+      },
+      "options": [
+        {
+          "text": {
+            "en": "When the king is safe and every piece is in play",
+            "uk": "Коли король у безпеці, а всі фігури в грі"
+          },
+          "correct": true
+        },
+        {
+          "text": {
+            "en": "After exactly ten moves",
+            "uk": "Рівно після десяти ходів"
+          },
+          "feedback": {
+            "en": "The number of moves does not matter; idle pieces do.",
+            "uk": "Кількість ходів не важлива; важливі бездіяльні фігури."
+          }
+        },
+        {
+          "text": {
+            "en": "When the queens come off",
+            "uk": "Коли розміняли ферзів"
+          },
+          "feedback": {
+            "en": "Queens can stay on for a long middlegame; what matters is that all pieces are out.",
+            "uk": "Ферзі можуть лишатися довго в мітельшпілі; важливо, щоб усі фігури були виведені."
+          }
+        }
+      ]
+    }
+  ]
+}

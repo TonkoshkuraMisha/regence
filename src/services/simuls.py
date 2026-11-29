@@ -1,0 +1,196 @@
+"""
+Simultaneous exhibitions (task 17.2, owner decision 28.11.2026): one host plays several players at once, each on a
+board of their own. A simul is built on the correspondence engine (src/services/correspondence.py): every board is a
+correspondence_games row with simul_id and no deadline (days_per_move NULL), so the host may play many games at once and
+moves on any board when they like, as a master walks from board to board.
+
+Flow. The host opens a simul (the host's colour on every board, the number of boards from MIN_BOARDS to MAX_BOARDS);
+players join while it is open and may leave. The host starts it with at least one player: a board is created for each
+player and the players get a notification (simul_started). A board ends like any correspondence game - on the board, by
+resignation or a draw by agreement - with no loss on time; the simul is finished when its last board ends
+(correspondence._finish). The host page shows every board (the position, whose move, the result) and the host's score;
+a board opens on the correspondence game page.
+
+Openness (CLAUDE.md, invariant 7): anyone signed in may host or join; only a block between the host and the player
+closes joining (challenge_closed). A host keeps one simul open or running at a time. Tables simuls and simul_entries
+(src/models/correspondence.py); routes src/api/simuls.py.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.errors import DomainError
+from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
+from src.models.user import User
+from src.services import correspondence_rules, direct_messages, notifications
+
+# How many boards a host may play at once (chosen when the simul is opened).
+MIN_BOARDS = 2
+MAX_BOARDS = 30
+# How many open and running simuls the list shows, newest first.
+LIST_SHOWN = 30
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def _simul(db: AsyncSession, simul_id: int) -> Simul:
+    simul = await db.get(Simul, simul_id)
+    if simul is None:
+        raise DomainError("simul_not_found")
+    return simul
+
+
+async def _entries(db: AsyncSession, simul_id: int) -> list[SimulEntry]:
+    return list((await db.execute(select(SimulEntry).where(SimulEntry.simul_id == simul_id)
+                                  .order_by(SimulEntry.id))).scalars().all())
+
+
+async def create(db: AsyncSession, host: User, *, boards: int, host_color: str) -> dict:
+    """Open a simul; the host may have only one that is open or running."""
+    if not MIN_BOARDS <= boards <= MAX_BOARDS:
+        raise DomainError("simul_boards_invalid", min=MIN_BOARDS, max=MAX_BOARDS)
+    busy = await db.scalar(select(Simul.id).where(Simul.host_id == host.id, Simul.status.in_(("open", "running"))))
+    if busy is not None:
+        raise DomainError("simul_limit")
+    simul = Simul(host_id=host.id, host_color=host_color, max_boards=boards, status="open")
+    db.add(simul)
+    await db.commit()
+    return await view(db, simul, host)
+
+
+async def listing(db: AsyncSession, viewer: User) -> list[dict]:
+    """Open and running simuls, newest first, as cards (host, boards taken of the maximum, whether the viewer is in)."""
+    rows = (await db.execute(select(Simul).where(Simul.status.in_(("open", "running")))
+                             .order_by(Simul.id.desc()).limit(LIST_SHOWN))).scalars().all()
+    return [await _card(db, simul, viewer) for simul in rows]
+
+
+async def _card(db: AsyncSession, simul: Simul, viewer: User) -> dict:
+    host = await db.get(User, simul.host_id)
+    entries = await _entries(db, simul.id)
+    return {"id": simul.id, "host": host.username if host else None, "host_color": simul.host_color,
+            "max_boards": simul.max_boards, "players": len(entries), "status": simul.status,
+            "is_host": simul.host_id == viewer.id, "joined": any(e.user_id == viewer.id for e in entries)}
+
+
+async def view(db: AsyncSession, simul: Simul, viewer: User) -> dict:
+    """
+    The simul page: the card, the players who joined (while open), the boards (once started) with the position,
+    whose move and the result, the host's score and the viewer's own board.
+    """
+    card = await _card(db, simul, viewer)
+    names: dict[int, str | None] = {}
+    for entry in await _entries(db, simul.id):
+        user = await db.get(User, entry.user_id)
+        names[entry.user_id] = user.username if user else None
+    entrants = list(names.values())
+    boards = []
+    score = 0.0
+    my_game = None
+    rows = (await db.execute(select(CorrespondenceGame).where(CorrespondenceGame.simul_id == simul.id)
+                             .order_by(CorrespondenceGame.id))).scalars().all()
+    for game in rows:
+        opponent_id = game.black_id if simul.host_color == "white" else game.white_id
+        if opponent_id not in names:
+            opponent = await db.get(User, opponent_id)
+            names[opponent_id] = opponent.username if opponent else None
+        board = correspondence_rules.board_of(game.moves)
+        boards.append({"game_id": game.id, "opponent": names[opponent_id], "fen": game.fen,
+                       "turn": correspondence_rules.side_to_move(board), "status": game.status, "result": game.result})
+        if game.result is not None:
+            score += _host_points(game.result, simul.host_color)
+        if opponent_id == viewer.id:
+            my_game = game.id
+    return {**card, "entrants": entrants if simul.status == "open" else [], "boards": boards,
+            "score": score, "finished_boards": sum(1 for b in boards if b["status"] == "finished"),
+            "my_game_id": my_game, "min_boards": MIN_BOARDS, "max_boards_allowed": MAX_BOARDS}
+
+
+def _host_points(result: str, host_color: str) -> float:
+    """The host's points for one finished board: 1 for a win, 1/2 for a draw."""
+    if result == "1/2-1/2":
+        return 0.5
+    return 1.0 if (result == "1-0") == (host_color == "white") else 0.0
+
+
+async def get(db: AsyncSession, simul_id: int, viewer: User) -> dict:
+    return await view(db, await _simul(db, simul_id), viewer)
+
+
+async def join(db: AsyncSession, user: User, simul_id: int) -> dict:
+    """Join an open simul (a repeated join changes nothing)."""
+    simul = await _simul(db, simul_id)
+    if simul.status != "open":
+        raise DomainError("simul_not_open")
+    if simul.host_id == user.id:
+        raise DomainError("own_simul")
+    entries = await _entries(db, simul.id)
+    if any(e.user_id == user.id for e in entries):
+        return await view(db, simul, user)
+    if len(entries) >= simul.max_boards:
+        raise DomainError("simul_full", max=simul.max_boards)
+    if await direct_messages.is_blocked(db, simul.host_id, user.id) or \
+            await direct_messages.is_blocked(db, user.id, simul.host_id):
+        raise DomainError("challenge_closed")
+    db.add(SimulEntry(simul_id=simul.id, user_id=user.id))
+    await db.commit()
+    return await view(db, simul, user)
+
+
+async def leave(db: AsyncSession, user: User, simul_id: int) -> dict:
+    """Leave a simul that has not started yet."""
+    simul = await _simul(db, simul_id)
+    if simul.status != "open":
+        raise DomainError("simul_not_open")
+    entry = await db.scalar(select(SimulEntry).where(SimulEntry.simul_id == simul.id, SimulEntry.user_id == user.id))
+    if entry is not None:
+        await db.delete(entry)
+        await db.commit()
+    return await view(db, simul, user)
+
+
+async def _host_simul(db: AsyncSession, host: User, simul_id: int) -> Simul:
+    simul = await _simul(db, simul_id)
+    if simul.host_id != host.id:
+        raise DomainError("simul_host_only")
+    if simul.status != "open":
+        raise DomainError("simul_not_open")
+    return simul
+
+
+async def start(db: AsyncSession, host: User, simul_id: int) -> dict:
+    """The host starts: one board per player, the host's colour on all of them; the players are told."""
+    simul = await _host_simul(db, host, simul_id)
+    entries = await _entries(db, simul.id)
+    if not entries:
+        raise DomainError("simul_empty")
+    start_fen = correspondence_rules.board_of("").fen()
+    for entry in entries:
+        white, black = (host.id, entry.user_id) if simul.host_color == "white" else (entry.user_id, host.id)
+        db.add(CorrespondenceGame(white_id=white, black_id=black, days_per_move=None, simul_id=simul.id,
+                                  fen=start_fen, status="active", turn_deadline=None))
+    simul.status, simul.started_at = "running", _now()
+    await db.flush()
+    sent = []
+    for entry in entries:
+        sent.append((entry.user_id, await notifications.record(
+            db, entry.user_id, "simul_started", {"simul_id": simul.id, "host": host.username}, commit=False)))
+    await db.commit()
+    for user_id, notification in sent:
+        await notifications.deliver(user_id, notification)
+    return await view(db, simul, host)
+
+
+async def cancel(db: AsyncSession, host: User, simul_id: int) -> None:
+    """The host cancels a simul that has not started (its entries go with it)."""
+    simul = await _host_simul(db, host, simul_id)
+    for entry in await _entries(db, simul.id):
+        await db.delete(entry)
+    await db.delete(simul)
+    await db.commit()

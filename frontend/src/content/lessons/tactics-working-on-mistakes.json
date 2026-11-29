@@ -1,0 +1,112 @@
+{
+  "id": "tactics-working-on-mistakes",
+  "course": "tactics",
+  "order": 36,
+  "title": {
+    "en": "Working on your mistakes",
+    "uk": "Робота над власними помилками"
+  },
+  "summary": {
+    "en": "Your own mistakes are the best puzzles: the site turns them into personal puzzles and brings them back until you solve them twice in a row.",
+    "uk": "Ваші власні помилки - найкращі задачі: сайт перетворює їх на особисті задачі й повертає, доки ви не розв'яжете їх двічі поспіль."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "arrows": [
+        {"from": "h5", "to": "f7", "color": "green"},
+        {"from": "c4", "to": "f7", "color": "green"}
+      ],
+      "text": {
+        "en": "A puzzle from a book is someone else's position. A mistake from your own game is your position: you will meet its pattern again. Here Black has just played ...Nf6 and missed Qxf7 mate. After a review the site looks for such moments in your games and makes personal puzzles from them, \"My mistakes\".",
+        "uk": "Задача з книжки - чужа позиція. Помилка з вашої партії - ваша позиція: її малюнок ви зустрінете знову. Тут чорні щойно зіграли ...Кf6 і пропустили Фxf7 мат. Після розбору сайт шукає такі моменти у ваших партіях і робить із них особисті задачі, «Мої помилки»."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "text": {
+        "en": "White to move. Punish the mistake.",
+        "uk": "Хід білих. Покарайте помилку."
+      },
+      "line": [
+        {
+          "answers": ["h5f7"],
+          "correct": {
+            "en": "Mate: the queen is protected by the bishop on c4.",
+            "uk": "Мат: ферзя захищає слон c4."
+          }
+        }
+      ],
+      "hint": {
+        "en": "Two white pieces aim at f7.",
+        "uk": "Дві білі фігури цілять у f7."
+      }
+    },
+    {
+      "type": "text",
+      "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+      "text": {
+        "en": "Which moments become puzzles: a move of yours that lost at least a pawn by the engine's review, where the best move was clearly better than the second best - so the puzzle is solved, not guessed. At most three puzzles from one game, the costliest mistakes first. Imported games from other sites count too. The schedule: a wrong answer brings the puzzle back the next day; the first correct answer - in three days; the second correct answer in a row - the mistake is mastered and leaves the list. The daily warm-up includes one of your mistakes when one is due.",
+        "uk": "Які моменти стають задачами: ваш хід, що за розбором рушія втратив щонайменше пішака, причому найкращий хід був явно кращий за другий - тож задачу розв'язують, а не вгадують. Щонайбільше три задачі з однієї партії, спершу найдорожчі помилки. Імпортовані партії з інших сайтів теж рахуються. Розклад: неправильна відповідь повертає задачу наступного дня; перша правильна - через три дні; друга правильна поспіль - помилку засвоєно, і вона йде зі списку. Щоденна розминка містить одну з ваших помилок, коли настав її час."
+      }
+    }
+  ],
+  "exam": [
+    {
+      "type": "choice",
+      "text": {
+        "en": "When does a personal puzzle leave the list?",
+        "uk": "Коли особиста задача йде зі списку?"
+      },
+      "options": [
+        {
+          "text": {"en": "After two correct answers in a row", "uk": "Після двох правильних відповідей поспіль"},
+          "correct": true
+        },
+        {
+          "text": {"en": "After the first correct answer", "uk": "Після першої правильної відповіді"},
+          "feedback": {
+            "en": "After the first correct answer it comes back in three days: one success can be luck.",
+            "uk": "Після першої правильної відповіді вона повертається через три дні: один успіх може бути випадковим."
+          }
+        },
+        {
+          "text": {"en": "After a week, whatever the answers", "uk": "Через тиждень, хоч би якими були відповіді"},
+          "feedback": {
+            "en": "Only answers count: a wrong one brings it back the next day.",
+            "uk": "Рахуються лише відповіді: неправильна повертає її наступного дня."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Which of your moves can become a personal puzzle?",
+        "uk": "Який ваш хід може стати особистою задачею?"
+      },
+      "options": [
+        {
+          "text": {"en": "A move that lost at least a pawn, when one move was clearly best", "uk": "Хід, що втратив щонайменше пішака, коли один хід був явно найкращим"},
+          "correct": true
+        },
+        {
+          "text": {"en": "Any move that was not the engine's first choice", "uk": "Будь-який хід, що не був першим вибором рушія"},
+          "feedback": {
+            "en": "Small inaccuracies are not puzzles: the puzzle needs a clear best move.",
+            "uk": "Дрібні неточності - не задачі: задачі потрібен явно найкращий хід."
+          }
+        },
+        {
+          "text": {"en": "Only moves in lost games", "uk": "Лише ходи в програних партіях"},
+          "feedback": {
+            "en": "Mistakes in won and drawn games count too.",
+            "uk": "Помилки у виграних і нічийних партіях теж рахуються."
+          }
+        }
+      ]
+    }
+  ]
+}

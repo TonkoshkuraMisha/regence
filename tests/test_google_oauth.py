@@ -1,0 +1,185 @@
+"""
+Sign-in with Google (task 23.4, src/services/google_oauth.py, src/api/oauth.py) against a fake Google: ID tokens are
+signed with a test RSA key and the token endpoint is replaced, so the real verification (signature, audience, issuer,
+expiry, nonce) runs. Covered: off without the client settings; the start redirect with state, nonce and PKCE and the state
+cookie; a new player completes the sign-up (name, consent) and keeps Google's verified e-mail; the next sign-in is direct
+with the refresh cookie; a verified e-mail of an existing player links the account; refusals - a foreign state, an
+expired start, a wrong nonce, a closed account, the cancel button; unlinking needs a confirmed e-mail; the identity is
+in the export and is erased with the account.
+"""
+
+import time
+from datetime import UTC, datetime
+from urllib.parse import parse_qs, urlparse
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from sqlalchemy import select
+
+from src.core.config import settings
+from src.core.security import create_user_token
+from src.models.oauth import OAuthIdentity
+from src.models.user import User
+from src.services import account, auth_sessions, google_oauth
+
+API = "/api/v1/auth/oauth"
+CLIENT_ID = "test-client.apps.googleusercontent.com"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def google(monkeypatch):
+    """Google set up, with a fake token endpoint that returns whatever id_token the test puts in reply."""
+    monkeypatch.setattr(settings, "GOOGLE_OAUTH_CLIENT_ID", CLIENT_ID)
+    monkeypatch.setattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "secret")
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://regence.test")
+    monkeypatch.setattr(google_oauth, "_signing_key", lambda token: KEY.public_key())
+    reply: dict = {}
+
+    async def exchange(code, verifier):
+        assert code == "the-code" and verifier
+        return {"id_token": reply["id_token"]}
+
+    monkeypatch.setattr(google_oauth, "_exchange", exchange)
+    return reply
+
+
+def _id_token(nonce: str, sub: str = "g-123", email: str = "ann@example.org", verified: bool = True, **extra) -> str:
+    now = int(time.time())
+    claims = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "sub": sub, "iat": now, "exp": now + 600,
+              "nonce": nonce, "email": email, "email_verified": verified, "given_name": "Ann", **extra}
+    return jwt.encode(claims, KEY, algorithm="RS256")
+
+
+async def _start(client, db_session=None, next_path: str = "/puzzles") -> tuple[str, str]:
+    """Run the start: (state, nonce) from the redirect to Google."""
+    response = client.get(f"{API}/google/start", params={"next": next_path}, follow_redirects=False)
+    assert response.status_code == 303
+    query = parse_qs(urlparse(response.headers["location"]).query)
+    assert query["client_id"] == [CLIENT_ID] and query["code_challenge_method"] == ["S256"]
+    assert response.cookies.get(google_oauth.STATE_COOKIE) == query["state"][0]
+    return query["state"][0], query["nonce"][0]
+
+
+def _callback(client, state: str):
+    return client.get(f"{API}/google/callback", params={"code": "the-code", "state": state}, follow_redirects=False)
+
+
+def _signup_token(response) -> str:
+    location = urlparse(response.headers["location"])
+    return parse_qs(location.query)["oauth_signup"][0]
+
+
+def test_off_without_the_client_settings(client, monkeypatch):
+    monkeypatch.setattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "")
+    assert client.get("/api/v1/beta/config").json()["google_sign_in"] is False
+    response = client.get(f"{API}/google/start", follow_redirects=False)
+    assert parse_qs(urlparse(response.headers["location"]).query)["oauth_error"] == ["oauth_off"]
+
+
+async def test_new_player_signs_up_then_signs_in_directly(client, google, db_session, monkeypatch):
+    monkeypatch.setattr(settings, "REQUIRE_TERMS_CONSENT", True)
+    assert client.get("/api/v1/beta/config").json()["google_sign_in"] is True
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    response = _callback(client, state)
+    token = _signup_token(response)
+    assert client.get(f"{API}/google/signup/{token}").json() == {"username": "Ann", "email": "ann@example.org"}
+
+    assert response.cookies.get(google_oauth.SIGNUP_COOKIE) == token
+    elsewhere = client.post(f"{API}/google/signup", json={"token": token, "username": "annie", "accept_terms": True},
+                            cookies={google_oauth.SIGNUP_COOKIE: "another-browser"})
+    assert elsewhere.status_code == 403
+    refused = client.post(f"{API}/google/signup", json={"token": token, "username": "annie", "accept_terms": False})
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "terms_not_accepted"
+    done = client.post(f"{API}/google/signup", json={"token": token, "username": "annie", "accept_terms": True})
+    assert done.status_code == 200 and done.json()["next"] == "/puzzles" and done.json()["access_token"]
+    assert done.cookies.get(auth_sessions.REFRESH_COOKIE)
+    user = (await db_session.execute(select(User).where(User.username == "annie"))).scalar_one()
+    assert user.email == "ann@example.org"
+    reused = client.post(f"{API}/google/signup", json={"token": token, "username": "other", "accept_terms": True},
+                         cookies={google_oauth.SIGNUP_COOKIE: token})
+    assert reused.status_code == 410
+
+    state, nonce = await _start(client, next_path="/clubs")
+    google["id_token"] = _id_token(nonce)
+    again = _callback(client, state)
+    assert again.headers["location"] == "https://regence.test/clubs"
+    assert again.cookies.get(auth_sessions.REFRESH_COOKIE)
+
+
+async def test_verified_email_links_an_existing_player(client, google, db_session, test_user_1):
+    test_user_1.email = "ann@example.org"
+    await db_session.commit()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    response = _callback(client, state)
+    assert response.headers["location"] == "https://regence.test/puzzles"
+    identity = (await db_session.execute(select(OAuthIdentity))).scalar_one()
+    assert identity.user_id == test_user_1.id and identity.subject == "g-123"
+
+
+async def test_unverified_email_does_not_link(client, google, db_session, test_user_1):
+    test_user_1.email = "ann@example.org"
+    await db_session.commit()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce, verified=False)
+    token = _signup_token(_callback(client, state))
+    assert client.get(f"{API}/google/signup/{token}").json()["email"] is None
+
+
+async def test_refusals(client, google, db_session, test_user_1):
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token("another-nonce")
+    assert "oauth_error=oauth_failed" in _callback(client, state).headers["location"]
+
+    state, nonce = await _start(client)
+    client.cookies.set(google_oauth.STATE_COOKIE, "someone-elses-state", path="/api/v1/auth/oauth")
+    google["id_token"] = _id_token(nonce)
+    assert "oauth_error=oauth_failed" in _callback(client, state).headers["location"]
+
+    client.cookies.set(google_oauth.STATE_COOKIE, "never-started", path="/api/v1/auth/oauth")
+    assert "oauth_error=oauth_expired" in _callback(client, "never-started").headers["location"]
+
+    cancelled = client.get(f"{API}/google/callback", params={"error": "access_denied", "state": "x"},
+                           follow_redirects=False)
+    assert "oauth_error=oauth_cancelled" in cancelled.headers["location"]
+
+    test_user_1.email = "ann@example.org"
+    test_user_1.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+    client.cookies.clear()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    assert "oauth_error=oauth_account_closed" in _callback(client, state).headers["location"]
+
+
+def test_the_return_path_stays_on_the_site():
+    assert google_oauth.safe_next("//evil.example/x") == "/"
+    assert google_oauth.safe_next("https://evil.example") == "/"
+    assert google_oauth.safe_next("/clubs/3?tab=homework") == "/clubs/3?tab=homework"
+
+
+async def test_unlink_export_and_erase(client, google, db_session, test_user_1):
+    db_session.add(OAuthIdentity(provider="google", subject="g-9", user_id=test_user_1.id))
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {create_user_token(test_user_1)}"}
+    listed = client.get(f"{API}/identities", headers=headers).json()
+    assert [i["provider"] for i in listed["identities"]] == ["google"] and listed["google"] is True
+    refused = client.delete(f"{API}/identities/google", headers=headers)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "oauth_last_method"
+
+    assert (await account.export_data(db_session, test_user_1))["sign_in_identities"][0]["provider"] == "google"
+    await account.anonymise(db_session, test_user_1)
+    assert (await db_session.execute(select(OAuthIdentity))).scalars().all() == []
+
+
+async def test_unlink_with_a_confirmed_email(client, google, db_session, test_user_1):
+    test_user_1.email = "ann@example.org"
+    db_session.add(OAuthIdentity(provider="google", subject="g-9", user_id=test_user_1.id))
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {create_user_token(test_user_1)}"}
+    assert client.delete(f"{API}/identities/google", headers=headers).status_code == 204
+    db_session.expire_all()
+    assert (await db_session.execute(select(OAuthIdentity))).scalars().all() == []

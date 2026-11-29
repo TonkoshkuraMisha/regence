@@ -1,0 +1,325 @@
+# --- FILE: src/services/account.py ---
+"""
+Player account (tasks 17.5 and 23.1, GDPR): export of one's own data and account deletion.
+
+The export (export_data, games_pgn) reads the tables games, bot_personalities, lesson_progress, theme_progress,
+puzzle_attempts, personal_puzzles, drill_records, tournaments, imported_games and the clubs (src/services/clubs.export);
+routes are in src/api/account.py.
+
+Deletion has two steps, after the practice of large chess sites (a waiting period, then erasure; games stay with the
+opponents):
+1. request_deletion (POST /account/delete with the password): the account is closed at once - users.deletion_requested_at
+   is set, all tokens are revoked (users.token_version + 1), open WebSockets are closed, fair-play sessions in Redis are
+   dropped. A closed account is hidden from others (src/services/account_state.py) and cannot log in; logging in with the
+   password during the grace period answers account_deletion_pending, and POST /auth/restore with the same password
+   cancels the request (restore). A game in progress or awaiting start refuses the request (409 account_in_game).
+2. purge_due (the daily task purge_deleted_accounts, src/worker/tasks.py) anonymises the accounts whose grace period
+   (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise.
+
+Anonymisation is not row removal: games are shared with opponents and stay in their history and rating, but without the
+player's name (deleted_<id>). Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
+tournaments with bots, repertoires, achievements, study materials, bot memory of the player, email links, product events,
+arena reminders, timed puzzle scores, the clubs the player leads with their homework, push subscriptions, Google
+sign-in) and the social ones in SOCIAL_TABLES (follows both ways, notifications, direct messages both ways, blocks, hidden
+conversations, posts with their comments and likes, own comments and likes, team membership, club membership); in the
+profile - e-mail, country, kid mode and the guardian code, the sponsor badge and the player's own sponsor claims
+(task 25.4). The password becomes an unusable hash.
+Moderation reports and arena results stay: they are other players' records too. Tables not listed are left untouched.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.config import settings
+from src.core.errors import ApiError
+from src.core.security import get_password_hash
+from src.models.achievement import UserAchievement
+from src.models.arena import ArenaReminder
+from src.models.bot_memory import BotRival, BotRivalStat
+from src.models.club import Club, ClubMember
+from src.models.email_token import EmailToken
+from src.models.game import Game, GameStatus
+from src.models.imported_game import ImportedGame, ImportSubscription
+from src.models.lesson import LessonProgress
+from src.models.moderation import Report
+from src.models.oauth import OAuthIdentity
+from src.models.personality import BotPersonality
+from src.models.product_event import ProductEvent
+from src.models.push import PushSubscription
+from src.models.puzzle import DrillRecord, PersonalPuzzle, PuzzleAttempt, PuzzleTimedScore, ThemeProgress
+from src.models.repertoire import Repertoire
+from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
+from src.models.study import StudyMaterial
+from src.models.team import TeamMember
+from src.models.tournament import Tournament
+from src.models.trainer import ExamResult, TrainerResult
+from src.models.user import User
+from src.services import clubs, google_oauth, sponsors, web_push
+from src.services.account_state import delete_after
+
+logger = logging.getLogger(__name__)
+
+# Version of the export document structure ("format" field): bumped when the set or meaning of the fields changes.
+EXPORT_FORMAT = 1
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+async def export_data(db: AsyncSession, user: User) -> dict:
+    """
+    The player's data as one JSON document: profile with ratings, games (with PGN and opponent name), bot personas,
+    lesson and theme progress, puzzle attempts, personal puzzles, imported games and daily-import subscriptions, drill
+    records and tournaments with bots. Only the listed sections are included; the password and internal profile fields
+    are not exported.
+    """
+    games = (await db.execute(
+        select(Game).where(or_(Game.white_player_id == user.id, Game.black_player_id == user.id))
+        .order_by(Game.created_at)
+    )).scalars().all()
+    opponent_ids = {g.black_player_id if g.white_player_id == user.id else g.white_player_id for g in games}
+    names: dict[int, str] = {}
+    if opponent_ids:
+        rows = await db.execute(select(User.id, User.username).where(User.id.in_(opponent_ids)))
+        names = {row.id: row.username for row in rows}
+
+    personalities = (await db.execute(
+        select(BotPersonality).where(BotPersonality.owner_id == user.id))).scalars().all()
+    lessons = (await db.execute(select(LessonProgress).where(LessonProgress.user_id == user.id))).scalars().all()
+    themes = (await db.execute(select(ThemeProgress).where(ThemeProgress.user_id == user.id))).scalars().all()
+    attempts = (await db.execute(select(PuzzleAttempt).where(PuzzleAttempt.user_id == user.id)
+                                 .order_by(PuzzleAttempt.created_at))).scalars().all()
+    personal = (await db.execute(select(PersonalPuzzle).where(PersonalPuzzle.user_id == user.id))).scalars().all()
+    records = (await db.execute(select(DrillRecord).where(DrillRecord.user_id == user.id))).scalars().all()
+    tournaments = (await db.execute(select(Tournament).where(Tournament.owner_id == user.id))).scalars().all()
+    imported = (await db.execute(select(ImportedGame).where(ImportedGame.user_id == user.id)
+                                 .order_by(ImportedGame.id))).scalars().all()
+    subscriptions = (await db.execute(select(ImportSubscription).where(ImportSubscription.user_id == user.id)
+                                      .order_by(ImportSubscription.source))).scalars().all()
+
+    return {
+        "format": EXPORT_FORMAT,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "profile": {
+            "id": user.id, "username": user.username, "email": user.email, "created_at": _iso(user.created_at),
+            "ratings": {
+                "bullet": user.bullet_rating, "blitz": user.blitz_rating,
+                "rapid": user.rapid_rating, "classical": user.classical_rating,
+                "ladder": user.ladder_rating, "puzzles": user.puzzle_rating,
+            },
+            "games_played": {
+                "bullet": user.bullet_games_played, "blitz": user.blitz_games_played,
+                "rapid": user.rapid_games_played, "classical": user.classical_games_played,
+                "ladder": user.ladder_games, "puzzles": user.puzzle_games,
+            },
+            "sponsor_since": _iso(user.sponsor_since),
+        },
+        # Sponsor claims (task 25.4): the way and the reference the player gave, with the moderator's decision.
+        "sponsor_claims": await sponsors.my_claims(db, user),
+        "clubs": await clubs.export(db, user),
+        "push_subscriptions": await web_push.export(db, user),
+        "sign_in_identities": await google_oauth.identities(db, user),
+        "games": [
+            {
+                "id": g.id, "color": "white" if g.white_player_id == user.id else "black",
+                "opponent": names.get(g.black_player_id if g.white_player_id == user.id else g.white_player_id),
+                "result": g.result, "termination": g.termination, "status": g.status.value,
+                "base_time_ms": g.base_time_ms, "increment_ms": g.increment_ms, "is_rated": g.is_rated,
+                "created_at": _iso(g.created_at), "finished_at": _iso(g.finished_at), "pgn": g.pgn,
+            }
+            for g in games
+        ],
+        "personalities": [
+            {"name": p.name, "config_json": p.config_json, "created_at": _iso(p.created_at)} for p in personalities
+        ],
+        "lessons": [
+            {"lesson": lp.lesson_id, "step": lp.step, "steps_total": lp.steps_total,
+             "completed_at": _iso(lp.completed_at), "exam_score": lp.exam_score, "exam_total": lp.exam_total}
+            for lp in lessons
+        ],
+        "puzzle_themes": [
+            {"theme": tp.theme, "stage": tp.stage, "solved": tp.solved, "mastered": tp.mastered} for tp in themes
+        ],
+        "puzzle_attempts": [
+            {"puzzle_id": a.puzzle_id, "solved": a.solved, "hints_used": a.hints_used,
+             "rating_before": a.rating_before, "rating_after": a.rating_after, "at": _iso(a.created_at)}
+            for a in attempts
+        ],
+        "personal_puzzles": [
+            {"game_id": pp.game_id, "imported_game_id": pp.imported_game_id, "ply": pp.ply, "fen": pp.fen,
+             "played": pp.played, "solution": pp.solution, "done": pp.done}
+            for pp in personal
+        ],
+        # Games from other sites (task 24.1): brought by the player, so they are returned to the same player.
+        "imported_games": [
+            {"id": g.id, "source": g.source, "external_id": g.external_id, "color": g.color, "white": g.white_name,
+             "black": g.black_name, "result": g.result, "speed": g.speed, "played_at": _iso(g.played_at),
+             "imported_at": _iso(g.created_at), "pgn": g.pgn}
+            for g in imported
+        ],
+        # The daily import (24.1): the player's usernames on other sites are personal data too.
+        "import_subscriptions": [
+            {"source": s.source, "username": s.username, "created_at": _iso(s.created_at),
+             "last_run_at": _iso(s.last_run_at)}
+            for s in subscriptions
+        ],
+        "drill_records": [{"combo": r.combo, "best": r.best} for r in records],
+        "tournaments": [
+            {"id": t.id, "format": t.format, "size": t.size, "status": t.status,
+             "created_at": _iso(t.created_at), "finished_at": _iso(t.finished_at)}
+            for t in tournaments
+        ],
+    }
+
+
+# How many games one PGN export request returns; the client requests the rest with an offset.
+GAMES_PGN_LIMIT = 5000
+
+
+async def games_pgn(db: AsyncSession, user: User, offset: int = 0) -> tuple[str, int]:
+    """
+    All completed games of the player as one PGN document (task 24.3), oldest to newest; at most GAMES_PGN_LIMIT per
+    request (further ones via offset). Games with status COMPLETED and a non-empty games.pgn are taken (aborted ones are
+    excluded).
+    Returns the text and the total number of such games.
+    """
+    conditions = (
+        or_(Game.white_player_id == user.id, Game.black_player_id == user.id),
+        Game.status == GameStatus.COMPLETED, Game.pgn.is_not(None), Game.pgn != "",
+    )
+    total = await db.scalar(select(func.count(Game.id)).where(*conditions)) or 0
+    rows = (await db.scalars(
+        select(Game.pgn).where(*conditions).order_by(Game.finished_at, Game.id).offset(offset).limit(GAMES_PGN_LIMIT)
+    )).all()
+    text = "\n\n".join((pgn or "").strip() for pgn in rows)
+    return (text + "\n" if text else ""), total
+
+
+# Tables whose rows belong to the player alone: (model, owner column). Erased by anonymise.
+PERSONAL_TABLES = (
+    (BotPersonality, BotPersonality.owner_id), (LessonProgress, LessonProgress.user_id),
+    (ThemeProgress, ThemeProgress.user_id), (PuzzleAttempt, PuzzleAttempt.user_id),
+    (PersonalPuzzle, PersonalPuzzle.user_id), (ImportedGame, ImportedGame.user_id),
+    (ImportSubscription, ImportSubscription.user_id),
+    (DrillRecord, DrillRecord.user_id), (PuzzleTimedScore, PuzzleTimedScore.user_id),
+    (Tournament, Tournament.owner_id), (EmailToken, EmailToken.user_id),
+    (ProductEvent, ProductEvent.user_id), (ArenaReminder, ArenaReminder.user_id),
+    (Repertoire, Repertoire.user_id), (UserAchievement, UserAchievement.user_id),
+    (StudyMaterial, StudyMaterial.owner_id), (TrainerResult, TrainerResult.user_id),
+    (ExamResult, ExamResult.user_id), (BotRival, BotRival.user_id), (BotRivalStat, BotRivalStat.user_id),
+    (Club, Club.coach_id), (PushSubscription, PushSubscription.user_id), (OAuthIdentity, OAuthIdentity.user_id),
+)
+# Social rows: (model, columns - a row goes when any of them is the player). Comments and likes go before posts; posts
+# take the rest of their comments and likes with them (ON DELETE CASCADE).
+SOCIAL_TABLES = (
+    (Follow, (Follow.follower_id, Follow.followee_id)), (Notification, (Notification.user_id,)),
+    (DirectMessage, (DirectMessage.sender_id, DirectMessage.recipient_id)),
+    (Block, (Block.blocker_id, Block.blocked_id)),
+    (HiddenConversation, (HiddenConversation.user_id, HiddenConversation.other_id)),
+    (PostComment, (PostComment.author_id,)), (PostLike, (PostLike.user_id,)), (Post, (Post.author_id,)),
+    (TeamMember, (TeamMember.user_id,)), (ClubMember, (ClubMember.user_id,)),
+)
+
+
+async def _ensure_not_in_game(db: AsyncSession, user: User) -> None:
+    """409 account_in_game while the player has a game in progress or awaiting start: it must be finished first."""
+    active = await db.scalar(select(Game.id).where(
+        or_(Game.white_player_id == user.id, Game.black_player_id == user.id),
+        Game.status.in_((GameStatus.PENDING, GameStatus.IN_PROGRESS)),
+    ).limit(1))
+    if active is not None:
+        raise ApiError(409, "account_in_game")
+
+
+def deletion_date(user: User) -> datetime | None:
+    """When a requested deletion will be carried out; None - no deletion is requested."""
+    if user.deletion_requested_at is None:
+        return None
+    return delete_after(user.deletion_requested_at, settings.ACCOUNT_DELETION_GRACE_DAYS)
+
+
+async def request_deletion(db: AsyncSession, user: User, now: datetime | None = None) -> datetime:
+    """
+    Step 1: closes the account and schedules its anonymisation after the grace period; returns that moment. The data stays
+    until then. All tokens are revoked, open connections are closed and fair-play sessions are dropped, so the player is
+    logged out everywhere at once.
+    """
+    await _ensure_not_in_game(db, user)
+    requested = now or datetime.now(UTC)
+    user.deletion_requested_at = requested
+    user.token_version = (user.token_version or 0) + 1
+    await db.commit()
+
+    # Fair-play sessions (ladder, tournament) and open WebSockets.
+    from src.services import ladder
+    from src.services.connection_manager import manager
+
+    for scope in ladder.SCOPES:
+        await ladder.clear_session(user.id, scope)
+    await manager.revoke_sessions(user.id)
+    return delete_after(requested, settings.ACCOUNT_DELETION_GRACE_DAYS)
+
+
+async def restore(db: AsyncSession, user: User) -> None:
+    """Cancels a requested deletion; the caller has checked the password. An anonymised account is not touched."""
+    if user.deleted_at is None:
+        user.deletion_requested_at = None
+        await db.commit()
+
+
+async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -> None:
+    """
+    Step 2: erases personal and social data and anonymises the users row (see the module description). The row stays so
+    that games keep their opponent; its name becomes deleted_<id>.
+    """
+    for model, column in PERSONAL_TABLES:
+        await db.execute(delete(model).where(column == user.id))
+    for social_model, columns in SOCIAL_TABLES:
+        await db.execute(delete(social_model).where(or_(*(column == user.id for column in columns))))
+
+    anonymous = f"deleted_{user.id}"
+    user.username = anonymous
+    user.username_key = anonymous
+    user.email = None
+    # Country from the profile (task 33.6) is personal data; points already earned for a conference in arenas stay.
+    user.country = None
+    user.country_season = None
+    user.kid_mode = False
+    user.kid_guardian_hash = None
+    # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
+    user.sponsor_since = None
+    await db.execute(delete(Report).where(Report.kind == sponsors.CLAIM_KIND, Report.reporter_id == user.id))
+    user.hashed_password = get_password_hash(secrets.token_urlsafe(32))
+    user.deleted_at = now or datetime.now(UTC)
+    user.token_version = (user.token_version or 0) + 1
+    await db.commit()
+
+
+async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
+    """
+    The daily purge: anonymises every account whose grace period has passed and returns how many. An account that is
+    somehow in a game is skipped until the next run.
+    """
+    moment = now or datetime.now(UTC)
+    cutoff = moment - timedelta(days=settings.ACCOUNT_DELETION_GRACE_DAYS)
+    # populate_existing: a player already in the session is re-read, so the erasure sees the current profile.
+    due = (await db.execute(select(User).where(
+        User.deletion_requested_at.is_not(None), User.deletion_requested_at <= cutoff, User.deleted_at.is_(None),
+    ).execution_options(populate_existing=True))).scalars().all()
+    done = 0
+    for user in due:
+        try:
+            await _ensure_not_in_game(db, user)
+        except ApiError:
+            logger.info("account purge postponed: a game is in progress", extra={"user_id": user.id})
+            continue
+        await anonymise(db, user, moment)
+        done += 1
+    return done

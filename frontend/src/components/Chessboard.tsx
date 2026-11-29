@@ -1,79 +1,168 @@
 // --- FILE: frontend/src/components/Chessboard.tsx ---
+// Main board (routes "/" and "/challenge/{code}", entry by an invitation link): a game against a human, a game against a
+// bot and free analysis on one board. Here are the position state and markup; the logic is moved into hooks in
+// chessboard/hooks/: useGameSocket (human game events and the lobby), useBotGame (a bot game), useClock
+// (clocks), usePremoves (premoves), useCoachMode (playing with the coach).
+// In a game against a human the source of truth is the server: the client shows its own move at once, but takes the position, clocks and result from
+// the response (move_made, game_over); a rejected move goes back to its place. The panels around the board are components of the folder
+// chessboard/.
+//
+// The board mode is determined by three values: gameId (one's own game against a human), activeBot (a bot game),
+// spectatingGameId (watching someone else's game); if all three are empty, it is the free board. A guest (task 23.7) plays
+// bots (historical and the workshop), the free board and the coach; a note offers sign-in, and games against people, the
+// ladder, accepting a challenge and watching ask for sign-in (GuestNotice, services/signInRequest.ts). The player's data is GET /profile/me, the bot catalog is GET /bots/catalog. Appearance and
+// board size are remembered in localStorage (regence_board_theme, regence_piece_set, regence_board_size_v2), board
+// settings are config/boardPrefs.ts. Other pages start an action here through the route state: tournamentGame
+// (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
+// for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
+import type {OddsChoice} from './chessboard/odds';
 import {useState, useEffect, useRef, useCallback} from 'react';
-import {useNavigate, useParams} from 'react-router-dom';
+import {socialApi} from '../services/social';
+import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
-import {ListOrdered, Bot, Zap, Radio} from 'lucide-react';
+import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
+import {Button, SegmentedControl} from './ui';
+import {NewGameDialog} from './chessboard/NewGameDialog';
+import {GuestNotice} from './GuestNotice';
+import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
-import {API_BASE_URL} from '../config/api';
 import {
     BOARD_THEMES,
+    lastMoveColor,
     PIECE_SETS,
     getSavedBoardThemeKey,
     getSavedPieceSetKey,
     getPieceSvgUrl,
     getHarmoniousPieceStyle
 } from '../config/boardAppearance';
+import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
 import {HISTORICAL_BOTS} from '../config/champions';
-import type {HistoricalBotId, HistoricalBotProfile} from '../config/champions';
-import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../config/timeControls';
+import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
+import {ALL_TIME_CONTROLS, DEFAULT_TIME_CONTROL, TIME_CONTROLS, timeControlCategory} from '../config/timeControls';
+import {clearBotGameSnapshot, loadBotGameSnapshot, saveBotGameSnapshot} from '../services/botGameSnapshot';
+import type {TournamentGameStart} from '../services/tournaments';
+import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
+import {pickFirstOpponent} from '../services/onboarding';
+import type {FirstGameStart} from '../services/onboarding';
+import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
-    getMaxViewportBoardSize, getDefaultBoardSize, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
+    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
+    getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, savedBoardSize, saveBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
-import type {PendingPromotion} from './chessboard/types';
+import type {GamePlayer, PendingPromotion} from './chessboard/types';
 import {useClock} from './chessboard/hooks/useClock';
 import {usePremoves} from './chessboard/hooks/usePremoves';
 import {useBotGame} from './chessboard/hooks/useBotGame';
+import {useCoachMode} from './chessboard/hooks/useCoachMode';
+import {CoachPanel} from './chessboard/CoachPanel';
+import {CoachArrowsOverlay} from './chessboard/CoachArrowsOverlay';
+import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
+import {coachArrows, coachHighlights} from '../services/coach';
+import {AuxBoard} from './chessboard/AuxBoard';
+import {XrayOverlay} from './xray/XrayOverlay';
+import {XrayPanel} from './xray/XrayPanel';
+import {useXraySettings} from './xray/useXraySettings';
+import {GameSummaryPanel} from './chessboard/GameSummaryPanel';
+import {outcomeFor, recommendOpponent} from '../services/gameSummary';
+import type {PoolOpponent} from '../services/gameSummary';
+import type {BotCatalog, BotRival} from '../services/botCatalog';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
+import {scrollMoveIntoList} from './chessboard/scrollMove';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
 import {GameControlsPanel} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
-import {MatchmakingPanel} from './chessboard/MatchmakingPanel';
+import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
+import {PersonalityWorkshop} from './chessboard/PersonalityWorkshop';
+import {LadderPanel} from './chessboard/LadderPanel';
+import type {LadderStart} from '../services/ladder';
+import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
+import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
+import type {GameStatus} from './chessboard/status';
+import {useI18n} from '../i18n';
+import {fetchBotCatalog, fetchRivalry} from '../services/botCatalog';
+import {isArchetypeId} from '../config/archetypes';
+import type {ArchetypeId} from '../config/archetypes';
+import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
+import {getToken} from '../services/authToken';
+import {accountApi} from '../services/account';
+import {profileApi} from '../services/profile';
+import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
+import {LastMoveArrow} from './chessboard/LastMoveArrow';
+import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
+import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
+import {squareLabel} from '../services/a11y/speech';
+import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
+import type {Translate} from '../services/a11y/speech';
+import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
+import {SandboxTools} from './chessboard/SandboxTools';
+import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
+import {squareCenter} from './chessboard/CoachArrowsOverlay';
 
+// Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
 export {MIN_BOARD_SIZE, MAX_BOARD_SIZE, getMaxViewportBoardSize, getDefaultBoardSize, TIME_CONTROLS};
 export type {PromotionPiece, TimeControlOption, TimeControlGroup};
 
 export {BOARD_THEMES, HISTORICAL_BOTS};
 export type {BoardTheme, HistoricalBotId, HistoricalBotProfile};
 
+/** Right column tab of the game hall. */
+type SideTab = 'moves' | 'chat' | 'coach' | 'xray';
+
+/**
+ * Main board with all the panels around it. Owns the game state (position, history, own colour, result) and
+ * hands it to the hooks: useGameSocket and useBotGame change the same state, so it lives here.
+ */
 export default function Chessboard() {
+    const {t} = useI18n();
     const navigate = useNavigate();
+    // Invitation code from the /challenge/{code} address; accepted by useGameSocket.
     const {inviteCode} = useParams<{ inviteCode?: string }>();
 
-    const [leftSectionTab, setLeftSectionTab] = useState<'bots' | 'lobby'>('bots');
     const [lobbyTab, setLobbyTab] = useState<'lobby' | 'live'>('lobby');
     const [showInvitePanel, setShowInvitePanel] = useState(false);
     const [showAppearanceDropdown, setShowAppearanceDropdown] = useState(false);
+    // Wide layout (three columns): the player bars stand in the right column beside the board, so the board takes their
+    // height (owner decision 29.11, as on lichess); narrower they are above and below the board.
+    const barsBeside = useMediaQuery(WIDE_LAYOUT_QUERY);
+    // The position tools under the move list ("..."): a position from FEN, reset, the position in words.
+    const [boardToolsOpen, setBoardToolsOpen] = useState(false);
     const [isSoundMuted, setIsSoundMuted] = useState<boolean>(() => soundEngine.isMuted());
     const appearanceDropdownRef = useRef<HTMLDivElement>(null);
 
     const [spectatingGameId, setSpectatingGameId] = useState<number | null>(null);
     const [inviteColorPref, setInviteColorPref] = useState<'white' | 'black' | 'random'>('random');
-    // Тип новых партий (вызов в лобби и приглашение по ссылке) и тип партии, идущей на доске.
+    const [inviteOdds, setInviteOdds] = useState<OddsChoice>({kind: 'none', giver: 'me'});
+    const [inviteVariant, setInviteVariant] = useState<'standard' | 'chess960'>('standard');
+    // Type of new games (a lobby challenge and an invitation by link) and the type of the game on the board.
     const [ratedChoice, setRatedChoice] = useState<boolean>(true);
     const [isRatedGame, setIsRatedGame] = useState<boolean>(true);
-    // Партию с ботом можно начать с позиции, стоящей на свободной доске.
+    // A bot game can be started from the position standing on the free board.
     const [startFromPosition, setStartFromPosition] = useState<boolean>(false);
 
+    // Live position of the game (chess.js) and its moves in detailed form (history({verbose: true})) change together.
     const [game, setGame] = useState(new Chess());
     const [history, setHistory] = useState<any[]>([]);
+    // Board square with keyboard focus (task 26.3) and the squares themselves, to move focus with the arrows.
+    // Which position is on screen: -1 is live, -2 is the start of the game before the first move, otherwise the index of the ply in history
+    // after which the position is shown. One can move only on the live position.
     const [viewIndex, setViewIndex] = useState<number>(-1);
     const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+    // The board is flipped by the "Flip" button relative to the usual view (one's own colour at the bottom).
     const [isManualFlip, setIsManualFlip] = useState<boolean>(false);
 
     const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
@@ -81,21 +170,52 @@ export default function Chessboard() {
     const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getSavedBoardThemeKey());
     const [pieceSetKey, setPieceSetKey] = useState<string>(() => getSavedPieceSetKey());
 
+    // id of one's own game against a human (comes in match_found); stays after it ends until the player leaves
+    // for the lobby. Ref copies (gameIdRef, myColorRef and others below) are read by WebSocket handlers and timers: they need the
+    // current value, not the one at subscription time.
     const [gameId, setGameId] = useState<number | null>(null);
     const gameIdRef = useRef<number | null>(null);
     const [myColor, setMyColor] = useState<'white' | 'black'>('white');
     const myColorRef = useRef<'white' | 'black'>('white');
     const [isSearching, setIsSearching] = useState(false);
+    // Player: id, name and blitz rating from GET /profile/me (the effect below).
     const [currentUserId, setCurrentUserId] = useState<number | null>(null);
-    const [currentUsername, setCurrentUsername] = useState<string>('Вы');
-    const currentUsernameRef = useRef<string>('Вы');
+    const [currentUsername, setCurrentUsername] = useState<string>('');
+    const currentUsernameRef = useRef<string>('');
     const [currentUserRating, setCurrentUserRating] = useState<number>(1200);
+    // Game state version on the server: it arrives with every snapshot and goes back with the move (make_move) so that the
+    // server does not accept a move made from a stale position.
     const [stateVersion, setStateVersion] = useState(0);
     const stateVersionRef = useRef<number>(0);
 
-    // activeBot живёт здесь (не внутри useBotGame), потому что useClock использует его
-    // для isTicking/isParticipant и должен вызываться раньше useBotGame.
-    const [activeBot, setActiveBot] = useState<HistoricalBotId | null>(null);
+    // activeBot lives here (not inside useBotGame) because useClock uses it
+    // for isTicking/isParticipant and must be called before useBotGame.
+    const [activeBot, setActiveBot] = useState<BotOpponentId | null>(null);
+    // Bot game pause (friendly only, no ladder or tournament): the clocks stop, the bot does not move, the position is hidden.
+    const [botPaused, setBotPaused] = useState(false);
+    // Bot tab: historical masters, the opponent workshop or the club ladder.
+    const [botsView, setBotsView] = useState<'historical' | 'workshop' | 'ladder'>('historical');
+    // Measured strength of historical bots (calibration by matches), if present.
+    const [measuredBotRatings, setMeasuredBotRatings] = useState<Record<string, number>>({});
+    // Strength from games against humans (task 32.1).
+    const [liveBotStrength, setLiveBotStrength] = useState<Record<string, { rating: number; games: number }>>({});
+    // Which bots remember the player (task 32.2); refreshed after every game.
+    const [botRivals, setBotRivals] = useState<Record<string, BotRival>>({});
+    // The whole catalog, for recommending the next opponent in the game result (task 11.5).
+    const [botCatalog, setBotCatalog] = useState<BotCatalog | null>(null);
+    // The bot catalog (GET /bots/catalog) is read once when the board opens; on failure the declared ratings remain.
+    useEffect(() => {
+        fetchBotCatalog()
+            .then((catalog) => {
+                setBotCatalog(catalog);
+                setMeasuredBotRatings(Object.fromEntries(
+                    catalog.historical.filter((h) => h.measured).map((h) => [h.id, h.rating]),
+                ));
+                setLiveBotStrength(Object.fromEntries(catalog.historical.flatMap((h) => (h.live && h.live.games > 0
+                    ? [[h.id, {rating: h.live.rating, games: h.live.games}]] : []))));
+            })
+            .catch(() => undefined);
+    }, []);
 
     const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
     const [manualBaseMinutes, setManualBaseMinutes] = useState<number>(5);
@@ -105,8 +225,11 @@ export default function Chessboard() {
     const boardContainerRef = useRef<HTMLDivElement>(null);
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
-    const [whitePlayer, setWhitePlayer] = useState({username: 'Белые', rating: '1200'});
-    const [blackPlayer, setBlackPlayer] = useState({username: 'Черные', rating: '1200'});
+    // An empty name means the player is unknown: on screen "White"/"Black" in the current language instead of it.
+    const [whitePlayer, setWhitePlayer] = useState<GamePlayer>({username: '', rating: '1200'});
+    const [blackPlayer, setBlackPlayer] = useState<GamePlayer>({username: '', rating: '1200'});
+    const shownWhitePlayer = {...whitePlayer, username: whitePlayer.username || t('common.white')};
+    const shownBlackPlayer = {...blackPlayer, username: blackPlayer.username || t('common.black')};
     const [ratingInfo, setRatingInfo] = useState<{
         white_delta?: number;
         black_delta?: number;
@@ -114,51 +237,63 @@ export default function Chessboard() {
         black_new_rating?: number;
     } | null>(null);
 
+    // The moment from which the thinking time of one's own move is counted: it goes to the server with the move (time_taken_ms)
+    // and is needed for the lag quota and anti-cheat. The game clock is kept by the server, not by this value.
     const moveStartTime = useRef<number>(Date.now());
 
+    // Board settings (task 18.4, config/boardPrefs.ts, localStorage regence_board_prefs): last-move display,
+    // move input method, "quick move", opponent move animation, order of captured pieces.
+    const boardPrefs = useBoardPrefs();
+    // Blindfold play (task 19.5): the level of the current game, peeks.
+    const blind = useBlindfold();
+    // Blindfold mode is already on for the game in progress (it is turned on once, at its start).
+    const blindStartedRef = useRef(false);
+    // The game for which the "blindfold" mark has already been sent to the archive, so as not to send it twice.
+    const blindMarkedRef = useRef<number | null>(null);
+    // Opponent move animation: the piece already stands on the new square and "slides" onto it from the old one (go turns
+    // the transition on). animatedHistoryLength is the history length for which the animation has already been shown.
+    const [moveAnim, setMoveAnim] = useState<{ from: string; to: string; go: boolean } | null>(null);
+    const animatedHistoryLength = useRef(0);
+    // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
+    // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
         from: string;
         piece: { type: string; color: string };
         x: number;
         y: number;
+        over?: string | null;
     } | null>(null);
 
-    const [boardSize, setBoardSize] = useState<number>(() => {
-        const maxFit = getMaxViewportBoardSize();
-        const savedSize = localStorage.getItem('michess_board_size');
-        if (savedSize) {
-            const parsed = Number(savedSize);
-            if (!Number.isNaN(parsed) && parsed >= MIN_BOARD_SIZE) {
-                return Math.min(parsed, maxFit);
-            }
-        }
-        return maxFit;
-    });
+    // Board side in pixels: the one the player set smaller by hand (savedBoardSize), otherwise the largest that
+    // fits in the window; when the window changes the board both shrinks and grows back (fittedBoardSize, the effect below).
+    const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
     const [isResizing, setIsResizing] = useState(false);
     const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
 
     useEffect(() => {
-        const handleWindowResize = () => {
-            const maxFit = getMaxViewportBoardSize();
-            setBoardSize(prev => Math.min(prev, maxFit));
-        };
+        const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));
         window.addEventListener('resize', handleWindowResize);
         return () => window.removeEventListener('resize', handleWindowResize);
     }, []);
 
+    // Session score: wins, losses and draws since the page was opened; not saved anywhere.
     const [sessionStats, setSessionStats] = useState({wins: 0, losses: 0, draws: 0});
+    // Game result on the board: '1-0', '0-1', '1/2-1/2', '*' (cancelled); null means the game is in progress or there is none.
     const [gameOverResult, setGameOverResult] = useState<string | null>(null);
     const gameOverResultRef = useRef<string | null>(null);
     useEffect(() => {
         gameOverResultRef.current = gameOverResult;
     }, [gameOverResult]);
-    const [drawOfferStatus, setDrawOfferStatus] = useState<string | null>(null);
+    // The status line above the move list. The name is historical: besides a draw offer, it shows the start of the
+    // game, its result, bot replies and server refusals (see chessboard/status.ts).
+    const [drawOfferStatus, setDrawOfferStatus] = useState<GameStatus | null>(null);
     const [rematchStatus, setRematchStatus] = useState<'none' | 'offered_by_me' | 'offered_by_opponent' | 'declined'>('none');
 
     const activeTheme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
     const activePieceSet = PIECE_SETS[pieceSetKey] || PIECE_SETS.merida;
-    const activeBotProfile = activeBot ? HISTORICAL_BOTS[activeBot] : null;
 
+    // The chosen time control: minutes and increment. It is the same for both sides; a different starting time is given only by a
+    // time handicap (computed by useBotGame or the server).
     const effectiveWhiteBaseMinutes = selectedTimeControl.isManual ? manualBaseMinutes : selectedTimeControl.base;
     const effectiveBlackBaseMinutes = effectiveWhiteBaseMinutes;
     const effectiveIncSeconds = selectedTimeControl.isManual ? manualIncSeconds : selectedTimeControl.inc;
@@ -169,16 +304,36 @@ export default function Chessboard() {
         soundEngine.play(type);
     }, []);
 
+    // Playing with the coach (task 11.3): checking the player's moves and advice, in a bot game and on the free board.
+    const coach = useCoachMode(currentUserRating);
+    // Board x-ray (task 12.1): the free board, a bot game with the coach on (except the ladder and
+    // tournament), a spectator. Not for the player of a human game in progress (rule 2).
+    const xray = useXraySettings();
+    // The fresh value of "the game is a training one" for saving the game: useBotGame reads it at the moment of saving.
+    const coachAssistedRef = useRef(false);
+    coachAssistedRef.current = coach.assisted;
+    const isCoachAssisted = useCallback(() => coachAssistedRef.current, []);
+
+    // Handicap (task 21.1): the choice before a bot game and the handicap of the game in progress (for a rematch and the "hourglass clock").
+    const [oddsChoice, setOddsChoice] = useState<OddsChoice>({kind: 'none', giver: 'opponent'});
+    const [activeOdds, setActiveOdds] = useState<OddsChoice | null>(null);
+    const [hourglass, setHourglass] = useState(false);
+
+    // The clock on screen runs in one's own game, in a bot game and for a spectator, until the game is over. The coach does not
+    // stop it (owner's decision 18.11): its advice appears next to the board, and the game goes on.
     const {
         whiteTimeMs, setWhiteTimeMs, blackTimeMs, setBlackTimeMs, resetLowTimeWarning, applyIncrement,
     } = useClock({
-        isTicking: Boolean(gameId || activeBot || spectatingGameId) && !gameOverResult,
+        isTicking: Boolean(gameId || activeBot || spectatingGameId) && !gameOverResult && !botPaused,
         isParticipant: Boolean(gameId || activeBot) && !gameOverResult,
         currentTurn: game.turn() === 'w' ? 'white' : 'black',
         myColor,
         onLowTime: () => playAudio('low_time'),
+        // "Hourglass clock": in a bot game the flag is set by useBotGame, in a human game and for a spectator by useGameSocket.
+        hourglass,
     });
 
+    // The result sound for a participant: a win or loss by one's own colour; a draw and a cancelled game have their own sounds.
     const playOutcomeSound = useCallback((result: string, playerColor: 'white' | 'black' = myColorRef.current) => {
         if (!result || result === '*') {
             soundEngine.play('decline');
@@ -217,61 +372,87 @@ export default function Chessboard() {
         });
     }, []);
 
-    // usePremoves владеет setPremove, но вызывается позже (ему нужен executeMove, а тот —
-    // значения из useBotGame). Безопасно: тело замыкания читает setPremove лениво, уже
-    // после того как usePremoves успеет отработать в этом же рендере.
+    // usePremoves owns setPremove, but is called later (it needs executeMove, and that needs
+    // values from useBotGame). Safe: the closure body reads setPremove lazily, after
+    // usePremoves has already run in this same render.
     const clearPremove = useCallback(() => setPremove(null), []);
 
     const {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
-        startHistoricalBotGame, saveBotGameToDatabase, exitBotGame,
+        startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
+        isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
+        resumeBotGame, botGameInfo,
     } = useBotGame({
         game, myColor, gameOverResult, whiteTimeMs, blackTimeMs, isSearching, setIsSearching,
         activeBot, setActiveBot,
-        effectiveWhiteBaseMinutes, effectiveBlackBaseMinutes, effectiveIncSeconds,
+        effectiveWhiteBaseMinutes, effectiveBlackBaseMinutes, effectiveIncSeconds, setHourglass,
         currentUsername, currentUserRating,
         setGame, setHistory, setViewIndex, setSelectedSquare, setMyColor, setIsManualFlip, setPendingPromotion,
         clearPremove, setGameOverResult, setRatingInfo, setDrawOfferStatus, setRematchStatus,
         setWhiteTimeMs, setBlackTimeMs, resetLowTimeWarning, applyIncrement,
-        moveStartTime, myColorRef, gameIdRef, setGameId, setLeftSectionTab, setWhitePlayer, setBlackPlayer,
+        moveStartTime, myColorRef, gameIdRef, setGameId, setWhitePlayer, setBlackPlayer,
         playAudio, playOutcomeSound, updateSessionStats,
+        isAssisted: isCoachAssisted, onNewGame: coach.reset, holdBot: botPaused,
     });
 
     const selectedBotProfile = HISTORICAL_BOTS[selectedBotId];
+    // A guest (no token; the board is recreated on sign-in, App.tsx keys it by the token) plays bots and the free board;
+    // games against people, the ladder and watching need an account (task 23.7).
+    const guest = !getToken();
+    // The bots' memory of the player (GET /bots/rivalry): when the board opens and after every saved bot game.
+    useEffect(() => {
+        const token = getToken();
+        if (!token) return;
+        fetchRivalry(token).then((list) => setBotRivals(Object.fromEntries(list.map((r) => [r.bot_id, r]))))
+            .catch(() => undefined);
+    }, [savedBotGameId]);
+    // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
+    // help as a loss anyway or would not count the game.
+    const isRatedBotGame = isLadderGame || isTournamentGame;
+    // A pause is given only by a friendly bot game: in a ladder or tournament game it would let one think without a clock.
+    const canPauseBot = Boolean(activeBot) && !gameId && !isRatedBotGame && !gameOverResult;
+    useEffect(() => {
+        if (botPaused && !canPauseBot) setBotPaused(false);
+    }, [botPaused, canPauseBot]);
+    const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
 
     const {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, acceptChallenge,
-        handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage,
+        handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
+        berserk, handleBerserk,
     } = useGameSocket({
         gameId, gameIdRef, myColorRef, spectatingGameId, stateVersionRef,
         gameOverResult, gameOverResultRef, activeBot, currentUsernameRef, inviteCode, navigate,
-        effectiveWhiteBaseMinutes, effectiveIncSeconds, selectedTimeControlLabel: selectedTimeControl.label,
-        inviteColorPref, ratedChoice, setIsRatedGame,
+        effectiveWhiteBaseMinutes, effectiveIncSeconds,
+        inviteColorPref, inviteOdds, inviteVariant, ratedChoice, setIsRatedGame, setHourglass,
         setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setActiveBot,
         setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
         setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
-        setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs, setLeftSectionTab,
+        setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
         setLobbyTab, setIsTimeDropdownOpen, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
         exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
     });
 
+    // The appearance and board size choice is saved in this browser's localStorage (it does not go to the server).
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
-        localStorage.setItem('michess_board_theme', themeId);
+        localStorage.setItem('regence_board_theme', themeId);
     };
 
     const handlePieceSetChange = (setId: string) => {
         setPieceSetKey(setId);
-        localStorage.setItem('michess_piece_set', setId);
+        localStorage.setItem('regence_piece_set', setId);
     };
 
     const handleBoardSizeChange = (size: number) => {
         setBoardSize(size);
-        localStorage.setItem('michess_board_size', String(size));
+        saveBoardSize(size);
     };
 
+    // Stretching the board by the corner: while dragging, movement is caught on window, the size changes to the average of the shift
+    // along the two axes and is saved at once; the cursor and the text selection ban are restored at the end.
     useEffect(() => {
         if (!isResizing) return;
 
@@ -290,7 +471,7 @@ export default function Chessboard() {
             const dynamicMax = getMaxViewportBoardSize();
             const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
             setBoardSize(nextSize);
-            localStorage.setItem('michess_board_size', String(nextSize));
+            saveBoardSize(nextSize, dynamicMax);
         };
 
         const handleResizeEnd = () => {
@@ -327,9 +508,17 @@ export default function Chessboard() {
         e.stopPropagation();
         const defaultSize = getDefaultBoardSize();
         setBoardSize(defaultSize);
-        localStorage.setItem('michess_board_size', String(defaultSize));
+        saveBoardSize(defaultSize);
     };
 
+    // The key handler hangs on window: it reads the history and the current move through a ref updated on every
+    // render. From the effect closure (it is re-registered only after rendering) a key press right after
+    // a move saw the previous position, the same race that was in GameViewer.
+    const navigationRef = useRef({history, viewIndex});
+    navigationRef.current = {history, viewIndex};
+
+    // Keys: Esc clears the selection, premoves, the promotion window and the appearance dropdown; the left and right arrows
+    // page through the game by move, up goes to the start, down to the live position. Arrows are not intercepted in input fields.
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape') {
@@ -339,13 +528,16 @@ export default function Chessboard() {
                 setShowAppearanceDropdown(false);
                 return;
             }
+            const {history, viewIndex} = navigationRef.current;
             if (history.length === 0) return;
             if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+            // Focus on a board square: the arrows move focus between squares (onSquareKey), they do not page through moves.
+            if (e.target instanceof HTMLElement && e.target.dataset.square) return;
 
-            // setViewIndex принимает только готовое значение, а не функцию-обновитель: React
-            // StrictMode в разработке вызывает такую функцию дважды, и звук из побочного эффекта
-            // внутри неё проигрывался бы два раза подряд (рассинхронизированно, по разным тикам
-            // Audio). Текущий viewIndex читаем из замыкания — он в зависимостях эффекта.
+            // setViewIndex takes only a ready value, not an updater function: React
+            // StrictMode in development calls such a function twice, and the sound from a side effect
+            // inside it would play twice in a row (out of sync, on different Audio ticks).
+            // Audio).
             if (e.key === 'ArrowLeft') {
                 e.preventDefault();
                 const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
@@ -383,19 +575,23 @@ export default function Chessboard() {
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [history, playAudio, viewIndex]);
+    }, [playAudio]);
 
+    // The move list follows the shown move: the active move to the middle of the list window, and if there is none
+    // (hidden or no moves yet) on the live position, scrolling to the end.
     useEffect(() => {
         if (notationScrollRef.current) {
-            const activeEl = notationScrollRef.current.querySelector('.active-move-btn');
+            const activeEl = notationScrollRef.current.querySelector<HTMLElement>('.active-move-btn');
             if (activeEl) {
-                activeEl.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+                // Only the move list window: the page and the board do not move (scrollMove.ts).
+                scrollMoveIntoList(notationScrollRef.current, activeEl);
             } else if (viewIndex === -1) {
                 notationScrollRef.current.scrollTop = notationScrollRef.current.scrollHeight;
             }
         }
     }, [history.length, viewIndex]);
 
+    // A click outside the dropdowns (time control, appearance) closes them.
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (timeDropdownRef.current && !timeDropdownRef.current.contains(event.target as Node)) {
@@ -412,14 +608,13 @@ export default function Chessboard() {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [isTimeDropdownOpen, showAppearanceDropdown]);
 
+    // The player's own profile (GET /profile/me): id, to remove one's own challenge from the lobby, name for the card and chat, blitz
+    // rating for the card in a bot game and the coach level.
     useEffect(() => {
-        const token = localStorage.getItem('token');
+        const token = getToken();
         if (!token) return;
 
-        fetch(`${API_BASE_URL}/api/v1/profile/me`, {
-            headers: {'Authorization': `Bearer ${token}`}
-        })
-            .then(res => res.ok ? res.json() : null)
+        accountApi.me()
             .then(data => {
                 if (data) {
                     setCurrentUserId(data.id);
@@ -427,9 +622,9 @@ export default function Chessboard() {
                         setCurrentUsername(data.username);
                         currentUsernameRef.current = data.username;
                     }
-                    // Блиц — для отображения в карточке игрока до старта партии с ботом;
-                    // для настоящих PvP-партий карточки обновляются авторитетным рейтингом
-                    // с сервера (по категории именно этой партии) в applyMatchFoundSnapshot.
+                    // Blitz is for display in the player card before a bot game starts;
+                    // for real PvP games the cards are updated with the authoritative rating
+                    // from the server (by the category of exactly this game) in applyMatchFoundSnapshot.
                     if (data.blitz_rating) setCurrentUserRating(data.blitz_rating);
                 }
             })
@@ -437,13 +632,21 @@ export default function Chessboard() {
             });
     }, []);
 
+    // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
+    // and legality (chess.js), for a promotion without a chosen piece opens the choice window, then at once shows
+    // the move on the board. After that it depends on the mode. A game against a human: the move goes to the server (make_move: the move, command_id
+    // so that a repeated send does not apply the move twice, the state version, the thinking time, the "tab
+    // was hidden" and "premove" flags); the server confirms it with a move_made event or returns the previous position
+    // with an error event. A bot game: the time increment, the coach check (except the ladder and tournament), on mate
+    // or a draw, the result and saving. Free board: the coach only. Returns true if the move was made or
+    // the promotion window was opened.
     const executeMove = useCallback((
         from: string,
         to: string,
         explicitPromotion?: PromotionPiece,
         isPremoveMove: boolean = false
     ): boolean => {
-        if (gameOverResult || viewIndex !== -1 || spectatingGameId) return false;
+        if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused) return false;
 
         const piece = game.get(from as any);
         const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
@@ -504,13 +707,16 @@ export default function Chessboard() {
                 setHistory(newHistory);
                 setViewIndex(-1);
                 if (!gameId && !nextGame.isGameOver()) {
-                    // В PvP звук хода играет applyMoveMadeSnapshot, когда сервер эхом
-                    // присылает move_made (его получают оба игрока) — иначе свой ход звучит
-                    // дважды: сразу здесь и повторно из эха. На завершающем ходу (мат/пат)
-                    // играет только исход — звук самого хода был бы лишним дублем.
+                    // In PvP the move sound is played by applyMoveMadeSnapshot when the server echoes
+                    // move_made (both players receive it); otherwise one's own move sounds
+                    // twice: at once here and again from the echo. On the final move (mate/stalemate)
+                    // only the outcome is played: the sound of the move itself would be a redundant duplicate.
                     playAudio(resolveMoveSound(move.san));
                 }
                 moveStartTime.current = Date.now();
+                if (!gameId && !isRatedBotGame && !nextGame.isGameOver()) {
+                    coach.onPlayerMove(game, game.fen(), uciMove, nextGame.fen());
+                }
 
                 if (gameId) {
                     const commandId = typeof crypto !== 'undefined' && crypto.randomUUID
@@ -531,9 +737,8 @@ export default function Chessboard() {
                     if (nextGame.isCheckmate()) {
                         result = nextGame.turn() === 'w' ? '0-1' : '1-0';
                     }
-                    const botName = HISTORICAL_BOTS[activeBot].shortName;
                     setGameOverResult(result);
-                    setDrawOfferStatus(`Партия против ${botName} окончена и сохранена в архив (${result}).`);
+                    setDrawOfferStatus(botGameOverStatus(botNameParam(activeBot), result, !guest));
                     updateSessionStats(result);
                     playOutcomeSound(result, myColor);
                     saveBotGameToDatabase(activeBot, myColor, result, nextGame);
@@ -547,9 +752,9 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, stateVersion, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, stateVersion, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, coach.onPlayerMove]);
 
-    const {premove, setPremove, scheduleOrPromotePremove} = usePremoves({
+    const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
         myColor,
         gameOverResult,
@@ -565,10 +770,15 @@ export default function Chessboard() {
         openPromotionDialog: useCallback((p) => setPendingPromotion(p), []),
     });
 
+    // Piece dragging: movement and release are caught on window. The square under the pointer is found by the data-square
+    // attribute, and if another layer turned out to be under it, by the coordinates inside the board frame. On the opponent's turn
+    // release sets a premove, on one's own it makes a move.
     useEffect(() => {
         const handlePointerMove = (e: PointerEvent) => {
             if (!dragState) return;
-            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY} : null);
+            const over = document.elementsFromPoint?.(e.clientX, e.clientY)
+                ?.find((el) => el.hasAttribute('data-square'))?.getAttribute('data-square') ?? null;
+            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY, over} : null);
         };
 
         const handlePointerUp = (e: PointerEvent) => {
@@ -584,11 +794,10 @@ export default function Chessboard() {
 
             if (!targetSquare && boardContainerRef.current) {
                 const rect = boardContainerRef.current.getBoundingClientRect();
-                const padding = 10;
-                const innerLeft = rect.left + padding;
-                const innerTop = rect.top + padding;
-                const innerWidth = rect.width - padding * 2;
-                const innerHeight = rect.height - padding * 2;
+                const innerLeft = rect.left + BOARD_FRAME_PX;
+                const innerTop = rect.top + BOARD_FRAME_PX;
+                const innerWidth = rect.width - BOARD_FRAME_PX * 2;
+                const innerHeight = rect.height - BOARD_FRAME_PX * 2;
 
                 const x = e.clientX - innerLeft;
                 const y = e.clientY - innerTop;
@@ -641,19 +850,16 @@ export default function Chessboard() {
         handleResetSandbox();
     };
 
+    // Cancelling a game before the second ply is only in a game against a human: the server decides (abort_game -> game_over with the result '*').
+    // In a bot game there is no cancel: leaving means resigning or pausing (owner's decision 22.11).
     const handleAbortGame = () => {
-        if ((!gameId && !activeBot) || gameOverResult || history.length >= 2) return;
+        if (!gameId || gameOverResult || history.length >= 2) return;
         setPendingPromotion(null);
         setPremove(null);
-        if (gameId) {
-            gameSocket.send('abort_game', {game_id: gameId});
-        } else if (activeBot) {
-            setGameOverResult('*');
-            setDrawOfferStatus('Партия отменена без изменения счёта.');
-            playAudio('decline');
-        }
+        gameSocket.send('abort_game', {game_id: gameId});
     };
 
+    // Rematch: for a human, an offer through the server (offer_rematch), against a bot, a new game at once with the other colour.
     const handleOfferRematch = () => {
         if (gameId && gameOverResult) {
             gameSocket.send('offer_rematch', {game_id: gameId});
@@ -661,23 +867,26 @@ export default function Chessboard() {
             playAudio('premove');
         } else if (activeBot && gameOverResult) {
             const nextColor = myColor === 'white' ? 'black' : 'white';
-            // Реванш — с той же начальной позиции, что и сыгранная партия.
-            startHistoricalBotGame(activeBot, nextColor, startFen);
+            // A rematch uses the same starting position as the played game; with a handicap, the same handicap (the position
+            // is recomputed: the colours change).
+            if (activeOdds) startHistoricalBotGame(activeBot, nextColor, null, {odds: activeOdds});
+            else startHistoricalBotGame(activeBot, nextColor, startFen);
         }
     };
 
+    // Resignation (after confirmation): in a game against a human the server announces the result (resign -> game_over), in a game against a
+    // bot the result is set at once and the game is saved with the reason "resignation".
     const handleResign = () => {
         if ((!gameId && !activeBot) || gameOverResult) return;
-        if (window.confirm('Вы действительно хотите сдаться?')) {
+        if (window.confirm(t('controls.resignConfirm'))) {
             setPendingPromotion(null);
             setPremove(null);
             if (gameId) {
                 gameSocket.send('resign', {game_id: gameId});
             } else if (activeBot) {
                 const res = myColor === 'white' ? '0-1' : '1-0';
-                const botName = HISTORICAL_BOTS[activeBot].shortName;
                 setGameOverResult(res);
-                setDrawOfferStatus(`Вы сдались. Победа ${botName} (${res}).`);
+                setDrawOfferStatus(status('status.resigned', {bot: botNameParam(activeBot), result: res}));
                 updateSessionStats(res);
                 playOutcomeSound(res, myColor);
                 saveBotGameToDatabase(activeBot, myColor, res, game, 'resignation');
@@ -685,11 +894,13 @@ export default function Chessboard() {
         }
     };
 
+    // Return to an empty free board: sandbox reset, "To lobby" after a game against a human, leaving spectating.
+    // A game against a human in progress cannot be left this way.
     const handleResetSandbox = () => {
         if (gameId && !gameOverResult) return;
         if (gameId && (rematchStatus === 'offered_by_me' || rematchStatus === 'offered_by_opponent')) {
-            // Уходя с завершённой партии, снимаем висящее предложение реванша: иначе соперник мог
-            // бы принять его позже и втянуть игрока в партию, которую тот уже не ждёт.
+            // On leaving a finished game, we withdraw a pending rematch offer: otherwise the opponent could
+            // accept it later and drag the player into a game they no longer expect.
             gameSocket.send('decline_rematch', {game_id: gameId});
         }
         setRematchStatus('none');
@@ -708,8 +919,83 @@ export default function Chessboard() {
         setHistory([]);
     };
 
+    // "Switch" on coach advice: the position before the player's move. The game did not wait for the advice, so the bot may have already replied;
+    // then its move is taken back too; the increment for each undone move is removed from its own side.
+    const handleCoachTakeBack = () => {
+        const previous = coach.takeBack();
+        if (!previous) return;
+        if (activeBot) {
+            applyIncrement(myColor, -effectiveIncSeconds);
+            if (game.history().length - previous.history().length > 1) {
+                applyIncrement(myColor === 'white' ? 'black' : 'white', -effectiveIncSeconds);
+            }
+        }
+        setGame(previous);
+        setHistory(previous.history({verbose: true}));
+        setViewIndex(-1);
+        setSelectedSquare(null);
+        setPendingPromotion(null);
+        setPremove(null);
+        moveStartTime.current = Date.now();
+        playAudio('move');
+    };
+
+    // Result of a bot game: the next opponent by result and strength (measured, if available).
+    const recommendedOpponent = (() => {
+        if (!activeBot || !gameOverResult || isRatedBotGame) return null;
+        const pool: PoolOpponent[] = [
+            ...(Object.keys(HISTORICAL_BOTS) as HistoricalBotId[]).map((id) => ({
+                kind: 'historical' as const, id, rating: measuredBotRatings[id] ?? HISTORICAL_BOTS[id].rating,
+            })),
+            ...(botCatalog?.archetypes ?? []).map((a) => ({kind: 'archetype' as const, id: a.id, rating: a.rating})),
+        ];
+        const profile = botProfileFor(activeBot);
+        const currentId = activeBot === 'custom' ? (customArchetypeId() ?? 'custom') : activeBot;
+        const current = pool.find((o) => o.id === currentId) ?? {id: currentId, rating: profile.rating};
+        return recommendOpponent(pool, current, outcomeFor(gameOverResult, myColor));
+    })();
+    const recommendationLabel = recommendedOpponent
+        ? {
+            name: recommendedOpponent.kind === 'historical'
+                ? HISTORICAL_BOTS[recommendedOpponent.id as HistoricalBotId].shortName
+                : t(`archetypes.${recommendedOpponent.id as ArchetypeId}.name`),
+            rating: recommendedOpponent.rating,
+        }
+        : null;
+    const handlePlayRecommended = () => {
+        if (!recommendedOpponent) return;
+        if (recommendedOpponent.kind === 'historical') {
+            startHistoricalBotGame(recommendedOpponent.id as HistoricalBotId, 'random', null);
+            return;
+        }
+        const archetype = botCatalog?.archetypes.find((a) => a.id === recommendedOpponent.id);
+        if (archetype) {
+            startCustomBotGame(
+                {name: t(`archetypes.${archetype.id}.name`), config: archetype.config, archetypeId: archetype.id},
+                'random', null,
+            );
+        }
+    };
+
+    const handleCoachAdvice = () => {
+        void coach.requestHint(game.fen());
+    };
+    // Auxiliary board: a copy of the current position; on every opening, fresh from the game position.
+    const [auxOpen, setAuxOpen] = useState(false);
+
+    // Arrows and the explanation belong to the position they were requested for: any move clears them.
+    const coachClearOverlay = coach.clearOverlay;
+    const currentFen = game.fen();
+    useEffect(() => {
+        coachClearOverlay();
+    }, [currentFen, coachClearOverlay]);
+
+    // Take-back on the free board and in an ordinary bot game. In a bot game two plies are removed:
+    // the bot's reply and one's own move, so that the turn returns to the player. The clocks are not returned.
     const handleUndoSandboxMove = () => {
         if (gameId || spectatingGameId || history.length === 0 || isBotThinking || !!gameOverResult) return;
+        // A ladder or tournament game has no take-backs (the server would not count such a game anyway).
+        if (isRatedBotGame) return;
         const nextGame = cloneChessInstance(game);
         nextGame.undo();
         if (activeBot && nextGame.history().length > 0) {
@@ -718,6 +1004,7 @@ export default function Chessboard() {
                 nextGame.undo();
             }
         }
+        coach.keepMove();
         setGame(nextGame);
         setHistory(nextGame.history({verbose: true}));
         setGameOverResult(null);
@@ -740,8 +1027,10 @@ export default function Chessboard() {
         }
     };
 
+    // Click on a square. On the opponent's turn clicks set a premove (pieces are taken from the "after premoves" position), on
+    // one's own they select a piece and make a move; a click on an empty square with premoves set clears the whole queue.
     const handleSquareClick = (squareId: string) => {
-        if (viewIndex !== -1 || gameOverResult || spectatingGameId) return;
+        if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused) return;
 
         if (pendingPromotion) {
             setPendingPromotion(null);
@@ -758,7 +1047,7 @@ export default function Chessboard() {
                 if (selectedSquare === squareId) {
                     setSelectedSquare(null);
                 } else {
-                    const pieceOnTarget = game.get(squareId as any);
+                    const pieceOnTarget = premoveView.get(squareId as never);
                     if (pieceOnTarget && pieceOnTarget.color === myColorChar) {
                         setSelectedSquare(squareId);
                     } else {
@@ -766,7 +1055,7 @@ export default function Chessboard() {
                     }
                 }
             } else {
-                const piece = game.get(squareId as any);
+                const piece = premoveView.get(squareId as never);
                 if (piece && piece.color === myColorChar) {
                     setSelectedSquare(squareId);
                 } else if (premove) {
@@ -791,13 +1080,18 @@ export default function Chessboard() {
             const piece = game.get(squareId as any);
             if (piece && piece.color === turnChar && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
                 setSelectedSquare(squareId);
+            } else if (boardPrefs.quickMove && ((!gameId && !activeBot) || currentTurnColor === myColor)) {
+                // "Quick move" (task 18.4): only one piece can go to this square, so the move is made at once.
+                const from = quickMoveFrom(game.moves({verbose: true}), squareId);
+                if (from) executeMove(from, squareId);
             }
         }
     };
 
-    // Начальная позиция партии на доске: null — обычная расстановка.
+    // Starting position of the game on the board: null means the ordinary setup.
     const startFen = customStartFen(game);
 
+    // Position on screen: the live one or, when viewing history, restored by replaying moves from the start of the game.
     const currentGame = viewIndex === -1 ? game : (() => {
         const tg = startFen ? new Chess(startFen) : new Chess();
         const limit = viewIndex === -2 ? -1 : viewIndex;
@@ -806,12 +1100,115 @@ export default function Chessboard() {
         }
         return tg;
     })();
-    const boardState = currentGame.board();
+    // While premoves are set, the board shows pieces on their squares (a premove chain, task B.2).
+    const boardState = (viewIndex === -1 && premoves.length > 0 ? premoveView : currentGame).board();
+    // The player's right-button marks (task B.1); cleared when the position changes. While a premove is set or a
+    // promotion is being chosen, the right button cancels them (onContextMenu below) and draws no arrow. A selected piece does not
+    // interfere with marks: the right button clears the selection and draws an arrow; calculating a variation does not require releasing the piece first.
+    const annotations = useBoardAnnotations(currentGame.fen(), !(premove || pendingPromotion));
+    const xrayAvailable = Boolean(spectatingGameId) || (!gameId && (!activeBot || (coach.enabled && !isRatedBotGame)));
+    // "Own" side: in a bot game, the player's colour; on the free board and for a spectator, the side to move.
+    const xraySide: 'w' | 'b' = activeBot && !spectatingGameId ? (myColor === 'white' ? 'w' : 'b') : currentGame.turn();
+    // Right column tabs (owner's plan 18.11): the move log with game controls, the game chat against a human (for
+    // the player; for a spectator the chat is always visible, see tabPanel), the coach (except in a game against a human) and the x-ray when it is
+    // allowed. A hidden tab stays in the markup and is just not shown: a message draft, the auxiliary board
+    // and settings are not reset when switching.
+    const sideTabs: SideTab[] = [
+        'moves',
+        ...((gameId && !spectatingGameId) ? ['chat' as const] : []),
+        ...((!gameId && !spectatingGameId) ? ['coach' as const] : []),
+        ...(xrayAvailable ? ['xray' as const] : []),
+    ];
+    const [sideTab, setSideTab] = useState<SideTab>('moves');
+    // "New game" window (owner's scheme 18.11). While a game is in progress or the player watches someone else's, a new one cannot be started; as
+    // soon as a game has started (from the window or from the lobby), the window closes by itself.
+    const [newGameOpen, setNewGameOpen] = useState(false);
+    const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    useEffect(() => {
+        if (gameRunning) setNewGameOpen(false);
+    }, [gameRunning]);
+    const shownTab: SideTab = sideTabs.includes(sideTab) ? sideTab : 'moves';
+    // A coach blunder warning cannot be missed: the "Coach" tab opens by itself, and when the player has answered
+    // ("keep the move" or "take back"), the column returns to the moves, unless the player opened it themselves.
+    const coachPending = Boolean(coach.pending);
+    const coachOpenedItself = useRef(false);
+    useEffect(() => {
+        if (coachPending) {
+            setSideTab((current) => {
+                if (current !== 'coach') coachOpenedItself.current = true;
+                return 'coach';
+            });
+        } else if (coachOpenedItself.current) {
+            coachOpenedItself.current = false;
+            setSideTab('moves');
+        }
+    }, [coachPending]);
+    // Unread chat messages are a number on the tab while it is closed.
+    const [chatSeen, setChatSeen] = useState(0);
+    useEffect(() => {
+        if (shownTab === 'chat') setChatSeen(chatMessages.length);
+    }, [shownTab, chatMessages.length]);
+    const chatUnread = Math.max(0, chatMessages.length - chatSeen);
+    const SIDE_TAB_ICONS = {moves: ListOrdered, chat: MessageSquare, coach: GraduationCap, xray: ScanEye};
+    // For a spectator the chat panel has a "Leave spectating" button: it is always visible, on any tab, and a separate
+    // "Chat" tab does not exist for a spectator.
+    const tabPanel = (id: SideTab) => ({
+        role: 'tabpanel' as const,
+        'data-testid': `side-panel-${id}`,
+        className: shownTab === id || (id === 'chat' && spectatingGameId) ? 'contents' : 'hidden',
+    });
+
     const material = calculateMaterialBalance(boardState);
 
     const activeMoveIndex = viewIndex === -1 ? history.length - 1 : viewIndex;
+    // One's own game is in progress (against a human or a bot): not finished and the player is a participant, not a spectator.
+    const liveGame = Boolean(gameId || activeBot) && !gameOverResult && !spectatingGameId;
+    // Blindfold: which pieces are visible (null means all are visible: an ordinary game, a peek or a finished game).
+    const blindVisible = blind.level > 0 && liveGame && blind.peekUntil <= Date.now()
+        ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), myColor === 'white' ? 'w' : 'b')
+        : null;
+
+    // A new game is blindfold if a level is chosen and the game is unrated (the ladder, tournament and rated games are ordinary).
+    useEffect(() => {
+        if (!liveGame) {
+            blindStartedRef.current = false;
+            return;
+        }
+        if (blindStartedRef.current || history.length > 1) return;
+        blindStartedRef.current = true;
+        startBlindfold(activeBot ? !isRatedBotGame : !isRatedGame);
+    }, [liveGame, history.length, activeBot, isRatedBotGame, isRatedGame]);
+
+    // A friendly blindfold game against a human gets a mark in the archive after it ends (a bot one, when the game is saved):
+    // POST /profile/games/{id}/blindfold with the level and the number of peeks; the server accepts it only from a participant
+    // of a finished unrated game.
+    useEffect(() => {
+        if (!gameId || !gameOverResult || activeBot || isRatedGame || blind.level === 0 || blindMarkedRef.current === gameId) return;
+        blindMarkedRef.current = gameId;
+        if (!getToken()) return;
+        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(() => undefined);
+    }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
+
+    // Opponent move animation (task 18.4): only a new opponent move in a live game against a bot or a human.
+    useEffect(() => {
+        const previous = animatedHistoryLength.current;
+        animatedHistoryLength.current = history.length;
+        const last = history[history.length - 1];
+        const mine = myColor === 'white' ? 'w' : 'b';
+        if (!boardPrefs.animateOpponent || viewIndex !== -1 || history.length !== previous + 1 || !(gameId || activeBot)
+            || !last || last.color === mine) return;
+        setMoveAnim({from: last.from, to: last.to, go: false});
+        const frame = requestAnimationFrame(() => setMoveAnim((anim) => anim && {...anim, go: true}));
+        const timer = setTimeout(() => setMoveAnim(null), 240);
+        return () => {
+            cancelAnimationFrame(frame);
+            clearTimeout(timer);
+            setMoveAnim(null);
+        };
+    }, [history.length]); // eslint-disable-line react-hooks/exhaustive-deps
     const lastMove = activeMoveIndex >= 0 ? history[activeMoveIndex] : null;
 
+    // Squares the selected piece can go to (hint dots): only on one's own turn and on the live position.
     const legalTargetSquares = new Set<string>();
     if (selectedSquare && viewIndex === -1 && !gameOverResult) {
         const currentTurnColor = currentGame.turn() === 'w' ? 'white' : 'black';
@@ -821,26 +1218,35 @@ export default function Chessboard() {
                 const movesForSquare = currentGame.moves({square: selectedSquare as any, verbose: true});
                 movesForSquare.forEach((m: any) => legalTargetSquares.add(m.to));
             } catch {
-                // Игнорируем некорректный квадрат
+                // Ignore an invalid square
             }
         }
     }
 
     const displayedRanks = isBoardFlipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
     const displayedFiles = isBoardFlipped ? [...FILES].reverse() : FILES;
+    // Accessibility (task 26.3): the board can be played from the keyboard: button squares with a label "e4, white knight", arrows and
+    // Enter/Space (like a click: select a piece, make a move); a hook shared with the puzzle board, useBoardKeyboard.
+    const boardKeys = useBoardKeyboard(`${displayedFiles[0]}${displayedRanks[0]}`, isBoardFlipped, handleSquareClick);
 
     const topIsWhite = isBoardFlipped;
-    const topPlayerInfo = topIsWhite ? whitePlayer : blackPlayer;
-    const bottomPlayerInfo = topIsWhite ? blackPlayer : whitePlayer;
+    // Berserk marks belong to a game between humans (one's own or watched), not to a bot or the free board.
+    const isLivePvp = Boolean(gameId || spectatingGameId);
+    // Berserk is possible before one's own first move: White has no moves at all, Black no more than one (White's move).
+    const canBerserk = Boolean(gameId) && berserk.allowed && !gameOverResult && !berserk[myColor]
+        && history.length <= (myColor === 'white' ? 0 : 1);
+    const topPlayerInfo = topIsWhite ? shownWhitePlayer : shownBlackPlayer;
+    const bottomPlayerInfo = topIsWhite ? shownBlackPlayer : shownWhitePlayer;
     const topPlayerTime = topIsWhite ? whiteTimeMs : blackTimeMs;
     const bottomPlayerTime = topIsWhite ? blackTimeMs : whiteTimeMs;
-    const topIdlePreviewMs = Math.round((topIsWhite ? effectiveWhiteBaseMinutes : effectiveBlackBaseMinutes) * 60 * 1000);
-    const bottomIdlePreviewMs = Math.round((!topIsWhite ? effectiveWhiteBaseMinutes : effectiveBlackBaseMinutes) * 60 * 1000);
-    // «Взятые фигуры» считаются от полного комплекта — для партии с произвольной позиции это
-    // был бы почти весь комплект с первого хода. Показываем только перевес в материале.
+    // "Captured pieces" are computed from the full set: for a game from a custom position this
+    // would be almost the whole set from the first move. We show only the material advantage.
     const showCaptured = startFen === null;
-    const topCaptured = !showCaptured ? [] : topIsWhite ? material.whiteCapturedSymbols : material.blackCapturedSymbols;
-    const bottomCaptured = !showCaptured ? [] : topIsWhite ? material.blackCapturedSymbols : material.whiteCapturedSymbols;
+    // Order of captured pieces (task 18.4): by value, by kind or by order of capture.
+    const captured = orderCaptured(boardPrefs.captured, {white: material.whiteCapturedSymbols, black: material.blackCapturedSymbols},
+        history.slice(0, activeMoveIndex + 1));
+    const topCaptured = !showCaptured ? [] : topIsWhite ? captured.white : captured.black;
+    const bottomCaptured = !showCaptured ? [] : topIsWhite ? captured.black : captured.white;
     const topAdvantage = topIsWhite ? material.whiteAdvantage : material.blackAdvantage;
     const bottomAdvantage = topIsWhite ? material.blackAdvantage : material.whiteAdvantage;
 
@@ -849,15 +1255,198 @@ export default function Chessboard() {
 
     const movePairs = pairHalfMoves(history, startFen);
 
-    // Свободная доска с позицией, отличной от начальной и не финальной, — с неё можно играть с ботом.
+    // A free board with a position different from the starting one and not final: one can play a bot from it.
     const isSandbox = !gameId && !activeBot && !spectatingGameId;
     const sandboxFen = game.fen();
     const canStartFromPosition = isSandbox && sandboxFen !== STANDARD_START_FEN && !game.isGameOver();
 
     const handleStartBotGame = (botId: HistoricalBotId, colorPref: 'white' | 'black' | 'random') => {
-        startHistoricalBotGame(botId, colorPref, canStartFromPosition && startFromPosition ? sandboxFen : null);
+        const fromPosition = canStartFromPosition && startFromPosition;
+        // A handicap only from the ordinary setup (a material handicap sets the position itself).
+        const odds = !fromPosition && oddsChoice.kind !== 'none' ? oddsChoice : null;
+        setActiveOdds(odds);
+        startHistoricalBotGame(botId, colorPref, fromPosition ? sandboxFen : null, odds ? {odds} : {});
     };
 
+    const handleStartCustomGame = (opponent: CustomOpponent, colorPref: 'white' | 'black' | 'random') => {
+        setActiveOdds(null);
+        startCustomBotGame(opponent, colorPref, canStartFromPosition && startFromPosition ? sandboxFen : null);
+    };
+
+    // A ladder game is always from the ordinary setup and against an opponent chosen by the server.
+    const handleLadderStart = ({opponent, color, forfeited}: LadderStart) => {
+        if (opponent.kind === 'historical' && opponent.bot_id) {
+            startHistoricalBotGame(opponent.bot_id as HistoricalBotId, color, null, {ladder: true});
+        } else if (opponent.config && isArchetypeId(opponent.id)) {
+            // A ladder opponent is an archetype: the name and description in the player's language, in the archive by the archetype key.
+            startCustomBotGame(
+                {name: t(`archetypes.${opponent.id}.name`), config: opponent.config, archetypeId: opponent.id},
+                color, null, {ladder: true},
+            );
+        }
+        if (forfeited) setDrawOfferStatus(status('ladder.forfeited', {message: ladderOutcomeMessage(forfeited)}));
+    };
+
+    // Tournament game (task 15.3): the hall's time control is set to the tournament one, and the game starts when it is applied:
+    // that way the time increments of the player and the bot match the tournament's, and the server will accept saving.
+    const routeLocation = useLocation();
+    const tournamentStart = (routeLocation.state as { tournamentGame?: TournamentGameStart } | null)?.tournamentGame;
+    // A tournament game waiting until its time control is applied (the first effect sets it, the second starts it).
+    const [pendingTournament, setPendingTournament] = useState<TournamentGameStart | null>(null);
+    // The tournament and tournament game the game on the board belongs to, for the TournamentGameBar banner.
+    const [tournamentLinkId, setTournamentLinkId] = useState<number | null>(null);
+    const [tournamentGameRefId, setTournamentGameRefId] = useState<number | null>(null);
+    const inTournamentGame = Boolean(tournamentLinkId && (isTournamentGame || savedTournamentId));
+
+    // A bot game survives a page reload and leaving for another page (services/botGameSnapshot.ts): the snapshot is written
+    // after every move, on closing the page and on leaving the board; when the board opens it is applied if the player is the same,
+    // the game is not over and the board is not taken by another start (a tournament game, a guest game, the first game).
+    const writeBotSnapshot = () => {
+        if (!activeBot || gameId || gameOverResult || !currentUsername) return;
+        const info = botGameInfo();
+        saveBotGameSnapshot({
+            username: currentUsername, botId: activeBot, custom: info.custom, color: myColor, pgn: game.pgn(),
+            whiteTimeMs, blackTimeMs, baseMinutes: effectiveWhiteBaseMinutes, incrementSeconds: effectiveIncSeconds,
+            odds: activeOdds ? {kind: activeOdds.kind, giver: activeOdds.giver} : null,
+            ladder: info.ladder, tournamentGameId: info.tournamentGameId, tournamentId: tournamentLinkId,
+            paused: botPaused,
+        });
+    };
+    // Fresh version of the record for page-close handlers (they outlive a single render).
+    const writeBotSnapshotRef = useRef(writeBotSnapshot);
+    writeBotSnapshotRef.current = writeBotSnapshot;
+    const botGameWasLiveRef = useRef(false);
+    useEffect(() => {
+        const live = Boolean(activeBot) && !gameId && !gameOverResult;
+        if (live) {
+            botGameWasLiveRef.current = true;
+            writeBotSnapshotRef.current();
+        } else if (botGameWasLiveRef.current) {
+            // The game is over or abandoned: nothing to continue.
+            botGameWasLiveRef.current = false;
+            clearBotGameSnapshot();
+        }
+    }, [activeBot, gameId, gameOverResult, game, botPaused]);
+    useEffect(() => {
+        const save = () => writeBotSnapshotRef.current();
+        window.addEventListener('pagehide', save);
+        window.addEventListener('beforeunload', save);
+        return () => {
+            window.removeEventListener('pagehide', save);
+            window.removeEventListener('beforeunload', save);
+            save(); // leaving for another page: the clocks and the position at this moment
+        };
+    }, []);
+    const resumedBotGameRef = useRef(false);
+    useEffect(() => {
+        if (resumedBotGameRef.current || !currentUsername || gameId || activeBot || spectatingGameId) return;
+        const routeState = routeLocation.state as Record<string, unknown> | null;
+        if (routeState && (routeState.tournamentGame || routeState.guestGame || routeState.firstGame)) return;
+        resumedBotGameRef.current = true;
+        const snapshot = loadBotGameSnapshot(currentUsername);
+        if (!snapshot) return;
+        const manual = ALL_TIME_CONTROLS.find((o) => o.isManual
+            && o.category === timeControlCategory(snapshot.baseMinutes * 60000, snapshot.incrementSeconds * 1000));
+        if (manual) setSelectedTimeControl(manual);
+        setManualBaseMinutes(snapshot.baseMinutes);
+        setManualIncSeconds(snapshot.incrementSeconds);
+        setActiveOdds(snapshot.odds as OddsChoice | null);
+        setTournamentLinkId(snapshot.tournamentId);
+        setTournamentGameRefId(snapshot.tournamentGameId);
+        setBotPaused(snapshot.paused === true);
+        resumeBotGame(snapshot);
+    }, [currentUsername, gameId, activeBot, spectatingGameId, routeLocation.state, resumeBotGame]);
+    useEffect(() => {
+        if (!tournamentStart || gameId || (activeBot && !gameOverResult)) return;
+        const category = timeControlCategory(tournamentStart.baseTimeMs, tournamentStart.incrementMs);
+        const manual = ALL_TIME_CONTROLS.find((o) => o.isManual && o.category === category);
+        if (manual) setSelectedTimeControl(manual);
+        setManualBaseMinutes(tournamentStart.baseTimeMs / 60000);
+        setManualIncSeconds(tournamentStart.incrementMs / 1000);
+        setPendingTournament(tournamentStart);
+        navigate('.', {replace: true, state: null});
+    }, [tournamentStart]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        if (!pendingTournament) return;
+        const applied = Math.round(effectiveWhiteBaseMinutes * 60000) === pendingTournament.baseTimeMs
+            && Math.round(effectiveIncSeconds * 1000) === pendingTournament.incrementMs;
+        if (!applied) return;
+        const options = {tournamentGameId: pendingTournament.gameId};
+        if (pendingTournament.custom) {
+            startCustomBotGame(pendingTournament.custom, pendingTournament.color, null, options);
+        } else if (pendingTournament.botId) {
+            startHistoricalBotGame(pendingTournament.botId as HistoricalBotId, pendingTournament.color, null, options);
+        }
+        setTournamentLinkId(pendingTournament.tournamentId);
+        setTournamentGameRefId(pendingTournament.gameId);
+        setPendingTournament(null);
+    }, [pendingTournament, effectiveWhiteBaseMinutes, effectiveIncSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // A game against a master of the past from the catalog (task 28.5): the same character as in the "Time Machine", but outside a tournament.
+    // On the board the name is in the player's language, the game goes to the archive under the name from the PGN.
+    const guestGame = (routeLocation.state as { guestGame?: MasterGameStart } | null)?.guestGame;
+    useEffect(() => {
+        if (!guestGame || gameId || (activeBot && !gameOverResult)) return;
+        navigate('.', {replace: true, state: null});
+        setActiveOdds(null);
+        startCustomBotGame({name: guestGame.name, savedName: guestGame.savedName, config: guestGame.config}, guestGame.color, null);
+    }, [guestGame]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // The first game after registration (task 17.8): an archetype by the starting rating, the player plays White.
+    const firstGame = (routeLocation.state as { firstGame?: FirstGameStart } | null)?.firstGame;
+    useEffect(() => {
+        if (!firstGame || gameId || (activeBot && !gameOverResult)) return;
+        navigate('.', {replace: true, state: null});
+        fetchBotCatalog()
+            .then((catalog) => {
+                const archetype = pickFirstOpponent(catalog.archetypes, firstGame.rating);
+                if (!archetype) return;
+                startCustomBotGame(
+                    {name: t(`archetypes.${archetype.id}.name`), config: archetype.config, archetypeId: archetype.id},
+                    'white', null,
+                );
+            })
+            .catch(() => undefined);
+    }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
+    const location = useLocation();
+    const analyzeFen = (location.state as { analyzeFen?: string } | null)?.analyzeFen;
+    useEffect(() => {
+        if (!analyzeFen || gameId || activeBot) return;
+        if (handleLoadFen(analyzeFen) === null) coach.setEnabled(true);
+        navigate('.', {replace: true, state: null});
+    }, [analyzeFen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // "Watch" from the "Viewing" page (16.3): spectator mode for a game from location.state. Watching goes through the
+    // game socket, which only a signed-in player has: a guest is asked to sign in.
+    const spectateId = (location.state as { spectate?: number } | null)?.spectate;
+    useEffect(() => {
+        if (!spectateId || gameId) return;
+        if (guest) requestSignIn();
+        else handleSpectateGame(spectateId);
+        navigate('.', {replace: true, state: null});
+    }, [spectateId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
+    const challengeTarget = (location.state as { challenge?: string } | null)?.challenge;
+    const pendingChallenge = useRef<string | null>(null);
+    const [challengeSent, setChallengeSent] = useState<string | null>(null);
+    useEffect(() => {
+        if (!challengeTarget || gameId) return;
+        pendingChallenge.current = challengeTarget;
+        handleCreatePrivateInvite();
+        navigate('.', {replace: true, state: null});
+    }, [challengeTarget]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        const target = pendingChallenge.current;
+        if (!target || !createdInviteCode) return;
+        pendingChallenge.current = null;
+        socialApi.challenge(target, createdInviteCode).then(() => setChallengeSent(target)).catch(() => undefined);
+    }, [createdInviteCode]);
+
+    // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
+    // returns an error text or null. After loading, "start from this position" is marked for a bot game.
     const handleLoadFen = (fen: string): string | null => {
         const error = validateFen(fen);
         if (error) return error;
@@ -874,6 +1463,8 @@ export default function Chessboard() {
         return null;
     };
 
+    // Navigation through the game (a click in the move list and the rewind buttons) changes only viewIndex; the sound is as for
+    // the shown move. Selecting the last move returns to the live position.
     const handleSelectMoveFromList = (targetIdx: number) => {
         setSelectedSquare(null);
         const isAlreadyActive = viewIndex === -1
@@ -928,6 +1519,8 @@ export default function Chessboard() {
         }
     };
 
+    // Piece image of the chosen set (SVG from /assets/pieces/{set}/, the address is built by getPieceSvgUrl); the style
+    // sets the set's scale and a shadow matched to the board theme (getHarmoniousPieceStyle).
     const renderPieceSvg = (piece: { type: string; color: string }) => {
         const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
         return (
@@ -943,27 +1536,102 @@ export default function Chessboard() {
         );
     };
 
-    if (!localStorage.getItem('token')) {
-        return (
-            <div
-                className="my-auto flex flex-col items-center justify-center p-8 bg-acacia rounded-lg shadow-heavy border-4 border-acacia-dark text-boxwood-light text-center">
-                <div className="text-2xl font-bold mb-2">Требуется авторизация</div>
-                <p className="text-base text-boxwood/85 mb-2">
-                    Пожалуйста, войдите в систему в правом верхнем углу, чтобы начать игру.
-                </p>
-            </div>
-        );
-    }
-
+    // One's own challenge is not shown in the lobby list.
     const filteredQueue = queuePlayers.filter(p => p.user_id !== currentUserId);
+    // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
     const responsiveBoardPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 24) : boardSize;
+
+    // Tournament game: the tournament, round, opponent, table; after the game, the next game and a path to the tournament. After the end of the
+    // game it stands next to the end-of-game buttons, above the result (owner's feedback 18.11: the button back to the tournament was not
+    // visible: the result pushed it past the column edge).
+    const tournamentBar = inTournamentGame && tournamentLinkId ? (
+        <TournamentGameBar tournamentId={savedTournamentId ?? tournamentLinkId} tournamentGameId={tournamentGameRefId}
+                           gameOver={Boolean(gameOverResult)}/>
+    ) : null;
+
+    // Game control panel. Not shown to a spectator: "take back" and "reset the board" would spoil someone else's game on
+    // their screen (leaving is in the chat panel). During a game it is at the bottom of the right column; after the end, right under the navigation,
+    // above the "Game result": otherwise the result pushed "Game analysis", "Rematch" and "To lobby" past the column edge (owner's
+    // feedback 18.11).
+    const controlsPanel = (
+        <GameControlsPanel
+            mode={gameId ? 'pvp' : activeBot ? 'bot' : 'sandbox'}
+            hideRematch={inTournamentGame}
+            gameId={gameId}
+            savedBotGameId={savedBotGameId}
+            historyLength={history.length}
+            gameOverResult={gameOverResult}
+            rematchStatus={rematchStatus}
+            isBotThinking={isBotThinking}
+            whitePlayer={shownWhitePlayer}
+            blackPlayer={shownBlackPlayer}
+            navigate={navigate}
+            onAbortGame={handleAbortGame}
+            onPauseToggle={canPauseBot ? () => setBotPaused((p) => !p) : undefined}
+            paused={botPaused}
+            onBerserk={canBerserk ? handleBerserk : undefined}
+            onResign={handleResign}
+            onOfferDraw={activeBot ? () => void offerDrawToBot() : handleOfferDraw}
+            onAcceptRematch={handleAcceptRematch}
+            onDeclineRematch={handleDeclineRematch}
+            onOfferRematch={handleOfferRematch}
+            onResetSandbox={handleResetSandbox}
+            onUndoSandboxMove={handleUndoSandboxMove}
+            undoLocked={isRatedBotGame && !gameOverResult}
+        />
+    );
+
+    // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
+    const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
+    const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
+    const topBar = (
+        <PlayerInfoBar
+            boardWidthPx={barWidthPx}
+            isResizing={isResizing}
+            botProfile={isBotOnTop ? activeBotProfile : null}
+            isWhiteSide={topIsWhite}
+            idleLabel={t(topIsWhite ? 'board.idleWhite' : 'board.idleBlack')}
+            showGameInfo={showGameInfo}
+            playerInfo={topPlayerInfo}
+            berserk={isLivePvp && (topIsWhite ? berserk.white : berserk.black)}
+            hasRatingInfo={!!ratingInfo && isRatedGame}
+            ratingDelta={ratingInfo ? (topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
+            capturedSymbols={topCaptured}
+            advantage={topAdvantage}
+            timeMs={topPlayerTime}
+        />
+    );
+    const bottomBar = (
+        <PlayerInfoBar
+            boardWidthPx={barWidthPx}
+            isResizing={isResizing}
+            botProfile={isBotOnBottom ? activeBotProfile : null}
+            isWhiteSide={!topIsWhite}
+            idleLabel={t(!topIsWhite ? 'board.youWhite' : 'board.youBlack')}
+            showGameInfo={showGameInfo}
+            playerInfo={bottomPlayerInfo}
+            berserk={isLivePvp && (topIsWhite ? berserk.black : berserk.white)}
+            hasRatingInfo={!!ratingInfo && isRatedGame}
+            ratingDelta={ratingInfo ? (!topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
+            capturedSymbols={bottomCaptured}
+            advantage={bottomAdvantage}
+            timeMs={bottomPlayerTime}
+        />
+    );
 
     return (
         <div
             className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
+            {challengeSent && !gameId && (
+                <div role="status" data-testid="challenge-sent"
+                     className="absolute top-1 left-1/2 -translate-x-1/2 z-40 bg-amber-900/90 border border-amber-500 text-amber-100 text-sm rounded px-3 py-1.5">
+                    {t('social.challengeSent', {name: challengeSent})}
+                </div>
+            )}
 
             {dragState && (
                 <div
+                    data-testid="drag-ghost"
                     className="fixed pointer-events-none z-50 scale-110"
                     style={{
                         left: `${dragState.x}px`,
@@ -973,13 +1641,15 @@ export default function Chessboard() {
                         transform: 'translate(-50%, -50%)'
                     }}
                 >
-                    {renderPieceSvg(dragState.piece)}
+                    {/* In blindfold play a dragged hidden piece is not shown: a move "from an empty square". */}
+                    {!(blindVisible && !blindVisible.has(dragState.from)) && renderPieceSvg(dragState.piece)}
                 </div>
             )}
 
-            {/* ЛЕВАЯ КОЛОНКА: ИГРОВОЙ ЦЕНТР (ЧАСЫ, ИСТОРИЧЕСКИЕ БОТЫ, ЛОББИ И LIVE) */}
+            {/* LEFT COLUMN: "NEW GAME" (A STEPPED WINDOW: TIME CONTROL, OPPONENT SEARCH, BOTS), SEARCH IN PROGRESS,
+                BOT OPPONENT, TOURNAMENTS, LOBBY AND LIVE */}
             <div
-                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia p-3 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
+                className="w-full xl:w-[400px] 2xl:w-[440px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-2 xl:order-1 shrink-0 xl:overflow-hidden">
 
                 <GameHallHeader
                     sessionStats={sessionStats}
@@ -988,96 +1658,38 @@ export default function Chessboard() {
                     onFlipBoard={() => setIsManualFlip(prev => !prev)}
                 />
 
-                <div
-                    className="bg-acacia-dark p-2.5 rounded-md border border-amber-900/50 flex flex-col gap-2 shadow-inner shrink-0">
-                    <TimeControlPicker
-                        selectedTimeControl={selectedTimeControl}
-                        manualBaseMinutes={manualBaseMinutes}
-                        manualIncSeconds={manualIncSeconds}
-                        onManualBaseMinutesChange={setManualBaseMinutes}
-                        onManualIncSecondsChange={setManualIncSeconds}
-                        isOpen={isTimeDropdownOpen}
-                        onToggleOpen={() => setIsTimeDropdownOpen(!isTimeDropdownOpen)}
-                        onSelect={(opt) => {
-                            setSelectedTimeControl(opt);
-                            if (opt.isManual) {
-                                setManualBaseMinutes(Math.max(1, Math.round(opt.base)));
-                                setManualIncSeconds(opt.inc);
-                            }
-                            setIsTimeDropdownOpen(false);
-                        }}
-                        disabled={isSearching || !!gameId || (!!activeBot && !gameOverResult)}
-                        dropdownRef={timeDropdownRef}
-                    />
+                <Button variant="primary" size="lg" icon={<Swords size={18}/>} onClick={() => setNewGameOpen(true)}
+                        disabled={gameRunning} data-testid="new-game-open" className="w-full shrink-0">
+                    {t('newGame.open')}
+                </Button>
 
-                    <MatchmakingPanel
-                        gameId={gameId}
-                        gameOverResult={gameOverResult}
-                        isRatedGame={isRatedGame}
-                        ratedChoice={ratedChoice}
-                        onRatedChoiceChange={setRatedChoice}
-                        isSearching={isSearching}
-                        onStartMatchmaking={startMatchmaking}
-                        onCancelMatchmaking={cancelMatchmaking}
-                        showInvitePanel={showInvitePanel}
-                        onToggleInvitePanel={() => setShowInvitePanel(prev => !prev)}
-                        inviteColorPref={inviteColorPref}
-                        onInviteColorPrefChange={setInviteColorPref}
-                        createdInviteCode={createdInviteCode}
-                        inviteCopied={inviteCopied}
-                        onCreatePrivateInvite={handleCreatePrivateInvite}
-                        onCopyInviteLink={handleCopyInviteLink}
-                    />
-                </div>
+                {guest && <GuestNotice text="hall.guestShort" compact/>}
 
-                <div
-                    className="grid grid-cols-2 gap-1.5 p-1 bg-acacia-dark rounded-md border border-amber-900/50 shrink-0">
-                    <button
-                        type="button"
-                        onClick={() => setLeftSectionTab('bots')}
-                        className={`py-1.5 px-2.5 rounded text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                            leftSectionTab === 'bots'
-                                ? 'bg-amber-700 text-white shadow border border-amber-500/50'
-                                : 'text-boxwood/75 hover:text-amber-200 hover:bg-white/5'
-                        }`}
-                    >
-                        <Bot size={15}/> Исторические боты
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setLeftSectionTab('lobby')}
-                        className={`py-1.5 px-2.5 rounded text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                            leftSectionTab === 'lobby'
-                                ? 'bg-amber-700 text-white shadow border border-amber-500/50'
-                                : 'text-boxwood/75 hover:text-amber-200 hover:bg-white/5'
-                        }`}
-                    >
-                        <Radio size={14}
-                               className={filteredQueue.length + liveGames.length > 0 ? 'text-emerald-400 animate-pulse' : ''}/>
-                        <span>Лобби / Live</span>
-                        <span className="text-xs font-mono px-1.5 py-0.2 rounded bg-black/40 text-amber-300">
-                            {filteredQueue.length + liveGames.length}
-                        </span>
-                    </button>
-                </div>
+                {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
-                {leftSectionTab === 'bots' ? (
-                    <HistoricalBotsPanel
-                        selectedBotId={selectedBotId}
-                        onSelectBot={setSelectedBotId}
-                        selectedBotProfile={selectedBotProfile}
-                        activeBot={activeBot}
-                        activeBotProfile={activeBotProfile}
-                        gameId={gameId}
-                        gameOverResult={gameOverResult}
-                        isBotThinking={isBotThinking}
-                        botComment={botComment}
-                        onStartBotGame={handleStartBotGame}
-                        canStartFromPosition={canStartFromPosition}
-                        startFromPosition={startFromPosition}
-                        onStartFromPositionChange={setStartFromPosition}
-                    />
-                ) : (
+                {isSearching && !newGameOpen && (
+                    <div role="status" data-testid="searching-bar"
+                         className="flex items-center justify-between gap-2 rounded-md bg-emerald-950/70 border border-emerald-600/50 px-3 py-2 text-sm text-emerald-100 shrink-0">
+                        <span className="animate-pulse">{t('newGame.searching')}</span>
+                        <Button size="sm" onClick={cancelMatchmaking}>{t('common.cancel')}</Button>
+                    </div>
+                )}
+
+                {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
+                {activeBotProfile && activeBot && (
+                    <div className="p-2 rounded-md bg-black/55 border border-amber-600/40 text-xs text-amber-100 shrink-0" data-testid="opponent-note">
+                        <div className="font-bold text-amber-400 mb-0.5 flex justify-between">
+                            <span>{t('bots.thought', {name: activeBotProfile.shortName})}</span>
+                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[11px]">{t('bots.thinking')}</span>}
+                        </div>
+                        <div className="text-boxwood-light leading-snug">{botComment ? renderStatus(botComment, t) : activeBotProfile.motto}</div>
+                    </div>
+                )}
+
+                {/* Tournaments waiting for the player's game: the way back, also after a page reload. */}
+                {!inTournamentGame && !gameId && !(activeBot && !gameOverResult) && <ContinueTournaments/>}
+
+                <div className="flex-1 min-h-0 flex flex-col">
                     <LobbyPanel
                         lobbyTab={lobbyTab}
                         onLobbyTabChange={setLobbyTab}
@@ -1086,34 +1698,130 @@ export default function Chessboard() {
                         isSearching={isSearching}
                         gameId={gameId}
                         gameOverResult={gameOverResult}
-                        onAcceptChallenge={acceptChallenge}
-                        onSpectateGame={handleSpectateGame}
+                        onAcceptChallenge={guest ? requestSignIn : acceptChallenge}
+                        onSpectateGame={guest ? requestSignIn : handleSpectateGame}
                     />
-                )}
+                </div>
+
+                <NewGameDialog
+                    open={newGameOpen}
+                    onClose={() => setNewGameOpen(false)}
+                    options={<BlindfoldLevelPicker/>}
+                    timeControl={(
+                        <TimeControlPicker
+                            selectedTimeControl={selectedTimeControl}
+                            manualBaseMinutes={manualBaseMinutes}
+                            manualIncSeconds={manualIncSeconds}
+                            onManualBaseMinutesChange={setManualBaseMinutes}
+                            onManualIncSecondsChange={setManualIncSeconds}
+                            isOpen={isTimeDropdownOpen}
+                            onToggleOpen={() => setIsTimeDropdownOpen(!isTimeDropdownOpen)}
+                            onSelect={(opt) => {
+                                setSelectedTimeControl(opt);
+                                if (opt.isManual) {
+                                    setManualBaseMinutes(Math.max(1, Math.round(opt.base)));
+                                    setManualIncSeconds(opt.inc);
+                                }
+                                setIsTimeDropdownOpen(false);
+                            }}
+                            disabled={isSearching || !!gameId || (!!activeBot && !gameOverResult)}
+                            dropdownRef={timeDropdownRef}
+                        />
+                    )}
+                    human={guest ? <GuestNotice text="hall.guestHuman"/> : (
+                        <MatchmakingPanel
+                            gameId={gameId}
+                            gameOverResult={gameOverResult}
+                            isRatedGame={isRatedGame}
+                            ratedChoice={ratedChoice}
+                            onRatedChoiceChange={setRatedChoice}
+                            isSearching={isSearching}
+                            onStartMatchmaking={startMatchmaking}
+                            onCancelMatchmaking={cancelMatchmaking}
+                            showInvitePanel={showInvitePanel}
+                            onToggleInvitePanel={() => setShowInvitePanel(prev => !prev)}
+                            inviteColorPref={inviteColorPref}
+                            inviteOdds={inviteOdds}
+                            onInviteOddsChange={setInviteOdds}
+                            inviteVariant={inviteVariant}
+                            onInviteVariantChange={setInviteVariant}
+                            onInviteColorPrefChange={setInviteColorPref}
+                            createdInviteCode={createdInviteCode}
+                            inviteCopied={inviteCopied}
+                            onCreatePrivateInvite={handleCreatePrivateInvite}
+                            onCopyInviteLink={handleCopyInviteLink}
+                        />
+                    )}
+                    bots={(
+                        <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                        <div className={`grid ${guest ? 'grid-cols-2' : 'grid-cols-3'} gap-1 text-xs font-bold`} role="tablist">
+                            {/* The ladder keeps its progress on the server: not for a guest. */}
+                            {(guest ? ['historical', 'workshop'] as const : ['historical', 'workshop', 'ladder'] as const).map((view) => (
+                                <button key={view} type="button" role="tab" aria-selected={botsView === view}
+                                        onClick={() => setBotsView(view)}
+                                        className={`py-1 rounded border cursor-pointer ${botsView === view
+                                            ? 'bg-amber-800 text-white border-amber-400'
+                                            : 'bg-black/35 text-boxwood/85 border-amber-900/40 hover:border-amber-600/50'}`}>
+                                    {t(view === 'historical' ? 'hall.viewHistorical' : view === 'workshop' ? 'hall.viewWorkshop' : 'hall.viewLadder')}
+                                </button>
+                            ))}
+                        </div>
+                        {botsView !== 'historical' ? (
+                            <div className="flex-1 min-h-0 bg-acacia-dark p-2.5 rounded-md border border-amber-700/40 overflow-y-auto flex flex-col gap-2">
+                                {botsView === 'ladder' ? (
+                                    <LadderPanel
+                                        playDisabled={(!!gameId || !!activeBot) && !gameOverResult}
+                                        onStart={handleLadderStart}
+                                        lastOutcome={ladderOutcome}
+                                    />
+                                ) : (
+                                    <PersonalityWorkshop
+                                        token={getToken()}
+                                        playDisabled={!!gameId && !gameOverResult}
+                                        onPlay={(opponent: CustomOpponent, colorPref) => handleStartCustomGame(opponent, colorPref)}
+                                        canStartFromPosition={canStartFromPosition}
+                                        startFromPosition={startFromPosition}
+                                        onStartFromPositionChange={setStartFromPosition}
+                                    />
+                                )}
+                            </div>
+                        ) : (
+                        <HistoricalBotsPanel
+                            selectedBotId={selectedBotId}
+                            onSelectBot={setSelectedBotId}
+                            selectedBotProfile={selectedBotProfile}
+                            activeBot={activeBot}
+                            activeBotProfile={activeBotProfile}
+                            gameId={gameId}
+                            gameOverResult={gameOverResult}
+                            isBotThinking={isBotThinking}
+                            botComment={botComment ? renderStatus(botComment, t) : null}
+                            onStartBotGame={handleStartBotGame}
+                            canStartFromPosition={canStartFromPosition}
+                            startFromPosition={startFromPosition}
+                            onStartFromPositionChange={setStartFromPosition}
+                            measured={measuredBotRatings}
+                            live={liveBotStrength}
+                            rivals={botRivals}
+                            odds={oddsChoice}
+                            onOddsChange={setOddsChoice}
+                        />
+                        )}
+                        </div>
+                    )}
+                />
             </div>
 
-            {/* ЦЕНТРАЛЬНАЯ КОЛОНКА: ИГРОКИ И ШАХМАТНАЯ ДОСКА */}
-            <div className="xl:h-full flex flex-col items-center justify-center gap-2 order-1 xl:order-2 shrink-0">
+            {/* CENTRE COLUMN: THE CHESS BOARD (AND THE PLAYER BARS ON A NARROW SCREEN) */}
+            <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0" data-testid="board-column">
 
-                <PlayerInfoBar
-                    boardWidthPx={responsiveBoardPx}
-                    isResizing={isResizing}
-                    botProfile={isBotOnTop ? activeBotProfile : null}
-                    isWhiteSide={topIsWhite}
-                    idleLabel={topIsWhite ? 'Белые (Разбор)' : 'Чёрные (Разбор)'}
-                    showGameInfo={Boolean(gameId || activeBot || spectatingGameId)}
-                    playerInfo={topPlayerInfo}
-                    hasRatingInfo={!!ratingInfo && isRatedGame}
-                    ratingDelta={ratingInfo ? (topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
-                    capturedSymbols={topCaptured}
-                    advantage={topAdvantage}
-                    timeMs={topPlayerTime}
-                    idlePreviewMs={topIdlePreviewMs}
-                />
+                {!barsBeside && topBar}
 
-                {/* ШАХМАТНАЯ ДОСКА С ПОДДЕРЖКОЙ TOUCH / POINTER EVENTS */}
+                {/* CHESS BOARD WITH TOUCH / POINTER EVENTS SUPPORT */}
                 <div
                     ref={boardContainerRef}
+                    onPointerDown={annotations.handlers.onPointerDown}
+                    onPointerUp={annotations.handlers.onPointerUp}
                     onContextMenu={(e) => {
                         e.preventDefault();
                         if (premove || pendingPromotion || selectedSquare) {
@@ -1127,13 +1835,20 @@ export default function Chessboard() {
                         height: `${responsiveBoardPx}px`,
                         backgroundColor: activeTheme.border
                     }}
-                    className={`p-2.5 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
+                    className={`rounded-xl shadow-heavy relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                 >
-                    {activeTheme.useWoodGrain && (
-                        <div
-                            className="absolute inset-0 opacity-25 mix-blend-multiply pointer-events-none"
-                            style={{backgroundImage: "url('/assets/textures/wood-grain.svg')"}}
-                        />
+                    <BoardTextureLayer theme={activeTheme} where="frame"/>
+
+                    {botPaused && (
+                        <div className="absolute inset-0 z-40 rounded-lg bg-black/85 flex flex-col items-center justify-center gap-3 text-center p-4"
+                             data-testid="bot-paused-overlay">
+                            <span className="text-xl font-bold text-amber-200">{t('controls.pausedTitle')}</span>
+                            <span className="text-sm text-boxwood/80">{t('controls.pausedHint')}</span>
+                            <button type="button" onClick={() => setBotPaused(false)} data-testid="bot-resume"
+                                    className="px-4 py-2 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-bold cursor-pointer">
+                                {t('controls.resume')}
+                            </button>
+                        </div>
                     )}
 
                     {pendingPromotion && (
@@ -1147,8 +1862,23 @@ export default function Chessboard() {
                         />
                     )}
 
-                    <div
-                        className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 relative z-10 shadow-inner-board rounded-[2px] overflow-hidden">
+                    <div role="group" aria-label={t('a11y.board')}
+                        className="grid grid-cols-8 grid-rows-8 w-full h-full relative z-10 rounded-xl overflow-hidden">
+                        {xrayAvailable && xray.modes.size > 0 && (
+                            <XrayOverlay fen={currentGame.fen()} flipped={isBoardFlipped} modes={xray.modes}
+                                         selectedSquare={selectedSquare}
+                                         side={xray.forOpponent ? (xraySide === 'w' ? 'b' : 'w') : xraySide}/>
+                        )}
+                        {viewIndex === -1 && (
+                            <CoachArrowsOverlay arrows={coachArrows(coach.explanation ?? coach.advice)}
+                                                highlights={[...coachHighlights(coach.explanation ?? coach.advice)]}
+                                                flipped={isBoardFlipped} idPrefix="play-coach"/>
+                        )}
+                        <AnnotationsOverlay arrows={annotations.arrows} squares={annotations.squares}
+                                            flipped={isBoardFlipped} idPrefix="play-notes"/>
+                        {lastMove && boardPrefs.lastMove !== 'highlight' && (
+                            <LastMoveArrow from={lastMove.from} to={lastMove.to} flipped={isBoardFlipped}/>
+                        )}
                         {displayedRanks.map((rank) =>
                             displayedFiles.map((file) => {
                                 const rIdx = RANKS.indexOf(rank);
@@ -1160,29 +1890,36 @@ export default function Chessboard() {
 
                                 const isSelected = selectedSquare === squareId;
                                 const isLastMove = lastMove && (lastMove.from === squareId || lastMove.to === squareId);
-                                const isPremoveSquare = premove && (premove.from === squareId || premove.to === squareId);
+                                const isPremoveSquare = premoves.some((p) => p.from === squareId || p.to === squareId);
                                 const isLegalTarget = legalTargetSquares.has(squareId);
                                 const isBeingDragged = dragState?.from === squareId;
+                                const isDragTarget = Boolean(dragState && dragState.over === squareId && dragState.from !== squareId);
+                                // Opponent move animation: the piece already stands on its square and slides there from the old one
+                                // (an offset in squares), so the board squares always show the real position.
+                                const slide = moveAnim?.to === squareId ? (() => {
+                                    const a = squareCenter(moveAnim.from, isBoardFlipped);
+                                    const b = squareCenter(moveAnim.to, isBoardFlipped);
+                                    return a && b ? {dx: (a.x - b.x) / 12.5, dy: (a.y - b.y) / 12.5, go: moveAnim.go} : null;
+                                })() : null;
 
                                 return (
                                     <div
                                         key={squareId}
                                         data-square={squareId}
+                                        {...boardKeys.squareProps(squareId)}
+                                        aria-pressed={isSelected}
+                                        aria-label={squareLabel(squareId, piece, t as Translate,
+                                            Boolean(blindVisible && !blindVisible.has(squareId)))}
                                         onClick={() => handleSquareClick(squareId)}
                                         style={{
                                             backgroundColor: isDark ? activeTheme.dark : activeTheme.light
                                         }}
-                                        className="w-full h-full flex items-center justify-center relative cursor-pointer transition-colors duration-75"
+                                        className="w-full h-full flex items-center justify-center relative cursor-pointer transition-colors duration-75 board-square"
                                     >
-                                        {activeTheme.useWoodGrain && (
-                                            <div
-                                                className="absolute inset-0 opacity-15 mix-blend-multiply pointer-events-none"
-                                                style={{backgroundImage: "url('/assets/textures/wood-grain.svg')"}}
-                                            />
-                                        )}
+                                        <BoardTextureLayer theme={activeTheme} where="square" isDark={isDark}/>
 
-                                        {isLastMove && !isSelected && !isPremoveSquare && (
-                                            <div className="absolute inset-0 bg-amber-300/35 z-10 pointer-events-none"/>
+                                        {isLastMove && boardPrefs.lastMove !== 'arrow' && !isSelected && !isPremoveSquare && (
+                                            <div className="absolute inset-0 z-10 pointer-events-none" style={{backgroundColor: lastMoveColor(activeTheme)}}/>
                                         )}
 
                                         {isPremoveSquare && (
@@ -1193,6 +1930,11 @@ export default function Chessboard() {
                                         {isSelected && (
                                             <div
                                                 className="absolute inset-0 bg-amber-400/50 ring-2 ring-inset ring-amber-300/80 z-10 pointer-events-none"/>
+                                        )}
+
+                                        {isDragTarget && (
+                                            <div data-testid="drag-target"
+                                                 className="absolute inset-0 ring-4 ring-inset ring-white/70 z-10 pointer-events-none"/>
                                         )}
 
                                         {isLegalTarget && (
@@ -1209,7 +1951,9 @@ export default function Chessboard() {
                                             <div
                                                 onPointerDown={(e) => {
                                                     if ((e.pointerType === 'mouse' && e.button !== 0) || viewIndex !== -1 || gameOverResult) return;
-                                                    // Зритель фигуры не двигает (и не ставит «премувы» на чужой доске).
+                                                    // "Clicks only" (task 18.4): no dragging, a move is a click on the piece and on the square.
+                                                    if (boardPrefs.moveInput === 'click') return;
+                                                    // A spectator does not move pieces (and does not set premoves on someone else's board).
                                                     if (spectatingGameId) return;
                                                     const turnChar = currentGame.turn();
                                                     const myColorChar = myColor === 'white' ? 'w' : 'b';
@@ -1232,7 +1976,14 @@ export default function Chessboard() {
                                                         y: e.clientY
                                                     });
                                                 }}
-                                                className={`relative w-full h-full p-[1.5%] z-20 transition-transform duration-75 ${
+                                                data-testid={slide ? 'move-animation' : undefined}
+                                                style={slide ? {
+                                                    transform: slide.go ? 'translate(0, 0)' : `translate(${slide.dx * 100}%, ${slide.dy * 100}%)`,
+                                                    transition: slide.go ? 'transform 200ms ease-out' : 'none',
+                                                    zIndex: 40,
+                                                } : undefined}
+                                                data-hidden={blindVisible && !blindVisible.has(squareId) ? 'true' : undefined}
+                                                className={`relative w-full h-full p-[1.5%] z-20 transition-transform duration-75 ${blindVisible && !blindVisible.has(squareId) ? 'opacity-0' : ''} ${
                                                     viewIndex === -1 && !gameOverResult && !spectatingGameId && (
                                                         (gameId || activeBot)
                                                             ? piece.color === (myColor === 'white' ? 'w' : 'b')
@@ -1278,7 +2029,7 @@ export default function Chessboard() {
                     <div
                         onPointerDown={handleResizePointerDown}
                         onDoubleClick={handleResizeDoubleClick}
-                        title="Потяните, чтобы изменить размер доски (двойной клик — авторазмер под экран)"
+                        title={t('hall.resizeHint')}
                         className={`absolute bottom-0 right-0 w-6 h-6 z-40 cursor-nwse-resize flex items-end justify-end p-0.5 rounded-tl transition-opacity ${
                             isResizing
                                 ? 'opacity-100 text-amber-400'
@@ -1300,162 +2051,214 @@ export default function Chessboard() {
                     </div>
                 </div>
 
-                <PlayerInfoBar
-                    boardWidthPx={responsiveBoardPx}
-                    isResizing={isResizing}
-                    botProfile={isBotOnBottom ? activeBotProfile : null}
-                    isWhiteSide={!topIsWhite}
-                    idleLabel={!topIsWhite ? 'Вы (Белые)' : 'Вы (Чёрные)'}
-                    showGameInfo={Boolean(gameId || activeBot || spectatingGameId)}
-                    playerInfo={bottomPlayerInfo}
-                    hasRatingInfo={!!ratingInfo && isRatedGame}
-                    ratingDelta={ratingInfo ? (!topIsWhite ? ratingInfo.white_delta : ratingInfo.black_delta) : undefined}
-                    capturedSymbols={bottomCaptured}
-                    advantage={bottomAdvantage}
-                    timeMs={bottomPlayerTime}
-                    idlePreviewMs={bottomIdlePreviewMs}
-                />
+                {!barsBeside && bottomBar}
 
             </div>
 
-            {/* ПРАВАЯ КОЛОНКА: ЖУРНАЛ ХОДОВ, ОФОРМЛЕНИЕ, ЧАТ И УПРАВЛЕНИЕ ПАРТИЕЙ */}
+            {/* RIGHT COLUMN: MOVE LOG, APPEARANCE, STATUS, CHAT, RESULT, COACH, X-RAY AND GAME CONTROL -
+                by the tabs "Moves / Chat / Coach / X-ray" (sideTabs above). On a wide screen the player bars are its first
+                and last rows, level with the top and the bottom edge of the board.
+                On a wide screen the column height follows the window; what does not fit between the bars scrolls. */}
             <div
-                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia p-3 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-hidden relative">
+                data-testid="side-column"
+                className="w-full xl:w-[390px] 2xl:w-[430px] xl:h-full bg-acacia/85 p-3 rounded-xl shadow-heavy flex flex-col gap-2 text-boxwood-light order-3 shrink-0 xl:overflow-hidden relative">
 
-                <div
-                    className="border-b border-acacia-light pb-2 flex justify-between items-center gap-2 shrink-0 relative"
-                    ref={appearanceDropdownRef}
-                >
-                    <div className="min-w-0">
-                        <div
-                            className="text-xs tracking-wider uppercase text-boxwood/75 font-bold flex items-center gap-1.5">
-                            <ListOrdered className="text-amber-400" size={15}/> Журнал ходов
-                        </div>
-                        <div className="text-xs sm:text-sm font-bold text-amber-200 mt-0.5 truncate">
-                            {(gameId || activeBot || spectatingGameId)
-                                ? `${whitePlayer.username} vs ${blackPlayer.username}`
-                                : 'Свободная доска / Анализ'}
-                        </div>
-                    </div>
+                {barsBeside && topBar}
 
+                {/* Everything between the player bars scrolls on its own: the bars and their clocks stay in view. */}
+                <div className="flex-1 min-h-0 flex flex-col gap-2 xl:overflow-y-auto">
+                    {/* Tabs and the appearance swatch in one row (29.11: the "Move list / Free board" title above them repeated
+                        what the tabs and the player bars already say). */}
                     <div className="flex items-center gap-1.5 shrink-0">
-                        <AppearancePickerDropdown
-                            isOpen={showAppearanceDropdown}
-                            onToggleOpen={() => setShowAppearanceDropdown(prev => !prev)}
-                            onClose={() => setShowAppearanceDropdown(false)}
-                            activeTheme={activeTheme}
-                            pieceSetKey={pieceSetKey}
-                            activePieceSetName={activePieceSet.name}
-                            activePieceSetShortName={activePieceSet.shortName}
-                            onPieceSetChange={handlePieceSetChange}
-                            onThemeChange={handleThemeChange}
-                            boardSize={boardSize}
-                            responsiveBoardPx={responsiveBoardPx}
-                            onBoardSizeChange={handleBoardSizeChange}
-                        />
-
-                        <span
-                            className="px-2 py-1 rounded-md bg-acacia-dark border border-amber-700/40 font-mono text-xs text-amber-400 font-bold">
-                            {gameOverResult || (history.length > 0 ? `${Math.ceil(history.length / 2)} х.` : 'Старт')}
-                        </span>
-                    </div>
-                </div>
-
-                {premove && (
-                    <div
-                        className="bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0">
-                        <span className="flex items-center gap-1.5 font-bold font-mono">
-                            <Zap size={14} className="text-rose-400"/>
-                            Предход: {premove.from} → {premove.to}{premove.promotion ? `=${premove.promotion.toUpperCase()}` : ''}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={() => setPremove(null)}
-                            className="px-2 py-0.5 bg-black/40 hover:bg-black/70 rounded text-xs font-sans text-rose-200 transition cursor-pointer"
-                        >
-                            Отмена
-                        </button>
-                    </div>
-                )}
-
-                {drawOfferStatus && (
-                    <div
-                        className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                        <span>{drawOfferStatus}</span>
-                        {drawOfferStatus.includes('предлагает ничью') && (
-                            <div className="flex justify-center gap-2">
-                                <button
-                                    onClick={acceptDraw}
-                                    className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                >
-                                    Принять
-                                </button>
-                                <button
-                                    onClick={declineDraw}
-                                    className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                >
-                                    Отклонить
-                                </button>
+                        {sideTabs.length > 1 && (
+                            <div className="flex-1 min-w-0">
+                                <SegmentedControl<SideTab> label={t('board.tabs.label')} value={shownTab} onChange={setSideTab}
+                                                          stretch testIdPrefix="side-tab"
+                                                          options={sideTabs.map((id) => {
+                                                              const Icon = SIDE_TAB_ICONS[id];
+                                                              return {
+                                                                  id, icon: <Icon size={14} aria-hidden/>,
+                                                                  label: id === 'chat' && chatUnread > 0
+                                                                      ? `${t('board.tabs.chat')} (${chatUnread})` : t(`board.tabs.${id}`),
+                                                              };
+                                                          })}/>
                             </div>
                         )}
+                        <div className="ml-auto shrink-0" ref={appearanceDropdownRef}>
+                            <AppearancePickerDropdown
+                                isOpen={showAppearanceDropdown}
+                                onToggleOpen={() => setShowAppearanceDropdown(prev => !prev)}
+                                onClose={() => setShowAppearanceDropdown(false)}
+                                activeTheme={activeTheme}
+                                pieceSetKey={pieceSetKey}
+                                activePieceSetName={activePieceSet.name}
+                                onPieceSetChange={handlePieceSetChange}
+                                onThemeChange={handleThemeChange}
+                                boardSize={boardSize}
+                                responsiveBoardPx={responsiveBoardPx}
+                                onBoardSizeChange={handleBoardSizeChange}
+                            />
+                        </div>
                     </div>
-                )}
 
-                <MoveList
-                    movePairs={movePairs}
-                    activeMoveIndex={activeMoveIndex}
-                    viewIndex={viewIndex}
-                    historyLength={history.length}
-                    hasActiveSession={Boolean(gameId || activeBot || spectatingGameId)}
-                    scrollRef={notationScrollRef}
-                    onSelectMove={handleSelectMoveFromList}
-                    onReturnToLive={() => setViewIndex(-1)}
-                />
+                    {premove && (
+                        <div
+                            className="bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0">
+                            <span className="flex items-center gap-1.5 font-bold font-mono">
+                                <Zap size={14} className="text-rose-400"/>
+                                <span data-testid="premove-queue">
+                                    {premoves.map((p) => t('controls.premove', {
+                                        from: p.from,
+                                        to: p.to,
+                                        promotion: p.promotion
+                                            ? t('controls.premovePromotion', {piece: p.promotion.toUpperCase()})
+                                            : '',
+                                    })).join(' · ')}
+                                </span>
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => setPremove(null)}
+                                className="px-2 py-0.5 bg-black/40 hover:bg-black/70 rounded text-xs font-sans text-rose-200 transition cursor-pointer"
+                            >
+                                {t('common.cancel')}
+                            </button>
+                        </div>
+                    )}
 
-                <BoardNavigationControls
-                    historyLength={history.length}
-                    viewIndex={viewIndex}
-                    onFirst={handleNavigateFirst}
-                    onBack={handleNavigateBack}
-                    onForward={handleNavigateForward}
-                    onLast={handleNavigateLast}
-                />
+                    {drawOfferStatus && (
+                        <div
+                            className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
+                            <span>{renderStatus(drawOfferStatus, t)}</span>
+                            {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
+                                <div className="flex justify-center gap-2">
+                                    <button
+                                        onClick={acceptDraw}
+                                        className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
+                                    >
+                                        {t('common.accept')}
+                                    </button>
+                                    <button
+                                        onClick={declineDraw}
+                                        className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
+                                    >
+                                        {t('common.decline')}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
-                {(gameId || spectatingGameId) && (
-                    <GameChatPanel
-                        messages={chatMessages}
-                        chatInput={chatInput}
-                        onChatInputChange={setChatInput}
-                        onSendMessage={handleSendChatMessage}
-                        isSpectator={!!spectatingGameId}
-                        onLeaveSpectate={handleLeaveSpectate}
+                    <div {...tabPanel('moves')}>
+                    {!spectatingGameId && (
+                        <BlindfoldPanel inGame={liveGame}
+                                        myTurn={liveGame && viewIndex === -1 && (currentGame.turn() === 'w' ? 'white' : 'black') === myColor}
+                                        onMoveInput={(text) => {
+                                            const move = parseMoveInput(game.moves({verbose: true}), text);
+                                            if (!move) return false;
+                                            executeMove(move.from, move.to, move.promotion as PromotionPiece | undefined);
+                                            return true;
+                                        }}/>
+                    )}
+                    {!(blind.hideMoves && blind.level > 0 && liveGame) && <MoveList
+                        movePairs={movePairs}
+                        activeMoveIndex={activeMoveIndex}
+                        viewIndex={viewIndex}
+                        historyLength={history.length}
+                        hasActiveSession={Boolean(gameId || activeBot || spectatingGameId)}
+                        scrollRef={notationScrollRef}
+                        onSelectMove={handleSelectMoveFromList}
+                        onReturnToLive={() => setViewIndex(-1)}
+                    />}
+
+                    <BoardNavigationControls
+                        historyLength={history.length}
+                        viewIndex={viewIndex}
+                        onFirst={handleNavigateFirst}
+                        onBack={handleNavigateBack}
+                        onForward={handleNavigateForward}
+                        onLast={handleNavigateLast}
+                        toolsOpen={boardToolsOpen}
+                        onToggleTools={() => setBoardToolsOpen((open) => !open)}
                     />
-                )}
+                    {boardToolsOpen && (
+                        <div data-testid="board-tools" className="shrink-0 flex flex-col gap-2 bg-acacia-dark/60 p-2 rounded-lg">
+                            {isSandbox && (
+                                <SandboxTools historyLength={history.length} hasCustomPosition={startFen !== null}
+                                              onLoadFen={handleLoadFen} onReset={handleResetSandbox}/>
+                            )}
+                            <PositionWords board={boardState} blind={Boolean(blindVisible)}/>
+                        </div>
+                    )}
 
-                {/* Зрителю кнопки песочницы не показываем: «отменить ход» и «сбросить доску»
-                    портили бы чужую партию на его экране. Выход — в панели чата. */}
-                {!spectatingGameId && <GameControlsPanel
-                    mode={gameId ? 'pvp' : activeBot ? 'bot' : 'sandbox'}
-                    gameId={gameId}
-                    savedBotGameId={savedBotGameId}
-                    historyLength={history.length}
-                    gameOverResult={gameOverResult}
-                    rematchStatus={rematchStatus}
-                    isBotThinking={isBotThinking}
-                    whitePlayer={whitePlayer}
-                    blackPlayer={blackPlayer}
-                    navigate={navigate}
-                    onAbortGame={handleAbortGame}
-                    onResign={handleResign}
-                    onOfferDraw={handleOfferDraw}
-                    onAcceptRematch={handleAcceptRematch}
-                    onDeclineRematch={handleDeclineRematch}
-                    onOfferRematch={handleOfferRematch}
-                    onResetSandbox={handleResetSandbox}
-                    onUndoSandboxMove={handleUndoSandboxMove}
-                    hasCustomPosition={isSandbox && startFen !== null}
-                    onLoadFen={handleLoadFen}
-                />}
+                    {gameOverResult && tournamentBar}
+                    {!spectatingGameId && gameOverResult && controlsPanel}
+
+
+                    {activeBot && gameOverResult && savedBotGameId && (
+                        <GameSummaryPanel
+                            gameId={savedBotGameId}
+                            playerColor={myColor}
+                            recommendation={recommendationLabel}
+                            onPlayRecommended={handlePlayRecommended}
+                        />
+                    )}
+                    {/* Game result against a human: the review and "Club coach" cards after the game ends; a cancelled
+                        game has no moves, and a spectator does not need the result. */}
+                    {gameId && gameOverResult && gameOverResult !== '*' && !spectatingGameId && (
+                        <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}/>
+                    )}
+
+
+
+                    {!gameOverResult && tournamentBar}
+                    {!spectatingGameId && !gameOverResult && controlsPanel}
+                    </div>
+
+                    <div {...tabPanel('chat')}>
+                    {(gameId || spectatingGameId) && (
+                        <GameChatPanel
+                            messages={chatMessages}
+                            chatInput={chatInput}
+                            onChatInputChange={setChatInput}
+                            onSendMessage={handleSendChatMessage}
+                            onSendPreset={handleSendChatPreset}
+                            isSpectator={!!spectatingGameId}
+                            onLeaveSpectate={handleLeaveSpectate}
+                            myName={currentUsername}
+                            gameId={gameId || spectatingGameId}
+                        />
+                    )}
+                    </div>
+                    <div {...tabPanel('coach')}>
+                    {!gameId && !spectatingGameId && (
+                        <CoachPanel
+                            coach={coach}
+                            locked={isRatedBotGame && !gameOverResult}
+                            inBotGame={Boolean(activeBot) && !gameOverResult}
+                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && !coach.pending && (!activeBot || game.turn() === myColor[0])}
+                            onAdvice={handleCoachAdvice}
+                            onTakeBack={handleCoachTakeBack}
+                            auxOpen={auxOpen}
+                            onToggleAux={() => setAuxOpen((open) => !open)}
+                        >
+                            <AuxBoard key={auxOpen ? 'aux-open' : 'aux-closed'} fen={game.fen()} flipped={isBoardFlipped}
+                                      lightColor={activeTheme.light} darkColor={activeTheme.dark}
+                                      renderPiece={renderPieceSvg} onClose={() => setAuxOpen(false)}
+                                      xrayModes={xrayAvailable ? xray.modes : undefined} xrayForOpponent={xray.forOpponent}/>
+                        </CoachPanel>
+                    )}
+                    </div>
+                    <div {...tabPanel('xray')}>
+                    {xrayAvailable && <XrayPanel settings={xray} canSelect={!spectatingGameId}/>}
+                    </div>
+
+                    {/* Moves in words for screen readers (task 26.3). Outside the tabs: the live region must stay mounted
+                        whichever tab is open. The position in words is in the "..." tools under the move list. */}
+                    <MoveAnnouncer lastMove={history.length ? history[history.length - 1] : null}/>
+                </div>
+
+                {barsBeside && bottomBar}
 
             </div>
 

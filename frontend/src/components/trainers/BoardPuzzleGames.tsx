@@ -1,0 +1,180 @@
+// --- FILE: frontend/src/components/trainers/BoardPuzzleGames.tsx ---
+// Board puzzles (task 19.4): placements (queens, rooks, bishops, knights, domination) and the "Knight's tour".
+// Its own N×N board, by clicks: works on a phone too.
+// Data: pure rules trainers/boardPuzzles.ts (tasks, checks, a hint by Warnsdorff's rule); found placement solutions
+// are remembered in localStorage (SOLUTIONS_KEY); square colours - the board theme from config/boardAppearance.ts. Launched from TrainersPage.tsx.
+
+import {useMemo, useState} from 'react';
+import {useI18n} from '../../i18n';
+import {BOARD_THEMES, getSavedBoardThemeKey} from '../../config/boardAppearance';
+import {
+    CLOSED_TOUR_SCORE, OPEN_TOUR_SCORE, allQueenSolutions, conflicts, isClosedTour, isKnightMove, isSolved, isTour, key, knightMoves,
+    placementPuzzle, solutionKey, tourSize, uncovered, warnsdorffHint,
+} from '../../trainers/boardPuzzles';
+import type {Cell, Piece} from '../../trainers/boardPuzzles';
+import type {TrainerGameProps} from './trainerGame';
+import {ReservedSlot} from '../ReservedSlot';
+
+/** Piece glyphs on the placement board. */
+const GLYPH: Record<Piece, string> = {Q: '♛', R: '♜', B: '♝', N: '♞'};
+/** File letters for the squares' data-cell attribute. */
+const FILES = 'abcdefgh';
+
+/**
+ * A size×size board of buttons. The square label and highlight come from render: bad - a conflict, dim - not covered,
+ * hint - a hint, last - the current one.
+ */
+function Grid({size, render, onCell}: { size: number; render: (cell: Cell) => { label?: string; tone?: 'bad' | 'dim' | 'hint' | 'last' }; onCell: (cell: Cell) => void }) {
+    const theme = BOARD_THEMES[getSavedBoardThemeKey()] ?? BOARD_THEMES.walnut;
+    const rows = Array.from({length: size}, (_, i) => size - 1 - i);
+    return (
+        <div className="grid w-full max-w-[460px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"
+             style={{gridTemplateColumns: `repeat(${size}, 1fr)`}} data-testid="puzzle-grid">
+            {rows.flatMap((y) => Array.from({length: size}, (_, x) => {
+                const cell: Cell = [x, y];
+                const {label, tone} = render(cell);
+                const dark = (x + y) % 2 === 0;
+                const overlay = tone === 'bad' ? 'bg-rose-500/55' : tone === 'dim' ? 'bg-sky-500/30' : tone === 'hint' ? 'bg-emerald-400/60'
+                    : tone === 'last' ? 'bg-amber-300/45' : '';
+                return (
+                    <button key={key(cell)} type="button" data-cell={`${FILES[x]}${y + 1}`} onClick={() => onCell(cell)}
+                            className="relative flex items-center justify-center cursor-pointer text-[min(6vw,2rem)] font-bold leading-none"
+                            style={{backgroundColor: dark ? theme.dark : theme.light}}>
+                        {overlay && <span className={`absolute inset-0 ${overlay}`}/>}
+                        {label && <span className="relative text-acacia-dark drop-shadow-[0_1px_0_rgba(255,255,255,0.6)]">{label}</span>}
+                    </button>
+                );
+            }))}
+        </div>
+    );
+}
+
+/** localStorage key of found placement solutions of id (a list of solution keys); only in this browser. */
+const SOLUTIONS_KEY = (id: string) => `regence_placement_solutions_${id}`;
+
+/** Previously found placement solutions; unavailable storage - an empty list. */
+function readSolutions(id: string): string[] {
+    try {
+        return JSON.parse(localStorage.getItem(SOLUTIONS_KEY(id)) ?? '[]') as string[];
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * Placement of count pieces: not attacking each other (independent) or so as to cover all squares (dominate). Score - 100 minus 10
+ * per mistake, at least 10. For queens the number of all solutions is shown.
+ */
+export function PlacementGame({level, onFinish}: TrainerGameProps) {
+    const {t} = useI18n();
+    const puzzle = placementPuzzle(level);
+    const [cells, setCells] = useState<Cell[]>([]);
+    const [mistakes, setMistakes] = useState(0);
+    const [found, setFound] = useState<string[]>(() => readSolutions(puzzle.id));
+    const total = useMemo(() => (puzzle.piece === 'Q' && puzzle.goal === 'independent' ? allQueenSolutions(puzzle.size).length : null), [puzzle]);
+    const bad = conflicts(puzzle.piece, cells, puzzle.size);
+    const open = puzzle.goal === 'dominate' ? new Set(uncovered(puzzle.piece, cells, puzzle.size).map(key)) : new Set<string>();
+
+    const toggle = (cell: Cell) => {
+        const k = key(cell);
+        if (cells.some((c) => key(c) === k)) {
+            setCells(cells.filter((c) => key(c) !== k));
+            return;
+        }
+        if (cells.length >= puzzle.count) return;
+        const next = [...cells, cell];
+        let nextMistakes = mistakes;
+        if (puzzle.goal === 'independent' && conflicts(puzzle.piece, next, puzzle.size).has(k)) setMistakes((nextMistakes = mistakes + 1));
+        setCells(next);
+        if (isSolved(puzzle, next)) {
+            const solution = solutionKey(next);
+            const all = found.includes(solution) ? found : [...found, solution];
+            setFound(all);
+            try {
+                localStorage.setItem(SOLUTIONS_KEY(puzzle.id), JSON.stringify(all));
+            } catch {
+                // without storage the counter lives until reload
+            }
+            onFinish(Math.max(10, 100 - nextMistakes * 10), nextMistakes);
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-3 items-start" data-testid="placement-game">
+            <p className="font-bold text-amber-200">{t(`trainers.boardPuzzles.puzzles.${puzzle.id}` as never)}</p>
+            <ReservedSlot lines={2}>
+                <p className="text-sm" data-testid="placement-status">
+                    {t('trainers.boardPuzzles.placed', {n: cells.length, total: puzzle.count})}
+                    {bad.size > 0 && <span className="text-rose-300"> · {t('trainers.boardPuzzles.conflict')}</span>}
+                    {puzzle.goal === 'dominate' && <span> · {t('trainers.boardPuzzles.uncovered', {n: open.size})}</span>}
+                </p>
+            </ReservedSlot>
+            <Grid size={puzzle.size} onCell={toggle} render={(cell) => {
+                const k = key(cell);
+                const placed = cells.some((c) => key(c) === k);
+                return {label: placed ? GLYPH[puzzle.piece] : undefined, tone: placed && bad.has(k) ? 'bad' : !placed && open.has(k) ? 'dim' : undefined};
+            }}/>
+            {total !== null && (
+                <p className="text-sm text-boxwood/80" data-testid="placement-found">{t('trainers.boardPuzzles.found', {n: found.length, total})}</p>
+            )}
+            <button type="button" onClick={() => setCells([])} className="text-sm text-amber-400 hover:underline">{t('trainers.boardPuzzles.clear')}</button>
+        </div>
+    );
+}
+
+/**
+ * Knight's tour of the board tourSize(level): score - CLOSED_TOUR_SCORE (closed) or OPEN_TOUR_SCORE minus 5 per hint, at most 90.
+ * An illegal move is a mistake, the move is not accepted.
+ */
+export function KnightTourGame({level, onFinish}: TrainerGameProps) {
+    const {t} = useI18n();
+    const size = tourSize(level);
+    const [path, setPath] = useState<Cell[]>([]);
+    const [hints, setHints] = useState(0);
+    const [hint, setHint] = useState<Cell | null>(null);
+    const [mistakes, setMistakes] = useState(0);
+    const order = useMemo(() => new Map(path.map((c, i) => [key(c), i + 1])), [path]);
+    const visited = new Set(path.map(key));
+    const stuck = path.length > 0 && path.length < size * size && knightMoves(path[path.length - 1], size, visited).length === 0;
+
+    const step = (cell: Cell) => {
+        if (path.length > 0 && (!isKnightMove(path[path.length - 1], cell) || visited.has(key(cell)))) {
+            setMistakes((m) => m + 1);
+            return;
+        }
+        const next = [...path, cell];
+        setPath(next);
+        setHint(null);
+        if (isTour(next, size)) {
+            const base = isClosedTour(next, size) ? CLOSED_TOUR_SCORE : OPEN_TOUR_SCORE;
+            onFinish(base - Math.min(90, hints * 5), mistakes);
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-3 items-start" data-testid="tour-game">
+            <ReservedSlot lines={2}>
+                <p className="text-sm" data-testid="tour-status">
+                    {path.length === 0 ? t('trainers.boardPuzzles.tourStart') : t('trainers.boardPuzzles.tourProgress', {n: path.length, total: size * size})}
+                    {stuck && <span className="text-rose-300" data-testid="tour-stuck"> · {t('trainers.boardPuzzles.stuck')}</span>}
+                </p>
+            </ReservedSlot>
+            <Grid size={size} onCell={step} render={(cell) => {
+                const n = order.get(key(cell));
+                const isLast = path.length > 0 && key(path[path.length - 1]) === key(cell);
+                return {label: n ? (isLast ? '♞' : String(n)) : undefined, tone: hint && key(hint) === key(cell) ? 'hint' : isLast ? 'last' : undefined};
+            }}/>
+            <div className="flex gap-2">
+                <button type="button" disabled={path.length === 0 || stuck} data-testid="tour-hint"
+                        onClick={() => {
+                            setHint(warnsdorffHint(path, size));
+                            setHints((h) => h + 1);
+                        }}
+                        className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60 disabled:opacity-40">{t('trainers.boardPuzzles.hint')}</button>
+                <button type="button" disabled={path.length === 0} data-testid="tour-undo" onClick={() => setPath(path.slice(0, -1))}
+                        className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60 disabled:opacity-40">{t('trainers.boardPuzzles.undo')}</button>
+            </div>
+            <p className="text-xs text-boxwood/70">{t('trainers.boardPuzzles.tourRule')}</p>
+        </div>
+    );
+}

@@ -1,39 +1,40 @@
 // --- FILE: frontend/src/components/chessboard/MoveList.tsx ---
+// Game move list on the main board: a move can be selected to view the position after it, a button returns to the live
+// position. The moves are the chess.js history from Chessboard, laid out in pairs by pairHalfMoves (boardUtils.ts).
+// The active move is marked with the active-move-btn class: Chessboard scrolls the list to it (scrollMove.ts). No column
+// header ("No. / White / Black"): the numbered pairs speak for themselves, as on other chess sites (29.11).
 
 import type {RefObject} from 'react';
 
 import type {HalfMovePair} from './boardUtils';
+import {useI18n} from '../../i18n';
 
 export type MovePair = HalfMovePair;
 
 export interface MoveListProps {
     movePairs: MovePair[];
+    /** Index of the highlighted ply: the move being shown, and on the live position, the last one. */
     activeMoveIndex: number;
-    /** -1 — живая позиция (хвост партии); иначе — просмотр конкретного полухода истории. */
+    /** -1 is the live position (the tail of the game); -2 is the start of the game before the first move; otherwise a history ply index. */
     viewIndex: number;
     historyLength: number;
-    /** Партия с соперником (PvP/бот) идёт — иначе это свободный анализ/песочница. */
+    /** A game against an opponent (PvP/bot) is in progress; otherwise this is free analysis/sandbox. */
     hasActiveSession: boolean;
+    /** Scroll container of the list: controlled by the caller (keeps the active move in the middle). */
     scrollRef: RefObject<HTMLDivElement | null>;
     onSelectMove: (idx: number) => void;
     onReturnToLive: () => void;
 }
 
-/** Журнал ходов в парах бел/чёрн с подсветкой текущего просматриваемого полухода. */
+/** Move log in white/black pairs, highlighting the ply currently being viewed. */
 export function MoveList({
     movePairs, activeMoveIndex, viewIndex, historyLength, hasActiveSession, scrollRef,
     onSelectMove, onReturnToLive,
 }: MoveListProps) {
+    const {t} = useI18n();
     return (
         <div
-            className="flex-1 min-h-0 flex flex-col bg-[#1A120B]/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
-            <div
-                className="grid grid-cols-[44px_1fr_1fr] px-3 py-1.5 bg-black/55 border-b border-amber-900/40 text-xs uppercase tracking-wider text-boxwood/65 font-bold shrink-0">
-                <span>№</span>
-                <span>Белые</span>
-                <span>Чёрные</span>
-            </div>
-
+            className="flex-1 min-h-36 max-h-[50dvh] xl:max-h-none flex flex-col bg-[#1A120B]/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
             <div
                 ref={scrollRef}
                 className="flex-1 min-h-0 overflow-y-auto divide-y divide-amber-900/15 font-mono text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50"
@@ -41,11 +42,11 @@ export function MoveList({
                 {movePairs.length === 0 ? (
                     <div
                         className="h-full flex flex-col items-center justify-center p-6 text-center text-boxwood/50 font-sans text-sm gap-1.5">
-                        <span className="font-semibold">Ходов пока нет</span>
+                        <span className="font-semibold">{t('board.noMoves')}</span>
                         <span className="text-xs text-boxwood/40">
                             {hasActiveSession
-                                ? 'Сделайте первый ход на доске.'
-                                : 'Двигайте фигуры для анализа или выберите соперника слева.'}
+                                ? t('board.firstMoveHint')
+                                : t('board.sandboxHint')}
                         </span>
                     </div>
                 ) : (
@@ -63,7 +64,7 @@ export function MoveList({
                                 </span>
 
                                 {pair.whiteSan === undefined ? (
-                                    // Партия начата с хода чёрных — у первой пары хода белых нет.
+                                    // The game started with Black's move: the first pair has no White move.
                                     <span className="text-boxwood/40 pl-2 select-none">…</span>
                                 ) : (
                                     <button
@@ -106,9 +107,11 @@ export function MoveList({
                     onClick={onReturnToLive}
                     className="w-full py-1.5 px-3 bg-amber-700/40 hover:bg-amber-700/60 border-t border-amber-500/40 text-amber-200 text-xs font-bold text-center transition shrink-0 cursor-pointer"
                 >
-                    Просмотр истории
-                    ({viewIndex === -2 ? 'Начало' : `полуход ${viewIndex + 1} из ${historyLength}`}) —
-                    Вернуться к игре
+                    {t('board.historyView', {
+                        position: viewIndex === -2
+                            ? t('board.historyStart')
+                            : t('board.historyPly', {ply: viewIndex + 1, total: historyLength}),
+                    })}
                 </button>
             )}
         </div>

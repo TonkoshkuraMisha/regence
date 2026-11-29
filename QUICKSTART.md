@@ -1,34 +1,34 @@
 <!-- --- FILE: QUICKSTART.md --- -->
 
-# Быстрый старт и восстановление michess на новом хосте
+# Quick start and restoring regence on a new host
 
-## 1. Установка с нуля (Холодный старт на новом ПК)
+## 1. Installing from scratch (cold start on a new PC)
 
-### Шаг 1. Клонирование и переменные окружения
+### Step 1. Cloning and environment variables
 
-    git clone [https://github.com/TonkoshkuraMisha/michess.git](https://github.com/TonkoshkuraMisha/michess.git) michess
-    cd michess
+    git clone https://github.com/TonkoshkuraMisha/regence.git regence
+    cd regence
     git checkout dev
 
     Copy-Item .env.example .env -ErrorAction SilentlyContinue
     Copy-Item frontend/.env.example frontend/.env -ErrorAction SilentlyContinue
 
-### Шаг 2. Поднятие базы данных и Redis
+### Step 2. Starting the database and Redis
 
     docker compose up -d db redis
     docker compose ps
 
-### Шаг 3. Настройка Python-окружения, миграций и движка Stockfish (Бэкенд)
+### Step 3. Setting up the Python environment, migrations and the Stockfish engine (backend)
 
-    python -m venv michess_env
-    .\michess_env\Scripts\Activate.ps1
-    python -m pip install --upgrade pip
-    pip install -r requirements.txt
-    python scripts/setup_stockfish.py
-    python scripts/download_champions.py
-    alembic upgrade head
+    uv sync                       # creates .venv: Python 3.14 from .python-version, packages strictly from uv.lock
+    .\.venv\Scripts\Activate.ps1
+    python scripts/setup_stockfish.py     # the Stockfish engine into bin/ (all tests work without it, but bots and analysis do not)
+    python scripts/download_champions.py  # chess player portraits under a free licence (Wikimedia Commons)
+    alembic upgrade head                  # database schema
+    python -m scripts.import_puzzles      # puzzles from data/puzzles/ into the database (safe to re-run)
+    python -m src.db.seed                 # optional: archive of world champions' games
 
-### Шаг 4. Установка пакетов Фронтенда
+### Step 4. Installing the frontend packages
 
     cd frontend
     npm install
@@ -36,62 +36,72 @@
 
 ---
 
-## 2. Ежедневный запуск
+## 2. Daily launch
 
-### Вариант А — Автоматический (одной командой из корня на любом ПК)
+### Option A — Automatic (one command from the root on any PC)
 
     .\start_dev.ps1
 
-Для остановки фоновых серверов:
+To stop the background servers:
 
     Get-Job | Stop-Job; Get-Job | Remove-Job
 
-### Вариант Б — Ручной (в 4 терминалах)
+### Option B — Manual (in 4 terminals)
 
-**Терминал 1 — Инфраструктура (Docker):**
+**Terminal 1 — Infrastructure (Docker):**
 
     docker compose up -d db redis
 
-**Терминал 2 — Бэкенд (FastAPI):**
+**Terminal 2 — Backend (FastAPI):**
 
-    .\michess_env\Scripts\Activate.ps1
+    .\.venv\Scripts\Activate.ps1
     alembic upgrade head
     python -m uvicorn src.main:app --host 127.0.0.1 --port 8000 --reload
 
-**Терминал 3 — Celery-воркер (фоновый анализ партий):**
+**Terminal 3 — Celery worker (game analysis and bot games in tournaments):**
 
-    .\michess_env\Scripts\Activate.ps1
-    celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo
+    .\.venv\Scripts\Activate.ps1
+    celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo -Q analysis,simulation
 
-`--pool=solo` нужен на Windows: пул prefork у Celery там не работает.
+`--pool=solo` is needed on Windows: Celery's prefork pool does not work there. There are two queues: `analysis` (game
+analysis, position index, reminders) and `simulation` (bot-versus-bot games) — in development one worker listens to both.
 
-**Терминал 4 — Фронтенд (Vite):**
+Scheduled tasks (warm-up and arena-start reminders, bot self-play) are run by a separate process; in ordinary
+development it is not needed, and `start_dev.ps1` does not start it:
+
+    celery -A src.worker.celery_app beat --loglevel=INFO
+
+**Terminal 4 — Frontend (Vite):**
 
     cd frontend
     npm run dev
 
-* **Фронтенд:** [http://127.0.0.1:3000](http://127.0.0.1:3000)
+* **Frontend:** [http://127.0.0.1:3000](http://127.0.0.1:3000)
 * **Swagger API:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
 ---
 
-## Продакшен
+## Production
 
-Развёртывание в Docker (nginx, API, Celery, PostgreSQL, Redis) — см. [DEPLOY.md](DEPLOY.md).
+Deployment in Docker (nginx, API, Celery, PostgreSQL, Redis) — see [DEPLOY.md](DEPLOY.md).
 
 ---
 
-## 3. Проверка здоровья проекта (Линтеры и Тесты)
+## 3. Checking the health of the project (linters and tests)
 
-**Бэкенд:**
+**Backend:**
 
-    .\michess_env\Scripts\Activate.ps1
-    pip install -r requirements-dev.txt   # один раз: ruff, mypy, pytest-cov
-    ruff check .                          # линтер (правила — pyproject.toml)
-    mypy                                  # проверка типов src/
-    python -m pytest --cov                # тесты и покрытие (порог — pyproject.toml)
+    .\.venv\Scripts\Activate.ps1
+    uv sync                               # dev tools (ruff, mypy, pytest-cov) are installed by default
+    ruff check .                          # linter (rules — pyproject.toml)
+    mypy                                  # type check of src/
+    python -m pytest --cov                # tests and coverage (threshold — pyproject.toml)
 
-**Фронтенд:**
+The tests need neither PostgreSQL, nor Redis, nor Stockfish: the database is in-memory SQLite, and Redis and the engine
+are mocked. A single section: `python -m pytest tests/test_arena.py -q`. Which test covers which section —
+`docs/ARCHITECTURE.md`, §4.
+
+**Frontend:**
 
     cd frontend
     npm run lint

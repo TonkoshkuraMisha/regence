@@ -1,21 +1,86 @@
 // --- FILE: frontend/src/components/AuthModal.tsx ---
+// Sign-in and registration window. Registration: a name and password (name rules are checked by the server, src/schemas/user.py), two
+// optional questions about experience and strength, by which the server sets the starting rating, and an invitation code if registration is
+// closed (the beta programme). The age is asked explicitly (task 23.1, the site is for 16+): a player under 16 is registered
+// by a parent or guardian, who agrees on their behalf and sets a guardian code - the account starts in kid mode. An account
+// waiting for deletion does not log in: the window offers to restore it (POST /auth/restore). Server refusals arrive as
+// codes and are shown as text from the serverErrors catalog. After sign-in the access token is kept only in page memory
+// (services/authToken.ts). The age and consent fields are shared with the Google sign-up (auth/ConsentFields.tsx); where
+// the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
 
 import {useEffect, useState} from 'react';
 import {LogIn, UserPlus, X} from 'lucide-react';
-import {API_BASE_URL} from '../config/api';
-import {readErrorDetail} from '../services/apiErrors';
+import {accountApi, isDeletionPending} from '../services/account';
+import {errorMessage, serverErrorMessage} from '../services/apiErrors';
+import {offerGuestPersonalityTransfer} from '../services/personalities';
+import {EXPERIENCES, PROVISIONAL_GAMES, STRENGTH_BANDS} from '../services/onboarding';
+import type {Experience, StrengthBand} from '../services/onboarding';
+import {useI18n} from '../i18n';
+import {renderUiMessage, uiMessage} from '../i18n';
+import type {UiMessage} from '../i18n';
+import {setToken} from '../services/authToken';
+import {betaApi} from '../services/beta';
+import {googleStartUrl} from '../services/oauth';
+import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
+import type {ConsentState} from './auth/ConsentFields';
+
+/** Message under the heading: an error (a server response by code or its own) or registration success. */
+type Feedback = { tone: 'error' | 'success'; message: UiMessage };
 
 interface AuthModalProps {
     onSuccess: (token: string) => void;
-    /** Закрытие без входа: крестик, клик по затемнению или Esc. */
+    /** Closing without signing in: the cross, a click on the backdrop or Esc. */
     onClose?: () => void;
+    /** "Play the first game" after registration (task 17.8): the player's starting rating. */
+    onFirstGame?: (rating: number) => void;
+    /** For a beginner ("just starting"): a jump to the ABC (14.5). */
+    onBasics?: () => void;
+    /** Closed registration (task 24.4): an account cannot be created without an invitation code. */
+    inviteOnly?: boolean;
+    /** Code from an invitation link: the window opens straight on registration with the code already filled in. */
+    inviteCode?: string;
+    /** A message to show at once - the refusal the Google callback returned with (?oauth_error=). */
+    notice?: UiMessage | null;
+    /** The Google sign-in is set up on the site (task 23.4, the site config): show "Continue with Google". */
+    googleSignIn?: boolean;
 }
 
-export default function AuthModal({onSuccess, onClose}: AuthModalProps) {
-    const [isLogin, setIsLogin] = useState(true);
+/**
+ * Sign-in and registration window. Sign-in is POST /auth/login (an OAuth2 form), registration is POST /auth/register, password
+ * reset is POST /account/password-reset; after registration a welcome is shown, and sign-in is done at once.
+ */
+export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false}: AuthModalProps) {
+    const {t, tp, language} = useI18n();
+    const [isLogin, setIsLogin] = useState(!inviteCode);
+    const [invite, setInvite] = useState(inviteCode ?? '');
+    // Age and consent to the rules and privacy policy (task 23.1): without them registration is not submitted.
+    const [consent, setConsent] = useState<ConsentState>(EMPTY_CONSENT);
+    // The login answered "waiting for deletion": the window offers to restore the account with the same password.
+    const [canRestore, setCanRestore] = useState(false);
+    // The code from the link is checked at once: it is better to learn about an invalid invitation before filling in the form.
+    const [inviteValid, setInviteValid] = useState<boolean | null>(null);
+    useEffect(() => {
+        if (!inviteCode) return;
+        let cancelled = false;
+        betaApi.checkInvite(inviteCode).then((valid) => {
+            if (!cancelled) setInviteValid(valid);
+        }).catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [inviteCode]);
+    const showInvite = inviteOnly || Boolean(inviteCode);
+    const [experience, setExperience] = useState<Experience | ''>('');
+    const [strength, setStrength] = useState<StrengthBand | ''>('');
+    // After registration the player is already signed in: a welcome window, closing the window is also sign-in.
+    const [welcome, setWelcome] = useState<{ token: string; rating: number } | null>(null);
+    const onClose = welcome ? () => onSuccess(welcome.token) : onCloseProp;
+    // "Forgot password?" (task 17.5): an email with a link to the linked e-mail.
+    const [forgot, setForgot] = useState(false);
+    const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [error, setError] = useState('');
+    const [feedback, setFeedback] = useState<Feedback | null>(notice ? {tone: 'error', message: notice} : null);
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
@@ -27,52 +92,85 @@ export default function AuthModal({onSuccess, onClose}: AuthModalProps) {
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [onClose]);
 
+    const requestReset = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setFeedback(null);
+        setLoading(true);
+        try {
+            await accountApi.requestPasswordReset(email, language);
+            setFeedback({tone: 'success', message: uiMessage('auth.resetSent')});
+        } catch (err) {
+            setFeedback({tone: 'error', message: errorMessage(err, 'common.noConnection')});
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    /** Sign-in by name and password from the form: the token is saved, guest opponents are offered for transfer. */
+    const signIn = async (restore = false): Promise<string> => {
+        // An OAuth2 form and the refresh cookie of a long sign-in (task 17.5); 429 says how long to wait, not "wrong password".
+        const accessToken = await (restore ? accountApi.restore : accountApi.login)(username, password);
+        setToken(accessToken);
+        // Opponents built by a guest in this browser: offer to transfer them to the profile.
+        offerGuestPersonalityTransfer(accessToken)
+            .then((result) => {
+                if (result?.skipped.length) {
+                    const list = result.skipped
+                        .map((s) => t('auth.importSkippedItem', {
+                            name: s.name,
+                            reason: renderUiMessage(
+                                serverErrorMessage(s.reason, s.params) ?? {text: s.reason}, t,
+                            ),
+                        }))
+                        .join('; ');
+                    window.alert(t('auth.importSkipped', {list}));
+                }
+            })
+            .catch((err) => window.alert(renderUiMessage(errorMessage(err, 'workshop.importFailed'), t)));
+        return accessToken;
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        setError('');
+        setFeedback(null);
+        setCanRestore(false);
         setLoading(true);
 
         try {
             if (isLogin) {
-                // Логин (OAuth2 form URL encoded)
-                const formData = new URLSearchParams();
-                formData.append('username', username);
-                formData.append('password', password);
-
-                const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-                    body: formData,
-                });
-
-                if (!res.ok) {
-                    // 429 — превышен лимит попыток: показываем, сколько ждать, а не «неверный пароль».
-                    if (res.status === 429) {
-                        throw new Error(await readErrorDetail(res, 'Слишком много попыток входа, попробуйте позже'));
-                    }
-                    throw new Error('Неверное имя пользователя или пароль');
-                }
-                const data = await res.json();
-                localStorage.setItem('token', data.access_token);
-                onSuccess(data.access_token);
+                onSuccess(await signIn());
             } else {
-                // Регистрация
-                const res = await fetch(`${API_BASE_URL}/api/v1/auth/register`, {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({username, password}),
+                // Registration; strength answers are optional (task 17.8): the server sets the starting rating from them.
+                const created = await accountApi.register({
+                    username, password, ...consentBody(consent),
+                    ...(experience ? {experience} : {}),
+                    ...(strength && experience !== 'new' ? {strength} : {}),
+                    ...(showInvite && invite.trim() ? {invite_code: invite.trim()} : {}),
                 });
-
-                if (!res.ok) {
-                    throw new Error(await readErrorDetail(res, 'Ошибка регистрации'));
+                // Sign-in and a welcome with an offer of the first game at once.
+                try {
+                    setWelcome({token: await signIn(), rating: created.blitz_rating});
+                } catch {
+                    setIsLogin(true);
+                    setFeedback({tone: 'success', message: uiMessage('auth.registered')});
                 }
-
-                // Автоматический вход после успешной регистрации
-                setIsLogin(true);
-                setError('Регистрация успешна! Теперь войдите в систему.');
             }
-        } catch (err: any) {
-            setError(err.message || 'Произошла ошибка');
+        } catch (err) {
+            const message = errorMessage(err, 'common.noConnection');
+            setCanRestore(isLogin && isDeletionPending(message));
+            setFeedback({tone: 'error', message});
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    /** Restore an account waiting for deletion (task 23.1) with the name and password already typed, then sign in. */
+    const restoreAccount = async () => {
+        setLoading(true);
+        try {
+            onSuccess(await signIn(true));
+        } catch (err) {
+            setFeedback({tone: 'error', message: errorMessage(err, 'common.noConnection')});
         } finally {
             setLoading(false);
         }
@@ -82,8 +180,8 @@ export default function AuthModal({onSuccess, onClose}: AuthModalProps) {
         <div
             className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
             onMouseDown={(e) => {
-                // Только клик по самому затемнению: выделение текста в поле, законченное за
-                // пределами окна, закрывать его не должно.
+                // Only a click on the backdrop itself: a text selection in a field that ended
+                // outside the window must not close it.
                 if (e.target === e.currentTarget) onClose?.();
             }}
         >
@@ -97,8 +195,8 @@ export default function AuthModal({onSuccess, onClose}: AuthModalProps) {
                     <button
                         type="button"
                         onClick={onClose}
-                        title="Закрыть (Esc)"
-                        aria-label="Закрыть"
+                        title={t('common.closeEsc')}
+                        aria-label={t('common.close')}
                         className="absolute top-3 right-3 p-1 rounded text-boxwood/70 hover:text-amber-200 hover:bg-black/30 transition cursor-pointer"
                     >
                         <X size={18}/>
@@ -113,35 +211,95 @@ export default function AuthModal({onSuccess, onClose}: AuthModalProps) {
                 </div>
 
                 <h2 id="auth-modal-title" className="text-2xl font-bold text-center text-amber-200 mb-1">
-                    {isLogin ? 'Вход в michess' : 'Регистрация аккаунта'}
+                    {welcome ? t('auth.welcomeTitle', {name: username})
+                        : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
                 </h2>
-                <p className="text-xs text-center text-boxwood/70 mb-6">
-                    {isLogin ? 'Введите свои учетные данные для игры' : 'Создайте новый аккаунт для старта'}
-                </p>
+                {!welcome && (
+                    <p className="text-xs text-center text-boxwood/70 mb-6">
+                        {t(forgot ? 'auth.forgotNote' : isLogin ? 'auth.loginSubtitle' : 'auth.registerSubtitle')}
+                    </p>
+                )}
 
-                {error && (
+                {feedback && (
                     <div
-                        className={`p-3 mb-4 rounded text-xs text-center border ${error.includes('успешна') ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-200' : 'bg-red-950/80 border-red-800/50 text-red-200'}`}>
-                        {error}
+                        role={feedback.tone === 'error' ? 'alert' : 'status'}
+                        className={`p-3 mb-4 rounded text-xs text-center border ${feedback.tone === 'success' ? 'bg-emerald-950/60 border-emerald-600/50 text-emerald-200' : 'bg-red-950/80 border-red-800/50 text-red-200'}`}>
+                        {renderUiMessage(feedback.message, t)}
+                        {canRestore && (
+                            <button type="button" onClick={() => void restoreAccount()} disabled={loading} data-testid="auth-restore"
+                                    className="block mx-auto mt-2 px-3 py-1 rounded bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-50">
+                                {t('auth.restoreAccount')}
+                            </button>
+                        )}
                     </div>
                 )}
 
+                {welcome ? (
+                    <div className="flex flex-col gap-4 mt-4" data-testid="auth-welcome">
+                        <p className="text-sm text-center text-boxwood-light">
+                            {tp('auth.welcomeRating', PROVISIONAL_GAMES, {rating: welcome.rating})}
+                        </p>
+                        {experience === 'new' && onBasics && (
+                            // Only learned the rules (17.8): ABC 14.5 first, a game optionally after it.
+                            <>
+                                <p className="text-sm text-center text-boxwood/85">{t('auth.basicsHint')}</p>
+                                <button type="button" data-testid="auth-start-basics"
+                                        onClick={() => {
+                                            onSuccess(welcome.token);
+                                            onBasics();
+                                        }}
+                                        className="py-2.5 bg-amber-700 text-white font-bold rounded hover:bg-amber-600 transition shadow">
+                                    {t('auth.startBasics')}
+                                </button>
+                            </>
+                        )}
+                        <button type="button" data-testid="auth-first-game"
+                                onClick={() => {
+                                    onSuccess(welcome.token);
+                                    onFirstGame?.(welcome.rating);
+                                }}
+                                className="py-2.5 bg-boxwood text-acacia-dark font-bold rounded hover:bg-boxwood-light transition shadow border border-amber-600/40">
+                            {t('auth.playFirstGame')}
+                        </button>
+                        <button type="button" onClick={() => onSuccess(welcome.token)}
+                                className="text-xs text-amber-400 hover:underline">
+                            {t('auth.later')}
+                        </button>
+                    </div>
+                ) : forgot ? (
+                    <form onSubmit={(e) => void requestReset(e)} className="flex flex-col gap-4" data-testid="forgot-form">
+                        <div>
+                            <label htmlFor="auth-email" className="block text-xs text-boxwood/80 mb-1">{t('auth.email')}</label>
+                            <input id="auth-email" type="email" autoComplete="email" required value={email}
+                                   onChange={(e) => setEmail(e.target.value)}
+                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600"/>
+                        </div>
+                        <button type="submit" disabled={loading}
+                                className="mt-2 py-2.5 bg-boxwood text-acacia-dark font-bold rounded hover:bg-boxwood-light transition shadow border border-amber-600/40 disabled:opacity-50">
+                            {loading ? t('auth.loading') : t('auth.sendResetLink')}
+                        </button>
+                    </form>
+                ) : (
                 <form onSubmit={handleSubmit} className="flex flex-col gap-4">
                     <div>
-                        <label className="block text-xs text-boxwood/80 mb-1">Имя пользователя (Логин)</label>
+                        <label htmlFor="auth-username" className="block text-xs text-boxwood/80 mb-1">{t('auth.username')}</label>
                         <input
+                            id="auth-username"
+                            autoComplete="username"
                             type="text"
                             required
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
                             className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600"
-                            placeholder="например, string1"
+                            placeholder={t('auth.usernamePlaceholder')}
                         />
                     </div>
 
                     <div>
-                        <label className="block text-xs text-boxwood/80 mb-1">Пароль</label>
+                        <label htmlFor="auth-password" className="block text-xs text-boxwood/80 mb-1">{t('auth.password')}</label>
                         <input
+                            id="auth-password"
+                            autoComplete={isLogin ? 'current-password' : 'new-password'}
                             type="password"
                             required
                             value={password}
@@ -151,28 +309,99 @@ export default function AuthModal({onSuccess, onClose}: AuthModalProps) {
                         />
                     </div>
 
+                    {!isLogin && showInvite && (
+                        <div>
+                            <label htmlFor="auth-invite" className="block text-xs text-boxwood/80 mb-1">{t('auth.inviteCode')}</label>
+                            <input id="auth-invite" type="text" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                                   required={inviteOnly} maxLength={32} value={invite} data-testid="auth-invite"
+                                   onChange={(e) => {
+                                       setInvite(e.target.value);
+                                       setInviteValid(null);
+                                   }}
+                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono uppercase focus:outline-none focus:border-amber-600"/>
+                            {inviteValid !== null && (
+                                <p className={`text-xs mt-1 ${inviteValid ? 'text-emerald-300' : 'text-rose-300'}`} data-testid="auth-invite-status">
+                                    {t(inviteValid ? 'auth.inviteValid' : 'auth.inviteNotValid')}
+                                </p>
+                            )}
+                            {inviteOnly && <p className="text-xs text-boxwood/65 mt-1" data-testid="auth-invite-only">{t('auth.inviteOnlyNote')}</p>}
+                        </div>
+                    )}
+
+                    {!isLogin && (
+                        <>
+                            <div>
+                                <label htmlFor="auth-experience" className="block text-xs text-boxwood/80 mb-1">{t('auth.experienceLabel')}</label>
+                                <select id="auth-experience" value={experience}
+                                        onChange={(e) => setExperience(e.target.value as Experience | '')}
+                                        className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600">
+                                    <option value="">{t('auth.notAnswered')}</option>
+                                    {EXPERIENCES.map((value) => <option key={value} value={value}>{t(`auth.experience.${value}`)}</option>)}
+                                </select>
+                            </div>
+                            {experience !== 'new' && (
+                                <div>
+                                    <label htmlFor="auth-strength" className="block text-xs text-boxwood/80 mb-1">{t('auth.strengthLabel')}</label>
+                                    <select id="auth-strength" value={strength}
+                                            onChange={(e) => setStrength(e.target.value as StrengthBand | '')}
+                                            className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600">
+                                        <option value="">{t('auth.notAnswered')}</option>
+                                        {STRENGTH_BANDS.map((value) => <option key={value} value={value}>{t(`auth.strength.${value}`)}</option>)}
+                                    </select>
+                                </div>
+                            )}
+                            <ConsentFields value={consent} onChange={setConsent}/>
+                        </>
+                    )}
+
                     <button
                         type="submit"
                         disabled={loading}
                         className="mt-2 flex items-center justify-center gap-2 py-2.5 bg-boxwood text-acacia-dark font-bold rounded hover:bg-boxwood-light transition shadow border border-amber-600/40 disabled:opacity-50"
                     >
                         {isLogin ? <LogIn size={18}/> : <UserPlus size={18}/>}
-                        {loading ? 'Загрузка...' : (isLogin ? 'Войти' : 'Зарегистрироваться')}
+                        {loading ? t('auth.loading') : t(isLogin ? 'auth.submitLogin' : 'auth.submitRegister')}
                     </button>
                 </form>
+                )}
 
-                <div className="mt-4 text-center text-xs">
+                {!welcome && !forgot && googleSignIn && (
+                    <a href={googleStartUrl(window.location.pathname + window.location.search)} data-testid="auth-google"
+                       className="mt-3 flex items-center justify-center gap-2 py-2.5 rounded bg-white text-[#1f1f1f] font-sans font-medium text-sm border border-[#747775] hover:bg-[#f2f2f2]">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
+                            <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/>
+                            <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.2 5.6c4.2-3.9 7.1-9.6 7.1-17.1z"/>
+                            <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z"/>
+                            <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.2-5.6c-2 1.4-4.7 2.3-8.7 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/>
+                        </svg>
+                        {t('auth.google.button')}
+                    </a>
+                )}
+
+                {!welcome && <div className="mt-4 text-center text-xs flex flex-col gap-2">
+                    {isLogin && (
+                        <button type="button" data-testid="auth-forgot"
+                                onClick={() => {
+                                    setForgot(!forgot);
+                                    setFeedback(null);
+                                }}
+                                className="text-amber-400 hover:underline">
+                            {t(forgot ? 'auth.backToLogin' : 'auth.forgotPassword')}
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => {
                             setIsLogin(!isLogin);
-                            setError('');
+                            setForgot(false);
+                            setFeedback(null);
+                            setCanRestore(false);
                         }}
                         className="text-amber-400 hover:underline"
                     >
-                        {isLogin ? 'Нет аккаунта? Зарегистрируйтесь' : 'Уже есть аккаунт? Войдите'}
+                        {t(isLogin ? 'auth.toRegister' : 'auth.toLogin')}
                     </button>
-                </div>
+                </div>}
 
             </div>
         </div>

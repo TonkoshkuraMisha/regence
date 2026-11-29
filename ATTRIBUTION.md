@@ -1,40 +1,57 @@
-# Чужие работы в проекте: авторы и лицензии
+# Third-party works in the project: authors and licences
 
-Правило проекта: ассет (набор фигур, портрет, звук, текстура, шрифт, база данных) добавляется только вместе с
-записью в этом файле — источник, автор, лицензия. Нет понятной лицензии, разрешающей использование в любом
-проекте, — ассет не добавляется. Соответствие этого файла содержимому репозитория проверяет
-`tests/test_assets_licensing.py`; тот же список показывается пользователям на странице `/about`.
+Project rule: an asset (piece set, portrait, sound, texture, font, database) is added only together with an
+entry in this file — source, author, licence. If there is no clear licence that allows use in any project, the
+asset is not added. `tests/test_assets_licensing.py` checks that this file matches the repository contents; the
+same list is shown to users on the `/about` page.
 
-## Шахматный движок
+## Chess engine
 
-| Что | Автор | Лицензия | Как используется |
+| What | Author | Licence | How it is used |
 |---|---|---|---|
-| [Stockfish](https://github.com/official-stockfish/Stockfish) | The Stockfish developers | GPL-3.0 | Отдельная программа, запускается через `EnginePool`; не изменён. В Docker-образ ставится пакетом Debian `stockfish`; локально — `scripts/setup_stockfish.py` (папка `bin/` в git не входит). |
+| [Stockfish](https://github.com/official-stockfish/Stockfish) | The Stockfish developers | GPL-3.0 | A separate program, launched through `EnginePool`; unmodified. In the Docker image it is installed with the Debian package `stockfish`; locally — `scripts/setup_stockfish.py` (the `bin/` folder is not in git). |
 
-## Наборы фигур — `frontend/public/assets/pieces/`
+## Piece sets — `frontend/public/assets/pieces/`
 
-Скачиваются `scripts/setup_piece_sets.py` из репозитория [lichess-org/lila](https://github.com/lichess-org/lila);
-авторы и лицензии — по его [COPYING.md](https://github.com/lichess-org/lila/blob/master/COPYING.md).
+Downloaded by `scripts/setup_piece_sets.py` from the repository [lichess-org/lila](https://github.com/lichess-org/lila);
+authors and licences are as in its [COPYING.md](https://github.com/lichess-org/lila/blob/master/COPYING.md).
 
-| Папка | Автор | Лицензия |
+| Folder | Author | Licence |
 |---|---|---|
 | `merida` | Armando Hernandez Marroquin | GPL-2.0-or-later |
 | `cburnett` | Colin M.L. Burnett | GPL-2.0-or-later |
 | `chessnut` | Alexis Luengas | Apache-2.0 |
 | `fantasy` | Maurizio Monge | MIT |
 | `rhosgfx` | RhosGFX | CC0-1.0 |
-| `outline` | michess, производная от `merida` (добавлена окантовка) | GPL-2.0-or-later |
+| `mpchess` | Maxime Chupin | GPL-3.0-or-later |
+| `celtic` | Maurizio Monge | MIT |
+| `spatial` | Maurizio Monge | MIT |
+| `papercut` | Nikolay Anzarov | CC-BY-4.0 |
+| `totoy` | Kosal Sen | CC-BY-4.0 |
+| `pirouetti` | pirouetti | AGPL-3.0-or-later |
+| `pixel` | therealqtpi | AGPL-3.0-or-later |
+| `firi` | James Faure | CC-BY-4.0 |
+| `shapes` | flugsio | CC-BY-SA-4.0 |
+| `letter` | usolando | AGPL-3.0-or-later |
+| `outline` | regence, derived from `merida` (an outline added) | GPL-2.0-or-later |
+| `lewis` | regence, own drawing inspired by the 12th-century Lewis chessmen (public domain); `scripts/build_lewis_pieces.py` | CC0-1.0 |
 
-Убраны как несвободные: `alpha` (Eric Bentzen, «free for personal non commercial use»), `maestro` (sadsnake1,
-CC BY-NC-SA 4.0), а также набор без известного происхождения, лежавший в корне папки и в `classic/`.
+Player avatars (task 18.4) are pieces of the `lewis` set on a coloured background (`frontend/src/components/PlayerAvatar.tsx`);
+the external avatar service (DiceBear) is no longer used.
 
-## Портреты шахматистов — `frontend/public/assets/champions/`
+App icons (task 24.2, `frontend/public/icons/`: `icon.svg`, PNG 192/512, maskable, `apple-touch-icon.png`) — the
+knight of the `rhosgfx` set (CC0-1.0) on regence's own background and frame; built by `scripts/dev/build_pwa_icons.mjs`.
 
-Скачиваются `scripts/download_champions.py` с Викисклада (уменьшенная копия шириной 500 пикселей) и только под
-свободной лицензией; манифест — `frontend/src/config/portraitCredits.json`. Работы под CC BY-SA распространяются
-на тех же условиях. Копии семи портретов в `frontend/src/assets/champions/` — те же файлы.
+Removed as non-free: `alpha` (Eric Bentzen, "free for personal non commercial use"), `maestro` (sadsnake1,
+CC BY-NC-SA 4.0), and a set of unknown origin that lay in the folder root and in `classic/`.
 
-| Файл | Исходный файл на Викискладе | Автор | Лицензия |
+## Chess player portraits — `frontend/public/assets/champions/`
+
+Downloaded by `scripts/download_champions.py` from Wikimedia Commons (a reduced copy 500 pixels wide) and only
+under a free licence; manifest — `frontend/src/config/portraitCredits.json`. Works under CC BY-SA are distributed
+on the same terms. The copies of seven portraits in `frontend/src/assets/champions/` are the same files.
+
+| File | Source file on Wikimedia Commons | Author | Licence |
 |---|---|---|---|
 | `philidor.jpg` | [Francois-Andre Danican Philidor.jpg](https://commons.wikimedia.org/wiki/File:Francois-Andre_Danican_Philidor.jpg) | Augustin de Saint-Aubin | Public domain |
 | `labourdonnais.jpg` | [Louisdelabourdonnais.jpg](https://commons.wikimedia.org/wiki/File:Louisdelabourdonnais.jpg) | The original uploader was Jaapvanderkooij at Dutch Wikipedia. | Public domain |
@@ -58,48 +75,94 @@ CC BY-NC-SA 4.0), а также набор без известного прои�
 | `Petrosian.jpg` | [Tigran Petrosian 1962.jpg](https://commons.wikimedia.org/wiki/File:Tigran_Petrosian_1962.jpg) | Harry Pot / Anefo | CC0 |
 | `Spassky.jpg` | [Dhr. Boris Spassky, Bestanddeelnr 932-7320.jpg](https://commons.wikimedia.org/wiki/File:Dhr._Boris_Spassky,_Bestanddeelnr_932-7320.jpg) | Rob Bogaerts for Anefo | CC0 |
 | `Fischer.jpg` | [Bobby Fischer 1972.jpg](https://commons.wikimedia.org/wiki/File:Bobby_Fischer_1972.jpg) | Bert Verhoeff for Anefo | CC0 |
-| `Karpov.jpg` | [Anatoly Karpov 2017 april.jpg](https://commons.wikimedia.org/wiki/File:Anatoly_Karpov_2017_april.jpg) | Veni Markovski / Вени Марковски | CC BY-SA 4.0 |
+| `Karpov.jpg` | [Anatoly Karpov 2017 april.jpg](https://commons.wikimedia.org/wiki/File:Anatoly_Karpov_2017_april.jpg) | Veni Markovski | CC BY-SA 4.0 |
 | `Kasparov.jpg` | [Garry Kasparov European Union 2023 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Garry_Kasparov_European_Union_2023_(cropped).jpg) | Lukasz Kobus | CC BY 4.0 |
 | `Kramnik.jpg` | [Candidates Tournament 2018, Vladimir Kramnik.jpg](https://commons.wikimedia.org/wiki/File:Candidates_Tournament_2018,_Vladimir_Kramnik.jpg) | Vladimir Barskij | CC BY-SA 3.0 |
 | `Anand.jpg` | [Viswanathan Anand (2016).jpeg](https://commons.wikimedia.org/wiki/File:Viswanathan_Anand_(2016).jpeg) | Wolfgang Jekel | CC BY 2.0 |
 | `Carlsen.jpg` | [Magnus Carlsen in 2025.jpg](https://commons.wikimedia.org/wiki/File:Magnus_Carlsen_in_2025.jpg) | Miroslav.vajdic | CC BY 4.0 |
 | `Ding.jpg` | [DingLiren24a.jpg](https://commons.wikimedia.org/wiki/File:DingLiren24a.jpg) | Stefan64 | CC BY-SA 3.0 |
+| `Chigorin.jpg` | [Mikhail Ivanovich Chigorin.jpg](https://commons.wikimedia.org/wiki/File:%D0%9C%D0%B8%D1%85%D0%B0%D0%B8%D0%BB_%D0%98%D0%B2%D0%B0%D0%BD%D0%BE%D0%B2%D0%B8%D1%87_%D0%A7%D0%B8%D0%B3%D0%BE%D1%80%D0%B8%D0%BD.jpg) | Unknown author | Public domain |
+| `Tarrasch.jpg` | [Tarrasch, Siegbert-2 - DPLA - 224f35dc323734bf355cc7c94d0ded68 (cropped).jpg](https://commons.wikimedia.org/wiki/File:Tarrasch,_Siegbert-2_-_DPLA_-_224f35dc323734bf355cc7c94d0ded68_(cropped).jpg) | Unknown author | Public domain |
+| `Pillsbury.jpg` | [Pillsbury, Harry Nelson, as a Young Man - DPLA - bcd01a18c987fea609e21f290ce181be (cropped).jpg](https://commons.wikimedia.org/wiki/File:Pillsbury,_Harry_Nelson,_as_a_Young_Man_-_DPLA_-_bcd01a18c987fea609e21f290ce181be_(cropped).jpg) | Unknown author | Public domain |
+| `Marshall.jpg` | [Frank Marshall (chess player).jpg](https://commons.wikimedia.org/wiki/File:Frank_Marshall_(chess_player).jpg) | Oxford and Dilhoff | Public domain |
+| `Nimzowitsch.jpg` | [Aron Nimzowitsch.jpg](https://commons.wikimedia.org/wiki/File:Aron_Nimzowitsch.jpg) | Not mentioned | Public domain |
+| `Reti.jpg` | [RichardReti.jpg](https://commons.wikimedia.org/wiki/File:RichardReti.jpg) | Unknown author | Public domain |
+| `Tartakower.jpg` | [Ksawery Tartakower.jpg](https://commons.wikimedia.org/wiki/File:Ksawery_Tartakower.jpg) | Unknown author | Public domain |
 
-## Звуки и текстуры
+The same portraits (only public domain and CC0 from the table above: Philidor, Staunton, Zukertort, Marshall, Keres,
+Rubinstein, Paulsen, Labourdonnais; Morphy, Capablanca, Alekhine, Steinitz, Tal, Tarrasch, Pillsbury, Anderssen), as
+small sepia images, serve as the background of the "Maintenance" page (`frontend/public/maintenance.html`) and the
+waiting page (`ops/landing`); built by `scripts/dev/build_error_pages.py`. CC BY-SA and CC BY works are not used on
+these pages.
 
-| Что | Источник | Лицензия |
+## Sounds and textures
+
+| What | Source | Licence |
 |---|---|---|
-| Звуки ходов и сигналов | Синтезируются в браузере (`frontend/src/services/soundEngine.ts`), записей нет | собственная работа |
-| `frontend/public/assets/textures/wood-grain.svg` | Процедурная графика проекта (SVG-фильтр) | собственная работа, CC0-1.0 |
+| Move and alert sounds | Synthesised in the browser (`frontend/src/services/soundEngine.ts`), no recordings | own work |
+| `frontend/public/assets/textures/wood-grain.svg` | Project procedural graphics (SVG filter) | own work, CC0-1.0 |
+| `frontend/public/assets/textures/wood-fine.svg` | Project procedural graphics (SVG), fine wood fibres (oak, cherry, ebony) — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/marble.svg` | Project procedural graphics (SVG), marble veining (white and green) — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/stone.svg` | Project procedural graphics (SVG), stone grain — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/brushed-metal.svg` | Project procedural graphics (SVG), brushed metal — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/leather.svg` | Project procedural graphics (SVG), leather texture — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/paper.svg` | Project procedural graphics (SVG), old paper — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/chalk.svg` | Project procedural graphics (SVG), chalk dust (school blackboard) — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/stained-glass.svg` | Project procedural graphics (SVG), stained-glass leading — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/glass.svg` | Project procedural graphics (SVG), glass glare — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/textures/hatch.svg` | Project procedural graphics (SVG), newspaper diagram hatching — task 18.1 boards | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/celtic.svg` | Embossed page-background tile (SVG), Celtic knot — task 18.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/map.svg` | Embossed page-background tile (SVG), antique map — task 18.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/manuscript.svg` | Embossed page-background tile (SVG), manuscript — task 18.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/circuit.svg` | Embossed page-background tile (SVG), circuit board — task 18.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/bauhaus.svg` | Embossed page-background tile (SVG), Bauhaus geometry — task 18.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/marble.svg` | Embossed page-background tile (SVG), marble veining — task 18.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/leaves.svg` | Embossed page-background tile (SVG), autumn leaves and chestnuts — task 31.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/parquet.svg` | Embossed page-background tile (SVG), herringbone parquet — task 31.1 | own work, CC0-1.0 |
+| `frontend/public/assets/patterns/notebook.svg` | Embossed page-background tile (SVG), squared notebook — task 31.1 | own work, CC0-1.0 |
 
-Убраны: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (звуки lichess, отнесённые в его COPYING.md к несвободным) и
-`wood-grain.png` (происхождение неизвестно).
+Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its COPYING.md classes as non-free) and
+`wood-grain.png` (origin unknown).
 
-## Внешние сервисы
+## External services
 
-| Что | Автор | Условия | Примечание |
+| What | Author | Terms | Note |
 |---|---|---|---|
-| Аватары игроков — [DiceBear](https://www.dicebear.com), стиль Bottts Neutral | Pablo Stanley (исходный набор Bottts), DiceBear | Free for personal and commercial use | Картинка запрашивается с `api.dicebear.com`, имя игрока уходит на сторонний сервер. |
+| Endgame tablebases — open API of [lichess](https://tablebase.lichess.ovh) (`TABLEBASE_URL`) | lichess.org (lila-tablebase server; Syzygy and other tables) | Open service | Development only: a single position (FEN) is sent to the server, with no player data. In production — our own tablebase server (owner decision, DEPLOY). |
+| Import of a player's games (task 24.1): open API of [lichess](https://lichess.org/api) (`GAME_IMPORT_LICHESS_URL`, `/api/games/user/{username}`) and Published-Data API of [chess.com](https://www.chess.com/news/view/published-data-api) (`GAME_IMPORT_CHESSCOM_URL`, `/pub/player/{username}/games/…`) | lichess.org; Chess.com | Open APIs without a key; the player makes the request for their own games | Only the username entered by the player is sent to the site; the client identifies itself with the generic name `regence-game-import`, with no login or tokens. One request to a site at a time; a 429 response pauses that site for 60 s. Moves and game headers are stored without comments or third-party evaluations (`imported_games`). |
 
-## Данные
+## Data
 
-| Что | Источник | Статус |
+| What | Source | Status |
 |---|---|---|
-| Архив исторических партий | PGN-коллекции pgnmentor.com (`src/db/seed.py`), загрузчик `scripts/chessgames_downloader.py` | Запись ходов партии — факт, авторским правом не охраняется. Условия сайтов-источников и права на подборку как базу данных не проверялись — см. «Открытые вопросы». |
-| Дебютные книги ботов (`src/services/bots/books/*.json`) | Построены `scripts/build_opening_books.py` из тех же партий | Статистика ходов, собственная обработка. |
+| Archive of historical games | PGN collections of pgnmentor.com (`src/db/seed.py`), downloader `scripts/chessgames_downloader.py` | A record of a game's moves is a fact and is not protected by copyright. The terms of the source sites and the rights to the selection as a database have not been checked — see "Open questions". |
+| Endgame technique puzzles (`data/puzzles/endgame_generated.csv.gz`) | Own positions built by `scripts/dev/build_endgame_puzzles.py`; the correctness of the only move was verified against the open lichess endgame tablebase API (Syzygy tables) | A position and its tablebase result are facts; the selection and tagging are our own. Only positions (FEN) were sent to the tablebase server. |
+| Openings table (`src/services/data/openings.tsv`) | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) — ECO codes and names; converted by `scripts/build_openings.py` (position instead of moves) | CC0-1.0 (the repository licence was checked on 15.11.2026). |
+| Bot opening books (`src/services/bots/books/*.json`) | Built by `scripts/build_opening_books.py` from the same games | Move statistics, own processing. |
+| Studies of the endgame trainer (`frontend/src/content/endgames.json`: `study_*`, task 27.9) | F. Saavedra's position (1895, from the Barbier game) and R. Reti's study (Ostrauer Morgenzeitung, 1921); J. Kling and B. Horwitz's rook defence (shown in the Wikipedia article on J. Kling; their *Chess Studies*, 1851); A. Troitzky (1909); N. Grigoriev (3rd prize, Shakhmat, 1928; 1930; two of 1936). Positions as printed in the Wikipedia articles on the composers and on the endgame study. The composers died in 1922, 1929, 1876, 1885, 1942 and 1938 | A position is a fact; the explanation texts are our own, verification is by endgame tablebases. |
+| Library collection "Masters' games" and the masters' opening books 21.5 (`src/services/bots/books/*.json`) | Player files from pgnmentor.com (Chigorin, Tarrasch, Pillsbury, Marshall, Nimzowitsch, Reti, Tartakower, Botvinnik, Tal, Petrosian), loaded by `scripts/import_library.py` | Game moves are facts; the source site's terms — see "Open questions", as for the archive of historical games. |
+| Game library (`library_*`, tasks 27.1–27.3) | Collections and databases of the project owner: PGN files he gathered and teaching databases from his library; loaded by `scripts/import_library.py` (and `scripts/cbh_to_pgn.py`), not included in the repository | Only headers and the main line are facts; comments, variations and exercises from published editions are not taken. The "Beautiful games" and opening repertoire collections were compiled by the owner. |
 
-## Программные библиотеки
+## Software libraries
 
-Полные списки — `requirements.txt` и `frontend/package.json`. Основные: FastAPI, SQLAlchemy, Pydantic, Celery,
+Full lists — `uv.lock` and `frontend/package.json`. Main ones: FastAPI, SQLAlchemy, Pydantic, Celery,
 redis-py (MIT / BSD); React, React Router, Tailwind CSS, Recharts, date-fns (MIT); lucide (ISC); chess.js
 (BSD-2-Clause); **python-chess (GPL-3.0)**.
 
-## Открытые вопросы
+Information on the binary format of teaching databases (move encoding tables) for `src/services/cbh_reader.py` was
+taken from the open converter [cbh2pgn](https://github.com/asdfjkl/cbh2pgn) — © 2022 Dominik Klein, MIT licence. The
+module code is our own; it is a development tool and is not used in the product.
 
-* **python-chess — GPL-3.0.** Пока сервер работает как сетевой сервис и его код никому не передаётся, GPL-3.0
-  обязательств не создаёт. Если серверный код будет распространяться (в том числе как закрытый продукт), он должен
-  распространяться на условиях GPL-3.0.
-* **У самого проекта нет файла `LICENSE`.** Без него права на код формально не определены.
-* **Источники PGN.** Перед публичным запуском стоит перейти на коллекцию с явным разрешением на использование или
-  проверить условия pgnmentor.com и chessgames.com.
-* **Аватары DiceBear** раскрывают имена игроков стороннему сервису — стоит генерировать их у себя.
+## Open questions
+
+* **python-chess — GPL-3.0.** As long as the server runs as a network service and its code is not handed to
+  anyone, GPL-3.0 creates no obligations. If the server code is distributed (including as a closed product), it must
+  be distributed under GPL-3.0.
+* **The `LICENSE` file** — a draft proprietary licence was added on 23.11.2026 (`THIRD_PARTY_NOTICES.md` — third-party
+  components); the owner's decision (proprietary or AGPL-3.0, private repository) — `docs/owner-decisions/02-legal-and-licenses.md`.
+* **PGN sources** (terms checked on 23.11.2026 — `docs/owner-decisions/pgn-sources.md`: pgnmentor.com has no licence,
+  chessgames.com is closed). Before a public launch it is worth switching to a collection with explicit permission to
+  use it, or checking the terms of pgnmentor.com and chessgames.com.
+
+Closed: the external avatar service (DiceBear) was removed in task 18.4 — avatars now come from our own set, and
+the player's name is not sent to a third-party service.

@@ -1,30 +1,95 @@
 // --- FILE: frontend/src/App.tsx ---
+// Application shell: the header (sections, language, player search, notifications, messages, profile menu; a guest has a settings menu
+// instead, with "About" and "Report a problem", which a signed-in player finds in the profile menu), the sign-in window and all
+// site routes (<Routes> at the end of the file). On load it restores sign-in by the refresh cookie
+// (services/authToken.ts) and waits for that no longer than SESSION_RESTORE_WAIT_MS; the profile (/profile/me) sets the interface
+// language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
+// as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
 import {useState, useRef, useEffect} from 'react';
+import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
+import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
+import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
+import {serverErrorMessage} from './services/apiErrors';
+import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import Profile from './components/Profile';
 import GameViewer from './components/GameViewer';
 import ChampionGames from './components/ChampionGames';
 import Leaderboard from './components/Leaderboard';
 import About from './components/About';
 import Settings from './components/Settings';
-import {CHAMPIONS_LIST} from './config/champions';
-import {API_BASE_URL} from './config/api';
+import {ResetPasswordPage, VerifyEmailPage} from './components/EmailLinkPages';
+import PuzzlesPage from './components/puzzles/PuzzlesPage';
+import {LearnPage, LessonPage} from './components/learn/LearnPage';
+import {GuessPage} from './components/guess/GuessPage';
+import {BasicsPage, BasicsSectionPage} from './components/learn/BasicsPage';
+import {MateConstructionPage, MateCoursePage, MateExamPage} from './components/learn/MateCourse';
+import {ClassicGamePage, ClassicsPage} from './components/learn/ClassicsPage';
+import {EndgamesPage, EndgameTrainerPage} from './components/learn/EndgameTrainer';
+import {ToolsPage} from './components/tools/ToolsPage';
+import {LegendsPage} from './components/learn/LegendsPage';
+import {WatchPage} from './components/watch/WatchPage';
+import {CorrespondencePage} from './components/correspondence/CorrespondencePage';
+import {SupportPage} from './components/SupportPage';
+import {CorrespondenceGamePage} from './components/correspondence/CorrespondenceGamePage';
+import {SimulPage} from './components/simuls/SimulPage';
+import {SimulsPage} from './components/simuls/SimulsPage';
+import {ClubJoinPage} from './components/clubs/ClubJoinPage';
+import {ClubPage} from './components/clubs/ClubPage';
+import {ClubsPage} from './components/clubs/ClubsPage';
+import {ImportPage} from './components/gameImport/ImportPage';
+import {TransparencyPage} from './components/TransparencyPage';
+import {PrivacyPage} from './components/PrivacyPage';
+import {TermsPage} from './components/TermsPage';
+import {ArenaPage, ArenasPage} from './components/arena/ArenaPages';
+import {ConferencesPage} from './components/arena/ConferencesPage';
+import {TeamsPage} from './components/social/TeamsPage';
+import {StudyLobby, StudyRoomPage} from './components/study/StudyPages';
+import {ModerationPage} from './components/social/ModerationPage';
+import {MessagesPage} from './components/social/MessagesPage';
+import {FeedPage, PostPage} from './components/social/FeedPage';
+import {CommunityRulesPage} from './components/social/Civility';
+import {DesignGallery} from './components/DesignGallery';
+import {MiniGamePage, MiniGamesPage} from './components/trainers/MiniGames';
+import {MiniGameRoomPage} from './components/trainers/MiniGameRoom';
+import {Chess960Page} from './components/chess960/Chess960Page';
+import {Chess960LiveGame} from './components/chess960/Chess960LiveGame';
+import {Chess960Archive} from './components/chess960/Chess960Archive';
+import {WorkoutPage} from './components/WorkoutPage';
+import {ExamPage} from './components/ExamPage';
+import {ProgramPage, ProgramsPage} from './components/ProgramsPage';
+import {SupercoursePage} from './components/learn/SupercoursePage';
+import {PageErrorBoundary} from './components/PageErrorBoundary';
+import {RepertoireEditorPage, RepertoireListPage} from './components/repertoire/RepertoirePages';
+import {LibraryPage} from './components/library/LibraryPage';
+import {RepertoireDrillPage} from './components/repertoire/RepertoireDrill';
+import {moderationApi} from './services/moderation';
+import {ReportProblem} from './components/beta/ReportProblem';
+import {useSiteConfig} from './services/beta';
+import {TrainerPage, TrainersPage} from './components/trainers/TrainersPage';
+import {NotificationBell, PlayerSearch} from './components/social/SocialHeader';
+import {TournamentView, TournamentsPage} from './components/tournaments/TournamentsPage';
+import {TimeMachinePage} from './components/tournaments/TimeMachine';
+import {MastersPage} from './components/tournaments/MastersPage';
+import {MainNav} from './components/nav/MainNav';
+import {apiResponse, pingServer} from './services/http';
 import {gameSocket} from './services/gameSocket';
+import * as auth from './services/authToken';
+import {isLearningPath, setCheckSounds} from './services/soundEngine';
 
-import {
-    Swords,
-    LogOut,
-    User,
-    Settings as SettingsIcon,
-    LogIn,
-    Crown,
-    ChevronDown,
-    Trophy,
-    Scale
-} from 'lucide-react';
+import {Bug, Gavel, LogIn, LogOut, MessageSquare, Scale, Settings as SettingsIcon, User} from 'lucide-react';
+import {isLanguage, uiMessage, useI18n} from './i18n';
+import type {UiMessage} from './i18n';
+import {saveProfileSettings, setTranslationHelper} from './services/profileSettings';
+import {setKidModeOn, useKidMode} from './services/kidMode';
+import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
+import {TranslationHelper} from './components/social/TranslationHelper';
+import {PlayerAvatar} from './components/PlayerAvatar';
+import {loadUnlocks} from './config/unlocks';
+import LanguageSwitcher from './components/LanguageSwitcher';
 
 interface UserProfile {
     id: number;
@@ -34,46 +99,161 @@ interface UserProfile {
     rapid_rating: number;
     classical_rating: number;
     is_cheater: boolean;
+    /** Categories with a provisional rating (task 17.8): fewer than 30 games. */
+    provisional?: string[];
+    /** Languages (task 17.7): the language from the profile and the "translation helper" mode. */
+    language?: string | null;
+    translation_helper?: boolean;
+    /** Theme set (task 18.3). */
+    theme_preset?: string | null;
+    /** Avatar from the own set (task 18.4). */
+    avatar?: string | null;
+    /** Kid mode (task 23.1): no free-text chat, messages or feed. */
+    kid_mode?: boolean;
 }
 
+/** How long to wait for sign-in restoration before showing the page without it. */
+export const SESSION_RESTORE_WAIT_MS = 3000;
+
 export default function App() {
-    const [token, setToken] = useState<string | null>(() => localStorage.getItem('token'));
+    const {t, language, setLanguage} = useI18n();
+    // The token is in memory (services/authToken): on load sign-in is restored by the httpOnly cookie (task 17.5).
+    const [token, setToken] = useState<string | null>(() => auth.getToken());
+    // Pages are rendered after the first attempt to restore sign-in (cookie -> token). Otherwise, on a direct visit and on
+    // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
+    // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
+    const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
     const [isProfileOpen, setIsProfileOpen] = useState(false);
-    const [isChampionsMenuOpen, setIsChampionsMenuOpen] = useState(false);
+    // Kid mode hides the feed and messages in the menu (the server refuses them anyway).
+    const kidMode = useKidMode();
+    // The language is stored in the profile (task 17.7): on sign-in the profile language is applied (so it moves between devices),
+    // if the profile has none yet, the current one is written there; after that every language change is saved on the server.
+    const languageSyncedFor = useRef<number | null>(null);
+    useEffect(() => {
+        if (!token || !userProfile) {
+            languageSyncedFor.current = null;
+            setTranslationHelper(false);
+            setKidModeOn(false);
+            return;
+        }
+        setTranslationHelper(!!userProfile.translation_helper);
+        setKidModeOn(!!userProfile.kid_mode);
+        if (languageSyncedFor.current !== userProfile.id) {
+            languageSyncedFor.current = userProfile.id;
+            if (isLanguage(userProfile.language) && userProfile.language !== language) {
+                setLanguage(userProfile.language);
+                return;
+            }
+        }
+        if (userProfile.language !== language) {
+            setUserProfile((p) => (p ? {...p, language} : p));
+            saveProfileSettings({language}).catch(() => undefined);
+        }
+    }, [token, userProfile, language, setLanguage]);
+    // The theme set from the profile (task 18.3) is applied on sign-in if another one is chosen in the browser.
+    const presetSyncedFor = useRef<number | null>(null);
+    useEffect(() => {
+        if (!userProfile || presetSyncedFor.current === userProfile.id) return;
+        presetSyncedFor.current = userProfile.id;
+        const preset = findPreset(userProfile.theme_preset);
+        if (preset && preset.id !== getSavedPresetId()) applyPreset(preset);
+    }, [userProfile]);
+    // Unlockable appearance (task 18.4): the player's earned achievements; a guest has none.
+    useEffect(() => {
+        void loadUnlocks(token && userProfile ? userProfile.username : null);
+    }, [token, userProfile?.username]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The "Moderation" item (17.4) is only for a moderator and a player with the unfair play flag (there, an appeal).
+    const [showModeration, setShowModeration] = useState(false);
+    useEffect(() => {
+        if (!token || !userProfile) {
+            setShowModeration(false);
+            return;
+        }
+        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.is_cheater)).catch(() => setShowModeration(false));
+    }, [token, userProfile]);
 
     const [showAuthModal, setShowAuthModal] = useState(false);
+    // The return of the Google sign-in (task 23.4): a new player's sign-up token, or the code of a refusal.
+    const [googleSignup, setGoogleSignup] = useState<string | null>(null);
+    const [authNotice, setAuthNotice] = useState<UiMessage | null>(null);
+    // Beta programme (task 24.4): "Report a problem" from any page; whether registration is closed comes from the server.
+    const [showReport, setShowReport] = useState(false);
+    const siteConfig = useSiteConfig();
     const [serverPing, setServerPing] = useState<number | null>(null);
 
     const dropdownRef = useRef<HTMLDivElement>(null);
-    const championsMenuRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const location = useLocation();
+    // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
+    const [inviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.trim() || undefined);
+
+    // The check sound is only in learning sections; in games it distracts (owner's decision, 17.11).
+    useEffect(() => {
+        setCheckSounds(isLearningPath(location.pathname));
+    }, [location.pathname]);
 
     const isSingleScreenRoute =
         location.pathname === '/' ||
         location.pathname.startsWith('/challenge/') ||
-        location.pathname.startsWith('/game/');
+        // The game viewer is the same screen with a board for the library and for games from other sites: otherwise the move
+        // panel stretches over the whole game, and the page moves along with the current move.
+        /^\/(game|library\/game|import\/game)\//.test(location.pathname);
 
     useEffect(() => {
-        const syncTokenFromStorage = () => {
-            const current = localStorage.getItem('token');
+        const unsubscribe = auth.onTokenChange((current) => {
             setToken(current);
             if (!current) {
                 setUserProfile(null);
                 gameSocket.disconnect();
             }
-        };
-
-        window.addEventListener('storage', syncTokenFromStorage);
-        window.addEventListener('michess-auth-expired', syncTokenFromStorage);
+        });
+        // Safety net: if the server does not answer the sign-in restoration, pages do not wait for it longer than three seconds:
+        // a guest must see at least what does not need the server.
+        const giveUp = setTimeout(() => setSessionChecked(true), SESSION_RESTORE_WAIT_MS);
+        void Promise.resolve(auth.restoreSession()).then((restored) => {
+            clearTimeout(giveUp);
+            setSessionChecked(true);
+            if (inviteCode && !restored) setShowAuthModal(true);
+        });
         return () => {
-            window.removeEventListener('storage', syncTokenFromStorage);
-            window.removeEventListener('michess-auth-expired', syncTokenFromStorage);
+            clearTimeout(giveUp);
+            unsubscribe();
         };
+    }, [inviteCode]);
+
+    // The Google callback returns with ?oauth_signup=<token> (finish the sign-up) or ?oauth_error=<code> (show it in the
+    // sign-in window); the parameter is removed from the address at once.
+    useEffect(() => {
+        const query = new URLSearchParams(location.search);
+        const signup = query.get(OAUTH_SIGNUP_PARAM);
+        const failed = query.get(OAUTH_ERROR_PARAM);
+        if (!signup && !failed) return;
+        if (signup) setGoogleSignup(signup);
+        if (failed) {
+            setAuthNotice(serverErrorMessage(failed) ?? uiMessage('common.networkError'));
+            setShowAuthModal(true);
+        }
+        query.delete(OAUTH_SIGNUP_PARAM);
+        query.delete(OAUTH_ERROR_PARAM);
+        const rest = query.toString();
+        navigate(location.pathname + (rest ? `?${rest}` : ''), {replace: true});
+    }, [location.pathname, location.search, navigate]);
+
+    // A guest's action that needs an account (services/signInRequest.ts) opens the sign-in window.
+    useEffect(() => {
+        const open = () => setShowAuthModal(true);
+        window.addEventListener(SIGN_IN_REQUEST_EVENT, open);
+        return () => window.removeEventListener(SIGN_IN_REQUEST_EVENT, open);
     }, []);
+
+    useEffect(() => {
+        if (inviteCode && new URLSearchParams(location.search).has('invite')) {
+            navigate(location.pathname, {replace: true});
+        }
+    }, [inviteCode, location.pathname, location.search, navigate]);
 
     useEffect(() => {
         if (!token) {
@@ -85,7 +265,7 @@ export default function App() {
         let cancelled = false;
         let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-        fetch(`${API_BASE_URL}/api/v1/profile/me`, {
+        apiResponse(`/profile/me`, {
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'accept': 'application/json'
@@ -93,12 +273,10 @@ export default function App() {
         })
             .then(res => {
                 if (res.status === 401) {
-                    // Только отказ в авторизации означает, что токен недействителен. Сетевая
-                    // ошибка или 5xx (например, сервер перезапускается) — не повод разлогинивать.
-                    localStorage.removeItem('token');
-                    gameSocket.disconnect();
-                    setToken(null);
-                    setUserProfile(null);
+                    // Only an authorization refusal means the token is invalid (for example, it expired while the
+                    // computer slept). A network error or 5xx is no reason to sign out. First refresh the token by
+                    // the cookie; if that fails, sign out (the subscription above).
+                    void auth.refreshSession();
                     return null;
                 }
                 if (!res.ok) throw new Error(`profile/me: HTTP ${res.status}`);
@@ -108,7 +286,7 @@ export default function App() {
                 if (!cancelled && data) setUserProfile(data);
             })
             .catch(() => {
-                // Профиль не загрузился — пробуем ещё раз, сессию не трогаем.
+                // The profile did not load: we try again, the session is not touched.
                 if (!cancelled) retryTimer = setTimeout(() => setProfileRetry(n => n + 1), 3000);
             });
 
@@ -119,40 +297,47 @@ export default function App() {
     }, [token, profileRetry]);
 
     useEffect(() => {
-        if (!isProfileOpen) return;
-        const measurePing = async () => {
-            const start = Date.now();
-            try {
-                await fetch(`${API_BASE_URL}/health`);
-                setServerPing(Date.now() - start);
-            } catch {
-                setServerPing(-1);
-            }
-        };
+        // The ping line is in the profile menu only; a guest's settings menu has none.
+        if (!isProfileOpen || !token) return;
+        const measurePing = async () => setServerPing(await pingServer());
         measurePing();
         const interval = setInterval(measurePing, 3000);
         return () => clearInterval(interval);
-    }, [isProfileOpen]);
+    }, [isProfileOpen, token]);
+
+    /** Closes the header menu (the profile menu or a guest's settings menu) and opens a page or the problem report. */
+    const go = (path: string) => {
+        setIsProfileOpen(false);
+        navigate(path);
+    };
+    const openReport = () => {
+        setIsProfileOpen(false);
+        setShowReport(true);
+    };
+    /** An item of a header menu: an icon and a label; testId marks the items the tests open directly. */
+    const menuButton = (icon: ReactNode, label: string, onClick: () => void, testId?: string) => (
+        <button type="button" onClick={onClick} data-testid={testId}
+                className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer">
+            {icon} {label}
+        </button>
+    );
 
     const handleLogout = () => {
-        localStorage.removeItem('token');
-        gameSocket.disconnect();
-        setToken(null);
-        setUserProfile(null);
+        void auth.logout();
         setIsProfileOpen(false);
         navigate('/');
     };
 
     const handleLogoutEverywhere = async () => {
-        // Сервер отзывает все токены и закрывает WebSocket во всех вкладках и на всех устройствах.
+        // The server revokes all tokens and closes the WebSocket in all tabs and on all devices.
         if (token) {
             try {
-                await fetch(`${API_BASE_URL}/api/v1/auth/logout-all`, {
+                await apiResponse(`/auth/logout-all`, {
                     method: 'POST',
                     headers: {Authorization: `Bearer ${token}`},
                 });
             } catch {
-                // Сеть недоступна — локальный выход всё равно выполняем.
+                // The network is unavailable: we perform the local sign-out anyway.
             }
         }
         handleLogout();
@@ -163,149 +348,92 @@ export default function App() {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
                 setIsProfileOpen(false);
             }
-            if (championsMenuRef.current && !championsMenuRef.current.contains(event.target as Node)) {
-                setIsChampionsMenuOpen(false);
-            }
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    const username = userProfile?.username || 'Гость';
-    // Блиц — заголовочный рейтинг в компактной навигации (как на chess.com/lichess.org);
-    // полный разбор по пуле/блицу/рапиду/классике — на странице профиля.
+    const username = userProfile?.username || t('nav.guest');
+    // Blitz is the headline rating in the compact navigation (as on chess.com/lichess.org);
+    // the full breakdown by bullet/blitz/rapid/classical is on the profile page.
     const userRating = userProfile?.blitz_rating || 1200;
+    // A provisional rating (task 17.8) gets a "?" mark while few blitz games have been played.
+    const ratingProvisional = Boolean(userProfile?.provisional?.includes('blitz'));
+    const ratingLabel = ratingProvisional ? `${userRating}?` : String(userRating);
+
+    // Menu labels and their width thresholds live in components/nav/MainNav.tsx (measured on 17.11 with a wide font: a guest
+    // with labels needs up to 1335 px, a signed-in player with all labels up to 1465 px).
 
     return (
         <div
-            className={`w-full flex flex-col bg-room text-paper font-sans select-none ${
+            className={`w-full flex flex-col text-paper font-sans select-none ${
                 isSingleScreenRoute ? 'min-h-dvh xl:h-dvh xl:overflow-hidden' : 'min-h-dvh'
             }`}
         >
             <header
-                className="h-14 shrink-0 bg-acacia-dark border-b-2 border-amber-900/60 px-5 flex items-center justify-between shadow-heavy relative z-30">
-                <div className="flex items-center gap-7">
+                className="h-14 shrink-0 bg-acacia-dark border-b-2 border-amber-900/60 px-3 sm:px-5 flex items-center justify-between shadow-heavy relative z-30">
+                <div className="flex items-center gap-4 2xl:gap-7">
+                    {/* The name for a signed-in player appears from 720 px: at 640 px it appeared together with the player's name, and a header
+                        with a long name ran out of room (on Windows 8 px, with a wide font more). */}
                     <Link to="/" className="flex items-center gap-2.5 cursor-pointer group outline-none">
                         <div
                             className="w-9 h-9 rounded-md bg-boxwood flex items-center justify-center shadow-inner border border-amber-600/40 text-acacia-dark font-bold text-xl">
                             ♞
                         </div>
                         <span
-                            className="text-2xl font-extrabold tracking-wide text-boxwood-light group-hover:text-white transition">
-                            michess
+                            className={`hidden ${token && userProfile ? "min-[720px]:inline md:hidden lg:inline" : "min-[440px]:inline"} text-2xl font-extrabold tracking-wide text-boxwood-light group-hover:text-white transition`}>
+                            regence
                         </span>
                     </Link>
 
-                    <nav className="hidden md:flex items-center gap-6 text-[15px] font-semibold text-boxwood/90">
-                        <Link
-                            to="/"
-                            className={`flex items-center gap-2 transition ${
-                                location.pathname === '/' ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Swords size={17}/> Игра
-                        </Link>
-
-                        <Link
-                            to="/leaderboard"
-                            className={`flex items-center gap-2 transition ${
-                                location.pathname === '/leaderboard' ? 'text-amber-300' : 'hover:text-amber-300'
-                            }`}
-                        >
-                            <Trophy size={17}/> Лидеры
-                        </Link>
-
-                        <div className="relative" ref={championsMenuRef}>
-                            <button
-                                onClick={() => setIsChampionsMenuOpen(!isChampionsMenuOpen)}
-                                className={`flex items-center gap-2 transition outline-none cursor-pointer ${
-                                    isChampionsMenuOpen || location.pathname.startsWith('/champions')
-                                        ? 'text-amber-300'
-                                        : 'hover:text-amber-300'
-                                }`}
-                            >
-                                <Crown size={17}/> Легенды шахмат
-                                <ChevronDown
-                                    size={15}
-                                    className={`transition-transform ${isChampionsMenuOpen ? 'rotate-180' : ''}`}
-                                />
-                            </button>
-
-                            {isChampionsMenuOpen && (
-                                <div
-                                    className="absolute top-full left-0 mt-3 w-80 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 max-h-[75vh] overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
-                                    {CHAMPIONS_LIST.map(champ => (
-                                        <Link
-                                            key={champ.id}
-                                            to={`/champions/${encodeURIComponent(champ.id)}`}
-                                            onClick={() => setIsChampionsMenuOpen(false)}
-                                            className="flex items-center gap-3.5 px-4 py-2.5 hover:bg-black/40 transition border-b border-amber-900/30 last:border-b-0 group outline-none"
-                                        >
-                                            <img
-                                                src={champ.img}
-                                                alt={champ.name}
-                                                referrerPolicy="no-referrer"
-                                                className="w-11 h-11 object-cover rounded-md shadow border border-amber-900/50 group-hover:border-amber-500/60 transition shrink-0"
-                                            />
-                                            <div className="flex flex-col min-w-0">
-                                                <span
-                                                    className="font-bold text-amber-200 text-[15px] group-hover:text-white transition truncate">
-                                                    {champ.name}
-                                                </span>
-                                                <span
-                                                    className="text-xs text-boxwood/70 font-mono group-hover:text-amber-400 transition">
-                                                    Чемпион • {champ.years}
-                                                </span>
-                                            </div>
-                                        </Link>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-
-                    </nav>
+                    <MainNav signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>
                 </div>
 
-                <div className="flex items-center gap-3 text-boxwood-light relative" ref={dropdownRef}>
-                    <Link
-                        to="/leaderboard"
-                        className="md:hidden p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
-                        title="Таблица лидеров"
-                    >
-                        <Trophy size={19}/>
-                    </Link>
-                    <Link
-                        to="/about"
-                        className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
-                        title="О проекте и лицензиях"
-                    >
-                        <Scale size={19}/>
-                    </Link>
+                <div className="flex items-center gap-1 sm:gap-3 text-boxwood-light relative" ref={dropdownRef}>
+                    <LanguageSwitcher compact/>
+                    {token && userProfile && <PlayerSearch/>}
+                    {token && userProfile && <NotificationBell/>}
+                    {/* A guest's settings menu: settings, "About" and "Report a problem" (29.11: three header icons became one). */}
                     {!(token && userProfile) && (
-                        <Link
-                            to="/settings"
-                            className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300"
-                            title="Настройки"
-                        >
-                            <SettingsIcon size={19}/>
-                        </Link>
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => setIsProfileOpen(!isProfileOpen)}
+                                data-testid="site-menu-open"
+                                aria-haspopup="menu"
+                                aria-expanded={isProfileOpen}
+                                className="p-2 hover:bg-black/30 rounded-md transition text-boxwood/85 hover:text-amber-300 cursor-pointer"
+                                title={t('nav.settings')}
+                                aria-label={t('nav.settings')}
+                            >
+                                <SettingsIcon size={19}/>
+                            </button>
+                            {isProfileOpen && (
+                                <div role="menu" aria-label={t('nav.settings')}
+                                     className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-1 z-50 text-sm font-medium">
+                                    {menuButton(<SettingsIcon size={16} className="text-amber-500"/>, t('nav.settings'), () => go('/settings'))}
+                                    {menuButton(<Scale size={16} className="text-amber-500"/>, t('nav.about'), () => go('/about'))}
+                                    {menuButton(<Bug size={16} className="text-amber-500"/>, t('nav.reportProblem'), openReport, 'report-problem-menu')}
+                                </div>
+                            )}
+                        </>
                     )}
 
                     {token && userProfile ? (
                         <>
                             <div
                                 onClick={() => setIsProfileOpen(!isProfileOpen)}
-                                className="flex items-center gap-2.5 pl-3 border-l border-amber-900/50 cursor-pointer hover:opacity-90 transition select-none py-1 px-2.5 rounded-md hover:bg-black/25"
+                                data-testid="profile-menu-open"
+                                className="flex items-center gap-1.5 sm:gap-2.5 border-l border-amber-900/50 cursor-pointer hover:opacity-90 transition select-none py-1 pl-1.5 pr-1 sm:pl-3 sm:pr-2.5 rounded-md hover:bg-black/25"
                             >
-                                <img
-                                    src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(username)}&backgroundColor=D0A972`}
-                                    alt="Avatar"
-                                    className="w-8 h-8 rounded bg-black/40 border border-amber-900/50 shadow"
-                                />
-                                <div className="flex flex-col items-start hidden sm:flex">
-                                    <span className="font-bold text-sm text-amber-200 leading-tight">{username}</span>
+                                <PlayerAvatar username={username} avatar={userProfile.avatar}
+                                              className="w-8 h-8 rounded border border-amber-900/50 shadow"/>
+                                <div className="flex-col items-start hidden sm:flex md:hidden lg:flex">
+                                    <span className="font-bold text-sm text-amber-200 leading-tight max-w-[7rem] truncate"
+                                          title={username}>{username}</span>
                                     <span
-                                        className="text-xs text-amber-400 font-mono font-semibold">({userRating})</span>
+                                        className="text-xs text-amber-400 font-mono font-semibold"
+                                        title={ratingProvisional ? t('nav.provisional') : undefined}>({ratingLabel})</span>
                                 </div>
                                 <span className="text-xs text-amber-400 ml-0.5">▼</span>
                             </div>
@@ -314,19 +442,16 @@ export default function App() {
                                 <div
                                     className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-2 z-50 text-boxwood-light">
                                     <div className="px-4 py-2.5 border-b border-amber-900/40 flex items-center gap-3">
-                                        <img
-                                            src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(username)}&backgroundColor=D0A972`}
-                                            alt="Avatar"
-                                            className="w-10 h-10 rounded bg-black/40 border border-amber-900/50 shadow"
-                                        />
+                                        <PlayerAvatar username={username} avatar={userProfile.avatar}
+                                                      className="w-10 h-10 rounded border border-amber-900/50 shadow"/>
                                         <div>
                                             <div className="font-bold text-base text-amber-200">{username}</div>
                                             <div
-                                                className="text-xs text-amber-400 font-mono">Рейтинг: {userRating}</div>
+                                                className="text-xs text-amber-400 font-mono">{t('nav.rating', {rating: ratingLabel})}</div>
                                             <div className="text-xs text-emerald-400 flex items-center gap-1.5 mt-0.5">
                                                 <span
                                                     className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-                                                В сети
+                                                {t('nav.online')}
                                             </div>
                                         </div>
                                     </div>
@@ -339,45 +464,55 @@ export default function App() {
                                             }}
                                             className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
                                         >
-                                            <User size={16} className="text-amber-500"/> Профиль
+                                            <User size={16} className="text-amber-500"/> {t('nav.profile')}
                                         </button>
+                                        {!kidMode && <>
                                         <button
                                             onClick={() => {
                                                 setIsProfileOpen(false);
-                                                navigate('/leaderboard');
+                                                navigate('/messages');
                                             }}
                                             className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
                                         >
-                                            <Trophy size={16} className="text-amber-500"/> Таблица лидеров
+                                            <MessageSquare size={16} className="text-amber-500"/> {t('dm.title')}
                                         </button>
-                                        <button
-                                            onClick={() => {
-                                                setIsProfileOpen(false);
-                                                navigate('/settings');
-                                            }}
-                                            className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
-                                        >
-                                            <SettingsIcon size={16} className="text-amber-500"/> Настройки
-                                        </button>
+                                        </>}
+                                        {showModeration && (
+                                            <button
+                                                onClick={() => {
+                                                    setIsProfileOpen(false);
+                                                    navigate('/moderation');
+                                                }}
+                                                className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-black/30 transition text-boxwood/90 hover:text-amber-300 cursor-pointer"
+                                            >
+                                                <Gavel size={16} className="text-amber-500"/> {t('moderation.title')}
+                                            </button>
+                                        )}
+                                        {menuButton(<SettingsIcon size={16} className="text-amber-500"/>, t('nav.settings'), () => go('/settings'))}
+                                        {menuButton(<Scale size={16} className="text-amber-500"/>, t('nav.about'), () => go('/about'))}
+                                        {menuButton(<Bug size={16} className="text-amber-500"/>, t('nav.reportProblem'), openReport, 'report-problem-menu')}
                                         <button
                                             onClick={handleLogout}
                                             className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-red-950/40 transition text-red-300 hover:text-red-200 cursor-pointer"
                                         >
-                                            <LogOut size={16} className="text-red-400"/> Выйти
+                                            <LogOut size={16} className="text-red-400"/> {t('nav.logout')}
                                         </button>
                                         <button
                                             onClick={handleLogoutEverywhere}
-                                            title="Завершить сессии на всех устройствах и во всех вкладках"
+                                            title={t('nav.logoutEverywhereHint')}
                                             className="w-full px-4 py-2 text-left flex items-center gap-3 hover:bg-red-950/40 transition text-red-300/80 hover:text-red-200 cursor-pointer text-sm"
                                         >
-                                            <LogOut size={16} className="text-red-500"/> Выйти на всех устройствах
+                                            <LogOut size={16} className="text-red-500"/> {t('nav.logoutEverywhere')}
                                         </button>
                                     </div>
 
                                     <div
                                         className="px-4 py-2 text-xs font-mono text-boxwood/70 flex justify-between items-center bg-black/20">
-                                        <span>ПИНГ {serverPing !== null ? (serverPing === -1 ? 'ОШИБКА' : `${serverPing} ms`) : '...'}</span>
-                                        <span className="text-emerald-400 font-bold">● СЕРВЕР</span>
+                                        <span>{t('nav.ping', {
+                                            value: serverPing === null ? '…'
+                                                : serverPing === -1 ? t('nav.pingError') : t('nav.pingMs', {ms: serverPing}),
+                                        })}</span>
+                                        <span className="text-emerald-400 font-bold">{t('nav.server')}</span>
                                     </div>
                                 </div>
                             )}
@@ -385,9 +520,11 @@ export default function App() {
                     ) : (
                         <button
                             onClick={() => setShowAuthModal(true)}
-                            className="flex items-center gap-2 px-4 py-1.5 bg-boxwood text-acacia-dark font-bold text-sm rounded-md hover:bg-boxwood-light transition shadow border border-amber-600/40 cursor-pointer"
+                            aria-label={t('nav.login')}
+                            className="flex items-center gap-2 px-2.5 sm:px-4 py-1.5 bg-boxwood text-acacia-dark font-bold text-sm rounded-md hover:bg-boxwood-light transition shadow border border-amber-600/40 cursor-pointer"
                         >
-                            <LogIn size={16}/> Войти
+                            {/* On a narrow screen only the icon: otherwise the header is wider than the screen. */}
+                            <LogIn size={16}/> <span className="hidden sm:inline">{t('nav.login')}</span>
                         </button>
                     )}
                 </div>
@@ -396,18 +533,92 @@ export default function App() {
             <main
                 className={`flex-1 flex justify-center w-full ${
                     isSingleScreenRoute
-                        ? 'items-stretch p-2 sm:p-3 xl:overflow-hidden'
+                        ? 'items-stretch p-2 sm:p-3 xl:py-1.5 xl:overflow-hidden'
                         : 'items-start p-4 sm:p-6 overflow-y-auto'
                 }`}
             >
+                <PageErrorBoundary resetKey={location.pathname}>
+                {!sessionChecked ? (
+                    // While it is unknown whether the player is signed in: the page place is empty (a fraction of a second), the header is already in place.
+                    <div className="flex-1" data-testid="session-restoring" aria-busy="true"/>
+                ) : (
                 <Routes>
                     <Route path="/" element={<Chessboard key={token ? token : 'guest'}/>}/>
                     <Route path="/challenge/:inviteCode" element={<Chessboard key={token ? token : 'guest'}/>}/>
                     <Route path="/leaderboard" element={<Leaderboard/>}/>
+                    <Route path="/puzzles" element={<PuzzlesPage/>}/>
+                    <Route path="/learn" element={<LearnPage/>}/>
+                        <Route path="/learn/course" element={<SupercoursePage/>}/>
+                        <Route path="/learn/basics" element={<BasicsPage/>}/>
+                        <Route path="/learn/basics/:sectionId" element={<BasicsSectionPage/>}/>
+                        <Route path="/learn/mates" element={<MateCoursePage/>}/>
+                        <Route path="/learn/mates/exam" element={<MateExamPage/>}/>
+                        <Route path="/learn/mates/:theme" element={<MateConstructionPage/>}/>
+                        <Route path="/learn/classics" element={<ClassicsPage/>}/>
+                        <Route path="/learn/classics/:gameId" element={<ClassicGamePage/>}/>
+                        <Route path="/learn/endgames" element={<EndgamesPage/>}/>
+                        <Route path="/learn/endgames/:exerciseId" element={<EndgameTrainerPage/>}/>
+                        <Route path="/tools" element={<ToolsPage/>}/>
+                        <Route path="/watch" element={<WatchPage/>}/>
+                        <Route path="/arenas" element={<ArenasPage/>}/>
+                        <Route path="/correspondence" element={<CorrespondencePage/>}/>
+                        <Route path="/support" element={<SupportPage/>}/>
+                        <Route path="/correspondence/:id" element={<CorrespondenceGamePage/>}/>
+                        <Route path="/simuls" element={<SimulsPage/>}/>
+                        <Route path="/simuls/:id" element={<SimulPage/>}/>
+                        <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
+                        <Route path="/conferences" element={<ConferencesPage/>}/>
+                        <Route path="/teams" element={<TeamsPage/>}/>
+                        <Route path="/clubs" element={<ClubsPage/>}/>
+                        <Route path="/clubs/join/:code" element={<ClubJoinPage/>}/>
+                        <Route path="/clubs/:id" element={<ClubPage/>}/>
+                        <Route path="/study" element={<StudyLobby/>}/>
+                        <Route path="/study/:code" element={<StudyRoomPage/>}/>
+                        <Route path="/moderation" element={<ModerationPage/>}/>
+                        <Route path="/messages" element={<MessagesPage/>}/>
+                        <Route path="/messages/:username" element={<MessagesPage/>}/>
+                        <Route path="/feed" element={<FeedPage/>}/>
+                        <Route path="/feed/post/:postId" element={<PostPage/>}/>
+                        <Route path="/rules" element={<CommunityRulesPage/>}/>
+                        <Route path="/privacy" element={<PrivacyPage/>}/>
+                        <Route path="/terms" element={<TermsPage/>}/>
+                        {/* Showcase of shared design components: not in the menu (docs/design-system.md). */}
+                        <Route path="/design" element={<DesignGallery/>}/>
+                        <Route path="/train" element={<TrainersPage/>}/>
+                        <Route path="/train/games" element={<MiniGamesPage/>}/>
+                        <Route path="/play/960" element={<Chess960Page/>}/>
+                        <Route path="/play/960/live" element={<Chess960LiveGame/>}/>
+                        <Route path="/play/960/game/:gameId" element={<Chess960Archive/>}/>
+                        <Route path="/workout" element={<WorkoutPage/>}/>
+                        <Route path="/exam" element={<ExamPage/>}/>
+                        <Route path="/programs" element={<ProgramsPage/>}/>
+                        <Route path="/programs/:programId" element={<ProgramPage/>}/>
+                        <Route path="/repertoire" element={<RepertoireListPage/>}/>
+                        <Route path="/repertoire/:repertoireId" element={<RepertoireEditorPage/>}/>
+                        <Route path="/repertoire/:repertoireId/drill" element={<RepertoireDrillPage/>}/>
+                        <Route path="/train/games/:gameId" element={<MiniGamePage/>}/>
+                        <Route path="/train/games/room/:code" element={<MiniGameRoomPage/>}/>
+                        <Route path="/train/:trainerId" element={<TrainerPage/>}/>
+                        <Route path="/guess" element={<GuessPage/>}/>
+                        <Route path="/guess/:positionId" element={<GuessPage/>}/>
+                    <Route path="/learn/:lessonId" element={<LessonPage/>}/>
+                    <Route path="/tournaments" element={<TournamentsPage/>}/>
+                    <Route path="/tournaments/:tournamentId" element={<TournamentView/>}/>
+                    <Route path="/time-machine" element={<TimeMachinePage/>}/>
+                    <Route path="/masters" element={<MastersPage/>}/>
                     <Route path="/profile/:targetUsername" element={<Profile/>}/>
                     <Route path="/game/:gameId" element={<GameViewer/>}/>
+                    <Route path="/import" element={<ImportPage/>}/>
+                    <Route path="/import/game/:gameId" element={<GameViewer key="imported" imported/>}/>
+                    <Route path="/import/game/:gameId/960" element={<Chess960Archive key="imported" imported/>}/>
+                    <Route path="/library" element={<LibraryPage/>}/>
+                    <Route path="/library/game/:gameId" element={<GameViewer key="library" library/>}/>
+                    <Route path="/champions" element={<LegendsPage/>}/>
                     <Route path="/champions/:championId" element={<ChampionGames/>}/>
                     <Route path="/about" element={<About/>}/>
+                    <Route path="/transparency" element={<TransparencyPage username={username}/>}/>
+                    <Route path="/verify-email" element={<VerifyEmailPage/>}/>
+                    <Route path="/reset-password" element={<ResetPasswordPage/>}/>
                     <Route
                         path="/settings"
                         element={
@@ -416,20 +627,44 @@ export default function App() {
                                 username={userProfile?.username ?? null}
                                 onTokenChange={setToken}
                                 onLogoutEverywhere={handleLogoutEverywhere}
+                                onAccountDeleted={handleLogout}
                             />
                         }
                     />
                 </Routes>
+                )}
+                </PageErrorBoundary>
             </main>
+            <TranslationHelper/>
+            {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
 
             {showAuthModal && (
                 <AuthModal
                     onSuccess={(newToken) => {
                         setToken(newToken);
                         setShowAuthModal(false);
+                        setAuthNotice(null);
                     }}
-                    onClose={() => setShowAuthModal(false)}
+                    onClose={() => {
+                        setShowAuthModal(false);
+                        setAuthNotice(null);
+                    }}
+                    notice={authNotice}
+                    googleSignIn={siteConfig.googleSignIn}
+                    onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
+                    onBasics={() => navigate('/learn/basics')}
+                    inviteOnly={siteConfig.inviteOnly}
+                    inviteCode={inviteCode}
                 />
+            )}
+            {googleSignup && (
+                <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
+                                   onDone={(newToken, next) => {
+                                       setToken(newToken);
+                                       setGoogleSignup(null);
+                                       navigate(next);
+                                   }}
+                                   onClose={() => setGoogleSignup(null)}/>
             )}
         </div>
     );

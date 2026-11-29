@@ -1,0 +1,131 @@
+# --- FILE: src/api/messages.py ---
+"""
+Direct messages (task 30.1): the list of conversations, a conversation with a player, sending (text and/or a card of a game,
+position,
+puzzle, lesson, tournament), read marks, the "who can write to me" setting and the block list. The section is closed in
+kid mode (403 dm_kid_mode, src/services/kid_mode.py).
+"""
+
+from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_user, refuse_kid_mode
+from src.api.rate_limit import rate_limit
+from src.api.social import _player
+from src.core.errors import DomainError
+from src.db.session import get_db
+from src.models.user import User
+from src.services import direct_messages as dm
+from src.services import sponsors
+
+router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES")),
+                                 Depends(refuse_kid_mode("dm_kid_mode"))])
+
+_CODES = {"dm_closed": status.HTTP_403_FORBIDDEN, "dm_you_blocked": status.HTTP_403_FORBIDDEN,
+          "dm_chat_banned": status.HTTP_403_FORBIDDEN, "dm_kid_mode": status.HTTP_403_FORBIDDEN,
+          "text_flagged": status.HTTP_409_CONFLICT,
+          "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS}
+
+
+def _http(exc: DomainError):
+    return exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST))
+
+
+class AttachmentIn(BaseModel):
+    kind: str = Field(..., pattern="^(game|position|puzzle|lesson|tournament|library)$")
+    ref: str = Field(..., min_length=1, max_length=100)
+
+
+class MessageIn(BaseModel):
+    body: str = Field("", max_length=dm.BODY_MAX * 2)
+    attachment: AttachmentIn | None = None
+    # The insult filter triggered but the player sends anyway: the message is held for a moderator (30.3).
+    send_anyway: bool = False
+
+
+class SettingsIn(BaseModel):
+    dm_policy: str = Field(..., pattern="^(all|following|nobody)$")
+
+
+@router.get("")
+async def list_conversations(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return {"conversations": await dm.conversations(db, user), "unread": await dm.unread_total(db, user.id)}
+
+
+@router.get("/unread")
+async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return {"unread": await dm.unread_total(db, user.id)}
+
+
+@router.get("/with/{username}")
+async def conversation(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    """A conversation (older messages first) and whether one can write now (otherwise - the reason code)."""
+    other = await _player(db, username)
+    reason = await dm.write_refusal(db, user, other)
+    return {"username": other.username, "avatar": other.avatar, "sponsor": sponsors.badge(other),
+            "messages": await dm.thread(db, user, other, before_id),
+            "can_write": reason is None, "reason": reason,
+            "blocked": await dm.is_blocked(db, user.id, other.id)}
+
+
+@router.post("/with/{username}")
+async def send_message(username: str, payload: MessageIn, db: AsyncSession = Depends(get_db),
+                       user: User = Depends(get_current_user)):
+    """
+    Sending a direct message: text and/or a card attachment; after saving the message is delivered to the open tabs of the
+    interlocutor.
+    """
+    other = await _player(db, username)
+    attachment = (payload.attachment.kind, payload.attachment.ref) if payload.attachment else None
+    try:
+        message = await dm.send(db, user, other, payload.body, attachment, payload.send_anyway)
+    except DomainError as exc:
+        raise _http(exc) from exc
+    await dm.deliver(message, user.username)
+    return dm.view(message, user.id)
+
+
+@router.post("/with/{username}/read")
+async def read(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    other = await _player(db, username)
+    await dm.mark_read(db, user, other)
+    return {"unread": await dm.unread_total(db, user.id)}
+
+
+@router.post("/with/{username}/hide")
+async def hide(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Hide an interlocutor: the conversation leaves the list until their next message (without blocking)."""
+    other = await _player(db, username)
+    await dm.hide_conversation(db, user, other)
+    return {"unread": await dm.unread_total(db, user.id)}
+
+
+@router.get("/settings")
+async def get_settings(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return {"dm_policy": user.dm_policy or "all", "blocked": await dm.blocked_list(db, user)}
+
+
+@router.put("/settings")
+async def put_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    user.dm_policy = payload.dm_policy
+    await db.commit()
+    return await get_settings(db, user)
+
+
+@router.post("/block/{username}")
+async def block(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    other = await _player(db, username)
+    try:
+        await dm.block(db, user, other)
+    except DomainError as exc:
+        raise _http(exc) from exc
+    return await get_settings(db, user)
+
+
+@router.delete("/block/{username}")
+async def unblock(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    other = await _player(db, username)
+    await dm.unblock(db, user, other)
+    return await get_settings(db, user)

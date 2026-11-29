@@ -4,9 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- Эта строка запрещает браузеру передавать Referer и обходит блокировку Википедии -->
+    <!-- The app on a phone (task 24.2): manifest, browser bar colour, an icon for iPhone. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#1A120B" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-title" content="regence" />
+    <!-- This line forbids the browser to send the Referer and bypasses the Wikipedia blocking -->
     <meta name="referrer" content="no-referrer" />
-    <title>michess</title>
+    <title>regence</title>
   </head>
   <body>
     <div id="root"></div>

@@ -1,0 +1,289 @@
+{
+  "id": "tactics-review",
+  "course": "tactics",
+  "order": 15,
+  "title": {
+    "en": "Find the blow",
+    "uk": "Знайдіть удар"
+  },
+  "summary": {
+    "en": "Course review: the motif is not named — find it yourself.",
+    "uk": "Повторення курсу: прийом не підказано — знайдіть його самі."
+  },
+  "steps": [
+    {
+      "type": "text",
+      "fen": "8/8/p7/1p6/1P3N2/P2K4/5k2/6q1 w - - 0 50",
+      "text": {
+        "en": "Before every move, check the checks, captures and threats — yours and your opponent's. Then ask: what is undefended? Which pieces share a line? Which defender is overloaded? From here on the motif is not named — find it yourself.",
+        "uk": "Перед кожним ходом перевірте шахи, взяття й загрози — свої та суперника. Потім запитайте себе: що не захищене? Які фігури стоять на одній лінії? Який захисник перевантажений? Далі прийом у задачі не підказано — знайдіть його самі."
+      }
+    },
+    {
+      "type": "find_move",
+      "fen": "8/8/p7/1p6/1P3N2/P2K4/5k2/6q1 w - - 0 50",
+      "text": {
+        "en": "Your move. Black has a queen and White only a knight — but there is a blow.",
+        "uk": "Ваш хід. У чорних ферзь, у білих лише кінь — але удар є."
+      },
+      "hint": {
+        "en": "The knight can attack king and queen at once.",
+        "uk": "Кінь може напасти одразу на короля й ферзя."
+      },
+      "line": [
+        {
+          "answers": [
+            "f4h3"
+          ],
+          "reply": "f2e1",
+          "correct": {
+            "en": "A fork: check and an attack on the queen.",
+            "uk": "Вилка: шах і напад на ферзя."
+          }
+        },
+        {
+          "answers": [
+            "h3g1"
+          ],
+          "correct": {
+            "en": "The queen is won.",
+            "uk": "Ферзя виграно."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "8/1P3p2/8/R3b3/P2rk3/1K5p/8/8 w - - 2 49",
+      "text": {
+        "en": "Your move. The b7 pawn wants to queen. How do you promote with a gain?",
+        "uk": "Ваш хід. Пішак b7 рветься у ферзі, але поле b8 під наглядом. Як провести його з виграшем?"
+      },
+      "hint": {
+        "en": "Lure the king to a square where the new queen will check it.",
+        "uk": "Заманіть короля туди, де новий ферзь оголосить йому шах."
+      },
+      "line": [
+        {
+          "answers": [
+            "a5e5"
+          ],
+          "reply": "e4e5",
+          "correct": {
+            "en": "The rook is gone, but the king is lured to e5 — onto the b8 diagonal.",
+            "uk": "Туру віддано, але короля заманено на e5 — на діагональ поля b8."
+          }
+        },
+        {
+          "answers": [
+            "b7b8q"
+          ],
+          "correct": {
+            "en": "The new queen arrives with check — White is winning.",
+            "uk": "Ферзь народжується з шахом — у білих вирішальна перевага."
+          }
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "text": {
+        "en": "Which motif worked in the last task?",
+        "uk": "Який прийом спрацював у минулій задачі?"
+      },
+      "options": [
+        {
+          "correct": true,
+          "text": {
+            "en": "Attraction: the sacrifice lured the king onto a square where it was checked.",
+            "uk": "Заманювання: жертва заманила короля на поле, де він потрапив під шах."
+          },
+          "feedback": {
+            "en": "Right. Attraction is deflection's cousin: the piece is brought to a square, not sent away.",
+            "uk": "Правильно. Заманювання — родич відволікання: фігуру не відводять, а приводять."
+          }
+        },
+        {
+          "text": {
+            "en": "A pin.",
+            "uk": "Зв'язка."
+          },
+          "feedback": {
+            "en": "Nothing was pinned: the king went to take the rook itself.",
+            "uk": "Ніхто не був зв'язаний: король сам пішов брати туру."
+          }
+        },
+        {
+          "text": {
+            "en": "A skewer.",
+            "uk": "Наскрізний удар."
+          },
+          "feedback": {
+            "en": "Nothing stands behind the king on the line of the check — it is not a skewer.",
+            "uk": "За королем на лінії шаху нічого немає — це не наскрізний удар."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "8/pp6/2b1k3/2p4R/8/1PP5/P3Kp2/8 b - - 1 52",
+      "orientation": "black",
+      "text": {
+        "en": "Black to move. The f2 pawn is one step from queening, but the king guards f1.",
+        "uk": "Хід чорних. Пішак f2 за крок від ферзя, але поле f1 тримає король."
+      },
+      "hint": {
+        "en": "Deflect the king with a check.",
+        "uk": "Відволічіть короля шахом."
+      },
+      "line": [
+        {
+          "answers": [
+            "c6f3"
+          ],
+          "reply": "e2f3",
+          "correct": {
+            "en": "Deflection: the king took the bishop and left f1.",
+            "uk": "Відволікання: король узяв слона й пішов від поля f1."
+          }
+        },
+        {
+          "answers": [
+            "f2f1q"
+          ],
+          "correct": {
+            "en": "A new queen with check — Black is winning.",
+            "uk": "Новий ферзь із шахом — у чорних вирішальна перевага."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "8/1q6/p7/8/1Q6/1KR5/PP1r3k/8 b - - 10 45",
+      "orientation": "black",
+      "text": {
+        "en": "Black to move. The white queen on b4 is held by the king. Remove the defender.",
+        "uk": "Хід чорних. Білий ферзь b4 тримається на королі. Знищіть захист."
+      },
+      "line": [
+        {
+          "answers": [
+            "d2b2"
+          ],
+          "reply": "b3b2",
+          "correct": {
+            "en": "The king took the rook and no longer defends the queen.",
+            "uk": "Король узяв туру і більше не захищає ферзя."
+          }
+        },
+        {
+          "answers": [
+            "b7b4"
+          ],
+          "correct": {
+            "en": "The queen is won with check.",
+            "uk": "Ферзя виграно з шахом."
+          }
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "8/8/3n3k/5R1P/1P3K2/P7/6r1/8 w - - 4 49",
+      "text": {
+        "en": "Your move. Win a piece.",
+        "uk": "Ваш хід. Виграйте фігуру."
+      },
+      "line": [
+        {
+          "answers": [
+            "f5f6"
+          ],
+          "reply": "h6g7",
+          "correct": {
+            "en": "The rook hits both the king and the knight — not only knights can fork.",
+            "uk": "Тура нападає і на короля, і на коня — вилка буває не тільки в коня."
+          }
+        },
+        {
+          "answers": [
+            "f6d6"
+          ],
+          "correct": {
+            "en": "The knight is won.",
+            "uk": "Коня виграно."
+          }
+        }
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "type": "find_move",
+      "fen": "8/4k3/R3n3/6bB/4K1Pp/8/5P2/8 b - - 12 67",
+      "orientation": "black",
+      "text": {
+        "en": "Black to move. Win the rook.",
+        "uk": "Хід чорних. Виграйте туру."
+      },
+      "line": [
+        {
+          "answers": [
+            "e6c5"
+          ],
+          "reply": "e4f3"
+        },
+        {
+          "answers": [
+            "c5a6"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "8/5k2/4n1p1/1R5p/5p2/P4K2/1P6/8 b - - 1 47",
+      "orientation": "black",
+      "text": {
+        "en": "Black to move. Win the rook.",
+        "uk": "Хід чорних. Виграйте туру."
+      },
+      "line": [
+        {
+          "answers": [
+            "e6d4"
+          ],
+          "reply": "f3f4"
+        },
+        {
+          "answers": [
+            "d4b5"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "find_move",
+      "fen": "8/7p/5p2/5N2/6P1/1r3PK1/4k3/8 w - - 15 54",
+      "text": {
+        "en": "Your move. Win the rook.",
+        "uk": "Ваш хід. Виграйте туру."
+      },
+      "line": [
+        {
+          "answers": [
+            "f5d4"
+          ],
+          "reply": "e2e3"
+        },
+        {
+          "answers": [
+            "d4b3"
+          ]
+        }
+      ]
+    }
+  ]
+}

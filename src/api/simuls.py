@@ -1,0 +1,89 @@
+"""
+Simultaneous exhibitions (task 17.2): the list, opening one, joining and leaving, the host's start and cancel, the simul
+page. Every route needs sign-in; the rules are src/services/simuls.py. The boards are correspondence games: their moves,
+draws and resignation go through /api/v1/correspondence/games/{id} (src/api/correspondence.py).
+"""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_user
+from src.api.rate_limit import rate_limit
+from src.core.errors import DomainError
+from src.db.session import get_db
+from src.models.user import User
+from src.services import simuls as service
+
+router = APIRouter(dependencies=[Depends(rate_limit("simuls", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
+
+# HTTP statuses of the service refusals; the others are 409 (a conflict with the simul's stage).
+_CODES = {
+    "simul_not_found": status.HTTP_404_NOT_FOUND, "simul_boards_invalid": status.HTTP_400_BAD_REQUEST,
+    "simul_host_only": status.HTTP_403_FORBIDDEN, "challenge_closed": status.HTTP_403_FORBIDDEN,
+}
+
+
+def _http(exc: DomainError):
+    return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
+
+
+class SimulRequest(BaseModel):
+    boards: int = Field(..., description="How many players the host takes on (simuls.MIN_BOARDS..MAX_BOARDS)")
+    color: Literal["white", "black"] = "white"
+
+
+@router.get("")
+async def listing(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return {"simuls": await service.listing(db, user), "min_boards": service.MIN_BOARDS,
+            "max_boards": service.MAX_BOARDS}
+
+
+@router.post("")
+async def create(payload: SimulRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.create(db, user, boards=payload.boards, host_color=payload.color)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/{simul_id}")
+async def get_simul(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.get(db, simul_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{simul_id}/join")
+async def join(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.join(db, user, simul_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.delete("/{simul_id}/join")
+async def leave(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.leave(db, user, simul_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{simul_id}/start")
+async def start(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        return await service.start(db, user, simul_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.delete("/{simul_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    try:
+        await service.cancel(db, user, simul_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
