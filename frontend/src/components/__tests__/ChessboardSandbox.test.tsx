@@ -175,10 +175,13 @@ describe('dragging a piece', () => {
         await renderBoard();
         grab('e2');
         expect(screen.getByTestId('drag-ghost')).toBeInTheDocument();
+        document.elementsFromPoint = vi.fn(() => [boardCell('e4')]);
         fireEvent.pointerMove(window, {clientX: 80, clientY: 90});
         expect(screen.getByTestId('drag-ghost').style.left).toBe('80px');
+        // The square under the pointer is outlined: the player sees where the piece will land.
+        expect(boardCell('e4').querySelector('[data-testid="drag-target"]')).not.toBeNull();
+        expect(screen.getAllByTestId('drag-target')).toHaveLength(1);
 
-        document.elementsFromPoint = vi.fn(() => [boardCell('e4')]);
         await act(async () => {
             fireEvent.pointerUp(window, {clientX: 80, clientY: 90});
         });
@@ -190,13 +193,14 @@ describe('dragging a piece', () => {
         await renderBoard();
         const frame = document.querySelector('[role="group"]')!.parentElement as HTMLElement;
         vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(
-            {left: 0, top: 0, width: 820, height: 820, right: 820, bottom: 820, x: 0, y: 0, toJSON: () => ({})} as DOMRect,
+            {left: 0, top: 0, width: 812, height: 812, right: 812, bottom: 812, x: 0, y: 0, toJSON: () => ({})} as DOMRect,
         );
         grab('d2');
         document.elementsFromPoint = vi.fn(() => []);
-        // The inner area is 800 px: column d — index 3 (x 300..400), row 4 — index 4 from the top (y 400..500).
+        // The frame is 6 px (BOARD_FRAME_PX), the inner area is 800 px: column d — index 3 (x 300..400), row 4 — index 4
+        // from the top (y 400..500).
         await act(async () => {
-            fireEvent.pointerUp(window, {clientX: 10 + 350, clientY: 10 + 450});
+            fireEvent.pointerUp(window, {clientX: 6 + 350, clientY: 6 + 450});
         });
         expect(pieceAt('d4')).toBe('wp');
     });

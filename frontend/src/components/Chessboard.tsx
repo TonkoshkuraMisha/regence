@@ -51,7 +51,7 @@ import type {FirstGameStart} from '../services/onboarding';
 import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
-    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE,
+    FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
     getMaxViewportBoardSize, getDefaultBoardSize, fittedBoardSize, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
@@ -256,12 +256,14 @@ export default function Chessboard() {
     // the transition on). animatedHistoryLength is the history length for which the animation has already been shown.
     const [moveAnim, setMoveAnim] = useState<{ from: string; to: string; go: boolean } | null>(null);
     const animatedHistoryLength = useRef(0);
-    // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page).
+    // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
+    // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
         from: string;
         piece: { type: string; color: string };
         x: number;
         y: number;
+        over?: string | null;
     } | null>(null);
 
     // Board side in pixels: the one saved by the player (localStorage regence_board_size), but no larger than
@@ -776,7 +778,9 @@ export default function Chessboard() {
     useEffect(() => {
         const handlePointerMove = (e: PointerEvent) => {
             if (!dragState) return;
-            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY} : null);
+            const over = document.elementsFromPoint?.(e.clientX, e.clientY)
+                ?.find((el) => el.hasAttribute('data-square'))?.getAttribute('data-square') ?? null;
+            setDragState(prev => prev ? {...prev, x: e.clientX, y: e.clientY, over} : null);
         };
 
         const handlePointerUp = (e: PointerEvent) => {
@@ -792,11 +796,10 @@ export default function Chessboard() {
 
             if (!targetSquare && boardContainerRef.current) {
                 const rect = boardContainerRef.current.getBoundingClientRect();
-                const padding = 10;
-                const innerLeft = rect.left + padding;
-                const innerTop = rect.top + padding;
-                const innerWidth = rect.width - padding * 2;
-                const innerHeight = rect.height - padding * 2;
+                const innerLeft = rect.left + BOARD_FRAME_PX;
+                const innerTop = rect.top + BOARD_FRAME_PX;
+                const innerWidth = rect.width - BOARD_FRAME_PX * 2;
+                const innerHeight = rect.height - BOARD_FRAME_PX * 2;
 
                 const x = e.clientX - innerLeft;
                 const y = e.clientY - innerTop;
@@ -1777,7 +1780,7 @@ export default function Chessboard() {
             </div>
 
             {/* CENTRE COLUMN: PLAYERS AND THE CHESS BOARD */}
-            <div className="xl:h-full flex flex-col items-center justify-center gap-2 order-1 xl:order-2 shrink-0">
+            <div className="xl:h-full flex flex-col items-center justify-center gap-1 order-1 xl:order-2 shrink-0">
 
                 <PlayerInfoBar
                     boardWidthPx={responsiveBoardPx}
@@ -1814,7 +1817,7 @@ export default function Chessboard() {
                         height: `${responsiveBoardPx}px`,
                         backgroundColor: activeTheme.border
                     }}
-                    className={`p-2.5 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
+                    className={`p-1 rounded-lg shadow-heavy border-2 border-amber-950/80 relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                 >
                     <BoardTextureLayer theme={activeTheme} where="frame"/>
 
@@ -1872,6 +1875,7 @@ export default function Chessboard() {
                                 const isPremoveSquare = premoves.some((p) => p.from === squareId || p.to === squareId);
                                 const isLegalTarget = legalTargetSquares.has(squareId);
                                 const isBeingDragged = dragState?.from === squareId;
+                                const isDragTarget = Boolean(dragState && dragState.over === squareId && dragState.from !== squareId);
                                 // Opponent move animation: the piece already stands on its square and slides there from the old one
                                 // (an offset in squares), so the board squares always show the real position.
                                 const slide = moveAnim?.to === squareId ? (() => {
@@ -1908,6 +1912,11 @@ export default function Chessboard() {
                                         {isSelected && (
                                             <div
                                                 className="absolute inset-0 bg-amber-400/50 ring-2 ring-inset ring-amber-300/80 z-10 pointer-events-none"/>
+                                        )}
+
+                                        {isDragTarget && (
+                                            <div data-testid="drag-target"
+                                                 className="absolute inset-0 ring-4 ring-inset ring-white/70 z-10 pointer-events-none"/>
                                         )}
 
                                         {isLegalTarget && (
@@ -2040,10 +2049,6 @@ export default function Chessboard() {
                     timeMs={bottomPlayerTime}
                     idlePreviewMs={bottomIdlePreviewMs}
                 />
-
-                {/* Moves in words for screen readers and the position as text (task 26.3). */}
-                <BoardSpeech lastMove={history.length ? history[history.length - 1] : null}
-                             board={boardState} blind={Boolean(blindVisible)}/>
 
             </div>
 
@@ -2245,6 +2250,11 @@ export default function Chessboard() {
                 <div {...tabPanel('xray')}>
                 {xrayAvailable && <XrayPanel settings={xray} canSelect={!spectatingGameId}/>}
                 </div>
+
+                {/* Moves in words for screen readers and the position as text (task 26.3). Outside the tabs: the live
+                    region must stay mounted whichever tab is open; under the board it took height from the board. */}
+                <BoardSpeech lastMove={history.length ? history[history.length - 1] : null}
+                             board={boardState} blind={Boolean(blindVisible)}/>
 
             </div>
 

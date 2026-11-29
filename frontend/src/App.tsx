@@ -531,7 +531,7 @@ export default function App() {
             <main
                 className={`flex-1 flex justify-center w-full ${
                     isSingleScreenRoute
-                        ? 'items-stretch p-2 sm:p-3 xl:overflow-hidden'
+                        ? 'items-stretch p-2 sm:p-3 xl:py-2 xl:overflow-hidden'
                         : 'items-start p-4 sm:p-6 overflow-y-auto'
                 }`}
             >

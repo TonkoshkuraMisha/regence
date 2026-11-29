@@ -14,6 +14,19 @@ export const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 export const MIN_BOARD_SIZE = 280;
 export const MAX_BOARD_SIZE = 860;
 
+/**
+ * Height of the markup around the board on the game page, in px: the site header (53), the page padding (2 x 8 from 1280 px
+ * wide), the two player bars (2 x 42) and the gaps between them and the board (2 x 4), plus a few px of slack. The board takes the rest of the
+ * window height: the larger it is, the larger the pieces (a smaller board than on other chess sites was a complaint, 29.11).
+ */
+export const BOARD_VERTICAL_CHROME_PX = 164;
+
+/** Width of the two side columns with their gaps on a screen from 1280 px (xl:w-[400px] + xl:w-[390px] + gaps). */
+export const BOARD_SIDE_COLUMNS_PX = 850;
+
+/** The board frame around the squares: padding p-1 (4 px) + border-2 (2 px); dropping a dragged piece counts from it. */
+export const BOARD_FRAME_PX = 6;
+
 export type PromotionPiece = 'q' | 'n' | 'r' | 'b';
 
 // The piece name is read from the catalog at display time (a getter): a language change updates the label without a reload.
@@ -35,15 +48,15 @@ export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: st
 ];
 
 /**
- * The largest board side that fits the window: by height, the window minus 220 px for the rest of the markup,
- * by width, minus 850 px for the side columns on a screen from 1280 px, otherwise the full width minus 24 px. Not less than
+ * The largest board side that fits the window: by height, the window minus BOARD_VERTICAL_CHROME_PX for the rest of the
+ * markup, by width, minus BOARD_SIDE_COLUMNS_PX on a screen from 1280 px, otherwise the full width minus 24 px. Not less than
  * MIN_BOARD_SIZE and not more than MAX_BOARD_SIZE.
  */
 export function getMaxViewportBoardSize(): number {
     if (typeof window === 'undefined') return 560;
-    const availableHeight = window.innerHeight - 220;
+    const availableHeight = window.innerHeight - BOARD_VERTICAL_CHROME_PX;
     const availableWidth = window.innerWidth >= 1280
-        ? window.innerWidth - 850
+        ? window.innerWidth - BOARD_SIDE_COLUMNS_PX
         : window.innerWidth - 24;
     const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
     return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - 24));
