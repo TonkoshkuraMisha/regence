@@ -1,7 +1,8 @@
 // Header menu groups (owner decision 28.11.2026, docs/research/navigation-benchmark.md): seven sections by the player's
 // goal - Play, Puzzles, School, Trainers, Watch, Community, Tools - each a dropdown with its pages, the way Lichess and
 // Chess.com group theirs. Before, the header had seven flat links and thirteen pages were reachable only from inside other
-// pages; every page of the site now has a place here. A new page is a new item in a group, not a new link in App.tsx.
+// pages; every page of the site now has a place here. "Chess legends" (the champions) is a School page since 29.11,
+// not a header menu of its own. A new page is a new item in a group, not a new link in App.tsx.
 // Pure data without network or state; drawn by MainNav.tsx (desktop dropdowns and the mobile panel).
 
 import type {LucideIcon} from 'lucide-react';
@@ -64,7 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
     },
     {
         id: 'learn', label: 'nav.groups.learn', icon: GraduationCap,
-        prefixes: ['/learn', '/guess'],
+        prefixes: ['/learn', '/guess', '/champions'],
         items: [
             {to: '/learn/course', label: 'nav.items.course'},
             {to: '/learn/basics', label: 'nav.items.basics'},
@@ -72,6 +73,7 @@ export const NAV_GROUPS: NavGroup[] = [
             {to: '/learn/endgames', label: 'nav.items.endgames'},
             {to: '/learn/classics', label: 'nav.items.classics'},
             {to: '/guess', label: 'nav.items.guess'},
+            {to: '/champions', label: 'nav.legends'},
             {to: '/learn', label: 'learn.title'},
         ],
     },

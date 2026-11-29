@@ -30,6 +30,7 @@ import {MateConstructionPage, MateCoursePage, MateExamPage} from './components/l
 import {ClassicGamePage, ClassicsPage} from './components/learn/ClassicsPage';
 import {EndgamesPage, EndgameTrainerPage} from './components/learn/EndgameTrainer';
 import {ToolsPage} from './components/tools/ToolsPage';
+import {LegendsPage} from './components/learn/LegendsPage';
 import {WatchPage} from './components/watch/WatchPage';
 import {CorrespondencePage} from './components/correspondence/CorrespondencePage';
 import {SupportPage} from './components/SupportPage';
@@ -612,6 +613,7 @@ export default function App() {
                     <Route path="/import/game/:gameId/960" element={<Chess960Archive key="imported" imported/>}/>
                     <Route path="/library" element={<LibraryPage/>}/>
                     <Route path="/library/game/:gameId" element={<GameViewer key="library" library/>}/>
+                    <Route path="/champions" element={<LegendsPage/>}/>
                     <Route path="/champions/:championId" element={<ChampionGames/>}/>
                     <Route path="/about" element={<About/>}/>
                     <Route path="/transparency" element={<TransparencyPage username={username}/>}/>

@@ -47,7 +47,7 @@ describe('navGroups', () => {
 
     it('every section page that used to be hidden inside other pages now has a menu item', () => {
         const routes = new Set(NAV_GROUPS.flatMap((g) => g.items.map((item) => item.to)));
-        for (const path of ['/arenas', '/conferences', '/time-machine', '/library', '/workout', '/programs', '/exam',
+        for (const path of ['/champions', '/arenas', '/conferences', '/time-machine', '/library', '/workout', '/programs', '/exam',
             '/repertoire', '/play/960', '/train/games', '/guess', '/watch', '/tools', '/teams', '/feed', '/messages',
             '/study', '/import', '/leaderboard', '/tournaments']) {
             expect(routes, path).toContain(path);
@@ -116,7 +116,7 @@ describe('MainNav', () => {
         renderNav({signedIn: false, kidMode: false});
         fireEvent.click(screen.getByTestId('nav-mobile-toggle'));
         const panel = screen.getByTestId('nav-mobile-panel');
-        for (const name of ['Play', 'Puzzles', 'School', 'Trainers', 'Watch', 'Community', 'Tools', 'Chess legends']) {
+        for (const name of ['Play', 'Puzzles', 'School', 'Trainers', 'Watch', 'Community', 'Tools']) {
             expect(within(panel).getByRole('region', {name})).toBeInTheDocument();
         }
         // A guest sees no pages that need an account.

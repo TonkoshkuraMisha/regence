@@ -3789,6 +3789,9 @@ export const en = {
         loginToSave: 'Log in to save your progress.',
         saveFailed: 'Progress could not be saved — it will be saved at the next step.',
     },
+    legends: {
+        intro: 'World champions and great players of the past: open one to replay their games and see their style.',
+    },
     masters: {
         title: 'Masters of the past',
         teaser: 'Play a single game against any participant of the historic tournaments — each in his own style and at his own strength.',
