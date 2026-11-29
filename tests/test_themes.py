@@ -1,6 +1,6 @@
 # --- FILE: tests/test_themes.py ---
 """
-Registry of tactical motifs (task 13.0): registry integrity, texts in three languages, agreement with the catalogue in docs,
+Registry of tactical motifs (task 13.0): registry integrity, texts in both languages, agreement with the catalogue in docs,
 correspondence of lichess tags and detector motifs, API.
 """
 

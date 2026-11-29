@@ -3,7 +3,7 @@
 Player attachment cards (tasks 30.1 and 30.2): a game, position, puzzle, lesson, tournament, library game — in direct
 messages and the feed; one's own achievement — only in the feed. The server validates the reference and snapshots the data at
 send time (names,
-result, puzzle rating); captions in three languages are built by the client — there are no UI strings here.
+result, puzzle rating); captions in both languages are built by the client — there are no UI strings here.
 
 A library game is attached only if it lies in a public collection: materials with restricted visibility
 (one's own private ones, internal ones) do not go out, even if the author can see them.

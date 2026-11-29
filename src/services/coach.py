@@ -6,7 +6,7 @@ together with arrows for
 the board.
 
 The server writes no text: the explanation is a list of sentences ``{"key", "params"}``, the keys are templates of the
-``coach`` catalog on the client (three languages). Each template has several wordings (``.v1``, ``.v2``); which one to take is
+``coach`` catalog on the client (en and uk). Each template has several wordings (``.v1``, ``.v2``); which one to take is
 decided by the position, not by chance, so the same analysis always reads the same way.
 
 Pieces and squares in parameters use figurine notation ("♘f7", "♕d8"), as in chess literature: it reads the same

@@ -457,10 +457,10 @@ For each section: what it does → files → where the data comes from → how i
 
 ### 4.14. Languages, appearance, the phone app
 
-- **Three languages** (en, uk, ru). Not a single player-facing string in the server code or in component markup: the
-  server returns codes, the client returns texts from the catalogs. This is checked by the tests `no_russian_in_api`,
-  `error_codes`, `bot_content_keys` and the catalog tests on the client (identical keys and parameters in all three
-  languages).
+- **Two languages** (en, uk; owner decision of 23.11.2026, `CLAUDE.md`). Not a single player-facing string in the
+  server code or in component markup: the server returns codes, the client returns texts from the catalogs. This is
+  checked by the tests `language_policy` (no Russian anywhere), `error_codes`, `bot_content_keys` and the catalog tests on
+  the client (identical keys and parameters in both languages).
 - **Appearance:** boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).

@@ -2,7 +2,7 @@
 // Modal window (shared design components, owner plan of 18.11; docs/design-system.md): backdrop, title with
 // icon, close cross, closing on Esc and on a click outside the window. The same look used to be repeated by the sign-in and "Report a
 // problem" windows; currently "Report a problem" (beta/ReportProblem.tsx) and "New game"
-// (chessboard/NewGameDialog.tsx) are built on the shared Modal, the sign-in window (AuthModal.tsx) still has its own markup. Texts come from the caller (three languages).
+// (chessboard/NewGameDialog.tsx) are built on the shared Modal, the sign-in window (AuthModal.tsx) still has its own markup. Texts come from the caller (both languages).
 
 import {useEffect} from 'react';
 import type {ReactNode} from 'react';

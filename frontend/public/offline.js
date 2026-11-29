@@ -1,6 +1,6 @@
 // --- FILE: frontend/public/offline.js ---
 // Offline page (task 24.2): the language is the one chosen on the site (regence_language), otherwise English. The app
-// catalogs are inside the build and unavailable without a network, so three short texts are here, in the same three languages.
+// catalogs are inside the build and unavailable without a network, so three short texts are here, in the same two languages.
 // A separate file rather than in offline.html: the CSP forbids inline scripts.
 
 (function () {

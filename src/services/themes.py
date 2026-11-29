@@ -2,7 +2,7 @@
 """
 Registry of tactical techniques and exercise themes (task 13.0) - the source of truth for puzzles, lessons, trainers and
 the skills map. The description of themes and the order of adding - docs/training/tactical-themes.md; names and
-explanations are in the client catalogues (`themes.<code>.name / .short / .explain`) in three languages.
+explanations are in the client catalogues (`themes.<code>.name / .short / .explain`) in both languages.
 
 A theme has: a code (an immutable key), a section A-L, a parent, tagging sources (D - the motif detector, L - a tag of the open
 lichess puzzle database, M - manual tagging), lichess tags for import (13.1), motif detector codes (11.1) and minimums of

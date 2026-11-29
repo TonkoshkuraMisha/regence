@@ -2,7 +2,7 @@
 """
 The mentor in words (task 11.2): move comments and advice on a position.
 
-* The client catalogs in three languages contain exactly the templates the server can emit and do not use
+* The client catalogs of both languages contain exactly the templates the server can emit and do not use
   parameters the server does not send.
 * Explanations are truthful: a mistake's cause is named only if the engine's answer confirms it; a trade is not
   passed off as a material loss; only what the move itself created counts as its idea.

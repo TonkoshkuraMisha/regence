@@ -13,8 +13,8 @@ the final table is checked against the source by another script. All commands ru
    ```
 
 2. **Write a batch** `batches/batchN.json`: new masters (id, PGN name, life years, strength, character, a name and
-   a line about the master in three languages) and tournaments (key, year, format, rounds, a "participant - score" table, title, place,
-   a story and the real result in three languages). A sample is any of the finished batches.
+   a line about the master in both languages) and tournaments (key, year, format, rounds, a "participant - score" table, title, place,
+   a story and the real result in both languages). A sample is any of the finished batches.
 
    - Life years come from the first line of the master's article, not from memory: on 17.11 memory failed four times.
    - Only long-dead masters: the death year is no later than 1995. Without life years only participants of tournaments before 1905.
@@ -35,7 +35,7 @@ the final table is checked against the source by another script. All commands ru
    scripts/dev/time_machine/batches/batchN.json`.
 
 5. **Check:** `uv run pytest tests/test_time_machine.py tests/test_time_machine_play.py -q` (general checks of any
-   entry: order and sharing of places, sum of scores, entering the tournament, names and texts in three languages) and the client tests.
+   entry: order and sharing of places, sum of scores, entering the tournament, names and texts in both languages) and the client tests.
 
 ## What the finished batches are
 
