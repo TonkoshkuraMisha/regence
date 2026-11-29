@@ -66,6 +66,19 @@ export interface ViolationsSummary {
     top_targets: { username: string; reports: number }[];
 }
 
+/** Product metrics (GET /moderation/metrics, src/services/product_metrics.py summary); retention keys are day numbers. */
+export interface ProductMetrics {
+    retention_days: number[];
+    cohorts: {
+        day: string; registered: number; activated_fast: number; activated_day: number;
+        /** null - the day has not come yet for this cohort. */
+        retained: Record<string, number | null>;
+    }[];
+    totals: { registered: number; activated_fast: number; activated_day: number; retained: Record<string, [number, number]> };
+    reached: Record<string, number>;
+    total_users: number;
+}
+
 export const moderationApi = {
     me: () => call<ModerationMe>('/me'),
     /** Report on a player or on a game chat message (message_text — a copy of the message). */
@@ -78,6 +91,7 @@ export const moderationApi = {
     appeal: (comment: string) => call<{ id: number }>('/appeal', {method: 'POST', body: JSON.stringify({comment})}),
     queue: () => call<{ reports: QueueItem[] }>('/queue'),
     summary: () => call<ViolationsSummary>('/summary'),
+    metrics: (days: number) => call<ProductMetrics>(`/metrics?days=${days}`),
     /** Report on a message, post or comment (task 30.3): subject — "dm:12", "post:5", "comment:7". */
     reportText: (subject: string, reason: ReportReason) =>
         call<{ id: number }>('/reports/text', {method: 'POST', body: JSON.stringify({subject, reason})}),

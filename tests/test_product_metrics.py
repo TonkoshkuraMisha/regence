@@ -83,3 +83,18 @@ async def test_logged_in_requests_mark_the_player_active_once(client, db_session
     for _ in range(2):
         assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {token_user_1}"}).status_code == 200
     assert await _count(db_session, kind=pm.ACTIVE, user_id=test_user_1.id) == 1
+
+
+async def test_moderators_see_the_metrics(client, db_session, test_user_1, token_user_1):
+    """Task 23.5: GET /moderation/metrics gives the summary to a moderator only; days not come yet are None."""
+    headers = {"Authorization": f"Bearer {token_user_1}"}
+    assert client.get("/api/v1/moderation/metrics", headers=headers).status_code == 403
+    test_user_1.is_moderator = True
+    await pm.record_event(db_session, test_user_1.id, pm.REGISTERED)
+    await db_session.commit()
+    body = client.get("/api/v1/moderation/metrics?days=7", headers=headers).json()
+    assert body["retention_days"] == [1, 7, 30] and body["total_users"] == 1
+    today = body["cohorts"][-1]
+    assert today["registered"] == 1 and today["retained"] == {"1": None, "7": None, "30": None}
+    assert body["totals"]["retained"] == {"1": [0, 0], "7": [0, 0], "30": [0, 0]}
+    assert client.get("/api/v1/moderation/metrics?days=0", headers=headers).status_code == 422

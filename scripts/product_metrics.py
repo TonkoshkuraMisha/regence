@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.services.product_metrics import RETENTION_DAYS, Report, build_report, utc_today  # noqa: E402
+from src.services.product_metrics import RETENTION_DAYS, Report, build_report, summary, utc_today  # noqa: E402
 
 
 def _share(part: int, whole: int) -> str:
@@ -30,35 +30,24 @@ def _share(part: int, whole: int) -> str:
 
 def render(report: Report) -> str:
     """Builds the product metrics report: activation, retention and reach."""
-    today = utc_today()
+    data = summary(report)
     header = f"{'cohort':<12}{'reg.':>6}{'≤5 min':>9}{'≤day':>9}" + "".join(f"{'D' + str(n):>8}" for n in RETENTION_DAYS)
     lines = [header, "-" * len(header)]
-    totals = {"registered": 0, "fast": 0, "day": 0}
-    retained_totals = {n: [0, 0] for n in RETENTION_DAYS}  # [returned, could have returned]
-    for cohort in report.cohorts:
-        if cohort.registered == 0:
-            continue
-        totals["registered"] += cohort.registered
-        totals["fast"] += cohort.activated_fast
-        totals["day"] += cohort.activated_day
-        cells = []
-        for n in RETENTION_DAYS:
-            if cohort.day + timedelta(days=n) > today:
-                cells.append(f"{'…':>8}")
-                continue
-            retained_totals[n][0] += cohort.retained[n]
-            retained_totals[n][1] += cohort.registered
-            cells.append(f"{_share(cohort.retained[n], cohort.registered):>8}")
+    for cohort in data["cohorts"]:
+        registered = cohort["registered"]
+        cells = [f"{'…':>8}" if cohort["retained"][n] is None else f"{_share(cohort['retained'][n], registered):>8}"
+                 for n in RETENTION_DAYS]
         lines.append(
-            f"{cohort.day.isoformat():<12}{cohort.registered:>6}"
-            f"{_share(cohort.activated_fast, cohort.registered):>9}{_share(cohort.activated_day, cohort.registered):>9}"
+            f"{cohort['day']:<12}{registered:>6}"
+            f"{_share(cohort['activated_fast'], registered):>9}{_share(cohort['activated_day'], registered):>9}"
             + "".join(cells)
         )
+    totals = data["totals"]
     lines.append("-" * len(header))
     lines.append(
-        f"{'total':<12}{totals['registered']:>6}{_share(totals['fast'], totals['registered']):>9}"
-        f"{_share(totals['day'], totals['registered']):>9}"
-        + "".join(f"{_share(*retained_totals[n]):>8}" for n in RETENTION_DAYS)
+        f"{'total':<12}{totals['registered']:>6}{_share(totals['activated_fast'], totals['registered']):>9}"
+        f"{_share(totals['activated_day'], totals['registered']):>9}"
+        + "".join(f"{_share(*totals['retained'][n]):>8}" for n in RETENTION_DAYS)
     )
     lines.append("")
     lines.append(f"Players with events over all time: {report.total_users}. Reached the section:")

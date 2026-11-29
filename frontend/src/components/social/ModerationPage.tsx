@@ -2,7 +2,8 @@
 // Moderation (task 17.4): for a moderator - a queue (reports, fair-play flag review, appeals) and decisions; for a
 // flagged player - an appeal; ReportButton - "Report" a player (in the profile).
 // Data: services/moderation.ts - moderationApi (/api/v1/moderation: status me, queue, resolve decisions, appeal,
-// reports); only a moderator decides and sees the queue (checked on the server, src/api/moderation.py). Feedback and
+// reports); only a moderator decides and sees the queue and the product metrics (ProductMetricsPanel; checked on the
+// server, src/api/moderation.py). Feedback and
 // beta-invite panels live in beta/BetaAdmin.tsx. Route - App.tsx; ReportButton is rendered by the profile and ProfileSocial.tsx.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -14,6 +15,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {moderationApi} from '../../services/moderation';
 import {FeedbackPanel, InvitesPanel} from '../beta/BetaAdmin';
 import {ViolationsSummary} from './ViolationsSummary';
+import {ProductMetricsPanel} from './ProductMetricsPanel';
 import type {ModerationAction, ModerationMe, QueueItem, ReportReason} from '../../services/moderation';
 import {MODERATION_TEXT_MAX} from '../../config/textLimits';
 
@@ -144,6 +146,7 @@ export function ModerationPage() {
                 </section>
             )}
             {me?.is_moderator && <ViolationsSummary/>}
+            {me?.is_moderator && <ProductMetricsPanel/>}
             {me?.is_moderator && <FeedbackPanel/>}
             {me?.is_moderator && <InvitesPanel/>}
             {me && !me.is_moderator && !me.is_cheater &&<p className="text-sm text-boxwood/70">{t('moderation.nothing')}</p>}
