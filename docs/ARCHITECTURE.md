@@ -423,7 +423,11 @@ For each section: what it does → files → where the data comes from → how i
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending).
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
-  offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page).
+  offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page). A
+  penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
+  what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
+  who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
+  20).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client

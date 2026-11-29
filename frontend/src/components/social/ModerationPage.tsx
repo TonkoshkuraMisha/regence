@@ -4,10 +4,11 @@
 // Data: services/moderation.ts - moderationApi (/api/v1/moderation: status me, queue, resolve decisions, appeal,
 // reports); only a moderator decides and sees the queue and the product metrics (ProductMetricsPanel; checked on the
 // server, src/api/moderation.py). Feedback and
-// beta-invite panels live in beta/BetaAdmin.tsx. Route - App.tsx; ReportButton is rendered by the profile and ProfileSocial.tsx.
+// beta-invite panels live in beta/BetaAdmin.tsx. /moderation?appeal=<report id> (the link of the moderation_action
+// notification, DSA statement of reasons) shows the form to disagree with that decision (DecisionAppealForm). Route - App.tsx; ReportButton is rendered by the profile and ProfileSocial.tsx.
 
 import {useCallback, useEffect, useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link, useLocation} from 'react-router-dom';
 import {Flag, Gavel} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -33,7 +34,44 @@ const ACTIONS: Record<QueueItem['kind'], ModerationAction[]> = {
     held: ['release', 'hide', 'chat_ban'],
     // Task 25.4: a sponsor claim (subject - the way, comment - the reference) is confirmed or rejected.
     sponsor_claim: ['grant_sponsor', 'dismiss'],
+    // DSA: a player disagrees with a decision against them (subject "report:<id>", context - its action); another
+    // moderator overturns it or keeps it.
+    decision_appeal: ['overturn', 'dismiss'],
 };
+
+/** "I disagree" with a moderator's decision against oneself: a comment and the appeal (one per decision). */
+function DecisionAppealForm({reportId}: { reportId: number }) {
+    const {t} = useI18n();
+    const [comment, setComment] = useState('');
+    const [sent, setSent] = useState(false);
+    const [error, setError] = useState<UiMessage | null>(null);
+    const submit = async (event: React.FormEvent) => {
+        event.preventDefault();
+        setError(null);
+        try {
+            await moderationApi.appealDecision(reportId, comment);
+            setSent(true);
+        } catch (err) {
+            setError(errorMessage(err, 'common.networkError'));
+        }
+    };
+    return (
+        <section className="bg-acacia p-3 rounded-lg border-2 border-amber-700 flex flex-col gap-2" data-testid="decision-appeal">
+            <h2 className="font-bold text-amber-200">{t('moderation.decision.title')}</h2>
+            {sent ? <p className="text-sm text-amber-300" data-testid="decision-appeal-sent">{t('moderation.decision.sent')}</p> : (
+                <form className="flex flex-col gap-2" onSubmit={(e) => void submit(e)}>
+                    <p className="text-sm">{t('moderation.decision.intro')}</p>
+                    <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={MODERATION_TEXT_MAX} rows={3}
+                              placeholder={t('moderation.decision.hint')} className="bg-black/40 rounded px-2 py-1"
+                              data-testid="decision-appeal-text"/>
+                    {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
+                    <button type="submit" className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold"
+                            data-testid="decision-appeal-send">{t('moderation.decision.send')}</button>
+                </form>
+            )}
+        </section>
+    );
+}
 
 /** "Report" a player; with messageText - report their message (direct message, task 30.1). */
 export function ReportButton({username, messageText}: { username: string; messageText?: string }) {
@@ -77,6 +115,7 @@ export function ModerationPage() {
     const [queue, setQueue] = useState<QueueItem[]>([]);
     const [appealText, setAppealText] = useState('');
     const [error, setError] = useState<UiMessage | null>(null);
+    const appealOf = Number(new URLSearchParams(useLocation().search).get('appeal')) || null;
 
     const load = useCallback(() => {
         moderationApi.me().then((status) => {
@@ -96,6 +135,7 @@ export function ModerationPage() {
             </header>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {me?.chat_banned_until && <p className="text-sm text-amber-300">{t('moderation.chatBanned')}</p>}
+            {appealOf && <DecisionAppealForm reportId={appealOf}/>}
             {me?.is_cheater && (
                 <section className="bg-acacia p-3 rounded-lg border-2 border-rose-700 flex flex-col gap-2" data-testid="appeal">
                     <p>{t('moderation.flagged')}</p>

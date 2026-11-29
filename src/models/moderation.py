@@ -14,13 +14,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.models.base import Base, one_of
 
 # Kinds of requests to a moderator (src/services/moderation.py, civility.py).
-REPORT_KINDS = ("player", "message", "cheat_review", "appeal", "translation", "content", "held", "sponsor_claim")
+REPORT_KINDS = ("player", "message", "cheat_review", "appeal", "translation", "content", "held", "sponsor_claim",
+                "decision_appeal")
 # Reasons: those chosen by the player (moderation.REASONS) and "auto" - a request from automation.
 REPORT_REASONS = ("cheating", "abuse", "spam", "other", "auto")
 REPORT_STATUSES = ("open", "resolved")
 # Moderator decisions (moderation.ACTIONS); NULL - the request has not been reviewed yet.
 REPORT_ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
-                  "grant_sponsor")
+                  "grant_sponsor", "overturn")
 
 
 class Report(Base):
@@ -40,7 +41,9 @@ class Report(Base):
     # player | message | cheat_review (automatic on a flag) | appeal (an appeal against the flag) |
     # translation (a suggestion to fix an interface text, task 17.7) | content (a report about a direct message,
     # post or comment, task 30.3) | held (the text is held by the insult filter, src/services/civility.py) |
-    # sponsor_claim (a player says they supported the project, task 25.4: subject - the way, comment - the reference)
+    # sponsor_claim (a player says they supported the project, task 25.4: subject - the way, comment - the reference) |
+    # decision_appeal (the author disagrees with a moderator's decision against them, DSA: subject - "report:<id>" of
+    # that decision, context - its action)
     kind: Mapped[str] = mapped_column(String(16), index=True)
     reporter_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     target_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -58,7 +61,8 @@ class Report(Base):
     # open | resolved
     status: Mapped[str] = mapped_column(String(16), default="open", server_default="open", index=True)
     # The decision (moderation.ACTIONS): dismiss | warn | chat_ban | mark_cheater | clear_cheater | accept (for
-    # translation) | hide (remove the text) | release (release the held text)
+    # translation) | hide (remove the text) | release (release the held text) | overturn (a decision appeal upheld; the
+    # decision it overturned gets overturn too, so it no longer counts against the player)
     action: Mapped[str | None] = mapped_column(String(16), nullable=True)
     moderator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

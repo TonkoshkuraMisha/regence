@@ -11,6 +11,7 @@ import {Link, useNavigate} from 'react-router-dom';
 import {Bell, MessageSquare, Search} from 'lucide-react';
 import {SponsorBadge} from '../SponsorBadge';
 import {useI18n} from '../../i18n';
+import type {MessageKey} from '../../i18n';
 import {controlLabel} from '../../services/arenas';
 import {gameSocket} from '../../services/gameSocket';
 import {messagesApi} from '../../services/messages';
@@ -49,6 +50,14 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     }
     if (n.kind === 'legends_week') return t('social.notify.legendsWeek', {title: eventTitle(String(p.event_key), t)});
     if (n.kind === 'arena_podium') return t('social.notify.arenaPodium', {place: Number(p.place)});
+    if (n.kind === 'moderation_action') {
+        // The statement of reasons (DSA): the decision, what it was about and the reason; the link leads to "I disagree".
+        const reason = p.reason === 'auto' ? t('moderation.decision.filter') : t(`moderation.reasons.${String(p.reason)}` as MessageKey);
+        return t('social.notify.moderationAction', {
+            action: t(`moderation.actions.${String(p.action)}` as MessageKey),
+            about: t(`moderation.decision.about.${String(p.about)}` as MessageKey), reason,
+        });
+    }
     return t('social.notify.reportAnswer');
 }
 

@@ -227,6 +227,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "own_simul": "You host this simul",
     "simul_host_only": "Only the host can do that",
     "simul_empty": "Nobody has joined the simul yet",
+    # --- statement of reasons and appeal (DSA) -------------------------------------------------------------
+    "decision_appeal_invalid": "This decision cannot be appealed: it is not about you, or the time to appeal has passed",
+    "appeal_same_moderator": "Another moderator must review an appeal against your own decision",
     # --- sign-in with Google (task 23.4) ------------------------------------------------------------------
     "oauth_off": "Sign-in with Google is not set up on this site",
     "oauth_cancelled": "Sign-in with Google was cancelled",

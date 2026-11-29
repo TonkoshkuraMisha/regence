@@ -35,7 +35,7 @@ export interface Relation {
 export type NotificationKind = 'challenge' | 'rematch' | 'tournament_round' | 'report_answer' | 'workout_reminder' | 'post_comment'
     | 'arena_reminder' | 'arena_podium' | 'legends_week' | 'correspondence_challenge' | 'correspondence_accepted'
     | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'simul_started' | 'club_joined'
-    | 'club_assignment';
+    | 'club_assignment' | 'moderation_action';
 
 /** A notification-center notification (notifications table). The payload fields depend on the kind — see notificationLink. */
 export interface AppNotification {
@@ -106,6 +106,7 @@ export function notificationLink(n: AppNotification): string {
     const registered = PUSH_TEXTS[n.kind];
     if (registered) return fillLink(registered.link, n.payload);
     if (n.kind === 'challenge') return `/challenge/${n.payload.code}`;
+    if (n.kind === 'moderation_action') return `/moderation?appeal=${n.payload.report_id}`;
     if (n.kind === 'tournament_round') return `/tournaments/${n.payload.tournament_id}`;
     if (n.kind === 'arena_reminder' || n.kind === 'arena_podium') return `/arenas/${n.payload.arena_id}`;
     if (n.kind === 'legends_week') return '/time-machine';
