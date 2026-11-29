@@ -28,6 +28,7 @@ import {
     getMaxViewportBoardSize,
     getDefaultBoardSize
 } from './Chessboard';
+import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
 import {positionWords, squareLabel} from '../services/a11y/speech';
@@ -122,17 +123,8 @@ export default function GameViewer({library = false, imported = false}: { librar
     const [boardThemeKey, setBoardThemeKey] = useState<string>(() => getAnalysisBoardThemeKey());
     const [pieceSetKey, setPieceSetKey] = useState<string>(() => getAnalysisPieceSetKey());
 
-    const [boardSize, setBoardSize] = useState<number>(() => {
-        const maxFit = getMaxViewportBoardSize();
-        const savedSize = localStorage.getItem('regence_board_size');
-        if (savedSize) {
-            const parsed = Number(savedSize);
-            if (!Number.isNaN(parsed) && parsed >= MIN_BOARD_SIZE) {
-                return Math.min(parsed, maxFit);
-            }
-        }
-        return getDefaultBoardSize();
-    });
+    // The same board side as on the game page: set smaller by hand, otherwise the largest that fits (boardUtils).
+    const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
     const [isResizing, setIsResizing] = useState(false);
     const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
 
@@ -156,10 +148,7 @@ export default function GameViewer({library = false, imported = false}: { librar
     };
 
     useEffect(() => {
-        const handleWindowResize = () => {
-            const maxFit = getMaxViewportBoardSize();
-            setBoardSize(prev => Math.min(prev, maxFit));
-        };
+        const handleWindowResize = () => setBoardSize(fittedBoardSize(savedBoardSize()));
         window.addEventListener('resize', handleWindowResize);
         return () => window.removeEventListener('resize', handleWindowResize);
     }, []);
@@ -194,7 +183,7 @@ export default function GameViewer({library = false, imported = false}: { librar
             const dynamicMax = getMaxViewportBoardSize();
             const nextSize = Math.min(Math.max(startSize + delta, MIN_BOARD_SIZE), dynamicMax);
             setBoardSize(nextSize);
-            localStorage.setItem('regence_board_size', String(nextSize));
+            saveBoardSize(nextSize, dynamicMax);
         };
 
         const handleResizeEnd = () => {
@@ -231,7 +220,7 @@ export default function GameViewer({library = false, imported = false}: { librar
         e.stopPropagation();
         const defaultSize = getDefaultBoardSize();
         setBoardSize(defaultSize);
-        localStorage.setItem('regence_board_size', String(defaultSize));
+        saveBoardSize(defaultSize);
     };
 
     useEffect(() => {

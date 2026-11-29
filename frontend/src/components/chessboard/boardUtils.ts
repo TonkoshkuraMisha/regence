@@ -66,7 +66,38 @@ export function getMaxViewportBoardSize(): number {
 }
 
 /**
- * Board side for the current window: the one saved by the player (a string from localStorage regence_board_size), but no larger than
+ * localStorage key of the board side the player set by hand (the resize corner or the size slider). No entry means "the
+ * largest that fits": the board follows the window and the markup around it. The key is _v2 since 29.11: the old
+ * regence_board_size also kept the "largest" choice as a number, and that number then capped the board after the markup
+ * around it got smaller (the owner saw a board smaller than the page allowed). Old values are ignored.
+ */
+export const BOARD_SIZE_STORAGE_KEY = 'regence_board_size_v2';
+
+/** The board side saved by the player; unavailable storage (private mode) counts as "not saved". */
+export function savedBoardSize(): string | null {
+    try {
+        return localStorage.getItem(BOARD_SIZE_STORAGE_KEY);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Remembers the board side the player set: a side smaller than fits is stored; the largest that fits (or more) clears
+ * the entry, so the board stays the largest when the window or the page grows. Unavailable storage (private mode) only
+ * means the size is not remembered after a reload.
+ */
+export function saveBoardSize(size: number, maxFit: number = getMaxViewportBoardSize()): void {
+    try {
+        if (size >= maxFit) localStorage.removeItem(BOARD_SIZE_STORAGE_KEY);
+        else localStorage.setItem(BOARD_SIZE_STORAGE_KEY, String(size));
+    } catch {
+        // Private mode: the size lives until the page is reloaded.
+    }
+}
+
+/**
+ * Board side for the current window: the one saved by the player (savedBoardSize), but no larger than
  * fits; without a saved one, the largest that fits. Called on opening and on every window change,
  * so the board both shrinks and grows again when the window is enlarged (before, it only shrank).
  */
