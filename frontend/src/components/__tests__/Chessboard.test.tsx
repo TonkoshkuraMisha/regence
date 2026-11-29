@@ -127,9 +127,12 @@ describe('"New game" step by step (owner scheme 18.11)', () => {
         }));
         localStorage.setItem('regence_new_game_who', 'human');
         renderChessboard();
+        // The move list has no blindfold choice any more (29.11): the level of the next game is chosen in this window.
+        expect(screen.queryByTestId('blindfold-arm')).toBeNull();
         fireEvent.click(await screen.findByTestId('new-game-open'));
         expect(screen.getByTestId('new-game-start-human')).toBeInTheDocument();
         expect(screen.getByRole('button', {name: /Find an opponent/})).toBeInTheDocument();
+        expect(screen.getByTestId('new-game-start-human')).toContainElement(screen.getByTestId('blindfold-level'));
         fireEvent.keyDown(window, {key: 'Escape'});
         expect(screen.queryByTestId('new-game')).toBeNull();
     });

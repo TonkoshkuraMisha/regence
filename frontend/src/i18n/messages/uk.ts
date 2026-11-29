@@ -1148,7 +1148,6 @@ export const uk: Messages = {
         premovePromotion: '={piece}',
     },
     board: {
-        navigation: 'Навігація:',
         moveNumber: '№',
         toStart: 'На початок партії (стрілка вгору)',
         back: 'Хід назад (стрілка вліво)',
@@ -1158,8 +1157,6 @@ export const uk: Messages = {
         moveLog: 'Журнал ходів',
         freeBoard: 'Вільна дошка / Аналіз',
         versus: '{white} проти {black}',
-        start: 'Старт',
-        movesShort: '{count} х.',
         noMoves: 'Ходів поки немає',
         firstMoveHint: 'Зробіть перший хід на дошці.',
         sandboxHint: 'Рухайте фігури для аналізу або оберіть суперника ліворуч.',

@@ -34,9 +34,11 @@ interface Props {
     human: ReactNode;
     /** "Start" step with a bot: historical masters, workshop, ladder. */
     bots: ReactNode;
+    /** Options of the next game shown at the "Start" step for both opponents (the blindfold level). */
+    options?: ReactNode;
 }
 
-export function NewGameDialog({open, onClose, timeControl, human, bots}: Props) {
+export function NewGameDialog({open, onClose, timeControl, human, bots, options}: Props) {
     const {t} = useI18n();
     const [opponent, setOpponent] = useState<Opponent | null>(savedOpponent);
     const [step, setStep] = useState<Step>(opponent ? 'start' : 'who');
@@ -99,6 +101,7 @@ export function NewGameDialog({open, onClose, timeControl, human, bots}: Props) 
 
             {step === 'start' && opponent && (
                 <div className="flex flex-col gap-2 min-h-0" data-testid={`new-game-start-${opponent}`}>
+                    {options}
                     {opponent === 'human' ? human : bots}
                 </div>
             )}

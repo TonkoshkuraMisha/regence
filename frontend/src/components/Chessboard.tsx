@@ -103,7 +103,7 @@ import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
-import {BlindfoldPanel} from './chessboard/BlindfoldPanel';
+import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
 import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
 import {squareLabel} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
@@ -1674,6 +1674,7 @@ export default function Chessboard() {
                 <NewGameDialog
                     open={newGameOpen}
                     onClose={() => setNewGameOpen(false)}
+                    options={<BlindfoldLevelPicker/>}
                     timeControl={(
                         <TimeControlPicker
                             selectedTimeControl={selectedTimeControl}
@@ -2090,10 +2091,6 @@ export default function Chessboard() {
                             onBoardSizeChange={handleBoardSizeChange}
                         />
 
-                        <span
-                            className="px-2 py-1 rounded-md bg-acacia-dark border border-amber-700/40 font-mono text-xs text-amber-400 font-bold">
-                            {gameOverResult || (history.length > 0 ? t('board.movesShort', {count: Math.ceil(history.length / 2)}) : t('board.start'))}
-                        </span>
                     </div>
                 </div>
 
