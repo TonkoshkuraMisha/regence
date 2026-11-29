@@ -207,6 +207,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "invite_invalid": "The invitation is invalid or has expired",
     # --- supporting the project (task 25.4) -----------------------------------------------------------------
     "sponsor_claim_invalid": "Choose one of the listed ways and give the transaction id or the platform name",
+    "patreon_off": "The Patreon webhook is not set up on this site",
+    "patreon_signature_invalid": "The webhook signature does not match",
+    "patreon_body_invalid": "The webhook body is not valid JSON",
     # --- correspondence games (task 17.2) --------------------------------------------------------------------
     "correspondence_days_invalid": "{days} days per move is not one of the offered choices",
     "correspondence_game_limit": "You already have {max} correspondence games in progress",

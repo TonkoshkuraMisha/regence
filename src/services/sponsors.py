@@ -9,8 +9,8 @@ and a badge next to the sponsor's name and photo, without any advantage in play)
 * A donation is tied to an account by a claim: the player names the way they gave and a reference (the transaction id,
   the platform name), and the claim goes to the moderators' queue (reports, kind sponsor_claim; one open per player). The
   moderator checks it and decides grant_sponsor (src/services/moderation.py): users.sponsor_since is set, and from then
-  the badge is shown wherever the player's name and avatar are (badge()). Platform webhooks (Patreon) can grant it the
-  same way later.
+  the badge is shown wherever the player's name and avatar are (badge()). A Patreon webhook grants it the same way to an
+  active patron whose e-mail is the player's confirmed e-mail (src/services/patreon.py); both go through grant().
 * Personal data: the claims and sponsor_since are in the account export and are erased with the account
   (src/services/account.py).
 
@@ -20,6 +20,7 @@ Routes - src/api/support.py.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,6 +62,14 @@ def methods() -> list[dict]:
             seen.add(item["key"])
             result.append(item)
     return result
+
+
+def grant(user: User, now: datetime | None = None) -> bool:
+    """Give the badge (the caller commits); False - the player already has it, and the first date is kept."""
+    if user.sponsor_since is not None:
+        return False
+    user.sponsor_since = now or datetime.now(UTC)
+    return True
 
 
 def badge(user: User | None) -> bool:

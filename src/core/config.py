@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     # {"kind": "patreon" | "kofi" | "buymeacoffee" | "link", "url": "https://..."} or
     # {"kind": "crypto", "network": "BTC", "address": "..."}; an empty list - the support page says the ways are coming.
     SUPPORT_METHODS: list[dict[str, str]] = []
+    # The Patreon webhook's secret (task 25.4, src/services/patreon.py; DEPLOY.md 8f): empty - the webhook is off.
+    PATREON_WEBHOOK_SECRET: str = ""
 
     # Web Push (task 24.2, src/services/web_push.py): the installation's VAPID private key, base64url (empty - push is
     # off; make one with scripts/dev/make_vapid_keys.py and keep it: a new key ends every subscription), and the contact

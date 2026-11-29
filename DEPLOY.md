@@ -379,7 +379,13 @@ The `/support` page lists the ways to support from `SUPPORT_METHODS` in `.env` â
 Kinds: `patreon`, `kofi`, `buymeacoffee`, `link` (an `https://` page) and `crypto` (`network` and `address`). A wrong
 item is skipped with a warning in the log; an empty list shows "the ways are coming". A player who supported sends a
 claim from the page; it appears in the moderators' queue (`/moderation`, "Sponsor claim"): check the transaction or the
-platform and press "Confirm: give the badge". There are no webhooks yet: a Patreon pledge is confirmed the same way.
+platform and press "Confirm: give the badge".
+
+**Patreon without a moderator (optional).** On patreon.com, in the creator's portal (Developers / webhooks), add a
+webhook with the address `https://regence.club/api/v1/support/patreon` and the triggers `members:create`,
+`members:update`, `members:pledge:create`, `members:pledge:update`; copy the webhook's secret into `.env` as
+`PATREON_WEBHOOK_SECRET`. An active patron whose Patreon e-mail equals a player's confirmed e-mail gets the badge at
+once; others send a claim as before. The badge stays when a pledge ends. Without the secret the address answers 404.
 
 ## 8g. System notifications (Web Push)
 
