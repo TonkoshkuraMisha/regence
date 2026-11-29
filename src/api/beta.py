@@ -19,7 +19,7 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.db.session import get_db
 from src.models.user import User
-from src.services import beta
+from src.services import beta, google_oauth
 
 router = APIRouter()
 
@@ -50,9 +50,12 @@ class FeedbackStatusIn(BaseModel):
 
 @router.get("/config")
 async def site_config():
-    """What the client needs to know before login: whether registration is closed, the community link, the app version."""
+    """
+    What the client needs to know before login: whether registration is closed, the community link, the app version and
+    whether the Google sign-in is set up (task 23.4).
+    """
     return {"invite_only": settings.REGISTRATION_INVITE_ONLY, "community_url": beta.community_url(),
-            "version": settings.VERSION}
+            "version": settings.VERSION, "google_sign_in": google_oauth.enabled()}
 
 
 @router.get("/invites/check")

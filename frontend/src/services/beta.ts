@@ -15,6 +15,8 @@ export interface SiteConfig {
     communityUrl: string | null;
     /** Application version on the server (settings.VERSION). */
     version: string | null;
+    /** The Google sign-in is set up (task 23.4): the sign-in window shows its button. */
+    googleSignIn: boolean;
 }
 
 /** Invite state computed by the server: active, revoked, expired, usage count exhausted. */
@@ -99,7 +101,7 @@ export const betaApi = {
 
 // --- site settings: one request per tab ---------------------------------------------------------------------
 
-const DEFAULT_CONFIG: SiteConfig = {inviteOnly: false, communityUrl: null, version: null};
+const DEFAULT_CONFIG: SiteConfig = {inviteOnly: false, communityUrl: null, version: null, googleSignIn: false};
 let config: SiteConfig = DEFAULT_CONFIG;
 let pending: Promise<SiteConfig> | null = null;
 const listeners = new Set<() => void>();
@@ -111,6 +113,7 @@ function parseConfig(raw: unknown): SiteConfig {
         inviteOnly: data.invite_only === true,
         communityUrl: url,
         version: typeof data.version === 'string' ? data.version : null,
+        googleSignIn: data.google_sign_in === true,
     };
 }
 
@@ -140,6 +143,14 @@ export function useSiteConfig(): SiteConfig {
         void loadSiteConfig();
     }, []);
     return current;
+}
+
+/**
+ * Hook: the site settings as already loaded by the app (App.tsx loads them at start through useSiteConfig); it asks the
+ * server nothing itself, so a section deep in a page does not add a request of its own.
+ */
+export function useLoadedSiteConfig(): SiteConfig {
+    return useSyncExternalStore(subscribe, () => config, () => config);
 }
 
 /** Tests only: forget the loaded settings. */

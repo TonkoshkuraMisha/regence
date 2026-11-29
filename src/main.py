@@ -45,6 +45,7 @@ from src.api import (
     mini_game_rooms,
     mini_games,
     moderation,
+    oauth,
     personalities,
     public,
     push,
@@ -170,6 +171,7 @@ def create_app() -> FastAPI:
     app.include_router(study.router, prefix="/api/v1/study", tags=["social"])
     app.include_router(clubs.router, prefix="/api/v1/clubs", tags=["social"])
     app.include_router(push.router, prefix="/api/v1/push", tags=["social"])
+    app.include_router(oauth.router, prefix="/api/v1")
     app.include_router(watch.router, prefix="/api/v1/watch", tags=["watch"])
     app.include_router(trainers.router, prefix="/api/v1/trainers", tags=["training"])
     app.include_router(social.router, prefix="/api/v1/social", tags=["social"])

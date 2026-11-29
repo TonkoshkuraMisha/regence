@@ -1,10 +1,9 @@
 """
 Registration and login (/auth).
 
-* Registration: username rules - src/schemas/user.py; route names, bot names and champion names are reserved
-  (RESERVED_USERNAMES, reserved_bot_usernames). With REGISTRATION_INVITE_ONLY a valid invite code is required
-  (src/services/beta.py). Answers to two optional questions give the starting rating (src/services/onboarding.py).
-  A player under 16 is registered in kid mode with a guardian code (src/services/legal.py, src/services/kid_mode.py).
+* Registration: username rules - src/schemas/user.py; the account rules (reserved names, the invite code of a closed
+  registration, the starting rating, kid mode under 16) - src/services/registration.py, shared with the Google sign-up
+  (src/api/oauth.py).
 * Login: the password is checked against the hash (src/core/security.py). Brute force is limited twice - all attempts from one
 address and
   failed attempts per account (settings RATE_LIMIT_LOGIN_*). For a non-existent name a dummy
@@ -23,8 +22,7 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
@@ -34,42 +32,16 @@ from src.core.errors import ApiError, error_payload
 from src.core.security import create_user_token, get_password_hash, verify_password
 from src.db import redis as redis_module
 from src.db.session import get_db
-from src.models.user import RATING_CATEGORIES, User
+from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, beta, kid_mode, legal, product_metrics
-from src.services.onboarding import starting_rating
+from src.services import auth_sessions, registration
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
-
-# Names that coincide with routes (/profile/me, /profile/leaderboard ...) or impersonate
-# the site administration. Compared case-insensitively.
-RESERVED_USERNAMES = frozenset({
-    "me", "leaderboard", "games", "matchmaking", "profile", "auth", "api", "ws",
-    "admin", "administrator", "moderator", "support", "system", "root",
-    "regence", "michess", "bot", "guest", "anonymous", "null", "undefined",
-})
 
 # A hash for comparison when the user does not exist: the response takes as long as with
 # a wrong password, and by timing one cannot tell whether the account exists.
 _DUMMY_PASSWORD_HASH = get_password_hash("timing-equalizer-not-a-real-password")
-
-
-def _is_reserved(username: str) -> bool:
-    """
-    The name cannot be taken: it coincides (case-insensitively) with a route or a service word, with a bot or archetype id
-    or with a champion name from the archive. The same check is used for workshop opponent names
-    (src/api/personalities.py).
-    """
-    from src.api.bots import reserved_bot_usernames
-    from src.db.seed import get_champion_meta
-
-    key = username_key(username)
-    return (
-        key in RESERVED_USERNAMES
-        or key in reserved_bot_usernames()
-        or get_champion_meta(username) is not None  # a champion profile would shadow the account
-    )
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -88,63 +60,8 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
         "too_many_registrations",
     )
 
-    legal.require_consent(user_in.accept_terms, settings.REQUIRE_TERMS_CONSENT)
-    legal.require_guardian(user_in.under_16, user_in.guardian_consent, user_in.guardian_code)
-
-    # Closed registration (task 24.4): without an invite code we go no further - and do not reveal whether names are taken.
-    invite_code = beta.normalize_code(user_in.invite_code)
-    if settings.REGISTRATION_INVITE_ONLY:
-        if not invite_code:
-            raise ApiError(status.HTTP_403_FORBIDDEN, "registration_invite_required")
-        if not await beta.invite_usable(db, invite_code):
-            raise ApiError(status.HTTP_403_FORBIDDEN, "registration_invite_invalid")
-
-    if _is_reserved(user_in.username):
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "username_reserved")
-
-    key = username_key(user_in.username)
-    # username_key exists for accounts with a password; archived players from PGN and bots do not have it,
-    # so with them we also compare by the name itself.
-    result = await db.execute(select(User.id).where(or_(
-        User.username_key == key,
-        func.lower(User.username) == user_in.username.lower(),
-    )))
-    if result.first() is not None:
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "username_taken")
-
-    # Starting rating from the answers at registration (task 17.8) - in all game categories and in puzzles. Without answers -
-    # the model defaults (game 1200, puzzles 1500).
-    ratings: dict[str, int] = {}
-    if user_in.experience is not None or user_in.strength is not None:
-        start = starting_rating(user_in.experience, user_in.strength)
-        ratings = {f"{c}_rating": start for c in (*RATING_CATEGORIES, "puzzle")}
-    new_user = User(
-        username=user_in.username,
-        username_key=key,
-        hashed_password=get_password_hash(user_in.password),
-        **ratings,
-    )
-    legal.record_consent(new_user, user_in.accept_terms)
-    if user_in.under_16:
-        kid_mode.enable(new_user, user_in.guardian_code)
-    db.add(new_user)
-    # The code is consumed in the same transaction as account creation. With open registration the code is optional:
-    # a valid one is counted (it shows who came by invitation), an invalid one does not interfere.
-    new_user.invite_id = await beta.consume_invite(db, invite_code)
-    if new_user.invite_id is None and settings.REGISTRATION_INVITE_ONLY:
-        await db.rollback()  # the code was exhausted or revoked between the check and consumption
-        raise ApiError(status.HTTP_403_FORBIDDEN, "registration_invite_invalid")
-    try:
-        await db.commit()
-    except IntegrityError:
-        # Parallel registration of the same name (in another case) - the unique index in the DB.
-        await db.rollback()
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "username_taken") from None
-    await db.refresh(new_user)
-    await product_metrics.record_event(db, new_user.id, product_metrics.REGISTERED)
-    await db.commit()
-
-    return new_user
+    new_user = await registration.create_account(db, user_in, get_password_hash(user_in.password))
+    return await registration.finish(db, new_user)
 
 
 async def _find_login_user(db: AsyncSession, username: str) -> User | None:

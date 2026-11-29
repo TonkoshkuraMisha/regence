@@ -4,7 +4,8 @@ The format of registration and of a response with a player's data, the name rule
 The name: from USERNAME_MIN_LENGTH to USERNAME_MAX_LENGTH characters, only Latin or Cyrillic letters, digits, "_" and
 "-"; mixing alphabets is not allowed (otherwise "Morphy" with a Cyrillic first letter would look like a foreign name). Names
 are compared
-case-insensitively - username_key. Reserved names (routes, bots, champions) are checked by src/api/auth.py.
+case-insensitively - username_key. Reserved names (routes, bots, champions) are checked by
+src/services/registration.py.
 """
 
 import re
@@ -55,12 +56,15 @@ PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
 
 
-class UserCreate(BaseModel):
-    """Registration data (POST /auth/register): the name, the password and optional answers and an invite code."""
+class AccountFields(BaseModel):
+    """
+    What every new account gives, however it signs in (src/services/registration.py): the name, optional answers, an
+    invite code, consent to the terms and the age answer. A password registration adds the password (UserCreate), a Google
+    one - the one-time sign-up token (task 23.4, src/api/oauth.py).
+    """
     username: str = Field(
         ..., min_length=USERNAME_MIN_LENGTH, max_length=USERNAME_MAX_LENGTH, description="Unique username",
     )
-    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, description="Strong password")
     # The first login (task 17.8): optional answers for the starting rating (src/services/onboarding.py).
     experience: Experience | None = None
     strength: StrengthBand | None = None
@@ -78,6 +82,11 @@ class UserCreate(BaseModel):
     @classmethod
     def _check_username(cls, value: str) -> str:
         return validate_username(value)
+
+
+class UserCreate(AccountFields):
+    """Registration data (POST /auth/register): the account fields and the password."""
+    password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, description="Strong password")
 
 
 class UserResponse(BaseModel):

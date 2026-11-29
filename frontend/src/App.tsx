@@ -9,6 +9,9 @@ import {useState, useRef, useEffect} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
+import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
+import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
+import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import Profile from './components/Profile';
 import GameViewer from './components/GameViewer';
@@ -75,7 +78,8 @@ import * as auth from './services/authToken';
 import {isLearningPath, setCheckSounds} from './services/soundEngine';
 
 import {Bug, Gavel, LogIn, LogOut, MessageSquare, Scale, Settings as SettingsIcon, User} from 'lucide-react';
-import {isLanguage, useI18n} from './i18n';
+import {isLanguage, uiMessage, useI18n} from './i18n';
+import type {UiMessage} from './i18n';
 import {saveProfileSettings, setTranslationHelper} from './services/profileSettings';
 import {setKidModeOn, useKidMode} from './services/kidMode';
 import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
@@ -169,6 +173,9 @@ export default function App() {
     }, [token, userProfile]);
 
     const [showAuthModal, setShowAuthModal] = useState(false);
+    // The return of the Google sign-in (task 23.4): a new player's sign-up token, or the code of a refusal.
+    const [googleSignup, setGoogleSignup] = useState<string | null>(null);
+    const [authNotice, setAuthNotice] = useState<UiMessage | null>(null);
     // Beta programme (task 24.4): "Report a problem" from any page; whether registration is closed comes from the server.
     const [showReport, setShowReport] = useState(false);
     const siteConfig = useSiteConfig();
@@ -213,6 +220,24 @@ export default function App() {
             unsubscribe();
         };
     }, [inviteCode]);
+
+    // The Google callback returns with ?oauth_signup=<token> (finish the sign-up) or ?oauth_error=<code> (show it in the
+    // sign-in window); the parameter is removed from the address at once.
+    useEffect(() => {
+        const query = new URLSearchParams(location.search);
+        const signup = query.get(OAUTH_SIGNUP_PARAM);
+        const failed = query.get(OAUTH_ERROR_PARAM);
+        if (!signup && !failed) return;
+        if (signup) setGoogleSignup(signup);
+        if (failed) {
+            setAuthNotice(serverErrorMessage(failed) ?? uiMessage('common.networkError'));
+            setShowAuthModal(true);
+        }
+        query.delete(OAUTH_SIGNUP_PARAM);
+        query.delete(OAUTH_ERROR_PARAM);
+        const rest = query.toString();
+        navigate(location.pathname + (rest ? `?${rest}` : ''), {replace: true});
+    }, [location.pathname, location.search, navigate]);
 
     // A guest's action that needs an account (services/signInRequest.ts) opens the sign-in window.
     useEffect(() => {
@@ -623,13 +648,28 @@ export default function App() {
                     onSuccess={(newToken) => {
                         setToken(newToken);
                         setShowAuthModal(false);
+                        setAuthNotice(null);
                     }}
-                    onClose={() => setShowAuthModal(false)}
+                    onClose={() => {
+                        setShowAuthModal(false);
+                        setAuthNotice(null);
+                    }}
+                    notice={authNotice}
+                    googleSignIn={siteConfig.googleSignIn}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
                     inviteOnly={siteConfig.inviteOnly}
                     inviteCode={inviteCode}
                 />
+            )}
+            {googleSignup && (
+                <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
+                                   onDone={(newToken, next) => {
+                                       setToken(newToken);
+                                       setGoogleSignup(null);
+                                       navigate(next);
+                                   }}
+                                   onClose={() => setGoogleSignup(null)}/>
             )}
         </div>
     );

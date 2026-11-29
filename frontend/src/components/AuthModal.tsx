@@ -5,7 +5,8 @@
 // by a parent or guardian, who agrees on their behalf and sets a guardian code - the account starts in kid mode. An account
 // waiting for deletion does not log in: the window offers to restore it (POST /auth/restore). Server refusals arrive as
 // codes and are shown as text from the serverErrors catalog. After sign-in the access token is kept only in page memory
-// (services/authToken.ts).
+// (services/authToken.ts). The age and consent fields are shared with the Google sign-up (auth/ConsentFields.tsx); where
+// the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
 
 import {useEffect, useState} from 'react';
 import {LogIn, UserPlus, X} from 'lucide-react';
@@ -19,6 +20,9 @@ import {renderUiMessage, uiMessage} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {setToken} from '../services/authToken';
 import {betaApi} from '../services/beta';
+import {googleStartUrl} from '../services/oauth';
+import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
+import type {ConsentState} from './auth/ConsentFields';
 
 /** Message under the heading: an error (a server response by code or its own) or registration success. */
 type Feedback = { tone: 'error' | 'success'; message: UiMessage };
@@ -35,22 +39,22 @@ interface AuthModalProps {
     inviteOnly?: boolean;
     /** Code from an invitation link: the window opens straight on registration with the code already filled in. */
     inviteCode?: string;
+    /** A message to show at once - the refusal the Google callback returned with (?oauth_error=). */
+    notice?: UiMessage | null;
+    /** The Google sign-in is set up on the site (task 23.4, the site config): show "Continue with Google". */
+    googleSignIn?: boolean;
 }
 
 /**
  * Sign-in and registration window. Sign-in is POST /auth/login (an OAuth2 form), registration is POST /auth/register, password
  * reset is POST /account/password-reset; after registration a welcome is shown, and sign-in is done at once.
  */
-export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode}: AuthModalProps) {
+export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false}: AuthModalProps) {
     const {t, tp, language} = useI18n();
     const [isLogin, setIsLogin] = useState(!inviteCode);
     const [invite, setInvite] = useState(inviteCode ?? '');
-    // Consent to the rules and privacy policy (task 23.1): without the mark, registration is not submitted.
-    const [acceptTerms, setAcceptTerms] = useState(false);
-    // Age (task 23.1): not chosen yet, 16 or older, or under 16 with a guardian's consent and code.
-    const [age, setAge] = useState<'' | 'adult' | 'under16'>('');
-    const [guardianConsent, setGuardianConsent] = useState(false);
-    const [guardianCode, setGuardianCode] = useState('');
+    // Age and consent to the rules and privacy policy (task 23.1): without them registration is not submitted.
+    const [consent, setConsent] = useState<ConsentState>(EMPTY_CONSENT);
     // The login answered "waiting for deletion": the window offers to restore the account with the same password.
     const [canRestore, setCanRestore] = useState(false);
     // The code from the link is checked at once: it is better to learn about an invalid invitation before filling in the form.
@@ -76,7 +80,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [feedback, setFeedback] = useState<Feedback | null>(null);
+    const [feedback, setFeedback] = useState<Feedback | null>(notice ? {tone: 'error', message: notice} : null);
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
@@ -138,8 +142,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
             } else {
                 // Registration; strength answers are optional (task 17.8): the server sets the starting rating from them.
                 const created = await accountApi.register({
-                    username, password, accept_terms: acceptTerms,
-                    ...(age === 'under16' ? {under_16: true, guardian_consent: guardianConsent, guardian_code: guardianCode} : {}),
+                    username, password, ...consentBody(consent),
                     ...(experience ? {experience} : {}),
                     ...(strength && experience !== 'new' ? {strength} : {}),
                     ...(showInvite && invite.trim() ? {invite_code: invite.trim()} : {}),
@@ -347,43 +350,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                     </select>
                                 </div>
                             )}
-                            <fieldset className="flex flex-col gap-1 text-xs text-boxwood/85" data-testid="auth-age">
-                                <legend className="text-boxwood/80 mb-1">{t('auth.ageLabel')}</legend>
-                                {(['adult', 'under16'] as const).map((value) => (
-                                    <label key={value} className="flex items-start gap-2">
-                                        <input type="radio" name="auth-age" value={value} required checked={age === value}
-                                               onChange={() => setAge(value)} data-testid={'auth-age-' + value} className="mt-0.5"/>
-                                        {t(value === 'adult' ? 'auth.age16Plus' : 'auth.ageUnder16')}
-                                    </label>
-                                ))}
-                            </fieldset>
-                            {age === 'under16' && (
-                                <div className="flex flex-col gap-2 p-2 rounded border border-amber-800/50 bg-black/20" data-testid="auth-guardian">
-                                    <label className="flex items-start gap-2 text-xs text-boxwood/85">
-                                        <input type="checkbox" required checked={guardianConsent} data-testid="auth-guardian-consent"
-                                               onChange={(e) => setGuardianConsent(e.target.checked)} className="mt-0.5"/>
-                                        <span>{t('auth.guardianConsent')}</span>
-                                    </label>
-                                    <div>
-                                        <label htmlFor="auth-guardian-code" className="block text-xs text-boxwood/80 mb-1">{t('auth.guardianCode')}</label>
-                                        <input id="auth-guardian-code" type="password" autoComplete="off" required minLength={4} maxLength={32}
-                                               value={guardianCode} onChange={(e) => setGuardianCode(e.target.value)} data-testid="auth-guardian-code"
-                                               className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600"/>
-                                        <p className="text-xs text-boxwood/65 mt-1">{t('auth.guardianCodeNote')}</p>
-                                    </div>
-                                </div>
-                            )}
-                            <label className="flex items-start gap-2 text-xs text-boxwood/85" htmlFor="auth-terms">
-                                <input id="auth-terms" type="checkbox" required checked={acceptTerms} data-testid="auth-terms"
-                                       onChange={(e) => setAcceptTerms(e.target.checked)} className="mt-0.5"/>
-                                <span>
-                                    {t('auth.acceptTermsLead')}{' '}
-                                    <a href="/terms" target="_blank" rel="noreferrer" className="underline">{t('auth.termsTermsLink')}</a>,{' '}
-                                    <a href="/rules" target="_blank" rel="noreferrer" className="underline">{t('auth.termsRulesLink')}</a>{' '}
-                                    {t('auth.termsAnd')}{' '}
-                                    <a href="/privacy" target="_blank" rel="noreferrer" className="underline">{t('auth.termsPrivacyLink')}</a>
-                                </span>
-                            </label>
+                            <ConsentFields value={consent} onChange={setConsent}/>
                         </>
                     )}
 
@@ -396,6 +363,19 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         {loading ? t('auth.loading') : t(isLogin ? 'auth.submitLogin' : 'auth.submitRegister')}
                     </button>
                 </form>
+                )}
+
+                {!welcome && !forgot && googleSignIn && (
+                    <a href={googleStartUrl(window.location.pathname + window.location.search)} data-testid="auth-google"
+                       className="mt-3 flex items-center justify-center gap-2 py-2.5 rounded bg-white text-[#1f1f1f] font-sans font-medium text-sm border border-[#747775] hover:bg-[#f2f2f2]">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
+                            <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.7 17.7 9.5 24 9.5z"/>
+                            <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.2 5.6c4.2-3.9 7.1-9.6 7.1-17.1z"/>
+                            <path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.9-6.1z"/>
+                            <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.2-5.6c-2 1.4-4.7 2.3-8.7 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/>
+                        </svg>
+                        {t('auth.google.button')}
+                    </a>
                 )}
 
                 {!welcome && <div className="mt-4 text-center text-xs flex flex-col gap-2">

@@ -127,6 +127,13 @@ class Settings(BaseSettings):
     # off; make one with scripts/dev/make_vapid_keys.py and keep it: a new key ends every subscription), and the contact
     # the push services may use when something is wrong with our messages (a mailto: or https: address).
     WEB_PUSH_PRIVATE_KEY: str = ""
+    # Sign-in with Google (task 23.4, src/services/google_oauth.py; how to get them - docs/owner-decisions/04-...):
+    # both empty - the sign-in is off and its button hidden. The redirect URI must be listed in the Google client exactly;
+    # empty - PUBLIC_BASE_URL + /api/v1/auth/oauth/google/callback (right behind nginx; in development set the API
+    # address, e.g. http://127.0.0.1:8000/api/v1/auth/oauth/google/callback).
+    GOOGLE_OAUTH_CLIENT_ID: str = ""
+    GOOGLE_OAUTH_CLIENT_SECRET: str = ""
+    GOOGLE_OAUTH_REDIRECT_URI: str = ""
     WEB_PUSH_SUBJECT: str = "https://regence.club"
 
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
