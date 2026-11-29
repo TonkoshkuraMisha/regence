@@ -11,7 +11,11 @@
 - **English everywhere in the repository:** code, identifiers, comments, docstrings, commit messages, PR texts,
   test names, technical docs (`docs/ARCHITECTURE.md`, `DEPLOY.md`, `WORKFLOW.md`, `ATTRIBUTION.md`, `docs/research`,
   this file).
-- **Ukrainian for the files the owner reads fast while developing:** `README.md`, `ToDo.md`, `TodoMe.md`,
+- **Everything the outside world sees is English (owner decision 29.11.2026):** `README.md` (the page GitHub shows),
+  the repository description, PR and release texts, anything published on external resources. Keep `master` (the
+  default branch on GitHub) released from `dev` so it does not show stale content.
+- **Ukrainian for the files the owner reads fast while developing:** `README.uk.md` (a Ukrainian copy of the README:
+  update both together), `ToDo.md`, `TodoMe.md`,
   `docs/owner-decisions/` (the owner's decision papers). When you add a line to them, write it in Ukrainian
   (keep the English primary names of code, files and commands as they are).
 - **Player-facing text:** lessons, explanations, UI strings — `en` is the source, `uk` the translation, both always
