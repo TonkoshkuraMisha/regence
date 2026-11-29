@@ -96,7 +96,7 @@ BookEntry = tuple[str, int, str | int]
 
 def bot_comment(key: str, **params: int | str) -> dict:
     """
-    Bot remark for the client: a botComments catalog key and parameters — the text in three languages
+    Bot remark for the client: a botComments catalog key and parameters — the text in both languages
     is built by the client (frontend/src/i18n/messages/*.ts). The server returns no phrases.
     """
     return {"key": key, "params": params}

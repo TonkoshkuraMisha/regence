@@ -1,7 +1,7 @@
 # --- FILE: src/models/lesson.py ---
 """
 School lesson progress (task 14.1). The lessons themselves are client data files (frontend/src/content/lessons/*.json):
-the lesson texts in three languages live next to the other interface texts. The server stores only how far the player
+the lesson texts in both languages (en, uk) live next to the other interface texts. The server stores only how far the player
 got in a lesson and how they passed the quiz questions.
 """
 

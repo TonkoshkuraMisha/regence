@@ -2,7 +2,7 @@
 // Service worker of the app (task 24.2). The task is modest: installation to the home screen and an honest offline page, not
 // play without a network: games, puzzles and review live on the server.
 //
-// * Page navigations: network first; without a network, /offline.html (in three languages, its own script: CSP forbids
+// * Page navigations: network first; without a network, /offline.html (in both languages, its own script: CSP forbids
 //   inline ones).
 // * Build files and images (/assets/, /icons/): from the cache if already loaded: Vite build names with a hash do not
 //   change, and pieces and textures are cached as they are shown.

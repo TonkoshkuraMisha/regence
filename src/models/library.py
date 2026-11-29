@@ -96,7 +96,7 @@ class LibraryAnnotation(Base):
     """
     A library game annotation (task 27.4, docs/research/library-annotations.md): one per game. body is the document
     {"evals": [...], "comments": {ply: {"comment": [{key, params}], "arrows": [...]}}, "notes": {...}} - mentor
-    comments as coach.* codes (as in the "Classic" 14.7) and, later, own texts in three languages. Status: auto - the mentor's
+    comments as coach.* codes (as in the "Classic" 14.7) and, later, own texts in both languages. Status: auto - the mentor's
     draft (visible to everyone with a mark), draft / review - with authors, approved - checked by the owner.
     """
 

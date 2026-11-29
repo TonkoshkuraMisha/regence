@@ -214,7 +214,7 @@ async def test_every_event_can_be_entered(event, db_session, test_user_1):
 
 
 def test_client_catalogs_have_names_and_texts_for_everything():
-    """Master names and tournament texts live on the client, in three languages: without them the page would show bare keys."""
+    """Master names and tournament texts live on the client, in both languages: without them the page would show bare keys."""
     import pathlib
     import re
 

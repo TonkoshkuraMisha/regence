@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/services/a11y/speech.ts ---
 // Accessibility (task 26.3): moves, squares and the position in words — for screen readers and for those who play without
-// looking at the board. The module is pure: words come from the translation catalog (a11y.* keys), hence in three languages; data is
+// looking at the board. The module is pure: words come from the translation catalog (a11y.* keys), hence in both languages; data is
 // the verbose chess.js move (history({verbose: true})) and the chess.js board (board()). Pieces hidden in blindfold play are not
 // passed in here: what is hidden is decided by the caller (Chessboard, visibleSquares).
 

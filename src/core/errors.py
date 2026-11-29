@@ -2,8 +2,8 @@
 """
 Errors for the client: a code + parameters, not ready text.
 
-The server does not know the player's language - the text is assembled by the client from message catalogues in three languages
-(frontend/src/i18n/messages/*.ts, the serverErrors section). Here every code has an English
+The server does not know the player's language - the text is assembled by the client from the message catalogues
+of both languages, en and uk (frontend/src/i18n/messages/*.ts, the serverErrors section). Here every code has an English
 template: it goes into the `message` field for logs, external API clients and in case the client
 is outdated and does not know the code yet. The test tests/test_error_codes.py checks the registry against the client
 catalogues:

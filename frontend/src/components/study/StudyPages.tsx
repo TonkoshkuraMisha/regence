@@ -50,7 +50,7 @@ export function lessonProblems(lesson: Lesson): string[] {
     return validateLesson(lesson, [CLUB_COURSE]);
 }
 
-/** Lesson step from the board (format 14.1): the host's text is the same in all three languages - it is their own text. */
+/** Lesson step from the board (format 14.1): the host's text is the same in both languages - it is their own text. */
 export function lessonStep(board: StudyBoard, note: string) {
     const text = {en: note, uk: note};
     return {
