@@ -7,7 +7,7 @@
 // a module made only of such steps is marked by the player, as before. The same rules credit the sessions of training
 // programs (22.3, programAutoCount): a session is a set of the same exercises.
 
-import {API_BASE_URL} from '../config/api';
+import {apiResponse} from './http';
 import {LEVEL_EXAM_TARGET} from '../content/supercourse';
 import type {CourseModule} from '../content/supercourse';
 import type {Activity} from '../content/programs';
@@ -33,7 +33,7 @@ export interface CourseFacts {
 export async function fetchCourseFacts(): Promise<CourseFacts | null> {
     const token = getToken();
     if (!token) return null;
-    const res = await fetch(`${API_BASE_URL}/api/v1/learn/course-progress`, {headers: {Authorization: `Bearer ${token}`}});
+    const res = await apiResponse(`/learn/course-progress`, {headers: {Authorization: `Bearer ${token}`}});
     if (!res.ok) throw new Error(`course progress ${res.status}`);
     // Missing fields (a response from a server of another version) are empty: auto-credit then simply marks nothing.
     const body = (await res.json()) as Partial<CourseFacts> | null;

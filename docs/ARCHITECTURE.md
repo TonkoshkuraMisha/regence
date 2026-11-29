@@ -32,6 +32,10 @@ a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery sc
    the shared `services/http.ts` — `apiRequest` (JSON response) or `apiFetch` (the whole response: PGN text, headers),
    `apiUrl` — the address for links. It adds the sign-in token and Content-Type, and turns a failure into a `UiError`
    with text chosen by the server's code (`services/apiErrors.ts`); if the network is unavailable — "no connection".
+   The game hooks (`useBotGame`, `useGameSocket`, `useCoachMode`) and `App.tsx` call `apiResponse`: the same token and
+   request number, but the status is read by the caller (401 — refresh the session, 5xx — retry the bot move). The only
+   other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
+   token from that module).
 2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`), the request rate limit
    (`src/api/rate_limit.py`) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).

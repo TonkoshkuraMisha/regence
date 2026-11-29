@@ -2290,7 +2290,11 @@ BlindGames, PathGame, BasicsPage, `w * 5` у ProgramsPage); `SIZES` турнір
 Зроблено 19.11 далі: вибір вкладення (#214), `TrainerGameProps`/`useClassics` (#215), нумерація ходів і `clickStep`
 (#216), `services/http.ts` замість 21 копії обгортки запиту (#218), `services/profile.ts` (#219), `services/account.ts`
 (#220), запити восьми сторінок — у сервіси. Залишилось: `fetch` в ігровому ядрі (Chessboard, GameViewer, GameSummaryPanel,
-LadderPanel, Chess960Page) і `transparency.ts` (текст і заголовок X-Total-Count); `POLL_MS` у двох місцях, ліміти
+LadderPanel, Chess960Page) і `transparency.ts` (текст і заголовок X-Total-Count) — **зроблено 29.11 (Містер Блек):**
+`services/http.ts` отримав `apiResponse` (той самий токен і номер запиту, статус читає сам виклик) і `pingServer`;
+через них ідуть ігрові хуки (`useBotGame`, `useGameSocket`, `useCoachMode`), `App.tsx`, `gameSocket.ts` і ще дев'ять
+сервісів; три власні обгортки (`masters`, `personalities`, `timeMachine`) замінено на `apiRequest`. Власний `fetch`
+лишився лише в `authToken.ts` (оновлення сесії cookie). `POLL_MS` у двох місцях, ліміти
 довжини числами, `SIZES` турнірів проти `tournament_rules.py`, `any` сокета в Chess960LiveGame, `level={1}` у
 QuizGame/ChecksGame, порожній `useMemo` у LessonPlayer. Сценарні тести з перетягуванням фігури (CoachCards, BasicsPage,
 ClassicsPage, EndgameTrainer, Trainers) переведено на клацання — спільний `test/boardMoves.ts` (20.11); перетягування

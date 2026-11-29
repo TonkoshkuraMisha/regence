@@ -6,7 +6,8 @@
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
 // as messages {event: name, ...data}; a subscription to '*' receives all events.
 
-import {API_BASE_URL, WS_BASE_URL} from '../config/api';
+import {WS_BASE_URL} from '../config/api';
+import {apiResponse} from './http';
 import {clearToken, getToken} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
 
@@ -28,7 +29,7 @@ class RateLimitedError extends Error {}
  * server and proxies. The ticket is obtained over HTTP with the token in a header; it is valid ~30 s and only once.
  */
 async function fetchWsTicket(token: string): Promise<string> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/auth/ws-ticket`, {
+    const res = await apiResponse(`/auth/ws-ticket`, {
         method: 'POST',
         headers: {Authorization: `Bearer ${token}`},
     });

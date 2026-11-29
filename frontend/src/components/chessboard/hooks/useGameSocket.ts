@@ -25,7 +25,7 @@ import {Chess} from 'chess.js';
 import {gameSocket} from '../../../services/gameSocket';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
-import {API_BASE_URL} from '../../../config/api';
+import {apiResponse} from '../../../services/http';
 import {GAME_ACTION_ERROR_CODES} from '../types';
 import {appendChat, chatItemFrom, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
@@ -641,7 +641,7 @@ export function useGameSocket({
      * While the result is not recorded in the DB (status IN_PROGRESS), we do nothing and ask again.
      */
     const concludeMissedGame = useCallback(async (missedGameId: number) => {
-        const res = await fetch(`${API_BASE_URL}/api/v1/profile/games/${missedGameId}/summary`);
+        const res = await apiResponse(`/profile/games/${missedGameId}/summary`);
         if (!res.ok) return;
         const summary = await res.json();
         if (summary.status !== 'COMPLETED' && summary.status !== 'ABORTED') return;
@@ -662,7 +662,7 @@ export function useGameSocket({
             const token = getToken();
             try {
                 if (token && !activeBot && !spectatingGameId) {
-                    const activeRes = await fetch(`${API_BASE_URL}/api/v1/profile/games/my-active`, {
+                    const activeRes = await apiResponse(`/profile/games/my-active`, {
                         headers: {'Authorization': `Bearer ${token}`}
                     });
                     if (activeRes.ok) {
@@ -693,8 +693,8 @@ export function useGameSocket({
                 // choosing the next opponent.
                 if (!gameIdRef.current || gameOverResultRef.current) {
                     const [qRes, liveRes] = await Promise.all([
-                        fetch(`${API_BASE_URL}/api/v1/profile/matchmaking/queue`),
-                        fetch(`${API_BASE_URL}/api/v1/profile/games/live`)
+                        apiResponse(`/profile/matchmaking/queue`),
+                        apiResponse(`/profile/games/live`)
                     ]);
                     if (qRes.ok) {
                         setQueuePlayers(await qRes.json());
@@ -757,7 +757,7 @@ export function useGameSocket({
         const token = getToken();
         if (token) {
             try {
-                const res = await fetch(`${API_BASE_URL}/api/v1/profile/matchmaking/join`, {
+                const res = await apiResponse(`/profile/matchmaking/join`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -791,7 +791,7 @@ export function useGameSocket({
         gameSocket.send('leave_queue', {});
         const token = getToken();
         if (token) {
-            fetch(`${API_BASE_URL}/api/v1/profile/matchmaking/leave`, {
+            apiResponse(`/profile/matchmaking/leave`, {
                 method: 'POST',
                 headers: {'Authorization': `Bearer ${token}`}
             }).catch(() => {
@@ -810,7 +810,7 @@ export function useGameSocket({
         if (!token) return;
 
         try {
-            const res = await fetch(`${API_BASE_URL}/api/v1/profile/matchmaking/accept/${targetUserId}`, {
+            const res = await apiResponse(`/profile/matchmaking/accept/${targetUserId}`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,

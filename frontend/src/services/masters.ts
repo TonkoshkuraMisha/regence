@@ -4,8 +4,7 @@
 // Endpoints (src/api/bots.py, open without login): GET /api/v1/bots/guests — list, GET /api/v1/bots/guests/{id} —
 // one master's character. The masters themselves are described on the server in src/services/bots/guests.py.
 
-import {API_BASE_URL} from '../config/api';
-import {UiError, readApiErrorOr} from './apiErrors';
+import {apiRequest} from './http';
 import type {MessageKey} from '../i18n';
 import type {PersonalityConfig} from './personalities';
 
@@ -37,13 +36,9 @@ export interface MasterGameStart {
     color: MasterColor;
 }
 
-const BASE = `${API_BASE_URL}/api/v1/bots/guests`;
+const BASE = '/bots/guests';
 
-async function call<T>(url: string, fallback: MessageKey): Promise<T> {
-    const res = await fetch(url);
-    if (!res.ok) throw new UiError(await readApiErrorOr(res, fallback));
-    return res.json() as Promise<T>;
-}
+const call = <T>(path: string, fallback: MessageKey): Promise<T> => apiRequest<T>(path, {}, fallback);
 
 /** All masters of the catalog (GET /bots/guests); error — UiError with the text masters.loadFailed. */
 export const getMasters = () =>

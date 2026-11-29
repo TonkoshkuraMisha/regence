@@ -5,7 +5,7 @@
 // The same storage under their own ids is used by "Basics", "Classics", the endgame trainer, the mates course, the Big Course
 // and training programs: each section has its own function building the record id (progressId, courseProgressId).
 
-import {API_BASE_URL} from '../config/api';
+import {apiResponse} from './http';
 
 /** Progress of one lesson as stored by the server. Progress only grows: repeating a lesson does not reset it. */
 export interface LessonProgress {
@@ -28,18 +28,18 @@ export interface ProgressUpdate {
     exam_total?: number;
 }
 
-const BASE = `${API_BASE_URL}/api/v1/learn/progress`;
+const BASE = '/learn/progress';
 
 /** All progress records of the player. An error is a plain exception without player text: what to do with it is decided by the section. */
 export async function fetchLessonProgress(token: string): Promise<LessonProgress[]> {
-    const res = await fetch(BASE, {headers: {Authorization: `Bearer ${token}`}});
+    const res = await apiResponse(BASE, {headers: {Authorization: `Bearer ${token}`}});
     if (!res.ok) throw new Error(`progress ${res.status}`);
     return res.json();
 }
 
 /** Save lesson progress; the response is the server record after merging with the previous one (step and result do not decrease). */
 export async function saveLessonProgress(token: string, lessonId: string, update: ProgressUpdate): Promise<LessonProgress> {
-    const res = await fetch(`${BASE}/${encodeURIComponent(lessonId)}`, {
+    const res = await apiResponse(`${BASE}/${encodeURIComponent(lessonId)}`, {
         method: 'PUT',
         headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
         body: JSON.stringify(update),

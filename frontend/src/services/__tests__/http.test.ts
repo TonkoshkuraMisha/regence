@@ -1,11 +1,12 @@
 // --- FILE: frontend/src/services/__tests__/http.test.ts ---
 // The shared API request (services/http.ts): the /api/v1 address, the login token and Content-Type for a JSON body, a 204 reply without a body,
-// a server refusal — a UiError with the error code, no network — a "no connection" UiError.
+// a server refusal — a UiError with the error code, no network — a "no connection" UiError; apiResponse leaves the status to the
+// caller, pingServer measures /health.
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {UiError} from '../apiErrors';
 import {setToken} from '../authToken';
-import {apiRequest} from '../http';
+import {apiRequest, apiResponse, pingServer} from '../http';
 import type {MessageKey} from '../../i18n';
 
 function stubFetch(response: Partial<Response> | Error) {
@@ -67,5 +68,38 @@ describe('apiRequest', () => {
         stubFetch(new TypeError('Failed to fetch'));
         const offline = await apiRequest('/feed/posts/1').catch((err: unknown) => err);
         expect((offline as UiError).ui).toEqual(expect.objectContaining({key: 'common.noConnection'}));
+    });
+});
+
+describe('apiResponse', () => {
+    it('a refusal is returned to the caller with its status, with the same token and request number', async () => {
+        setToken('jwt');
+        const fetchMock = stubFetch({ok: false, status: 409});
+        const res = await apiResponse('/profile/matchmaking/join', {method: 'POST', body: '{}'});
+        expect(res.status).toBe(409);
+        const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+        expect(url).toMatch(/\/api\/v1\/profile\/matchmaking\/join$/);
+        expect(init.headers).toEqual({'Content-Type': 'application/json', Authorization: 'Bearer jwt', 'X-Request-ID': expect.any(String)});
+    });
+
+    it('an explicit token header wins over the stored one; a network failure is rethrown as is', async () => {
+        setToken('old');
+        const fetchMock = stubFetch({});
+        await apiResponse('/bots/rivalry', {headers: {Authorization: 'Bearer fresh'}});
+        expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toEqual(
+            expect.objectContaining({Authorization: 'Bearer fresh'}));
+        const offline = new TypeError('Failed to fetch');
+        stubFetch(offline);
+        await expect(apiResponse('/bots/move')).rejects.toBe(offline);
+    });
+});
+
+describe('pingServer', () => {
+    it('the /health round trip in ms; no connection — -1', async () => {
+        const fetchMock = stubFetch({});
+        expect(await pingServer()).toBeGreaterThanOrEqual(0);
+        expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toMatch(/\/health$/);
+        stubFetch(new TypeError('offline'));
+        expect(await pingServer()).toBe(-1);
     });
 });

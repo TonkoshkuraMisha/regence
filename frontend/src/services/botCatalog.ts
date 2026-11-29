@@ -6,7 +6,7 @@
  * The source of truth for archetypes is the server: the club ladder is built from them as well.
  */
 
-import {API_BASE_URL} from '../config/api';
+import {apiResponse} from './http';
 import type {PersonalityConfig} from './personalities';
 import {t, uiMessage} from '../i18n';
 import {UiError} from './apiErrors';
@@ -47,7 +47,7 @@ let cached: Promise<BotCatalog> | null = null;
 /** Bot catalog: one request per tab (the result is cached), after an error the next call goes to the network again. */
 export function fetchBotCatalog(): Promise<BotCatalog> {
     if (!cached) {
-        cached = fetch(`${API_BASE_URL}/api/v1/bots/catalog`)
+        cached = apiResponse(`/bots/catalog`)
             .then((res) => {
                 if (!res.ok) throw new UiError(uiMessage('workshop.catalogUnavailable'));
                 return res.json() as Promise<BotCatalog>;
@@ -86,7 +86,7 @@ export interface BotRival {
 
 /** GET /api/v1/bots/rivalry — the player's score against historical bots; on any server error — an empty list. */
 export async function fetchRivalry(token: string): Promise<BotRival[]> {
-    const res = await fetch(`${API_BASE_URL}/api/v1/bots/rivalry`, {headers: {Authorization: `Bearer ${token}`}});
+    const res = await apiResponse(`/bots/rivalry`, {headers: {Authorization: `Bearer ${token}`}});
     if (!res.ok) return [];
     return ((await res.json()) as { rivals: BotRival[] }).rivals;
 }
