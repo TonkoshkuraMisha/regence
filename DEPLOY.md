@@ -395,6 +395,18 @@ No account at any push service is needed: the browsers' services (Google, Mozill
 this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
 push works only in the site installed to the home screen (iOS 16.4+).
 
+## 8h. Sign-in with Google
+
+The "Continue with Google" button appears when both `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are in
+`.env` (how to get them - `docs/owner-decisions/04-oauth-google-apple-instructions.md`, part A). The redirect URI listed
+in the Google client must match `GOOGLE_OAUTH_REDIRECT_URI` exactly; empty means
+`PUBLIC_BASE_URL/api/v1/auth/oauth/google/callback`, which is right behind nginx (`https://regence.club/api/v1/auth/oauth/google/callback`).
+In development the API runs on its own port, so set
+`GOOGLE_OAUTH_REDIRECT_URI=http://127.0.0.1:8000/api/v1/auth/oauth/google/callback` and list the same address in the
+client. The secret stays in `.env` only. Rules: a known Google account signs in; one whose verified e-mail matches a
+player's confirmed e-mail is linked to that player; otherwise the player picks a name and accepts the terms like a
+password registration (an invite code too while registration is closed).
+
 ## 9. Utility scripts
 
 | Script | What it does | When to run |

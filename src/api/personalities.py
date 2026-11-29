@@ -30,9 +30,9 @@ MAX_PERSONALITIES_PER_USER = 20
 
 
 def is_reserved_personality_name(name: str) -> bool:
-    from src.api.auth import _is_reserved
+    from src.services.registration import is_reserved
 
-    return _is_reserved(name)
+    return is_reserved(name)
 
 
 def validate_personality_name(value: str) -> str:

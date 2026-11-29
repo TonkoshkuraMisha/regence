@@ -66,7 +66,8 @@
    - `http://localhost:5173` (розробка)
 4. **Authorized redirect URIs** (точний збіг, без `/` наприкінці):
    - `https://regence.club/api/v1/auth/oauth/google/callback`
-   - `http://localhost:8000/api/v1/auth/oauth/google/callback`
+   - `http://127.0.0.1:8000/api/v1/auth/oauth/google/callback` (розробка; саме `127.0.0.1`, а не `localhost`: сайт
+     звертається до API за цією адресою, і cookie входу має бути на ній)
 5. **Create**. З'являться **Client ID** і **Client secret**. **Секрет показується один раз** — збережіть у менеджері паролів.
 
 ### A.4. Передати мені
@@ -74,6 +75,8 @@
 
     GOOGLE_OAUTH_CLIENT_ID=...
     GOOGLE_OAUTH_CLIENT_SECRET=...
+    # лише для розробки на своєму комп'ютері:
+    GOOGLE_OAUTH_REDIRECT_URI=http://127.0.0.1:8000/api/v1/auth/oauth/google/callback
 
 Client ID можна писати мені в чат (він не секрет). **Client Secret у чат не вставляйте.**
 На бойовому сервері ті самі два рядки — в `.env` сервера.
@@ -86,7 +89,10 @@ Client ID можна писати мені в чат (він не секрет).
    Google не потрібно; якщо запитає «Brand verification» (логотип і назва) — дійте за екраном: перевірка триває хвилини,
    а «Publish branding» потрібно натиснути протягом 7 днів після успішної перевірки.
 
-### A.6. Що я зроблю в коді (після вашої команди «зроби Google-частину»)
+### A.6. Що зроблено в коді (29.11.2026, PR «feat(oauth): sign-in with Google»)
+
+Код уже в проєкті й вмикається сам, щойно в `.env` з'являться два рядки з A.4. Відв'язування — в налаштуваннях;
+«увійти інакше» — через «Забули пароль?» на підтверджену пошту. Нижче — план, за яким зроблено.
 - `GET /api/v1/auth/oauth/google/start` і `/callback` (код авторизації з PKCE, перевірка `state` і `nonce`, перевірка
   ID-токена: підпис, `aud`, `iss`, `exp`, `email_verified`).
 - Правила акаунта: якщо e-mail підтверджено Google і такий e-mail уже **підтверджено** в наявного гравця — входить до

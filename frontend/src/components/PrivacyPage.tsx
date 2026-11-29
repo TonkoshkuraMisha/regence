@@ -7,7 +7,8 @@
 import {Lock} from 'lucide-react';
 import {useI18n} from '../i18n';
 
-const SECTIONS = ['s1', 's2', 's3', 's4', 's5'] as const;
+// s6 - the data of the Google sign-in (task 23.4, src/services/google_oauth.py).
+const SECTIONS = ['s1', 's2', 's3', 's4', 's5', 's6'] as const;
 
 export function PrivacyPage() {
     const {t} = useI18n();

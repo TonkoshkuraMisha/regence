@@ -224,6 +224,13 @@ ERROR_MESSAGES: dict[str, str] = {
     "own_simul": "You host this simul",
     "simul_host_only": "Only the host can do that",
     "simul_empty": "Nobody has joined the simul yet",
+    # --- sign-in with Google (task 23.4) ------------------------------------------------------------------
+    "oauth_off": "Sign-in with Google is not set up on this site",
+    "oauth_cancelled": "Sign-in with Google was cancelled",
+    "oauth_failed": "Google could not confirm the sign-in, please try again",
+    "oauth_expired": "The sign-in took too long — please start again",
+    "oauth_account_closed": "This account is closed or waiting for deletion",
+    "oauth_last_method": "Add an e-mail first: without it you could not sign in after unlinking Google",
     # --- web push (task 24.2) --------------------------------------------------------------------------------
     "push_off": "System notifications are not set up on this site",
     "push_subscription_invalid": "The browser gave an invalid push subscription",

@@ -27,6 +27,7 @@ from src.models.lesson import LessonProgress
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.moderation import Report
 from src.models.move import Move
+from src.models.oauth import OAuthIdentity
 from src.models.personality import BotPersonality
 from src.models.position import PositionGame, PositionLibraryGame, PositionStat
 from src.models.product_event import ProductEvent
@@ -119,6 +120,7 @@ __all__ = [
     "StudyMaterial",
     "Club",
     "PushSubscription",
+    "OAuthIdentity",
     "ClubAssignment",
     "ClubMember",
     "Team",

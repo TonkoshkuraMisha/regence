@@ -41,6 +41,7 @@ import type {UiMessage} from '../i18n';
 import LanguageSwitcher from './LanguageSwitcher';
 import {InstallAppSection} from './settings/InstallAppSection';
 import {PushSection} from './settings/PushSection';
+import {SignInMethodsSection} from './settings/SignInMethodsSection';
 import {InviteFriend} from './InviteFriend';
 import {KidModeSection} from './settings/KidModeSection';
 import {downloadMyGamesPgn} from '../services/transparency';
@@ -488,6 +489,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
             <InstallAppSection sectionClass={sectionClass} headingClass={headingClass}/>
             <PushSection sectionClass={sectionClass} headingClass={headingClass}/>
+            <SignInMethodsSection sectionClass={sectionClass} headingClass={headingClass}/>
             <InviteFriend/>
 
             <section className={sectionClass}>

@@ -426,6 +426,13 @@ For each section: what it does → files → where the data comes from → how i
   offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
+- **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client
+  `services/oauth.ts`, `auth/GoogleSignupModal.tsx`, `auth/ConsentFields.tsx`, `settings/SignInMethodsSection.tsx`).
+  OpenID Connect code flow with PKCE, state (Redis + a Lax cookie) and nonce; the ID token is verified by Google's JWKS
+  (audience, issuer, expiry). A known identity signs in; a verified e-mail equal to a player's confirmed e-mail links that
+  player; otherwise a sign-up form asks for the name and the consent by the same rules as a password registration
+  (`registration.py`, shared). The callback sets the refresh cookie and returns to the page. Off while
+  `GOOGLE_OAUTH_CLIENT_ID`/`_SECRET` are empty (`/beta/config` says `google_sign_in`).
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
