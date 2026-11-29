@@ -1,102 +1,106 @@
 <!-- --- FILE: README.md --- -->
 
-# Regence ♟️ — шаховий клуб у браузері
+# Regence ♟️ — a chess club in the browser
 
-Вебплатформа для гри та навчання: партії з людьми та з ботами-історичними майстрами, арени й турніри, задачі та
-тренажери, школа й дебютний репертуар, розбір партій із наставником, бібліотека партій і спілкування гравців. Інтерфейс
-двома мовами — англійською та українською. «Regence» — робоча назва; ім'я та домен обирає власник.
+*Українською: [README.uk.md](README.uk.md).*
 
-Як усе влаштовано всередині (що в яких файлах, звідки беруться дані, якими тестами перевіряється) —
+A web platform for playing and learning chess: games against people and against bots modelled on historical masters,
+arenas and tournaments, puzzles and trainers, a school and an opening repertoire, game review with a mentor, a game
+library and a players' community. The interface is in two languages, English and Ukrainian. "Regence" is a working
+name; the final name and domain are the owner's choice.
+
+How everything works inside (which files do what, where the data comes from, which tests check it) is described in
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ---
 
-## 🚀 Що є на сайті
+## 🚀 What the site offers
 
-**Гра**
+**Play**
 
-* **Партії між людьми:** лобі з викликами та автопідбір, запрошення за посиланням, рейтингові й товариські партії,
-  чотири категорії контролю (куля, бліц, рапід, класика) зі своїм рейтингом Ело в кожній, передходи, реванш,
-  глядачі та чат, фора, шахи Фішера. Годинник веде сервер; затримка мережі повертається гравцеві в межах квоти.
-* **Арени та швейцарки між людьми:** розклад за п'ятьма конференціями світу, «останній старт» (кожна зіграна
-  партія зараховується), вхід відкритий будь-якому зареєстрованому гравцеві — без поділу за силою, берсерк, нагадування
-  про початок. Очки гравця йдуть і в залік його
-  конференції; раз на місяць — Кубок конференцій.
-* **Боти:** сім історичних майстрів XVIII–XIX століть, майстри кінця XIX та XX століття, учасники знаменитих турнірів минулого та
-  вигадані архетипи; суперника можна зібрати самому з повзунків характеру. Силу ботів виміряно матчами з
-  еталонами Stockfish і показано як є.
-* **Клубна драбина, турніри з історичними майстрами та «Машина часу»** — знамениті турніри минулого, до
-  яких гравець входить додатковим учасником.
-* **Команди та сезонна ліга.**
+* **Games between people:** a lobby with challenges and automatic pairing, invitations by link, rated and casual
+  games, four time-control categories (bullet, blitz, rapid, classical) with a separate Elo rating in each, premoves,
+  rematch, spectators and chat, odds games, Chess960. The server keeps the clocks; network lag is given back to the
+  player within a quota.
+* **Arenas and Swiss events between people:** a schedule across five world conferences, a "last start" (every game
+  that has started counts), entry open to any registered player with no split by strength, berserk, start reminders.
+  A player's points also count for their conference; once a month there is the Conference Cup.
+* **Bots:** seven historical masters of the 18th–19th centuries, masters of the late 19th and the 20th century,
+  participants of famous tournaments of the past and invented archetypes; players can also build an opponent from
+  character sliders. Bot strength is measured in matches against Stockfish references and shown as it is.
+* **A club ladder, tournaments with historical masters and the "Time machine":** famous tournaments of the past that
+  the player joins as an extra participant.
+* **Teams and a seasonal league.**
 
-**Навчання**
+**Learn**
 
-* **Задачі:** за тактичними темами (реєстр зі 125 тем), на час, задача дня, задачі з власних помилок, захист,
-  матові конструкції, «Вгадай хід майстра».
-* **Школа та Великий курс:** абетка, уроки, класичні партії з поясненнями, ендшпільний тренажер, звірений з
-  ендшпільними таблицями, іспити рівнів, діагностика, програми тренувань, щоденна розминка, карта навичок.
-* **Тренажери** зору дошки, пам'яті та рахунку, гра наосліп, навчальні міні-ігри.
-* **Дебюти:** довідник зі статистикою партій і свій репертуар із повторенням за розкладом.
+* **Puzzles:** by tactical theme (a registry of 125 themes), against the clock, the puzzle of the day, puzzles from
+  the player's own mistakes, defence, mating patterns, "Guess the master's move".
+* **School and the Big course:** the basics, lessons, classic games explained, an endgame trainer checked against
+  endgame tablebases, level exams, a diagnostic test, training programmes, a daily workout, a skill map.
+* **Trainers** for board vision, memory and calculation, blindfold play, learning mini-games.
+* **Openings:** an explorer with game statistics and a personal repertoire with spaced repetition.
 
-**Розбір і перегляд**
+**Review and watch**
 
-* **Розбір партії** рушієм і **наставник**, який пояснює ходи словами та дає підказку за ступенями.
-* **Бібліотека партій**, архів чемпіонів світу, «Перегляд» партій, що тривають, імпорт власних партій з lichess і chess.com.
+* **Game review** by the engine and a **mentor** that explains moves in words and gives hints step by step.
+* **A game library**, the world champions' archive, live games to watch, import of the player's own games from
+  lichess and chess.com.
 
-**Клуб**
+**Club**
 
-* Підписки, сповіщення, особисті повідомлення, стрічка публікацій, спільний розбір із тренером, досягнення, модерація.
-* Оформлення: дошки, набори фігур, теми-комплекти, звуки; встановлення на телефон як застосунку.
+* Follows, notifications, direct messages, a feed of posts, joint analysis with a coach, achievements, moderation.
+* Appearance: boards, piece sets, theme packs, sounds; the site installs on a phone as an app.
 
-**Чесність.** Під час своєї рейтингової партії гравець не отримує від сервера оцінок і ходів рушія. Ритм ходів
-аналізує античит; прапорець ставить автоматика, а рішення ухвалює модератор.
+**Fair play.** During their own rated game a player gets no engine evaluations or moves from the server. An anti-cheat
+analyses the rhythm of moves; the automation raises a flag, and a moderator makes the decision.
 
 ---
 
-## 🛠 Технології
+## 🛠 Technology
 
-| Частина | Чим зроблено |
+| Part | Built with |
 |---|---|
-| Сервер | Python 3.14, FastAPI (HTTP і WebSocket), SQLAlchemy 2.0 + asyncpg, Alembic, Celery; пакети — `uv` |
-| Дані | PostgreSQL 16; Redis 7.4 (стан партій, що тривають, лобі, ліміти, брокер Celery) |
-| Шахи | `python-chess`, Stockfish (лише через пул процесів) |
-| Клієнт | React 19, TypeScript, Vite 6, Tailwind CSS v4, `chess.js`, `recharts`, `lucide-react` |
-| Перевірки | Pytest (2100+ тестів, без рушія та мережі), Ruff, mypy; Vitest (5500+ тестів), Oxlint, Playwright |
+| Server | Python 3.14, FastAPI (HTTP and WebSocket), SQLAlchemy 2.0 + asyncpg, Alembic, Celery; packages via `uv` |
+| Data | PostgreSQL 16; Redis 7.4 (state of games in progress, lobby, rate limits, Celery broker) |
+| Chess | `python-chess`, Stockfish (only through a process pool) |
+| Client | React 19, TypeScript, Vite 6, Tailwind CSS v4, `chess.js`, `recharts`, `lucide-react` |
+| Checks | Pytest (2,700+ tests, no engine or network), Ruff, mypy; Vitest (6,700+ tests), Oxlint, Playwright |
 
 ---
 
-## 📦 Швидкий старт (розробка)
+## 📦 Quick start (development)
 
-На ПК із Windows і Docker Desktop, з кореня проєкту:
+On a Windows PC with Docker Desktop, from the project root:
 
     git clone https://github.com/TonkoshkuraMisha/regence.git regence
     cd regence
     git checkout dev
     .\start_dev.ps1
 
-`start_dev.ps1` створює `.env` і середовище `.venv` (`uv sync`), завантажує Stockfish у `bin/`, ставить пакети клієнта,
-піднімає PostgreSQL і Redis, застосовує міграції, завантажує задачі та відкриває застосунок:
+`start_dev.ps1` creates `.env` and the `.venv` environment (`uv sync`), downloads Stockfish into `bin/`, installs the
+client packages, starts PostgreSQL and Redis, applies the migrations, loads the puzzles and opens the app:
 
-* **Клієнт:** http://127.0.0.1:3000
-* **Опис API (Swagger):** http://127.0.0.1:8000/docs
+* **Client:** http://127.0.0.1:3000
+* **API description (Swagger):** http://127.0.0.1:8000/docs
 
-Ручний запуск і перевірки — `QUICKSTART.md`.
+Manual start and the checks are in `QUICKSTART.md`.
 
 ---
 
-## 📚 Документи
+## 📚 Documents
 
-| Файл | Про що |
+| File | What it covers |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Будова проєкту: розділи, файли, дані, тести |
-| [QUICKSTART.md](QUICKSTART.md) | Встановлення з нуля, щоденний запуск, перевірки |
-| [WORKFLOW.md](WORKFLOW.md) | Гілки, запити на злиття, міграції, робота з кількох комп'ютерів |
-| [DEPLOY.md](DEPLOY.md) | Продакшен: Docker Compose, налаштування, резервні копії, моніторинг, службові скрипти |
-| [ToDo.md](ToDo.md) | План за спринтами та що зроблено; на початку — блок «Зараз» |
-| [ATTRIBUTION.md](ATTRIBUTION.md) | Ліцензії та джерела даних і ассетів, відкриті питання |
-| [CLAUDE.md](CLAUDE.md) | Стислі правила та карта модулів для ШІ-помічника |
-| `docs/research/` | Задуми та рішення власника: арени, Великий курс, бібліотека, анотації |
-| `docs/training/tactical-themes.md` | Каталог тактичних тем і порядок їх додавання |
-| `docs/db-audit-2026-11-17.md` | Ревізія бази даних і рішення, які чекають на власника |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Project structure: sections, files, data, tests |
+| [QUICKSTART.md](QUICKSTART.md) | Installing from scratch, daily start, checks |
+| [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers |
+| [DEPLOY.md](DEPLOY.md) | Production: Docker Compose, settings, backups, monitoring, service scripts |
+| [ATTRIBUTION.md](ATTRIBUTION.md) | Licences and sources of data and assets, open questions |
+| [CLAUDE.md](CLAUDE.md) | Short rules and a module map for the AI assistant |
+| `docs/research/` | Designs and the owner's decisions: arenas, the Big course, the library, annotations |
+| `docs/training/tactical-themes.md` | The catalogue of tactical themes and how to add one |
+| `docs/db-audit-2026-11-17.md` | A database review and decisions waiting for the owner |
+| `ToDo.md`, `TodoMe.md`, `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
 
-Зведення стану (git, план, міграції, калібрування ботів) — `uv run python project_status.py`.
+A status summary (git, plan, migrations, bot calibration): `uv run python project_status.py`.
