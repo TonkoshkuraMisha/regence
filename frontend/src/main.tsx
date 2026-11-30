@@ -10,6 +10,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 // The interface font (Inter, variable weight; index.css --font-sans) is bundled with the app: no request to a font CDN.
 import '@fontsource-variable/inter'
+// The logo wordmark font (components/brand/Logo.tsx); only its Latin subset is downloaded.
+import '@fontsource-variable/playfair-display'
 import './index.css'
 import App from './App.tsx'
 import { applyPageBackground } from './config/pageBackground'
