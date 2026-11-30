@@ -45,6 +45,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "username_invalid_chars": "A name may contain only letters (Latin or Cyrillic), digits, “_” and “-”",
     "username_mixed_scripts": "A name cannot mix Latin and Cyrillic letters",
     "username_no_letters": "A name must contain at least one letter",
+    "username_offensive": "This name could hurt other players: please choose another one",
     # --- positions and games ----------------------------------------------------------------------
     "invalid_fen": "Invalid FEN",
     "invalid_position": "The position is impossible under the rules of chess",

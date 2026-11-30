@@ -1,0 +1,110 @@
+# Nickname dictionary (owner request 30.11.2026) — moderation data, not interface strings.
+# Read by src/services/username_policy.py; the message dictionary (civility_lexicon.txt) applies to the words of a name too.
+# Entries are compared in the "name word" form: lower case, digit-letters (0→o, 3→e…), Latin lookalikes in a Cyrillic
+# word, runs of three or more equal letters cut to two (pairs stay, so "nigger" never becomes "niger").
+#
+# Line format:
+#   *root  — refused anywhere in the name, even glued across words ("x_nigg_er"); only roots that no ordinary word
+#            contains, or whose ordinary carriers are listed as allowed words below;
+#   word   — refused as the beginning of a word of the name;
+#   =word  — refused as a whole word of the name (short words that live inside ordinary ones: "dick" in "Dickens");
+#   +word  — an allowed word: cut out of the name before the root check and never refused as a word (family names,
+#            places, ordinary words that contain a root, mild self-irony the message filter would hold);
+#   !word  — a staff word: a name that has it as a word poses as the site's staff and is reserved.
+#
+# What is refused: slurs, obscene and sexual words, threats and calls to self-harm, hate symbols. What stays free: dark,
+# edgy and self-ironic names (DeathKnight, Killer_Queen, DevilsGambit, ChessLoser). A refusal is not a penalty: the player
+# picks another name, and a false refusal is reported through the support page and fixed here.
+
+# --- en: roots ---
+*fuck
+*cunt
+*nigger
+*nigga
+*faggot
+*whore
+*slut
+*rapist
+*pedophil
+*paedophil
+*porn
+*penis
+*vagina
+*wank
+*jizz
+*cocksuck
+*motherfuck
+*hitler
+*siegheil
+*killyourself
+*hangyourself
+*wetback
+
+# --- en: words ---
+=dick
+=cock
+=fag
+=rape
+=nazi
+=kkk
+=kike
+=spic
+=chink
+=gook
+=coon
+=tranny
+=dyke
+mongoloid
+
+# --- uk: roots ---
+*хуй
+*хуя
+*пизд
+*бляд
+*шлюх
+*гандон
+*єбан
+*їбан
+*йобан
+*ебан
+*підар
+*підор
+*нігер
+
+# --- uk: words ---
+мудак
+мудил
+сука
+=суки
+жид
+кацап
+москаль
+=хохол
+=чурка
+=педик
+
+# --- allowed words ---
++scunthorpe
++penistone
++therapist
++therapists
++slutsk
++swank
++swanky
++loser
++wankel
++жидачів
++нігерія
++нігерієць
+
+# --- staff words ---
+!admin
+!administrator
+!moderator
+!regence
+!official
+!support
+!staff
+!адмін
+!адміністратор
+!модератор

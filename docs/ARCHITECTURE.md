@@ -110,6 +110,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `src/services/bots/books/*.json` (22) | Bot opening books from masters' games | `scripts/build_opening_books.py`, `build_master_books.py` |
 | `src/services/bots/calibration.json` | Measured bot strength | `scripts/calibrate_bots.py` |
 | `src/services/civility_lexicon.txt` | Dictionary of the insult filter | by hand |
+| `src/services/username_lexicon.txt` | Nickname dictionary: strong roots, refused words, allowed harmless words, staff words | by hand |
 | `frontend/src/content/endgames.json` | Exercises of the endgame trainer, checked against tablebases | `scripts/build_endgames.py` |
 | `frontend/src/content/lessons/*.json` | School lessons in two languages (en, uk) | by hand; checked by `validate.ts` and `scripts/verify_lessons.py` |
 | `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk) | by hand; keys are checked by a test |
@@ -426,6 +427,11 @@ For each section: what it does → files → where the data comes from → how i
   notification centre (a database record and delivery to open tabs over the WebSocket).
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending).
+- **Nicknames** (`username_policy.py`, 30.11): a name is split into words (`_`, `-`, camelCase) and refused
+  (`username_offensive`) when a word is an insult of the message dictionary or a refused word, or the glued name hides a
+  strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
+  staff word as a word of the name ("Admin_Bob") makes it reserved. Edgy and self-ironic names stay free; the dictionary
+  is `username_lexicon.txt`. Applies to registration, Google sign-up and workshop opponent names.
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
   offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about

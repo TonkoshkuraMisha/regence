@@ -9,8 +9,9 @@ the starting rating (src/services/onboarding.py); a player under 16 starts in ki
 (src/services/kid_mode.py). The invite code is consumed in the same transaction as the account. The registration limit
 per address is the routes' job (src/api/auth.py, src/api/oauth.py).
 
-Reserved names: routes and service words (RESERVED_USERNAMES), bot and archetype ids, champion names of the archive - the
-same check is used for workshop opponent names (src/api/personalities.py).
+Reserved names: routes and service words (RESERVED_USERNAMES), bot and archetype ids, champion names of the archive and
+names that pose as the site's staff (a staff word such as "admin" as a word of the name, src/services/username_policy.py) -
+the same check is used for workshop opponent names (src/api/personalities.py).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from src.models.user import RATING_CATEGORIES, User
 from src.schemas.user import AccountFields, username_key
 from src.services import beta, kid_mode, legal, product_metrics
 from src.services.onboarding import starting_rating
+from src.services.username_policy import poses_as_staff
 
 # Names that coincide with routes (/profile/me, /profile/leaderboard ...) or impersonate the site administration.
 # Compared case-insensitively.
@@ -39,7 +41,7 @@ RESERVED_USERNAMES = frozenset({
 def is_reserved(username: str) -> bool:
     """
     The name cannot be taken: it coincides (case-insensitively) with a route or a service word, with a bot or archetype id
-    or with a champion name from the archive.
+    or with a champion name from the archive, or a word of it is a staff word ("Admin_Bob").
     """
     from src.api.bots import reserved_bot_usernames
     from src.db.seed import get_champion_meta
@@ -49,6 +51,7 @@ def is_reserved(username: str) -> bool:
         key in RESERVED_USERNAMES
         or key in reserved_bot_usernames()
         or get_champion_meta(username) is not None  # a champion profile would shadow the account
+        or poses_as_staff(username)
     )
 
 
