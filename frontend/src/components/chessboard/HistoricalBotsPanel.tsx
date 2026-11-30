@@ -89,7 +89,7 @@ export function HistoricalBotsPanel({
                                 <div className="text-xs font-bold truncate leading-tight">
                                     {botItem.shortName}
                                 </div>
-                                <div className="text-[11px] font-mono text-amber-300/90">
+                                <div className="text-[12px] font-mono text-amber-300/90">
                                     {t('bots.eloShort', {rating: measured[botItem.id] ?? botItem.rating})}{measured[botItem.id] ? t('bots.measuredMark') : ''}
                                 </div>
                             </div>
@@ -118,7 +118,7 @@ export function HistoricalBotsPanel({
                             </span>
                             {activeBot === selectedBotProfile.id && !gameOverResult && (
                                 <span
-                                    className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/50 shrink-0">
+                                    className="text-[12px] font-bold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-600/50 shrink-0">
                                     {t('bots.inGame')}
                                 </span>
                             )}
@@ -126,7 +126,7 @@ export function HistoricalBotsPanel({
                         <div className="text-xs text-amber-400 font-semibold">
                             {selectedBotProfile.title}
                         </div>
-                        <div className="text-[11px] text-boxwood/75 font-mono">
+                        <div className="text-[12px] text-boxwood/75 font-mono">
                             {t('bots.eraAndRating', {
                                 era: selectedBotProfile.era,
                                 rating: measured[selectedBotProfile.id] ?? selectedBotProfile.rating,
@@ -138,14 +138,14 @@ export function HistoricalBotsPanel({
                             </Link>
                         </div>
                         {live[selectedBotProfile.id] && (
-                            <div className="text-[11px] text-boxwood/75 font-mono" data-testid="bot-live-strength">
+                            <div className="text-[12px] text-boxwood/75 font-mono" data-testid="bot-live-strength">
                                 {t('bots.liveStrength', live[selectedBotProfile.id])}
                             </div>
                         )}
                         {rivals[selectedBotProfile.id] && (() => {
                             const rival = rivals[selectedBotProfile.id];
                             return (
-                                <div className="text-[11px] text-amber-300" data-testid="bot-rivalry">
+                                <div className="text-[12px] text-amber-300" data-testid="bot-rivalry">
                                     {t(rival.remembers ? 'bots.remembersYou' : 'bots.metYou', {
                                         name: selectedBotProfile.shortName, games: rival.games,
                                         you: scorePoints(rival.games - rival.bot_points), bot: scorePoints(rival.bot_points),
@@ -227,7 +227,7 @@ export function HistoricalBotsPanel({
                             <MessageSquareQuote size={13}/> {t('bots.thought', {name: activeBotProfile.shortName})}
                         </span>
                         {isBotThinking && (
-                            <span className="animate-pulse text-amber-300 font-mono text-[11px]">
+                            <span className="animate-pulse text-amber-300 font-mono text-[12px]">
                                 {t('bots.thinking')}
                             </span>
                         )}

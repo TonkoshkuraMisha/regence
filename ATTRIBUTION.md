@@ -120,6 +120,7 @@ these pages.
 | `frontend/public/assets/patterns/leaves.svg` | Embossed page-background tile (SVG), autumn leaves and chestnuts — task 31.1 | own work, CC0-1.0 |
 | `frontend/public/assets/patterns/parquet.svg` | Embossed page-background tile (SVG), herringbone parquet — task 31.1 | own work, CC0-1.0 |
 | `frontend/public/assets/patterns/notebook.svg` | Embossed page-background tile (SVG), squared notebook — task 31.1 | own work, CC0-1.0 |
+| Colour interface glyphs (`frontend/src/components/ui/glyphs/glyphArt.tsx`) | Drawn for the project in code (inline SVG): menu entries, puzzle modes, School cards; no third-party icon set or artwork | own work, CC0-1.0 |
 
 Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its COPYING.md classes as non-free) and
 `wood-grain.png` (origin unknown).
@@ -147,7 +148,8 @@ Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its
 
 Full lists — `uv.lock` and `frontend/package.json`. Main ones: FastAPI, SQLAlchemy, Pydantic, Celery,
 redis-py (MIT / BSD); React, React Router, Tailwind CSS, Recharts, date-fns (MIT); lucide (ISC); chess.js
-(BSD-2-Clause); **python-chess (GPL-3.0)**.
+(BSD-2-Clause); **python-chess (GPL-3.0)**. Interface font: Inter by Rasmus Andersson, bundled from
+`@fontsource-variable/inter` (SIL Open Font License 1.1).
 
 Information on the binary format of teaching databases (move encoding tables) for `src/services/cbh_reader.py` was
 taken from the open converter [cbh2pgn](https://github.com/asdfjkl/cbh2pgn) — © 2022 Dominik Klein, MIT licence. The

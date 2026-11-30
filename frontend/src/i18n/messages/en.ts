@@ -4916,6 +4916,8 @@ export const en = {
     },
     design: {
         title: 'Design components',
+        glyphs: 'Colour glyphs',
+        glyphsNote: 'Each function of the site has its own picture: the header menu, puzzle modes and School cards use them.',
         intro: 'Every shared element of Regence in one place: pages are built from these blocks.',
         buttons: 'Buttons', primary: 'Play', secondary: 'Settings', ghost: 'More', danger: 'Resign',
         small: 'Small', large: 'Main action', disabled: 'Unavailable',

@@ -1,7 +1,7 @@
 // Header menu groups (owner decision 28.11.2026): the pure rules of navGroups.ts (visible items, the active group, every
 // page of the site has a place) and the MainNav behaviour - one menu at a time, switching by hover while a menu is open,
 // Escape and a click outside close it, an item leads to its page (with the puzzle mode in the route state), the mobile
-// panel lists every group.
+// panel lists every group, and every entry carries its colour glyph.
 
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
@@ -70,6 +70,15 @@ describe('MainNav', () => {
         const play = screen.getByTestId('nav-group-play');
         expect(play.querySelector('svg')!.getAttribute('class')).toContain('min-[1360px]:hidden');
         expect(within(play).getByText('Play').className).toBe('hidden min-[1360px]:inline');
+    });
+
+    it('every entry of a dropdown shows its colour glyph next to the label', () => {
+        renderNav();
+        fireEvent.click(screen.getByTestId('nav-group-play'));
+        const entries = within(screen.getByTestId('nav-panel-play')).getAllByRole('menuitem');
+        expect(entries.map((entry) => entry.querySelector('svg')!.dataset.glyph))
+            .toEqual(group('play').items.map((item) => item.glyph));
+        expect(screen.getByTestId('nav-group-play').querySelector('svg')!.dataset.glyph).toBe('knight');
     });
 
     it('opens one menu at a time, switches by hover while open, closes on Escape and a click outside', () => {

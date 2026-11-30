@@ -37,7 +37,7 @@ export function TimeControlPicker({
                     <Clock className="text-amber-500" size={13}/> {t('timeControl.title')}
                 </label>
                 <span
-                    className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-900/45 text-amber-300 border border-amber-600/30">
+                    className="text-[12px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-900/45 text-amber-300 border border-amber-600/30">
                     {TIME_CONTROLS.find(g => g.category === selectedTimeControl.category)?.title}
                 </span>
             </div>
@@ -97,7 +97,7 @@ export function TimeControlPicker({
 
             {selectedTimeControl.isManual && (
                 <div className="p-2 rounded bg-black/40 border border-amber-700/40 flex flex-col gap-1.5 text-xs">
-                    <div className="text-[11px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+                    <div className="text-[12px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
                         <Sliders size={12}/> {t('timeControl.manualTitle')}
                     </div>
                     <div className="grid grid-cols-2 gap-2">

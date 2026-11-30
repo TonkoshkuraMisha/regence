@@ -152,7 +152,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                                     <td className="py-1 pr-3 font-mono" data-testid={`live-${row.key}`}>
                                         {row.live ? t('transparency.liveValue', {rating: row.live.rating, games: row.live.games}) : '—'}
                                         {row.live?.offset ? (
-                                            <span className="block text-[11px] text-amber-300">
+                                            <span className="block text-[12px] text-amber-300">
                                                 {t('transparency.offset', {offset: row.live.offset > 0 ? `+${row.live.offset}` : row.live.offset})}
                                             </span>
                                         ) : null}

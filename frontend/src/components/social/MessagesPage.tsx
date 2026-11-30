@@ -45,7 +45,7 @@ function ConversationList({items, active}: { items: Conversation[]; active?: str
                             <span className={`font-bold truncate ${c.blocked ? 'line-through text-boxwood/60' : ''}`}>{c.username}</span>
                             <SponsorBadge sponsor={c.sponsor} link={false}/>
                             {c.unread > 0 && (
-                                <span className="text-[10px] px-1.5 rounded-full bg-rose-600 text-white shrink-0">
+                                <span className="text-[11px] px-1.5 rounded-full bg-rose-600 text-white shrink-0">
                                     {t('dm.newCount', {count: c.unread})}
                                 </span>
                             )}
@@ -247,7 +247,7 @@ function ThreadView({username, initialAttach, onChanged}: {
                             </p>
                         )}
                         {m.attachment && <AttachmentCard attachment={m.attachment}/>}
-                        <span className="flex items-center gap-2 text-[10px] text-boxwood/60 mt-0.5">
+                        <span className="flex items-center gap-2 text-[11px] text-boxwood/60 mt-0.5">
                             {m.created_at && new Date(m.created_at).toLocaleString(dateLocale.code, {dateStyle: 'short', timeStyle: 'short'})}
                             {!m.mine && <TextReportButton subject={`dm:${m.id}`}/>}
                         </span>

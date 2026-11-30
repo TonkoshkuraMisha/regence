@@ -528,7 +528,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
   (Play, Puzzles, School, Trainers, Watch, Community, Tools); "Chess legends" is a School page (`/champions`,
   `components/learn/LegendsPage.tsx`). Below `md` one "Menu" button opens a panel with all groups. A new page is an item
-  in `NAV_GROUPS`; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
+  in `NAV_GROUPS` with its colour glyph; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
   plain link. The account menu holds the account and the site: profile, messages, moderation, settings, about, report a
   problem, log out; a guest has a settings menu with settings, about and report a problem.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
@@ -549,8 +549,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
   `a11y.*`). In blindfold play hidden pieces are not named.
-- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window); rules —
-  `docs/design-system.md`, showcase — `/design`.
+- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window) and the colour glyphs of
+  site functions (`ui/glyphs/`: `glyphArt.tsx` holds the drawings and style rules, `Glyph.tsx` draws one); rules —
+  `docs/design-system.md`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
 - `components/<section>/` — section pages; `services/<section>.ts` — calls to that section's API, all through
   `services/http.ts` (profile — `profile.ts`, account — `account.ts`, game viewing and review — `analysis.ts`, ladder —
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live

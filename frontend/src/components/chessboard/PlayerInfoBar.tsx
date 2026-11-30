@@ -101,7 +101,7 @@ export function PlayerInfoBar({
                     <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[14px] leading-none">
                         <span className="tracking-tight truncate">{capturedSymbols.join('')}</span>
                         {advantage > 0 && (
-                            <span className="text-[11px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">
+                            <span className="text-[12px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">
                                 +{advantage}
                             </span>
                         )}

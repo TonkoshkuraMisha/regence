@@ -138,7 +138,7 @@ export function CoachPanel({
                 <p className="leading-snug" data-testid="coach-text">{shownText}</p>
             )}
             {(coach.explanation || coach.advice) && (
-                <p className="text-[10px] text-boxwood/60">{t('coachMode.legend')}</p>
+                <p className="text-[11px] text-boxwood/60">{t('coachMode.legend')}</p>
             )}
             {coach.disputeSent && (
                 <p className="text-amber-200/80" role="status" data-testid="coach-dispute-sent">{t('coachMode.disputeSent')}</p>

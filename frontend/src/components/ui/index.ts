@@ -14,3 +14,6 @@ export type {BadgeTone} from './Indicators';
 export {SegmentedControl} from './SegmentedControl';
 export type {SegmentOption} from './SegmentedControl';
 export {Modal} from './Modal';
+export {Glyph} from './glyphs/Glyph';
+export {GLYPH_ART} from './glyphs/glyphArt';
+export type {GlyphName} from './glyphs/glyphArt';

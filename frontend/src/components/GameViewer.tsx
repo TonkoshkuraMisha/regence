@@ -506,7 +506,7 @@ export default function GameViewer({library = false, imported = false}: { librar
                         className="w-full bg-[#EBE1CE] transition-all duration-300"
                     />
                     <span
-                        className={`absolute left-0 right-0 text-center font-mono text-[10px] font-extrabold tracking-tighter px-0.5 ${
+                        className={`absolute left-0 right-0 text-center font-mono text-[11px] font-extrabold tracking-tighter px-0.5 ${
                             currentEval.cp >= 0
                                 ? (isFlipped ? 'top-1.5 text-[#1E1916]' : 'bottom-1.5 text-[#1E1916]')
                                 : (isFlipped ? 'bottom-1.5 text-[#EBE1CE]' : 'top-1.5 text-[#EBE1CE]')
