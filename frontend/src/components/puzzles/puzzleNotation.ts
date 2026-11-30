@@ -10,6 +10,17 @@ export function toMove(uci: string) {
     return {from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.length > 4 ? uci[4] : undefined};
 }
 
+/** Position after a UCI move, or null when the move is illegal there (to show a sent move before the server answers). */
+export function fenAfterUci(fen: string, uci: string): string | null {
+    try {
+        const game = new Chess(fen);
+        game.move(toMove(uci));
+        return game.fen();
+    } catch {
+        return null;
+    }
+}
+
 /** Piece symbols by colour (a pawn has no letter), to replace the first SAN letter and the promotion letter. */
 const FIGURINES: Record<'w' | 'b', Record<string, string>> = {
     w: {K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘'},

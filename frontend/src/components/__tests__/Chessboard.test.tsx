@@ -168,6 +168,8 @@ describe('premove', () => {
             expect(screen.queryByText(/Premove:/)).not.toBeInTheDocument();
         });
         expect(screen.getByText('e5')).toBeInTheDocument();
+        // The bar keeps its place while the game goes on, so the column does not jump on every premove.
+        expect(screen.getByTestId('premove-bar')).toHaveClass('invisible');
     });
 
     it('a chain: the second premove — with the piece from the first one\'s square, executed one by one', async () => {

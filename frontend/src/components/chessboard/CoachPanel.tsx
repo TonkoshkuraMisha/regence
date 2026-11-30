@@ -97,9 +97,12 @@ export function CoachPanel({
                     {inBotGame && coach.assisted && (
                         <p className="text-amber-300/80" data-testid="coach-assisted">{t('coachMode.assistedGame')}</p>
                     )}
-                    {coach.pending?.status === 'checking' && (
-                        <p className="animate-pulse text-amber-300" data-testid="coach-checking">{t('coachMode.checking')}</p>
-                    )}
+                    {/* The line keeps its place while no move is being checked, so the panel does not jump on
+                        every move. */}
+                    <p data-testid="coach-checking" aria-hidden={coach.pending?.status !== 'checking'}
+                       className={coach.pending?.status === 'checking' ? 'animate-pulse text-amber-300' : 'invisible'}>
+                        {t('coachMode.checking')}
+                    </p>
                 </>
             )}
 

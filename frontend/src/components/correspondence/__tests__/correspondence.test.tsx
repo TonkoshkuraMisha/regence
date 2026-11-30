@@ -1,6 +1,6 @@
 // Correspondence pages (task 17.2): the overview lists games (own move marked) and challenges and sends a new challenge
 // (a name or open, days, colour); the game page sends a move with the number of moves it shows, answers a draw offer,
-// and at the end links to the archive.
+// keeps a sent move on the board while the server answers, and at the end links to the archive.
 
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
@@ -103,6 +103,24 @@ describe('CorrespondenceGamePage', () => {
         expect(move?.url).toContain('/correspondence/games/5/move');
         expect(move?.body).toEqual({move: 'g1f3', ply: 2});
         expect(screen.getByTestId('corr-status')).toHaveTextContent('Waiting for the opponent');
+    });
+
+    it('a sent move stays on the board while the server answers', async () => {
+        stub(() => GAME);
+        renderGame();
+        expect(await screen.findByTestId('corr-status')).toHaveTextContent('Your move');
+        // The move request never answers: the board must already show the knight on f3.
+        vi.stubGlobal('fetch', vi.fn(async (_input: string | URL | Request, init?: RequestInit) => (init?.method === 'POST'
+            ? new Promise<Response>(() => {})
+            : {ok: true, status: 200, json: async () => GAME} as Response)));
+        await act(async () => {
+            fireEvent.click(square('g1'));
+        });
+        await act(async () => {
+            fireEvent.click(square('f3'));
+        });
+        expect(within(square('f3')).getByAltText('wn')).toBeInTheDocument();
+        expect(within(square('g1')).queryByAltText('wn')).toBeNull();
     });
 
     it('answers the opponent\'s draw offer and links to the archive at the end', async () => {
