@@ -1329,6 +1329,7 @@ export const en = {
         username_invalid_chars: 'A name may contain only letters (Latin or Cyrillic), digits, “_” and “-”',
         username_mixed_scripts: 'A name cannot mix Latin and Cyrillic letters',
         username_no_letters: 'A name must contain at least one letter',
+        username_offensive: 'This name could hurt other players: please choose another one. If we got it wrong, tell us on the support page.',
         invalid_fen: 'Invalid position: check the FEN',
         invalid_position: 'This position is impossible under the rules of chess',
         game_already_over: 'The game is already over in this position',

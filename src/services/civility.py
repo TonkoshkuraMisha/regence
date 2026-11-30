@@ -16,7 +16,8 @@ warn, chat_ban or hide on a complaint against them) send no more than QUOTAS[sco
 Data source: the dictionary and character replacement tables are the file civility_lexicon.txt next to the module (read once
 per
 process; the format is described at its start); penalties — the reports table; the count sent in an hour — direct_messages,
-posts and post_comments. Callers: src/services/direct_messages.py and src/services/feed.py.
+posts and post_comments. Callers: src/services/direct_messages.py and src/services/feed.py; the nickname filter
+(src/services/username_policy.py) reuses norm_word and offensive.
 """
 
 import re
@@ -73,12 +74,13 @@ def _source() -> tuple[dict[str, dict[int, str]], list[str]]:
     return tables, entries
 
 
-def _norm_token(token: str) -> str:
+def norm_word(token: str, collapse: bool = True) -> str:
     """
     A word in the form for checking against the dictionary: lower case, the optional fold table; in a word with Cyrillic —
     digit-letters
     (leet-cyr) and Latin lookalikes (lookalike), in the others — Latin digit-letters (leet); underscores are removed,
-    repeats of one character in a row are collapsed into one.
+    repeats of one character in a row are collapsed into one (collapse=False keeps them: the nickname filter needs
+    "nigger" and "Niger" apart).
     """
     tables = _source()[0]
     token = token.lower().translate(tables.get("fold", {}))
@@ -86,12 +88,13 @@ def _norm_token(token: str) -> str:
         token = token.translate(tables.get("leet-cyr", {})).translate(tables.get("lookalike", {}))
     else:
         token = token.translate(tables.get("leet", {}))
-    return _collapse(token.replace("_", ""))
+    token = token.replace("_", "")
+    return _collapse(token) if collapse else token
 
 
 def normalize(text: str) -> list[str]:
-    """Words of the text after normalisation (_norm_token), in order; punctuation and spaces are dropped."""
-    return [t for t in (_norm_token(raw) for raw in _TOKEN.findall(text or "")) if t]
+    """Words of the text after normalisation (norm_word), in order; punctuation and spaces are dropped."""
+    return [t for t in (norm_word(raw) for raw in _TOKEN.findall(text or "")) if t]
 
 
 @cache
