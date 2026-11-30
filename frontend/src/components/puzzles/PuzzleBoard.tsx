@@ -10,6 +10,8 @@
 // chess.js, and whether a move is correct is decided by the parent (onMove gives UCI). A shared board for PuzzlesPage, trainers and lessons
 // (learn/*, trainers/*, repertoire/*, chess960/*, study/*, guess/*, tools/*).
 // PuzzleBoard draws pieces, highlights, arrows and hints and accepts a move (dragging, clicks, promotion choice).
+// Its side is the width its page gives it, but never more than the free window height (useBoardHeightFit): the whole
+// board and the controls under it stay on screen without scrolling (owner rule for board screens).
 
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
@@ -18,6 +20,7 @@ import {useI18n} from '../../i18n';
 import {resolveMoveSound, soundEngine} from '../../services/soundEngine';
 import {AnnotationsOverlay, useBoardAnnotations} from '../chessboard/annotations';
 import {useBoardKeyboard} from '../chessboard/hooks/useBoardKeyboard';
+import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
 import {squareLabel} from '../../services/a11y/speech';
 import type {Translate} from '../../services/a11y/speech';
 import {
@@ -232,9 +235,11 @@ export function PuzzleBoard({
     const dragged = drag?.moved ? game.get(drag.from as never) : null;
     // The solver's right-button marks (task B.1): calculating variations in a puzzle; a new position clears them.
     const notes = useBoardAnnotations(fen);
+    const [heightFit, boardRef] = useBoardHeightFit();
 
     return (
-        <div className="relative w-full aspect-square select-none touch-none" data-testid="puzzle-board"
+        <div ref={boardRef} style={heightFit === null ? undefined : {maxWidth: Math.max(heightFit, BOARD_MIN_SIDE_PX)}}
+             className="relative w-full mx-auto aspect-square select-none touch-none" data-testid="puzzle-board"
              onPointerDown={notes.handlers.onPointerDown} onPointerUp={notes.handlers.onPointerUp}
              onContextMenu={(event) => event.preventDefault()}>
             <div className="grid grid-cols-8 grid-rows-8 w-full h-full border border-black/60 rounded-[2px] overflow-hidden"
