@@ -1,5 +1,6 @@
 // The "Lobby / Live" tab (LobbyPanel): empty states, rows of challenges and of games in progress, the casual
-// game badge, blocking buttons during one's own game, switching tabs. The arena announcement is a fetch stub.
+// game badge, blocking buttons during one's own game, switching tabs, the filter by game type (chips, counters, the
+// "show all" reset, remembering the choice). The arena announcement is a fetch stub.
 
 import {fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -13,7 +14,10 @@ const {t} = makeI18n('en');
 beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arena: null}), headers: new Headers()}) as Response));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+});
 
 function setup(over: Partial<LobbyPanelProps> = {}) {
     const props: LobbyPanelProps = {
@@ -24,9 +28,10 @@ function setup(over: Partial<LobbyPanelProps> = {}) {
     return props;
 }
 
-const CHALLENGE = {user_id: 5, username: 'Anna', rating: 1500, base_time_ms: 180000, increment_ms: 2000};
+const CHALLENGE = {user_id: 5, username: 'Anna', rating: 1500, base_time_ms: 180000, increment_ms: 2000,
+    category: 'blitz'} as const;
 const LIVE = {game_id: 9, white_username: 'Whitey', white_rating: 1, black_username: '', black_rating: 2,
-    base_time_ms: 300000, increment_ms: 0, spectators_count: 3, is_rated: false};
+    base_time_ms: 300000, increment_ms: 0, spectators_count: 3, is_rated: false, category: 'blitz'} as const;
 
 describe('LobbyPanel', () => {
     it('an empty lobby shows a hint', () => {
@@ -78,5 +83,34 @@ describe('LobbyPanel', () => {
     it('during an own game in progress watching is unavailable', () => {
         setup({lobbyTab: 'live', liveGames: [LIVE], gameId: 3});
         expect(screen.getByRole('button', {name: new RegExp(t('lobby.watch'))})).toBeDisabled();
+    });
+
+    it('the category filter narrows the list and the counter', () => {
+        const bullet = {...CHALLENGE, user_id: 7, username: 'Boris', category: 'bullet'} as const;
+        setup({queuePlayers: [CHALLENGE, bullet]});
+        fireEvent.click(screen.getByRole('button', {name: t('ratingCategory.bullet')}));
+        expect(screen.queryByText('Anna')).not.toBeInTheDocument();
+        expect(screen.getByText('Boris')).toBeInTheDocument();
+        expect(screen.getByRole('button', {name: new RegExp(t('lobby.challenges'))})).toHaveTextContent('1');
+    });
+
+    it('when the filter hides everything, "show all" brings the rows back', () => {
+        setup({lobbyTab: 'live', liveGames: [LIVE]});
+        fireEvent.click(screen.getByRole('button', {name: t('lobby.filterRated.rated')}));
+        expect(screen.getByText(t('lobby.filteredOut'))).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: t('lobby.filterReset')}));
+        expect(screen.getByRole('button', {name: new RegExp(t('lobby.watch'))})).toBeInTheDocument();
+    });
+
+    it('the chosen filter is remembered for the next visit', () => {
+        const first = render(<MemoryRouter><LobbyPanel {...{
+            lobbyTab: 'lobby', onLobbyTabChange: vi.fn(), queuePlayers: [CHALLENGE], liveGames: [], isSearching: false,
+            gameId: null, gameOverResult: null, onAcceptChallenge: vi.fn(), onSpectateGame: vi.fn(),
+        }}/></MemoryRouter>);
+        fireEvent.click(screen.getByRole('button', {name: t('lobby.filterRated.casual')}));
+        first.unmount();
+        setup({queuePlayers: [CHALLENGE]});
+        expect(screen.getByRole('button', {name: t('lobby.filterRated.casual')})).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText(t('lobby.filteredOut'))).toBeInTheDocument();
     });
 });
