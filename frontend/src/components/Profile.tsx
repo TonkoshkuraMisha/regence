@@ -3,11 +3,13 @@
 // opens the game), results and game history, achievements and the club title, the club ladder, tournament history,
 // posts, subscription and challenge; for the player themselves also the skill map. Data is GET /api/v1/profile/<name> (the profile and
 // the ladder), /stats (results over all games), /games (in pages of GAMES_PAGE_SIZE), /rating-history; the rating
-// history is taken from values saved by the server when games finished. Route is App.tsx.
+// history is taken from values saved by the server when games finished. The graph's axis labels (a day once, or the
+// time when all games are from one day) - ratingChartAxis.ts. Route is App.tsx.
 
 import {useState, useEffect} from 'react';
 import {useParams, Link, useNavigate} from 'react-router-dom';
 import {format, parseISO} from 'date-fns';
+import {ratingAxis, type AxisPoint} from './ratingChartAxis';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -53,24 +55,29 @@ const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 
 const GAMES_PAGE_SIZE = 30;
 
 /** Rating graph point: the rating after a game, the change from it and a link to the game. */
-export interface RatingChartPoint {
+export interface RatingChartPoint extends AxisPoint {
+    /** Position on the horizontal axis: one step per game (ratingChartAxis.ts labels it). */
+    seq: number;
     game_id: number;
     rating: number;
     delta: number;
-    /** Axis label: the day of the game. */
-    date: string;
     /** Tooltip: the date and time the game finished. */
     fullDate: string;
 }
 
 /** Prepares a graph point: axis and tooltip labels in the interface language. */
-export function toRatingChartPoint(point: RatingPoint, locale: Locale = getDateLocale()): RatingChartPoint {
+export function toRatingChartPoint(
+    point: RatingPoint, locale: Locale = getDateLocale(), seq: number = 0,
+): RatingChartPoint {
     const finished = parseISO(point.finished_at);
     return {
+        seq,
         game_id: point.game_id,
         rating: point.rating,
         delta: point.delta,
+        dayKey: format(finished, 'yyyy-MM-dd'),
         date: format(finished, 'd MMM', {locale}),
+        time: format(finished, 'HH:mm'),
         fullDate: format(finished, 'PPP, HH:mm', {locale}),
     };
 }
@@ -259,7 +266,8 @@ export default function Profile() {
     const losses = stats?.losses ?? 0;
     const winRate = totalGames > 0 ? Math.round((wins / totalGames) * 100) : 0;
 
-    const chartData = ratingPoints.map((point) => toRatingChartPoint(point, dateLocale));
+    const chartData = ratingPoints.map((point, seq) => toRatingChartPoint(point, dateLocale, seq));
+    const axis = ratingAxis(chartData);
     const openGame = (gameId: number) => navigate(`/game/${gameId}`);
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
 
@@ -391,7 +399,9 @@ export default function Profile() {
                         <ResponsiveContainer width="100%" height="100%">
                             <LineChart data={chartData}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#5C3A21" vertical={false}/>
-                                <XAxis dataKey="date" stroke="#8B5A2B" tick={{fill: '#D0A972', fontSize: 12}} dy={10}/>
+                                <XAxis dataKey="seq" type="number" domain={['dataMin', 'dataMax']} ticks={axis.ticks}
+                                       tickFormatter={axis.label} stroke="#8B5A2B"
+                                       tick={{fill: '#D0A972', fontSize: 12}} dy={10}/>
                                 <YAxis domain={['dataMin - 30', 'dataMax + 30']} stroke="#8B5A2B"
                                        tick={{fill: '#D0A972', fontSize: 12}} dx={-10}/>
                                 <Tooltip content={<RatingTooltip/>}/>

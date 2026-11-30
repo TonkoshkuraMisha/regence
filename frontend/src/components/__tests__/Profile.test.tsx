@@ -349,7 +349,8 @@ describe('Profile: rating chart', () => {
             game_id: 12, finished_at: '2026-11-01T12:30:00Z', rating: 1512, delta: 12,
         });
 
-        expect(point).toMatchObject({game_id: 12, rating: 1512, delta: 12, date: '1 Nov'});
+        expect(point).toMatchObject({seq: 0, game_id: 12, rating: 1512, delta: 12, date: '1 Nov'});
+        expect(point.dayKey).toMatch(/^2026-11-0[12]$/);
         expect(point.fullDate).toMatch(/^November 1st, 2026, \d{2}:\d{2}$/);
     });
 
@@ -358,7 +359,8 @@ describe('Profile: rating chart', () => {
     });
 
     it('the tooltip shows the date, the rating and the change per game', () => {
-        const point = {game_id: 3, rating: 1490, delta: -10, date: '2 Nov', fullDate: '2 November 2026, 18:05'};
+        const point = {seq: 0, game_id: 3, rating: 1490, delta: -10, dayKey: '2026-11-02', date: '2 Nov', time: '18:05',
+            fullDate: '2 November 2026, 18:05'};
         render(<RatingTooltip active payload={[{payload: point}]}/>);
 
         expect(screen.getByText('2 November 2026, 18:05')).toBeInTheDocument();
@@ -372,7 +374,8 @@ describe('Profile: rating chart', () => {
 
     it('a click on a point reports the game id', () => {
         const onSelect = vi.fn();
-        const point = {game_id: 42, rating: 1500, delta: 8, date: '1 Nov', fullDate: '1 November 2026, 12:00'};
+        const point = {seq: 0, game_id: 42, rating: 1500, delta: 8, dayKey: '2026-11-01', date: '1 Nov', time: '12:00',
+            fullDate: '1 November 2026, 12:00'};
         render(<svg><RatingDot cx={10} cy={20} payload={point} onSelect={onSelect}/></svg>);
 
         fireEvent.click(screen.getByRole('link', {name: /rating 1500/}));
