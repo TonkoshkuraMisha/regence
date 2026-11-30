@@ -46,14 +46,14 @@ export function SideStatsCard({symbol, name, stats, side}: {
                 <span className="font-bold text-amber-200 truncate">{symbol} {name}</span>
                 <span className="font-mono font-extrabold text-sm text-emerald-400">{stats.accuracy}%</span>
             </div>
-            <div className="flex items-center justify-between text-[11px] font-mono text-boxwood/80">
+            <div className="flex items-center justify-between text-[12px] font-mono text-boxwood/80">
                 <span className="text-emerald-400" title={t('viewer.bestMoves')}>! {stats.best}</span>
                 <span className="text-sky-400" title={t('viewer.inaccuracies')}>?! {stats.inaccuracies}</span>
                 <span className="text-amber-400" title={t('viewer.mistakes')}>? {stats.mistakes}</span>
                 <span className="text-rose-400 font-bold" title={t('viewer.blunders')}>?? {stats.blunders}</span>
             </div>
             {stats.phases && (
-                <div className="flex justify-between text-[11px] text-boxwood/80" data-testid={`viewer-phases-${side}`}>
+                <div className="flex justify-between text-[12px] text-boxwood/80" data-testid={`viewer-phases-${side}`}>
                     {GAME_PHASES.map((phase) => (
                         <span key={phase} title={t(`viewer.phases.${phase}`)}>
                             {t(`viewer.phasesShort.${phase}`)}{' '}

@@ -106,8 +106,8 @@ describe('App: header menu at medium widths', () => {
             const label = within(group).getByText(name!);
             expect(label.className).toBe('hidden min-[1360px]:inline');
         }
-        // Without labels the groups are told apart by their icons.
-        const icons = groups.map((group) => group.querySelector('svg')?.getAttribute('class'));
+        // Without labels the groups are told apart by their colour glyphs.
+        const icons = groups.map((group) => group.querySelector('svg')?.getAttribute('data-glyph'));
         expect(new Set(icons).size).toBe(groups.length);
     });
 

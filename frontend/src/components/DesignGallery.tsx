@@ -2,12 +2,14 @@
 // Showcase of shared design components (/design, not in the menu): the owner and developers see all components at once, on
 // the same texts as in the sections, to agree on the look before porting the pages. Components are components/ui, rules are
 // docs/design-system.md. Showcase labels are the design.* catalog, card examples are texts of the real sections.
+// The colour glyphs (ui/glyphs) are shown as the header menu draws them: every group with its pages (nav/navGroups.ts).
 // There is no server data: numbers in the examples (progress, counters) are made up for display. Route is App.tsx.
 
 import {useState} from 'react';
 import {BookOpen, Crown, GraduationCap, Layers, Puzzle, Swords, Trophy} from 'lucide-react';
 import {useI18n} from '../i18n';
-import {Badge, Button, ButtonLink, Card, CardGrid, EmptyState, Page, PageHeader, ProgressBar, Section, SegmentedControl} from './ui';
+import {Badge, Button, ButtonLink, Card, CardGrid, EmptyState, Glyph, Page, PageHeader, ProgressBar, Section, SegmentedControl} from './ui';
+import {NAV_GROUPS} from './nav/navGroups';
 
 // Tabs of the SegmentedControl example.
 type Demo = 'rated' | 'themes' | 'daily';
@@ -61,6 +63,24 @@ export function DesignGallery() {
                     <Badge tone="danger">{t('design.locked')}</Badge>
                 </div>
                 <div className="max-w-sm"><ProgressBar value={12} max={30} label={t('design.progress')}/></div>
+            </Section>
+
+            <Section title={t('design.glyphs')}>
+                <p className="text-sm text-boxwood/80">{t('design.glyphsNote')}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="design-glyphs">
+                    {NAV_GROUPS.map((group) => (
+                        <div key={group.id} className="flex flex-col gap-1.5 rounded-lg bg-black/20 p-3">
+                            <h3 className="flex items-center gap-2 font-bold text-amber-200">
+                                <Glyph name={group.glyph} size={32}/>{t(group.label)}
+                            </h3>
+                            {group.items.map((item) => (
+                                <span key={`${item.to}-${item.label}`} className="flex items-center gap-2.5 font-semibold text-boxwood-light">
+                                    <Glyph name={item.glyph} size={26}/>{t(item.label)}
+                                </span>
+                            ))}
+                        </div>
+                    ))}
+                </div>
             </Section>
 
             <Section title={t('design.empty')}>

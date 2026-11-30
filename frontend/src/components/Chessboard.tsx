@@ -1680,7 +1680,7 @@ export default function Chessboard() {
                     <div className="p-2 rounded-md bg-black/55 border border-amber-600/40 text-xs text-amber-100 shrink-0" data-testid="opponent-note">
                         <div className="font-bold text-amber-400 mb-0.5 flex justify-between">
                             <span>{t('bots.thought', {name: activeBotProfile.shortName})}</span>
-                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[11px]">{t('bots.thinking')}</span>}
+                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[12px]">{t('bots.thinking')}</span>}
                         </div>
                         <div className="text-boxwood-light leading-snug">{botComment ? renderStatus(botComment, t) : activeBotProfile.motto}</div>
                     </div>

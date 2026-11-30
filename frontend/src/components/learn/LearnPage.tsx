@@ -2,15 +2,15 @@
 // School (task 14.1): /learn has courses and lessons with the player's progress; /learn/:lessonId is a lesson in the player.
 // Progress is stored on the server only for signed-in users; without sign-in a lesson can be completed but is not remembered.
 // Layout (owner's plan 18.11, shared components): the "Great Course" is the main card, courses and trainers are
-// a grid of cards (SCHOOL_CARDS), lessons are by course with a "completed N of M" bar for signed-in users.
+// a grid of cards (SCHOOL_CARDS, each with the colour glyph of its menu item), lessons are by course with a "completed N of M" bar for signed-in users.
 // Data: courses and lessons are content/lessons (COURSES, lessonById, lessonsOfCourse, nextLesson); progress is services/lessonProgress.ts. Wired in App.tsx.
 
 import {useEffect, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {BookOpen, Castle, CheckCircle2, Compass, Crown, GraduationCap, Layers, Lightbulb, ScrollText} from 'lucide-react';
-import type {LucideIcon} from 'lucide-react';
+import {CheckCircle2} from 'lucide-react';
 import type {MessageKey} from '../../i18n';
-import {ButtonLink, Card, CardGrid, Page, PageHeader, ProgressBar, Section} from '../ui';
+import {ButtonLink, Card, CardGrid, Glyph, Page, PageHeader, ProgressBar, Section} from '../ui';
+import type {GlyphName} from '../ui';
 import {useI18n} from '../../i18n';
 import {COURSES, lessonById, lessonsOfCourse, localized, nextLesson} from '../../content/lessons';
 import {fetchLessonProgress, saveLessonProgress} from '../../services/lessonProgress';
@@ -41,14 +41,14 @@ function useProgress(): [Record<string, LessonProgress>, boolean] {
     return [progress, loaded];
 }
 
-/** School courses and trainers: address, heading, description and card icon. A new section is a row here. */
-const SCHOOL_CARDS: { id: string; to: string; title: MessageKey; text: MessageKey; icon: LucideIcon }[] = [
-    {id: 'basics', to: '/learn/basics', title: 'basics.title', text: 'basics.card', icon: BookOpen},
-    {id: 'mates', to: '/learn/mates', title: 'mateCourse.title', text: 'mateCourse.card', icon: Crown},
-    {id: 'endgames', to: '/learn/endgames', title: 'endgames.title', text: 'endgames.card', icon: Castle},
-    {id: 'classics', to: '/learn/classics', title: 'classics.title', text: 'classics.card', icon: ScrollText},
-    {id: 'guess', to: '/guess', title: 'guess.title', text: 'guess.fromLearn', icon: Lightbulb},
-    {id: 'explorer', to: '/tools', title: 'explorer.title', text: 'explorer.card', icon: Compass},
+/** School courses and trainers: address, heading, description and card glyph (the same as in the header menu). A new section is a row here. */
+const SCHOOL_CARDS: { id: string; to: string; title: MessageKey; text: MessageKey; glyph: GlyphName }[] = [
+    {id: 'basics', to: '/learn/basics', title: 'basics.title', text: 'basics.card', glyph: 'block'},
+    {id: 'mates', to: '/learn/mates', title: 'mateCourse.title', text: 'mateCourse.card', glyph: 'mate'},
+    {id: 'endgames', to: '/learn/endgames', title: 'endgames.title', text: 'endgames.card', glyph: 'finish'},
+    {id: 'classics', to: '/learn/classics', title: 'classics.title', text: 'classics.card', glyph: 'scroll'},
+    {id: 'guess', to: '/guess', title: 'guess.title', text: 'guess.fromLearn', glyph: 'thought'},
+    {id: 'explorer', to: '/tools', title: 'explorer.title', text: 'explorer.card', glyph: 'compass'},
 ];
 
 /** School home: the great course card, section cards and lessons by course with a progress bar. */
@@ -57,14 +57,14 @@ export function LearnPage() {
     const [progress] = useProgress();
     return (
         <Page testId="learn-page">
-            <PageHeader title={t('learn.title')} icon={<GraduationCap size={24}/>} description={t('learn.intro')}/>
+            <PageHeader title={t('learn.title')} icon={<Glyph name="chalkboard" size={32}/>} description={t('learn.intro')}/>
             {!getToken() && <p className="text-sm text-amber-300">{t('learn.loginToSave')}</p>}
-            <Card variant="hero" to="/learn/course" testId="learn-course-link" icon={<Layers size={24}/>}
+            <Card variant="hero" to="/learn/course" testId="learn-course-link" icon={<Glyph name="books" size={32}/>}
                   title={t('supercourse.title')} description={t('supercourse.card')}/>
             <Section title={t('learn.trainers')}>
                 <CardGrid>
-                    {SCHOOL_CARDS.map(({id, to, title, text, icon: Icon}) => (
-                        <Card key={id} to={to} testId={`learn-${id}-link`} icon={<Icon size={20}/>}
+                    {SCHOOL_CARDS.map(({id, to, title, text, glyph}) => (
+                        <Card key={id} to={to} testId={`learn-${id}-link`} icon={<Glyph name={glyph} size={28}/>}
                               title={t(title)} description={t(text)}/>
                     ))}
                 </CardGrid>

@@ -45,7 +45,7 @@ export function FlaggedNotice({onRephrase, onSendAnyway}: { onRephrase: () => vo
 /** A mark "held until review" on a text the author sent despite the filter warning. */
 export function HeldNote() {
     const {t} = useI18n();
-    return <span className="text-[11px] text-amber-300" data-testid="held-note">{t('civil.held')}</span>;
+    return <span className="text-[12px] text-amber-300" data-testid="held-note">{t('civil.held')}</span>;
 }
 
 /** A link to the "Communication rules" page. */
@@ -64,7 +64,7 @@ export function TextReportButton({subject}: { subject: string }) {
     const [open, setOpen] = useState(false);
     const [done, setDone] = useState(false);
     const [failed, setFailed] = useState(false);
-    if (done) return <span className="text-[11px] text-emerald-300" data-testid="text-report-sent">{t('civil.reportSent')}</span>;
+    if (done) return <span className="text-[12px] text-emerald-300" data-testid="text-report-sent">{t('civil.reportSent')}</span>;
     const send = (reason: ReportReason) => moderationApi.reportText(subject, reason)
         .then(() => setDone(true)).catch(() => setFailed(true));
     return (
@@ -75,11 +75,11 @@ export function TextReportButton({subject}: { subject: string }) {
             </button>
             {open && REASONS.map((reason) => (
                 <button key={reason} type="button" onClick={() => void send(reason)} data-testid={`text-report-${reason}`}
-                        className="text-[11px] px-1.5 rounded bg-rose-900/60 text-white hover:bg-rose-800">
+                        className="text-[12px] px-1.5 rounded bg-rose-900/60 text-white hover:bg-rose-800">
                     {t(`moderation.reasons.${reason}`)}
                 </button>
             ))}
-            {failed && <span className="text-[11px] text-rose-300">!</span>}
+            {failed && <span className="text-[12px] text-rose-300">!</span>}
         </span>
     );
 }

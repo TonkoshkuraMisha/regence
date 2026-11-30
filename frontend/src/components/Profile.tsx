@@ -97,7 +97,7 @@ export function RatingTooltip({active, payload}: {
             <div className="font-bold text-amber-400 font-mono">
                 {point.rating} <span className={deltaColor}>({formatRatingDelta(point.delta)})</span>
             </div>
-            <div className="text-[11px] text-boxwood/50 mt-0.5">{t('profile.chartOpenHint')}</div>
+            <div className="text-[12px] text-boxwood/50 mt-0.5">{t('profile.chartOpenHint')}</div>
         </div>
     );
 }
@@ -321,7 +321,7 @@ export default function Profile() {
                                 key={key}
                                 className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col items-center justify-center"
                             >
-                                <div className="text-boxwood/60 text-[11px] uppercase tracking-widest mb-0.5 flex items-center gap-1">
+                                <div className="text-boxwood/60 text-[12px] uppercase tracking-widest mb-0.5 flex items-center gap-1">
                                     <Trophy size={11}/> {t(`ratingCategory.${category}`)}
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-amber-400">{profile[key]}</div>
@@ -348,7 +348,7 @@ export default function Profile() {
                         <div
                             className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
-                                className="text-boxwood/60 text-[10px] xl:text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5 whitespace-nowrap">
+                                className="text-boxwood/60 text-[11px] xl:text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5 whitespace-nowrap">
                                 <Crosshair size={14}/> {t('profile.winDrawLoss')}
                             </div>
                             <div className="text-2xl font-mono font-bold flex gap-2">
@@ -491,12 +491,12 @@ export default function Profile() {
                                                 className="text-xs opacity-70 ml-1">({game.result})</span>
                                             </div>
                                             {game.blindfold && (
-                                                <div className="text-[10px] text-sky-300/90" data-testid="blindfold-badge">
+                                                <div className="text-[11px] text-sky-300/90" data-testid="blindfold-badge">
                                                     {t('blindfold.archiveBadge', {level: game.blindfold, peeks: game.peeks ?? 0})}
                                                 </div>
                                             )}
                                             {game.assisted && (
-                                                <div className="text-[10px] text-amber-300/80" data-testid="assisted-badge">
+                                                <div className="text-[11px] text-amber-300/80" data-testid="assisted-badge">
                                                     {t('coachMode.archiveBadge')}
                                                 </div>
                                             )}

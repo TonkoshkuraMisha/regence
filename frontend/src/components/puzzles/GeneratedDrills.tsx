@@ -278,7 +278,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
                                     disabled={!supported} title={t('puzzles.drills.timedRules')}
                                     className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 disabled:opacity-40 cursor-pointer">
                                 <Timer size={15}/> {t('puzzles.drills.timed')}
-                                <span className="text-[10px]" data-testid="drill-record">{t('puzzles.drills.record', {best: records[combo] ?? 0})}</span>
+                                <span className="text-[11px]" data-testid="drill-record">{t('puzzles.drills.record', {best: records[combo] ?? 0})}</span>
                             </button>
                         </div>
                     )}

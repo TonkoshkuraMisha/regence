@@ -42,12 +42,12 @@ import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {PuzzleModePicker} from './PuzzleModePicker';
-import {GUEST_MODES, MODE_ICONS, MODES, modeGroupsFor} from './puzzleModes';
+import {GUEST_MODES, MODE_GLYPHS, MODES, modeGroupsFor} from './puzzleModes';
 import {getToken} from '../../services/authToken';
 import {requestSignIn} from '../../services/signInRequest';
 import {GuestNotice} from '../GuestNotice';
 import type {Mode} from './puzzleModes';
-import {Card, CardGrid, Section} from '../ui';
+import {Card, CardGrid, Glyph, Section} from '../ui';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
 /** Goal of the "Save the game" training: a set of puzzles with the "draw" goal without hiding the theme name. */
@@ -86,7 +86,7 @@ export function RatingChart({history}: { history: PuzzleProfile['history'] }) {
     const path = values.map((value, i) => `${((i / (values.length - 1)) * 100).toFixed(2)},${y(value).toFixed(2)}`).join(' ');
     const day = (iso: string | null) => (iso ? format(parseISO(iso), 'd MMM', {locale: dateLocale}) : '');
     return (
-        <div className="grid grid-cols-[auto_1fr] gap-x-2 text-[10px] font-mono text-boxwood/70">
+        <div className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px] font-mono text-boxwood/70">
             <div className="flex flex-col justify-between h-24 text-right" aria-hidden data-testid="puzzle-chart-scale">
                 <span>{high}</span><span>{middle}</span><span>{low}</span>
             </div>
@@ -508,12 +508,11 @@ export default function PuzzlesPage() {
                             <Section key={group.id} title={t(`puzzles.modeGroups.${group.id}`)}>
                                 <CardGrid cols={2}>
                                     {group.modes.map((m) => {
-                                        const Icon = MODE_ICONS[m];
                                         const current = m === mode;
                                         return (
                                             <Card key={m} variant={current ? 'hero' : 'default'}
                                                   testId={`puzzle-mode-${m}`}
-                                                  icon={<Icon size={current ? 24 : 20}/>}
+                                                  icon={<Glyph name={MODE_GLYPHS[m]} size={current ? 32 : 28}/>}
                                                   title={t(`puzzles.modes.${m}`)} description={t(`puzzles.modeInfo.${m}`)}
                                                   onClick={current ? undefined : () => chooseMode(m)}
                                                   footer={current && startsWithButton ? nextButton : undefined}/>
@@ -610,7 +609,7 @@ export default function PuzzlesPage() {
                                             onClick={() => void startTimed(minutes)}
                                             className="flex-1 py-1.5 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer">
                                         {t('puzzles.timedStart', {minutes})}
-                                        {profile && <span className="block text-[10px] font-normal">{t('puzzles.record', {score: profile.best[String(minutes) as '3' | '5']})}</span>}
+                                        {profile && <span className="block text-[11px] font-normal">{t('puzzles.record', {score: profile.best[String(minutes) as '3' | '5']})}</span>}
                                     </button>
                                 ))}
                             </div>

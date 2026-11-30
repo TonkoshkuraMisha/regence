@@ -306,7 +306,7 @@ function ResultsTable({rows, summary, title, detailLabel}: {
                         <span className="flex-1 min-w-0">
                             <span className="block truncate text-amber-50">{r.name}</span>
                             {r.detail && (
-                                <span className="block text-[11px] font-normal text-amber-200/60" data-testid={`celebration-detail-${r.key}`}>
+                                <span className="block text-[12px] font-normal text-amber-200/60" data-testid={`celebration-detail-${r.key}`}>
                                     {detailLabel ? `${detailLabel} ${r.detail}` : r.detail}
                                 </span>
                             )}
@@ -336,7 +336,7 @@ function StatsStrip({stats}: { stats: ResultStats }) {
         <dl className="flex flex-wrap justify-center gap-2" data-testid="celebration-stats">
             {cells.map((c) => (
                 <div key={c.key} className="min-w-20 rounded-lg bg-black/35 border border-amber-200/20 px-3 py-1.5">
-                    <dt className="text-[11px] uppercase tracking-wide text-amber-200/70">{c.label}</dt>
+                    <dt className="text-[12px] uppercase tracking-wide text-amber-200/70">{c.label}</dt>
                     <dd className="text-lg font-bold text-amber-50" data-testid={`celebration-stat-${c.key}`}>{c.value}</dd>
                 </div>
             ))}
