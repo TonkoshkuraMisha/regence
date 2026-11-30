@@ -1130,7 +1130,9 @@ export default function Chessboard() {
     const shownTab: SideTab = sideTabs.includes(sideTab) ? sideTab : 'moves';
     // A coach blunder warning cannot be missed: the "Coach" tab opens by itself, and when the player has answered
     // ("keep the move" or "take back"), the column returns to the moves, unless the player opened it themselves.
-    const coachPending = Boolean(coach.pending);
+    // Only a warning opens it: the background check of every move ('checking') must not, or the column would blink
+    // to the coach and back on each move.
+    const coachPending = coach.pending?.status === 'warning';
     const coachOpenedItself = useRef(false);
     useEffect(() => {
         if (coachPending) {
