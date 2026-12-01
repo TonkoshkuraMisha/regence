@@ -182,6 +182,8 @@ test.describe.serial('PvP in two browsers', () => {
         await expect(spectator.getByText('Game over. Result: 0-1 (resignation)')).toBeVisible();
 
         await spectator.getByRole('button', {name: 'Stop watching'}).click();
-        await expect(spectator.getByText('Free board / Analysis')).toBeVisible();
+        // Back on the free board: the spectator's controls are gone (the old "Free board" caption was removed on 29.11).
+        await expect(spectator.getByRole('button', {name: 'Stop watching'})).toHaveCount(0);
+        await expect(spectator.getByText('Spectators can only read the chat.')).toHaveCount(0);
     });
 });
