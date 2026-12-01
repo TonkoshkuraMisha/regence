@@ -15,8 +15,10 @@ from the rhythm only if the server itself sees an almost instant move (trusted_p
 The rhythm and focus thresholds are written as numbers in compute_telemetry_penalty; only AC_PREMOVE_MAX_ELAPSED_MS is
 read from the settings (src/core/config.py).
 
-Result: the penalty is subtracted from users.trust_factor (starts at 100); below CHEATER_TRUST_THRESHOLD the flag
-is_cheater is set and a report to the moderator is created (src/services/moderation.py) — a human makes the decision. A game
+Result: the penalty is subtracted from users.trust_factor (starts at 100); below CHEATER_TRUST_THRESHOLD a review
+request goes to the moderators' queue (src/services/moderation.py). The is_cheater flag is never set here: only a
+moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
+close arenas and leaderboards to an honest player). A game
 is evaluated once (a marker in Redis, key anticheat:evaluated:{game_id}). Engine requests from the player's address during a
 game are only recorded as a signal for review — there is no penalty for them. Called when a game finishes
 (src/services/game_state.py). Also there the per-side rhythm summary is written to games.telemetry_summary (telemetry_summary):
@@ -186,7 +188,7 @@ def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, dict]:
 async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = False) -> dict[int, dict]:
     """
     Analyses the telemetry of a finished game for both players,
-    lowers user.trust_factor on anomalies and sets is_cheater = True when trust_factor < 30.
+    lowers user.trust_factor on anomalies and files a review request when it falls below CHEATER_TRUST_THRESHOLD.
     Idempotent by game_id (a repeated call for the same game does not penalise the player twice); force=True skips
     the marker check and penalises again. Moves are taken from the moves table. Returns for each player the measured
     values, the number of engine requests from their address during the game, the trust factor and the flag; no game or no
@@ -229,15 +231,12 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
 
         if penalty > 0:
             user.trust_factor = max(0, int(user.trust_factor) - penalty)
-            if user.trust_factor < CHEATER_TRUST_THRESHOLD:
-                if not user.is_cheater:
-                    # The flag is set automatically, but a moderator reviews the decision (task 17.4): a report goes to the
-                    # queue.
-                    from src.services.moderation import flag_for_review
-                    await flag_for_review(db, user, game_id)
-                user.is_cheater = True
+            if user.trust_factor < CHEATER_TRUST_THRESHOLD and not user.is_cheater:
+                # Only a review request (one open at a time): a moderator decides on the mark (task 35.5).
+                from src.services.moderation import flag_for_review
+                await flag_for_review(db, user, game_id)
                 logger.warning(
-                    "Fair Play Alert: user %s (id=%s) flagged in game %s (trust_factor=%s, blur=%.2f, cv=%.2f)",
+                    "Fair Play review requested: user %s (id=%s) after game %s (trust_factor=%s, blur=%.2f, cv=%.2f)",
                     user.username,
                     user.id,
                     game_id,

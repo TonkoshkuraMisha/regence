@@ -1,8 +1,10 @@
 # --- FILE: tests/test_anticheat.py ---
 
 import pytest
+from sqlalchemy import select
 
 from src.models.game import Game, GameStatus
+from src.models.moderation import Report
 from src.models.move import Move
 from src.models.user import User
 from src.services.anticheat import evaluate_game_telemetry
@@ -112,7 +114,11 @@ async def test_robotic_blurred_telemetry_flags_cheater(db_session):
     assert report[cheater.id]["blur_ratio"] == 1.0
     assert report[cheater.id]["timing_cv"] == 0.0
     assert cheater.trust_factor < 30
-    assert cheater.is_cheater is True
+    # Task 35.5: the automation only asks a moderator; the mark is a human decision.
+    assert cheater.is_cheater is False
+    review = await db_session.scalar(select(Report).where(
+        Report.target_id == cheater.id, Report.kind == "cheat_review", Report.status == "open"))
+    assert review is not None and review.reason == "auto"
 
 
 @pytest.mark.asyncio
@@ -164,7 +170,7 @@ async def test_finish_game_triggers_telemetry_anticheat(db_session):
     await db_session.refresh(cheater)
 
     assert cheater.trust_factor < 30
-    assert cheater.is_cheater is True
+    assert cheater.is_cheater is False  # task 35.5: a review request, the mark is a moderator's decision
 
 
 # --- Pure rules and refusal branches (added for coverage) ---
