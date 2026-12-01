@@ -21,6 +21,7 @@ import uuid
 
 from fastapi import WebSocket
 
+from src.core.config import settings
 from src.core.instance import WORKER_ID
 from src.db.redis import redis_client
 
@@ -76,6 +77,9 @@ class ConnectionManager:
         self.worker_id = WORKER_ID
         # One (any open) connection of the player on this worker; all their tabs are in _user_sockets.
         self.active_connections: dict[int, WebSocket] = {}
+        # Open sockets per client address and the address of each socket (the per-address limit, task 35.8).
+        self._ip_sockets: dict[str, set[WebSocket]] = {}
+        self._socket_ip: dict[WebSocket, str] = {}
         self._user_sockets: dict[int, set[WebSocket]] = {}
         # websocket -> (user_id, connection_id in the Redis presence)
         self._connections: dict[WebSocket, tuple[int, str]] = {}
@@ -198,6 +202,11 @@ class ConnectionManager:
         """
         uid = int(user_id)
         await websocket.accept()
+        client = getattr(websocket, "client", None)
+        ip = client.host if client else None
+        if ip:
+            self._ip_sockets.setdefault(ip, set()).add(websocket)
+            self._socket_ip[websocket] = ip
         conn_id = uuid.uuid4().hex
         self._connections[websocket] = (uid, conn_id)
         self.active_connections[uid] = websocket
@@ -214,6 +223,34 @@ class ConnectionManager:
         await state_manager.handle_player_reconnect(uid, self)
 
         logger.info("User %s connected. Active users on worker: %s", uid, len(self.active_connections))
+
+    def has_room_for(self, user_id: int, ip: str | None) -> bool:
+        """
+        Whether one more connection of this player and address fits on this process (task 35.8): at most
+        WS_MAX_CONNECTIONS_PER_USER per player and WS_MAX_CONNECTIONS_PER_IP per address - a flood of sockets from one
+        account or host cannot exhaust the server.
+        """
+        if len(self._user_sockets.get(int(user_id), ())) >= settings.WS_MAX_CONNECTIONS_PER_USER:
+            return False
+        return not (ip and len(self._ip_sockets.get(ip, ())) >= settings.WS_MAX_CONNECTIONS_PER_IP)
+
+    def _forget_ip(self, websocket: WebSocket) -> None:
+        """Removes a closed socket from the per-address count."""
+        ip = self._socket_ip.pop(websocket, None)
+        if ip is not None:
+            sockets = self._ip_sockets.get(ip)
+            if sockets is not None:
+                sockets.discard(websocket)
+                if not sockets:
+                    self._ip_sockets.pop(ip, None)
+
+    @staticmethod
+    async def _close_quietly(websocket: WebSocket) -> None:
+        """Closes a socket that stopped taking messages; it may already be gone."""
+        try:
+            await asyncio.wait_for(websocket.close(code=1013), timeout=settings.WS_SEND_TIMEOUT_S)
+        except Exception as exc:  # the peer is gone or stuck - nothing more to do with this socket
+            logger.debug("Closing a slow WebSocket failed: %s", exc)
 
     async def disconnect(self, user_id: int, websocket: WebSocket | None = None):
         """
@@ -234,6 +271,7 @@ class ConnectionManager:
             if sockets is not None:
                 sockets.discard(ws)
             conn = self._connections.pop(ws, None)
+            self._forget_ip(ws)
             if conn is not None:
                 await self._presence_remove(uid, conn[1])
 
@@ -292,8 +330,15 @@ class ConnectionManager:
 
         for ws in sockets:
             try:
-                await ws.send_text(raw_text)
+                # A bounded send (task 35.8): a client that cannot take a message in WS_SEND_TIMEOUT_S is dropped and
+                # resyncs on reconnect, instead of holding up the moves of the opponent and the spectators.
+                await asyncio.wait_for(ws.send_text(raw_text), timeout=settings.WS_SEND_TIMEOUT_S)
                 delivered = True
+            except TimeoutError:
+                logger.warning("Dropping a WebSocket of user %s: a send took longer than %ss", uid,
+                               settings.WS_SEND_TIMEOUT_S)
+                dead_sockets.append(ws)
+                await self._close_quietly(ws)
             except Exception:
                 dead_sockets.append(ws)
 

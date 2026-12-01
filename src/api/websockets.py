@@ -32,10 +32,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.api.deps import get_current_user_ws
+from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
 from src.api.rate_limit import try_consume
 from src.core import observability as obs
@@ -978,7 +978,7 @@ async def _handle_message(
     return True
 
 
-@router.websocket("/matchmaking")
+@router.websocket("/matchmaking", dependencies=[Depends(check_ws_origin)])
 async def matchmaking_endpoint(
         websocket: WebSocket,
         current_user: User = Depends(get_current_user_ws),
@@ -991,11 +991,16 @@ async def matchmaking_endpoint(
     is closed.
     """
     log_token = start_log_context(user_id=current_user.id, channel="ws", ws_id=new_request_id())
+    ws_client = getattr(websocket, "client", None)
+    # Too many open connections of this player or address on this process (task 35.8): refused before accepting.
+    if not manager.has_room_for(current_user.id, ws_client.host if ws_client else None):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        end_log_context(log_token)
+        return
     await manager.connect(websocket, current_user.id)
     logger.info("ws_connected")
     # The player's address is needed by the fair-play rule: an engine request without a token from the same address
     # during their game is rejected.
-    ws_client = getattr(websocket, "client", None)
     await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
     obs.WS_CONNECTIONS.inc()
     strikes = _StrikeCounter()
