@@ -1,7 +1,8 @@
 # Audit against the engineering standard (01.12.2026)
 
-The owner added an engineering standard for the portal (English version: `docs/engineering-standard.md`; the
-owner's original `CHESS_PORTAL_SYSTEM_PROMPT.md` stays outside git): server authority, chess rules proved by tests, an honest clock, rating applied exactly once, no lost moves,
+The owner added an engineering standard for the portal (`CHESS_PORTAL_SYSTEM_PROMPT.md`, generalised and
+extended on 01.12.2026; Regence's profile — `docs/engineering-standard.md`; the owner's original —
+`docs/owner-decisions/08-chess-portal-standard-original.uk.md`): server authority, chess rules proved by tests, an honest clock, rating applied exactly once, no lost moves,
 security, CI gates, deploy without losing games, observability, licences. This document checks the code against it.
 
 **Method.** Four read-only audits of the code (rules/clock/protocol; rating/pairing/engine/fair play; data/types/security;
