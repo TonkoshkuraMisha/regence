@@ -126,9 +126,11 @@ describe('App: header menu at medium widths', () => {
     it('a long player name in the header is truncated, not stretching it', async () => {
         setToken('jwt');
         renderApp('/library');
-        const name = await screen.findByTitle('alice');
-        expect(name.className).toContain('truncate');
+        const name = await screen.findByText('alice', {selector: 'span.truncate'});
         expect(name.className).toContain('max-w-[7rem]');
+        // A name that fits has no tooltip repeating it (ui/truncation.ts; jsdom measures every box as 0 wide).
+        fireEvent.mouseEnter(name);
+        expect(name).not.toHaveAttribute('title');
     });
 });
 

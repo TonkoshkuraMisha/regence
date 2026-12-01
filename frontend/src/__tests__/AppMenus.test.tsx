@@ -74,12 +74,12 @@ describe('App: profile menu', () => {
             .filter((b) => b.className.includes('w-full px-4 py-2 text-left') && b.className.includes('hover:bg-black/30') && b.getAttribute('data-testid') !== 'report-problem-menu');
         fireEvent.click(await within(header).findByText('alice'));
         const total = items().length;
-        fireEvent.click(within(header).getByTitle('alice'));
+        fireEvent.click(within(header).getByText('alice', {selector: 'span.truncate'}));
         // The account menu keeps only the account (owner decision 28.11): the sections moved to the header groups.
         expect(total).toBe(5);
         const visited: string[] = [];
         for (let i = 0; i < total; i++) {
-            fireEvent.click(within(header).getByTitle('alice'));
+            fireEvent.click(within(header).getByText('alice', {selector: 'span.truncate'}));
             await act(async () => {
                 fireEvent.click(items()[i]);
             });

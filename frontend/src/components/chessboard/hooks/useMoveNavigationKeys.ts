@@ -5,10 +5,13 @@
 // before, each page had its own copy, two of them also fired while the player typed in a field, and the masters' games
 // had none.
 // A key is left alone while the player types (input, textarea, select, contenteditable), when focus is on a control that
-// uses the arrows itself (a board square - keyboard play, a radio group, tabs, a slider, a menu, a list box) and with
-// Ctrl / Alt / Meta / Shift (browser and system shortcuts).
+// uses the arrows itself (a board square - keyboard play, a radio group, tabs, a slider, a menu, a list box) and was
+// reached with the keyboard, and with Ctrl / Alt / Meta / Shift (browser and system shortcuts). A square or a tab that
+// only got focus from a click does not keep the arrows (services/a11y/focusSource.ts, owner remark 01.12.2026): after
+// moving pieces with the mouse, the arrows page through the moves.
 
 import {useEffect, useRef} from 'react';
+import {focusFromPointer} from '../../../services/a11y/focusSource';
 
 export type MoveNavigationAction = 'first' | 'prev' | 'next' | 'last';
 
@@ -30,6 +33,7 @@ function isForSomethingElse(event: KeyboardEvent): boolean {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return false;
     if (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]')) return true;
+    if (focusFromPointer()) return false;
     if (target.dataset.square) return true;
     const role = target.getAttribute('role');
     return role !== null && ARROW_ROLES.has(role);

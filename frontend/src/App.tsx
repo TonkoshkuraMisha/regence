@@ -88,6 +88,7 @@ import {setKidModeOn, useKidMode} from './services/kidMode';
 import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
 import {TranslationHelper} from './components/social/TranslationHelper';
 import {PlayerAvatar} from './components/PlayerAvatar';
+import {titleWhenTruncated} from './components/ui/truncation';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
@@ -427,7 +428,7 @@ export default function App() {
                                               className="w-8 h-8 rounded border border-amber-900/50 shadow"/>
                                 <div className="flex-col items-start hidden sm:flex md:hidden lg:flex">
                                     <span className="font-bold text-sm text-amber-200 leading-tight max-w-[7rem] truncate"
-                                          title={username}>{username}</span>
+                                          onMouseEnter={(event) => titleWhenTruncated(event.currentTarget, username)}>{username}</span>
                                     <span
                                         className="text-xs text-amber-400 font-mono font-semibold"
                                         title={ratingProvisional ? t('nav.provisional') : undefined}>({ratingLabel})</span>
