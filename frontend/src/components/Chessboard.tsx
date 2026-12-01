@@ -237,6 +237,12 @@ export default function Chessboard() {
         black_new_rating?: number;
     } | null>(null);
 
+    // The player's own rating line in the game result (a rated game only; the values come with game_over).
+    const myNewRating = myColor === 'white' ? ratingInfo?.white_new_rating : ratingInfo?.black_new_rating;
+    const myRatingDelta = myColor === 'white' ? ratingInfo?.white_delta : ratingInfo?.black_delta;
+    const pvpRatingChange = isRatedGame && typeof myNewRating === 'number' && typeof myRatingDelta === 'number'
+        ? {rating: myNewRating, delta: myRatingDelta} : null;
+
     // The moment from which the thinking time of one's own move is counted: it goes to the server with the move (time_taken_ms)
     // and is needed for the lag quota and anti-cheat. The game clock is kept by the server, not by this value.
     const moveStartTime = useRef<number>(Date.now());
@@ -2206,7 +2212,8 @@ export default function Chessboard() {
                     {/* Game result against a human: the review and "Club coach" cards after the game ends; a cancelled
                         game has no moves, and a spectator does not need the result. */}
                     {gameId && gameOverResult && gameOverResult !== '*' && !spectatingGameId && (
-                        <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}/>
+                        <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}
+                                          ratingChange={pvpRatingChange}/>
                     )}
 
 

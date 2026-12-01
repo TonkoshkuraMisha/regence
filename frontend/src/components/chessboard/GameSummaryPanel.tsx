@@ -7,33 +7,32 @@
 // (CoachCards: a puzzle from one's own mistake, a repertoire deviation, a lesson on the mistake's theme). In a game against a human
 // there is no opponent recommendation; the review is requested only after the game ends: during one's own game against a human the server
 // will not provide it (fair play, forbid_engine_help_during_game).
+// Also shown: the player's new rating and its change (a rated game against a human: the game_over event, passed by
+// Chessboard) and the evaluation graph of the review (chartPoints of the game viewer); a click on the graph or the
+// "full review" link opens /game/{id}.
 
 import {useEffect, useState} from 'react';
+import {Link, useNavigate} from 'react-router-dom';
 import {Trophy} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {analysisApi} from '../../services/analysis';
 import {coachText} from '../../services/coach';
-import type {CoachComment} from '../../services/coach';
 import {isSummaryKind} from '../../services/gameSummary';
-import type {GameSummary} from '../../services/gameSummary';
+import {formatRatingDelta} from '../../services/profile';
 import {CoachCards} from './CoachCards';
+import {EvalChart} from '../gameViewer/AnalysisSummary';
+import {chartPoints} from '../gameViewer/viewerModel';
+import type {FullGameAnalysisReport, MoveEvaluationItem} from '../gameViewer/viewerModel';
 
-// Parts of the review response this panel needs (the full response is FullGameAnalysisResponse on the server).
-interface ReportMove {
-    ply: number;
-    move_number: number;
-    color: 'white' | 'black';
-    san: string;
-    coach?: CoachComment | null;
-}
+type Report = FullGameAnalysisReport;
+type ReportMove = MoveEvaluationItem;
 
-interface Report {
-    white: { accuracy: number };
-    black: { accuracy: number };
-    moves: ReportMove[];
-    summary?: GameSummary | null;
+/** The player's rating after a rated game and the change from it. */
+export interface SummaryRatingChange {
+    rating: number;
+    delta: number;
 }
 
 interface Props {
@@ -44,6 +43,8 @@ interface Props {
     recommendation: { name: string; rating: number } | null;
     /** "Play" against the recommended opponent; not needed without a recommendation. */
     onPlayRecommended?: () => void;
+    /** New rating and its change; absent for a casual game or before the server reported it. */
+    ratingChange?: SummaryRatingChange | null;
 }
 
 /** Move with its number: "12. Nf3" for White, "12... Nf6" for Black. */
@@ -52,8 +53,10 @@ function moveLabel(move: ReportMove): string {
 }
 
 /** Game result: requests the review of the saved game itself and shows its main points. */
-export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRecommended}: Props) {
+export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRecommended, ratingChange}: Props) {
     const {t} = useI18n();
+    const navigate = useNavigate();
+    const reviewPath = `/game/${gameId}`;
     const [report, setReport] = useState<Report | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
 
@@ -93,6 +96,11 @@ export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRec
             <div className="flex items-center gap-1.5 font-bold text-amber-400">
                 <Trophy size={14}/> {t('summary.title')}
             </div>
+            {ratingChange && (
+                <p data-testid="summary-rating">
+                    {t('summary.rating', {rating: ratingChange.rating, delta: formatRatingDelta(ratingChange.delta)})}
+                </p>
+            )}
             {!report && !error && <p className="animate-pulse text-amber-300">{t('summary.loading')}</p>}
             {error && <p className="text-rose-300" role="status">{renderUiMessage(error, t)}</p>}
             {report && (
@@ -108,12 +116,20 @@ export function GameSummaryPanel({gameId, playerColor, recommendation, onPlayRec
                             mine: report[playerColor].accuracy, theirs: report[opponentColor].accuracy,
                         })}
                     </p>
+                    {report.moves.length > 1 && (
+                        <div data-testid="summary-eval-chart">
+                            <EvalChart data={chartPoints(report)} onSelect={() => navigate(reviewPath)}/>
+                        </div>
+                    )}
                     {moments.map(({label, move}) => (
                         <div key={`${label}-${move.ply}`} data-testid={`summary-moment-${move.ply}`}>
                             <p className="font-bold">{t(label, {move: moveLabel(move)})}</p>
                             {move.coach && <p className="text-boxwood/80 leading-snug">{coachText(move.coach, t)}</p>}
                         </div>
                     ))}
+                    <Link to={reviewPath} className="self-start text-amber-300 underline hover:text-amber-200">
+                        {t('summary.fullReview')}
+                    </Link>
                     <CoachCards gameId={gameId}/>
                 </>
             )}

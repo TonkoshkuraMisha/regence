@@ -4945,6 +4945,8 @@ export const en = {
         title: 'Game summary',
         loading: 'The coach is going through the game…',
         failed: 'Could not analyse the game, please try again later.',
+        rating: 'Your rating: {rating} ({delta})',
+        fullReview: 'Open the full review',
         accuracy: 'Accuracy: you {mine}%, opponent {theirs}%',
         turningPoint: 'Turning point: {move}',
         yourBest: 'Your best move: {move}',

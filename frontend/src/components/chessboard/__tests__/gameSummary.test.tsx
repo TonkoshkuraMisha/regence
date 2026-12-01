@@ -1,11 +1,17 @@
-// The game summary (task 11.5): the choice of the next opponent and the summary window.
+// The game summary (task 11.5): the choice of the next opponent and the summary window (with the rating change,
+// the evaluation graph and the link to the full review).
 
-import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {fireEvent, render as rtlRender, screen, waitFor} from '@testing-library/react';
+import type {ReactElement} from 'react';
+import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {isSummaryKind, outcomeFor, recommendOpponent} from '../../../services/gameSummary';
 import type {PoolOpponent} from '../../../services/gameSummary';
 import {GameSummaryPanel} from '../GameSummaryPanel';
 import {setToken} from '../../../services/authToken';
+
+/** The panel links to the full review, so it renders inside a router. */
+const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
 const POOL: PoolOpponent[] = [
     {kind: 'archetype', id: 'rusher', rating: 700},
@@ -48,11 +54,11 @@ describe('recommendOpponent', () => {
 const REPORT = {
     white: {accuracy: 61.5}, black: {accuracy: 88.2},
     moves: [
-        {ply: 1, move_number: 1, color: 'white', san: 'f3', coach: null},
-        {ply: 2, move_number: 1, color: 'black', san: 'e5', coach: null},
-        {ply: 3, move_number: 2, color: 'white', san: 'g4',
+        {ply: 1, move_number: 1, color: 'white', san: 'f3', eval_cp: -20, coach: null},
+        {ply: 2, move_number: 1, color: 'black', san: 'e5', eval_cp: -10, coach: null},
+        {ply: 3, move_number: 2, color: 'white', san: 'g4', eval_cp: -900,
          coach: {comment: [{key: 'coach.verdict.blunder.v1', params: {move: 'g4'}}], arrows: [], highlights: []}},
-        {ply: 4, move_number: 2, color: 'black', san: 'Qh4#', coach: null},
+        {ply: 4, move_number: 2, color: 'black', san: 'Qh4#', eval_cp: -1000, coach: null},
     ],
     summary: {
         kind: 'decisive_blunder', turning_point_ply: 3, lead_changes: 0, equal_share: 0.5,
@@ -107,5 +113,21 @@ describe('GameSummaryPanel', () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: false, status: 500, json: async () => ({})}) as Response));
         render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null} onPlayRecommended={vi.fn()}/>);
         expect(await screen.findByText(/Could not analyse the game/)).toBeTruthy();
+    });
+
+    it('a rated game shows the new rating and its change, the evaluation graph and the full review link', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => REPORT}) as Response));
+        render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null}
+                                 ratingChange={{rating: 1488, delta: -12}}/>);
+        expect(screen.getByTestId('summary-rating').textContent).toBe('Your rating: 1488 (-12)');
+        await waitFor(() => expect(screen.getByTestId('summary-eval-chart')).toBeTruthy());
+        expect(screen.getByRole('link', {name: 'Open the full review'}).getAttribute('href')).toBe('/game/42');
+    });
+
+    it('a casual game has no rating line', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => REPORT}) as Response));
+        render(<GameSummaryPanel gameId={42} playerColor="white" recommendation={null} ratingChange={null}/>);
+        await waitFor(() => expect(screen.getByTestId('summary-accuracy')).toBeTruthy());
+        expect(screen.queryByTestId('summary-rating')).toBeNull();
     });
 });

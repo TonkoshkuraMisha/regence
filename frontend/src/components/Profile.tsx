@@ -23,7 +23,7 @@ import {API_BASE_URL} from '../config/api';
 import type {Locale} from 'date-fns';
 import {gameDisplayDate} from '../services/gameDates';
 import {errorMessage} from '../services/apiErrors';
-import {profileApi} from '../services/profile';
+import {formatRatingDelta, profileApi} from '../services/profile';
 import type {PlayerStats, ProfileGame, RatingCategory, RatingPoint, UserProfile} from '../services/profile';
 import {getDateLocale, renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
@@ -73,13 +73,6 @@ export function toRatingChartPoint(point: RatingPoint, locale: Locale = getDateL
         date: format(finished, 'd MMM', {locale}),
         fullDate: format(finished, 'PPP, HH:mm', {locale}),
     };
-}
-
-/** "+12", "-8", "0": a signed rating change. */
-export function formatRatingDelta(delta: number): string {
-    if (delta > 0) return `+${delta}`;
-    if (delta < 0) return `${delta}`;
-    return '0';
 }
 
 /** Graph tooltip: when the game was played, the rating after it and the change from it. */

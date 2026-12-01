@@ -5,7 +5,8 @@ import {fireEvent, render, screen, waitFor, within} from '@testing-library/react
 import {MemoryRouter, Route, Routes, useLocation, useParams} from 'react-router-dom';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {cloneElement, type ReactElement} from 'react';
-import Profile, {RatingDot, RatingTooltip, formatRatingDelta, toRatingChartPoint} from '../Profile';
+import Profile, {RatingDot, RatingTooltip, toRatingChartPoint} from '../Profile';
+import {formatRatingDelta} from '../../services/profile';
 
 // In jsdom the container has zero size and recharts does not draw the chart. We give the chart a fixed
 // size — then the points appear in the DOM and can be clicked.

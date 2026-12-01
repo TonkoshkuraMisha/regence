@@ -4961,6 +4961,8 @@ export const uk: Messages = {
         title: 'Підсумок партії',
         loading: 'Наставник розбирає партію…',
         failed: 'Не вдалося розібрати партію, спробуйте пізніше.',
+        rating: 'Ваш рейтинг: {rating} ({delta})',
+        fullReview: 'Відкрити повний розбір',
         accuracy: 'Точність: ви {mine}%, суперник {theirs}%',
         turningPoint: 'Перелом: {move}',
         yourBest: 'Ваш найкращий хід: {move}',
