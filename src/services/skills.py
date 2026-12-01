@@ -18,7 +18,7 @@ lesson_progress (endgame and mates: completed records with the identifier "endga
 
 from collections import Counter
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Select, case, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.lesson import LessonProgress
@@ -28,6 +28,7 @@ from src.models.trainer import TrainerResult
 from src.models.user import User
 from src.services import exam
 from src.services.personal_puzzles import split_themes
+from src.services.repertoire_drill import LEARNED_DAYS
 from src.services.themes import SECTIONS, THEMES
 
 MIN_ATTEMPTS = 5  # fewer - there is no estimate for the section or theme ("not enough data")
@@ -98,17 +99,27 @@ async def trainers(db: AsyncSession, user_id: int) -> list[dict]:
             for trainer, attempts, best, level in rows]
 
 
-async def openings(db: AsyncSession, user_id: int) -> dict:
+def openings_query(user_id: int) -> Select:
     """
-    Repertoire repetition cards (20.2): learned - interval from 6 days. The rule is the same as
-    repertoire_drill.status; the number 6 is repeated here (repertoire_drill.LEARNED_DAYS).
+    The player's repertoire cards counted by state: (is new, is learned, count). Learned - the interval reached
+    repertoire_drill.LEARNED_DAYS, the same rule as repertoire_drill.status. The two state columns are grouped by their
+    labels, not by repeating the expressions: a repeated "interval_days >= :days" is sent to PostgreSQL as two separate
+    parameters, which it does not treat as the same expression ("must appear in the GROUP BY clause", a 500 on the skill
+    map, 01.12.2026). SQLite accepted it, so the test compiles the query for PostgreSQL.
     """
-    rows = (await db.execute(
-        select(RepertoireCard.first_reviewed_at.is_(None), RepertoireCard.interval_days >= 6, func.count())
+    is_new = RepertoireCard.first_reviewed_at.is_(None).label("is_new")
+    learned = (RepertoireCard.interval_days >= LEARNED_DAYS).label("learned")
+    return (
+        select(is_new, learned, func.count())
         .join(Repertoire, Repertoire.id == RepertoireCard.repertoire_id)
         .where(Repertoire.user_id == user_id)
-        .group_by(RepertoireCard.first_reviewed_at.is_(None), RepertoireCard.interval_days >= 6)
-    )).all()
+        .group_by(literal_column(is_new.name), literal_column(learned.name))
+    )
+
+
+async def openings(db: AsyncSession, user_id: int) -> dict:
+    """Repertoire repetition cards (20.2) by state (new, learning, learned: openings_query) and the number of repertoires."""
+    rows = (await db.execute(openings_query(user_id))).all()
     counts = {"new": 0, "learning": 0, "learned": 0}
     for is_new, learned, count in rows:
         counts["new" if is_new else "learned" if learned else "learning"] += int(count)
