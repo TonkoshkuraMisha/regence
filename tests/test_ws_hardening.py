@@ -1,0 +1,105 @@
+# --- FILE: tests/test_ws_hardening.py ---
+"""
+Task 35.8: the game WebSocket refuses a foreign browser Origin before the ticket is spent, caps the open connections
+of one player and of one address on a process, and drops a socket that cannot take a message in time instead of
+holding up everybody else's moves.
+"""
+
+import asyncio
+
+import pytest
+
+from src.api.deps import ws_origin_allowed
+from src.core.config import settings
+from src.services.connection_manager import ConnectionManager
+
+ALLOWED = {"https://regence.club", "http://localhost:5173"}
+
+
+@pytest.mark.parametrize(("origin", "allowed"), [
+    ("https://regence.club", True),
+    ("https://regence.club/", True),
+    ("http://localhost:5173", True),
+    (None, True),  # not a browser: no cross-site risk
+    ("https://evil.example", False),
+    ("https://regence.club.evil.example", False),
+])
+def test_origin_rule(origin, allowed):
+    assert ws_origin_allowed(origin, ALLOWED) is allowed
+
+
+def test_the_site_itself_is_an_allowed_origin():
+    assert settings.PUBLIC_BASE_URL.rstrip("/") in settings.ws_allowed_origins
+
+
+def test_a_foreign_origin_is_refused_by_the_endpoint(client):
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect) as closed, client.websocket_connect(
+            "/api/v1/ws/matchmaking?ticket=whatever", headers={"origin": "https://evil.example"}):
+        pass
+    assert closed.value.code == 1008
+
+
+class _Socket:
+    """A socket with a client address; send_text takes `delay` seconds."""
+
+    def __init__(self, host: str, delay: float = 0.0):
+        self.client = type("Client", (), {"host": host})()
+        self.delay = delay
+        self.sent: list[str] = []
+        self.closed_with: int | None = None
+
+    async def accept(self):
+        return None
+
+    async def send_text(self, text: str):
+        await asyncio.sleep(self.delay)
+        self.sent.append(text)
+
+    async def close(self, code: int = 1000):
+        self.closed_with = code
+
+
+def _manager(monkeypatch) -> ConnectionManager:
+    manager = ConnectionManager()
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    for name in ("_presence_add", "_presence_remove"):
+        monkeypatch.setattr(manager, name, nothing)
+    monkeypatch.setattr(manager, "_ensure_background_tasks", lambda: None)
+    monkeypatch.setattr(manager.pubsub, "subscribe", nothing, raising=False)
+    from src.services import game_state
+    monkeypatch.setattr(game_state.state_manager, "handle_player_reconnect", nothing)
+    return manager
+
+
+async def test_connections_are_capped_per_player_and_per_address(monkeypatch):
+    monkeypatch.setattr(settings, "WS_MAX_CONNECTIONS_PER_USER", 2)
+    monkeypatch.setattr(settings, "WS_MAX_CONNECTIONS_PER_IP", 3)
+    manager = _manager(monkeypatch)
+
+    for _ in range(2):
+        assert manager.has_room_for(1, "10.0.0.1")
+        await manager.connect(_Socket("10.0.0.1"), 1)
+    assert not manager.has_room_for(1, "10.0.0.1")  # the player's third tab
+    assert manager.has_room_for(2, "10.0.0.1")  # another player from the same address
+    await manager.connect(_Socket("10.0.0.1"), 2)
+    assert not manager.has_room_for(3, "10.0.0.1")  # the address is full
+    assert manager.has_room_for(3, "10.0.0.2")
+
+
+async def test_a_slow_socket_is_dropped_and_does_not_hold_up_the_others(monkeypatch):
+    monkeypatch.setattr(settings, "WS_SEND_TIMEOUT_S", 0.05)
+    manager = _manager(monkeypatch)
+    slow, fast = _Socket("10.0.0.1", delay=1.0), _Socket("10.0.0.2")
+    await manager.connect(slow, 7)
+    await manager.connect(fast, 7)
+
+    delivered = await asyncio.wait_for(manager._deliver_local(7, '{"event": "move_made"}'), timeout=0.5)
+
+    assert delivered and fast.sent == ['{"event": "move_made"}']
+    assert slow.closed_with == 1013
+    assert slow not in manager._user_sockets.get(7, set())

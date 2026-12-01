@@ -17,7 +17,7 @@ Login checks - route dependencies.
 
 import uuid
 
-from fastapi import Depends, Query, Request, WebSocketException, status
+from fastapi import Depends, Query, Request, WebSocket, WebSocketException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -107,6 +107,21 @@ async def get_user_or_guest_id(
         return uuid.UUID(request.headers.get(GUEST_ID_HEADER, "")).hex
     except ValueError:
         raise _not_authenticated() from None
+
+
+def ws_origin_allowed(origin: str | None, allowed: set[str]) -> bool:
+    """
+    Whether a WebSocket handshake may proceed by its Origin header (task 35.8). A browser always sends Origin, so a page
+    of another site trying to open our socket with the player's cookies-derived ticket is refused; a client without the
+    header (a native app, a test, the load test) is not a browser and has no cross-site risk.
+    """
+    return origin is None or origin.rstrip("/") in allowed
+
+
+async def check_ws_origin(websocket: WebSocket) -> None:
+    """The WebSocket dependency that runs before the ticket is spent: a foreign Origin closes with 1008."""
+    if not ws_origin_allowed(websocket.headers.get("origin"), settings.ws_allowed_origins):
+        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
 
 
 async def get_current_user_ws(
