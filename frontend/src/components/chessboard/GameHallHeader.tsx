@@ -3,9 +3,11 @@
 // score is computed by Chessboard from the results of games against humans and bots played since the page was opened; it is
 // never saved, resets on reload and is shown only after the first finished game (a row of zeros said nothing, 29.11).
 // A muted sound is remembered by services/soundEngine.ts (localStorage). Sound and flip are icon buttons with tooltips.
+// The section name carries the "Play" glyph of the menu (owner remark 01.12: titles without a glyph read as plain text).
 
 import {RefreshCw, Volume2, VolumeX} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {Glyph} from '../ui';
 
 export interface GameHallHeaderProps {
     sessionStats: { wins: number; losses: number; draws: number };
@@ -23,7 +25,9 @@ export function GameHallHeader({sessionStats, isSoundMuted, onToggleSound, onFli
     return (
         <div className="flex justify-between items-center shrink-0 px-1">
             <div className="flex items-baseline gap-2 min-w-0">
-                <div className="text-sm text-boxwood/85 font-semibold">{t('hall.title')}</div>
+                <div className="text-sm text-boxwood/85 font-semibold flex items-center gap-1.5">
+                    <Glyph name="knight" size={18}/>{t('hall.title')}
+                </div>
                 {played && (
                     <div className="text-xs font-bold flex items-center gap-1.5 font-mono" data-testid="session-score">
                         <span className="text-boxwood/70 font-sans font-normal">{t('hall.sessionScore')}</span>

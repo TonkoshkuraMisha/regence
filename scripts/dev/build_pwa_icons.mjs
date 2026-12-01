@@ -1,43 +1,36 @@
-// --- FILE: scripts/dev/build_pwa_icons.mjs ---
-// App icons (task 24.2): the knight from the rhosgfx set (CC0-1.0, ATTRIBUTION.md) on the dark background of the "chess
-// room" in a boxwood-coloured frame - like favicon.svg, but a drawing and not a font glyph (a font with ♞ is not everywhere).
-// Writes frontend/public/icons/icon.svg and PNGs of the needed sizes; rasterised by the Chromium from the frontend's Playwright.
-//
-//   cd frontend && node ../scripts/dev/build_pwa_icons.mjs
-//
-// maskable - no rounded corners and no frame, the knight inside the "safe zone" (80 % in the centre): Android crops the icon to a circle itself
-// or a teardrop.
-
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+// App icons (task 24.2, emblem since 30.11.2026): the PNG icons are rasterised from frontend/public/icons/icon.svg - the
+// regence emblem (frontend/src/components/brand/Logo.tsx) on the header's dark wood, the source of truth for every icon.
+// plain - the SVG as it is (rounded corners); maskable and Apple - the background to the edges and the emblem inside the
+// "safe zone" (80 % in the centre): Android and iOS crop the icon themselves. Rasterised by the Chromium of the
+// frontend's Playwright. Run after changing the emblem: node scripts/dev/build_pwa_icons.mjs
+import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const PUBLIC = join(ROOT, 'frontend', 'public');
-const OUT = join(PUBLIC, 'icons');
+const OUT = join(ROOT, 'frontend', 'public', 'icons');
 const require = createRequire(join(ROOT, 'frontend', 'package.json'));
 const {chromium} = require('@playwright/test');
 
-const BG = '#1A120B';
-const FRAME = '#D0A972';
+const PLAIN = readFileSync(join(OUT, 'icon.svg'), 'utf8');
+/** The emblem itself: the nested 48x48 svg of icon.svg. */
+const EMBLEM = /<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" viewBox="0 0 48 48">[\s\S]*?<\/svg>/.exec(PLAIN)?.[0];
+if (!EMBLEM) throw new Error('icon.svg has no nested 48x48 emblem');
+/** The background colour of icon.svg (its first rect). */
+const BG = /<rect[^>]*fill="(#[0-9A-Fa-f]{6})"/.exec(PLAIN)?.[1] ?? '#2A1A0E';
+/** Emblem side in the maskable icon: inside the 80 % safe zone. */
+const MASKABLE_EMBLEM = 320;
 
-const knightSvg = readFileSync(join(PUBLIC, 'assets', 'pieces', 'rhosgfx', 'wN.svg'), 'utf8');
-const knightBody = knightSvg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '');
-const knightBox = /viewBox="([^"]+)"/.exec(knightSvg)?.[1] ?? '0 0 72 72';
-
-/** 512x512 icon: plain - with rounded corners and a frame, maskable - background to the edges, a smaller knight. */
+/** 512x512 icon: plain - icon.svg itself; maskable - background to the edges, a smaller emblem in the centre. */
 function icon(kind) {
-    const maskable = kind === 'maskable';
-    const size = maskable ? 300 : 360;
-    const offset = (512 - size) / 2;
-    const background = maskable
-        ? `<rect width="512" height="512" fill="${BG}"/>`
-        : `<rect width="512" height="512" rx="112" fill="${BG}"/>
-  <rect x="44" y="44" width="424" height="424" rx="80" fill="none" stroke="${FRAME}" stroke-width="20"/>`;
+    if (kind === 'plain') return PLAIN.replace(/^<!--[\s\S]*?-->\s*/, '');
+    const offset = (512 - MASKABLE_EMBLEM) / 2;
+    const emblem = EMBLEM.replace(/<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*"/,
+        `<svg x="${offset}" y="${offset}" width="${MASKABLE_EMBLEM}" height="${MASKABLE_EMBLEM}"`);
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  ${background}
-  <svg x="${offset}" y="${offset + 6}" width="${size}" height="${size}" viewBox="${knightBox}">${knightBody}</svg>
+  <rect width="512" height="512" fill="${BG}"/>
+  ${emblem}
 </svg>
 `;
 }
@@ -50,8 +43,6 @@ const TARGETS = [
     {file: 'apple-touch-icon.png', kind: 'maskable', size: 180},
 ];
 
-mkdirSync(OUT, {recursive: true});
-writeFileSync(join(OUT, 'icon.svg'), icon('plain'));
 
 const browser = await chromium.launch();
 try {

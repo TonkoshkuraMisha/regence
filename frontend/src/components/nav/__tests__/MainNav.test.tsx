@@ -65,11 +65,15 @@ describe('MainNav', () => {
         expect(screen.getByTestId('where')).toHaveTextContent('/tools');
     });
 
-    it('a group icon is shown only where its label is hidden', () => {
+    it('every group shows its glyph always, and the label beside it from the width where the header fits', () => {
         renderNav();
-        const play = screen.getByTestId('nav-group-play');
-        expect(play.querySelector('svg')!.getAttribute('class')).toContain('min-[1360px]:hidden');
-        expect(within(play).getByText('Play').className).toBe('hidden min-[1360px]:inline');
+        for (const id of ['play', 'puzzles', 'learn', 'community']) {
+            const button = screen.getByTestId(`nav-group-${id}`);
+            const glyph = button.querySelector('svg')!;
+            expect(glyph.dataset.glyph).toBe(group(id).glyph);
+            expect(glyph.getAttribute('class') ?? '').not.toContain('hidden');
+        }
+        expect(within(screen.getByTestId('nav-group-play')).getByText('Play').className).toBe('hidden min-[1360px]:inline');
     });
 
     it('every entry of a dropdown shows its colour glyph next to the label', () => {

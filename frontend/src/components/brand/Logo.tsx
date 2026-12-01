@@ -17,6 +17,19 @@ const IVORY = ['#FFF8EA', '#E6CFA4'] as const;
 /** Outline of the knight, the crown and the plinth. */
 const INK = '#1A0F07';
 
+/**
+ * Placement of the knight in the 48x48 emblem. The knight is drawn in its own coordinates; its plinth spans x 8..24.5 and
+ * the knight's outline x 7.1..24.5. The group is shifted so the plinth (the visual axis of the figure) stands on the
+ * medallion's vertical axis x = 24, like the crown above it (owner remark 01.12: the knight sat ~1.8 px right of centre).
+ * The favicon and the app icon carry the same transform; a test keeps the copies equal.
+ */
+export const EMBLEM_AXIS_X = 24;
+export const KNIGHT_SCALE = 1.02;
+const PLINTH_CENTER_X = 8 + 16.5 / 2;
+const KNIGHT_TOP_Y = 9.4;
+export const KNIGHT_TRANSFORM =
+    `translate(${(EMBLEM_AXIS_X - PLINTH_CENTER_X * KNIGHT_SCALE).toFixed(3)} ${KNIGHT_TOP_Y}) scale(${KNIGHT_SCALE})`;
+
 /** The emblem alone: the medallion with the knight and the crown. Decoration: the link around it carries the name. */
 export function LogoEmblem({size = 44}: { size?: number }) {
     // Gradient ids must be unique on the page (the emblem can appear twice); useId's characters are not all valid in url().
@@ -36,7 +49,7 @@ export function LogoEmblem({size = 44}: { size?: number }) {
             </defs>
             <circle cx="24" cy="26" r="20" fill={`url(#${id}f)`} stroke={`url(#${id}g)`} strokeWidth="2.6"/>
             <circle cx="24" cy="26" r="16.6" fill="none" stroke={GOLD[1]} strokeOpacity="0.45" strokeWidth="0.8" strokeDasharray="1.2 1.6"/>
-            <g transform="translate(9.2 9.4) scale(1.02)" stroke={INK} strokeLinejoin="round">
+            <g transform={KNIGHT_TRANSFORM} stroke={INK} strokeLinejoin="round">
                 <path fill={`url(#${id}i)`} strokeWidth="1.1"
                       d="M10 25C10 20 12.5 17.5 15 15.5L13 15.8C11.6 16 10.4 16.9 9.5 18L7.8 16.6C7.2 16.1 7.1 15.2 7.6 14.6L12 8.8C13 7.5 14 6.6 15 6L15.3 3.6L17.6 5.4C21.8 6.4 24.5 10 24.5 15.5C24.5 19 23.5 22 23 25Z"/>
                 <path fill="#D9BE8C" stroke="none"
