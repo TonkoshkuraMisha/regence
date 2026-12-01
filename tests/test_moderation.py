@@ -10,6 +10,7 @@ from src.models.moderation import Report
 from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation
+from src.services.anticheat import CHEATER_TRUST_THRESHOLD
 
 API = "/api/v1/moderation"
 
@@ -109,11 +110,13 @@ async def test_anticheat_flag_creates_review(db_session):
     await state_manager.finish_game(db_session, game.id, "1-0", termination="checkmate")
     await db_session.refresh(cheater)
     await db_session.refresh(other)
-    assert cheater.is_cheater is True
-    # One request per player flagged by the automation, with the game it flagged by.
-    flagged = {u.id for u in (cheater, other) if u.is_cheater}
+    # Task 35.5: the automation never marks anyone; it files one review request per player whose trust fell below
+    # the threshold, with the game it was seen in.
+    assert cheater.is_cheater is False and other.is_cheater is False
+    suspected = {u.id for u in (cheater, other) if u.trust_factor < CHEATER_TRUST_THRESHOLD}
+    assert cheater.id in suspected
     reviews = (await db_session.execute(select(Report).where(Report.kind == "cheat_review"))).scalars().all()
-    assert {r.target_id for r in reviews} == flagged and len(reviews) == len(flagged)
+    assert {r.target_id for r in reviews} == suspected and len(reviews) == len(suspected)
     assert {r.game_id for r in reviews} == {game.id}
 
 
