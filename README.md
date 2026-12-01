@@ -6,8 +6,8 @@
 
 A web platform for playing and learning chess: games against people and against bots modelled on historical masters,
 arenas and tournaments, puzzles and trainers, a school and an opening repertoire, game review with a mentor, a game
-library and a players' community. The interface is in two languages, English and Ukrainian. "Regence" is a working
-name; the final name and domain are the owner's choice.
+library and a players' community. The interface is in two languages, English and Ukrainian. Regence is the site's name;
+it lives at [regence.club](https://regence.club).
 
 How everything works inside (which files do what, where the data comes from, which tests check it) is described in
 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
