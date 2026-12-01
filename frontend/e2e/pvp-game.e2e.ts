@@ -18,7 +18,7 @@ async function newPlayer(browser: Browser, username: string): Promise<Page> {
     const page = await context.newPage();
     await page.goto('/');
 
-    await page.getByRole('button', {name: 'Log in'}).click();
+    await page.getByRole('banner').getByRole('button', {name: 'Log in'}).click();
     await page.getByRole('button', {name: 'No account? Sign up'}).click();
     await page.getByPlaceholder('e.g. string1').fill(username);
     await page.getByPlaceholder('••••••••').fill(PASSWORD);

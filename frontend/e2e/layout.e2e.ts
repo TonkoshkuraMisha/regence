@@ -16,6 +16,8 @@ const VIEWPORTS = [
     {name: 'phone', width: 360, height: 780, languages: LANGUAGES},
     {name: 'phone', width: 430, height: 932, languages: ['uk'] as const},
     {name: 'wide', width: 1600, height: 900, languages: LANGUAGES},
+    // Full HD: the game page's side columns are at their widest (2xl) and the board at its largest.
+    {name: 'full-hd', width: 1920, height: 1080, languages: ['en'] as const},
     // Tablet and laptop (17.11): pages between the phone and the wide screen used to go unchecked — that is how the header
     // ended up wider than the screen at 768–1366 px. One language: the layout matters here, not the text length.
     {name: 'tablet', width: 768, height: 1024, languages: ['uk'] as const},
