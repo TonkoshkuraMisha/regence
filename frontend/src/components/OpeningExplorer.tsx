@@ -80,7 +80,7 @@ export function OpeningExplorer({moves, onPlay}: Props) {
                                             </td>
                                             <td className="text-right pr-2 font-mono text-boxwood/80">{m.games}</td>
                                             <td className="w-1/2">
-                                                <div className="flex h-3.5 rounded overflow-hidden text-[10px] leading-[14px] font-mono"
+                                                <div className="flex h-3.5 rounded overflow-hidden text-[11px] leading-[14px] font-mono"
                                                      aria-label={t('explorer.share', {white, draw, black})}>
                                                     <span className="bg-stone-100 text-stone-800 text-center" style={{width: `${white}%`}}>{white >= 15 ? white : ''}</span>
                                                     <span className="bg-stone-400 text-stone-900 text-center" style={{width: `${draw}%`}}>{draw >= 15 ? draw : ''}</span>

@@ -24,10 +24,21 @@
 
     --color-paper: #FDFBF7;
 
-    /* Universal readable fonts */
-    --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-serif: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    /* Readable fonts (owner request 30.11.2026: larger, a little bolder, comfortable everywhere). Inter is bundled with the
+       app (@fontsource-variable/inter, SIL OFL, ATTRIBUTION.md), so every system draws the same letters and the in-between
+       weights below (450) really exist; system fonts stay as the fallback. */
+    --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-serif: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+    /* Text scale. The root stays 15 px (all spacing is in rem and the board layout is measured against it), so only the text
+       steps grow: 12 / 14 / 16 / 18 / 20 / 24 px instead of 11.25 / 13.1 / 15 / 16.9 / 18.75 / 22.5 px. */
+    --text-xs: 0.8rem;
+    --text-sm: 0.9333rem;
+    --text-base: 1.0667rem;
+    --text-lg: 1.2rem;
+    --text-xl: 1.3333rem;
+    --text-2xl: 1.6rem;
 
     /* Shadows: soft and short (29.11 - the owner found the deep black shadows harsh next to other chess sites). */
     --shadow-heavy: 0 8px 24px -10px rgba(0, 0, 0, 0.45), 0 2px 6px -2px rgba(0, 0, 0, 0.25);
@@ -45,9 +56,18 @@ html, body {
     color: var(--color-paper);
     font-family: var(--font-sans);
     font-size: 15px;
-    line-height: 1.45;
+    line-height: 1.5;
+    /* A shade above regular: thin strokes of light text on dark wood read better (owner request 30.11.2026). */
+    font-weight: 450;
+    /* Inter's tailed l and serifed I: "Il1" in nicknames and notation are told apart at a glance. */
+    font-feature-settings: "cv05", "cv08";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+}
+
+/* Body text is 16 px; the root (html) stays 15 px for the rem-based spacing (see the text scale above). */
+body {
+    font-size: 16px;
 }
 
 /* Drop-down lists of every <select> in the theme palette. The list of a native select is drawn by the browser, so by default

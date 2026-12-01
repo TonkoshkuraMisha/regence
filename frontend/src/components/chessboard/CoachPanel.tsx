@@ -97,9 +97,12 @@ export function CoachPanel({
                     {inBotGame && coach.assisted && (
                         <p className="text-amber-300/80" data-testid="coach-assisted">{t('coachMode.assistedGame')}</p>
                     )}
-                    {coach.pending?.status === 'checking' && (
-                        <p className="animate-pulse text-amber-300" data-testid="coach-checking">{t('coachMode.checking')}</p>
-                    )}
+                    {/* The line keeps its place while no move is being checked, so the panel does not jump on
+                        every move. */}
+                    <p data-testid="coach-checking" aria-hidden={coach.pending?.status !== 'checking'}
+                       className={coach.pending?.status === 'checking' ? 'animate-pulse text-amber-300' : 'invisible'}>
+                        {t('coachMode.checking')}
+                    </p>
                 </>
             )}
 
@@ -138,7 +141,7 @@ export function CoachPanel({
                 <p className="leading-snug" data-testid="coach-text">{shownText}</p>
             )}
             {(coach.explanation || coach.advice) && (
-                <p className="text-[10px] text-boxwood/60">{t('coachMode.legend')}</p>
+                <p className="text-[11px] text-boxwood/60">{t('coachMode.legend')}</p>
             )}
             {coach.disputeSent && (
                 <p className="text-amber-200/80" role="status" data-testid="coach-dispute-sent">{t('coachMode.disputeSent')}</p>

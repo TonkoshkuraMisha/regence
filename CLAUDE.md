@@ -66,6 +66,11 @@ that were read, intermediate diffs, rejected options.
   - Playwright locally only on explicit request (in CI it runs on the built images).
 
 ## 2. Hard project invariants (the rules of Part II of ToDo.md)
+**Engineering standard (owner decision of 01.12.2026):** every change also follows `CHESS_PORTAL_SYSTEM_PROMPT.md`
+(server authority, rules proved by tests, an honest clock, rating applied once, no lost moves, CI gates, boards that fit
+the window, no flicker); Regence's profile and decisions — `docs/engineering-standard.md`. The gaps
+against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `docs/owner-decisions/07-*`.
+
 1. **Two languages (en / uk):** NOT ONE player-facing string in server or JSX code. The server returns codes
    (`src/core/errors.py`, `coach.*`, `botComments.*` keys, theme codes); the client builds the text from
    `frontend/src/i18n/messages/{en,uk}.ts`. Keys and parameters in both catalogs must match.

@@ -88,6 +88,7 @@ import {setKidModeOn, useKidMode} from './services/kidMode';
 import {applyPreset, findPreset, getSavedPresetId} from './config/themePresets';
 import {TranslationHelper} from './components/social/TranslationHelper';
 import {PlayerAvatar} from './components/PlayerAvatar';
+import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
 
@@ -375,15 +376,11 @@ export default function App() {
                 <div className="flex items-center gap-4 2xl:gap-7">
                     {/* The name for a signed-in player appears from 720 px: at 640 px it appeared together with the player's name, and a header
                         with a long name ran out of room (on Windows 8 px, with a wide font more). */}
-                    <Link to="/" className="flex items-center gap-2.5 cursor-pointer group outline-none">
-                        <div
-                            className="w-9 h-9 rounded-md bg-boxwood flex items-center justify-center shadow-inner border border-amber-600/40 text-acacia-dark font-bold text-xl">
-                            ♞
-                        </div>
-                        <span
-                            className={`hidden ${token && userProfile ? "min-[720px]:inline md:hidden lg:inline" : "min-[440px]:inline"} text-2xl font-extrabold tracking-wide text-boxwood-light group-hover:text-white transition`}>
-                            regence
-                        </span>
+                    <Link to="/" aria-label="regence" data-testid="logo"
+                          className="flex items-center gap-2 cursor-pointer group outline-none transition hover:brightness-110">
+                        <LogoEmblem size={50}/>
+                        <LogoWordmark
+                            className={`hidden ${token && userProfile ? "min-[720px]:inline md:hidden lg:inline" : "min-[440px]:inline"}`}/>
                     </Link>
 
                     <MainNav signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>

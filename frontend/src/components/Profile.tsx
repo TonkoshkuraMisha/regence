@@ -3,11 +3,13 @@
 // opens the game), results and game history, achievements and the club title, the club ladder, tournament history,
 // posts, subscription and challenge; for the player themselves also the skill map. Data is GET /api/v1/profile/<name> (the profile and
 // the ladder), /stats (results over all games), /games (in pages of GAMES_PAGE_SIZE), /rating-history; the rating
-// history is taken from values saved by the server when games finished. Route is App.tsx.
+// history is taken from values saved by the server when games finished. The graph's axis labels (a day once, or the
+// time when all games are from one day) - ratingChartAxis.ts. Route is App.tsx.
 
 import {useState, useEffect} from 'react';
 import {useParams, Link, useNavigate} from 'react-router-dom';
 import {format, parseISO} from 'date-fns';
+import {ratingAxis, type AxisPoint} from './ratingChartAxis';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
@@ -23,7 +25,7 @@ import {API_BASE_URL} from '../config/api';
 import type {Locale} from 'date-fns';
 import {gameDisplayDate} from '../services/gameDates';
 import {errorMessage} from '../services/apiErrors';
-import {profileApi} from '../services/profile';
+import {formatRatingDelta, profileApi} from '../services/profile';
 import type {PlayerStats, ProfileGame, RatingCategory, RatingPoint, UserProfile} from '../services/profile';
 import {getDateLocale, renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
@@ -53,33 +55,31 @@ const MEDAL_COLORS = {gold: 'text-amber-300', silver: 'text-slate-300', bronze: 
 const GAMES_PAGE_SIZE = 30;
 
 /** Rating graph point: the rating after a game, the change from it and a link to the game. */
-export interface RatingChartPoint {
+export interface RatingChartPoint extends AxisPoint {
+    /** Position on the horizontal axis: one step per game (ratingChartAxis.ts labels it). */
+    seq: number;
     game_id: number;
     rating: number;
     delta: number;
-    /** Axis label: the day of the game. */
-    date: string;
     /** Tooltip: the date and time the game finished. */
     fullDate: string;
 }
 
 /** Prepares a graph point: axis and tooltip labels in the interface language. */
-export function toRatingChartPoint(point: RatingPoint, locale: Locale = getDateLocale()): RatingChartPoint {
+export function toRatingChartPoint(
+    point: RatingPoint, locale: Locale = getDateLocale(), seq: number = 0,
+): RatingChartPoint {
     const finished = parseISO(point.finished_at);
     return {
+        seq,
         game_id: point.game_id,
         rating: point.rating,
         delta: point.delta,
+        dayKey: format(finished, 'yyyy-MM-dd'),
         date: format(finished, 'd MMM', {locale}),
+        time: format(finished, 'HH:mm'),
         fullDate: format(finished, 'PPP, HH:mm', {locale}),
     };
-}
-
-/** "+12", "-8", "0": a signed rating change. */
-export function formatRatingDelta(delta: number): string {
-    if (delta > 0) return `+${delta}`;
-    if (delta < 0) return `${delta}`;
-    return '0';
 }
 
 /** Graph tooltip: when the game was played, the rating after it and the change from it. */
@@ -97,7 +97,7 @@ export function RatingTooltip({active, payload}: {
             <div className="font-bold text-amber-400 font-mono">
                 {point.rating} <span className={deltaColor}>({formatRatingDelta(point.delta)})</span>
             </div>
-            <div className="text-[11px] text-boxwood/50 mt-0.5">{t('profile.chartOpenHint')}</div>
+            <div className="text-[12px] text-boxwood/50 mt-0.5">{t('profile.chartOpenHint')}</div>
         </div>
     );
 }
@@ -259,7 +259,8 @@ export default function Profile() {
     const losses = stats?.losses ?? 0;
     const winRate = totalGames > 0 ? Math.round((wins / totalGames) * 100) : 0;
 
-    const chartData = ratingPoints.map((point) => toRatingChartPoint(point, dateLocale));
+    const chartData = ratingPoints.map((point, seq) => toRatingChartPoint(point, dateLocale, seq));
+    const axis = ratingAxis(chartData);
     const openGame = (gameId: number) => navigate(`/game/${gameId}`);
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
 
@@ -321,7 +322,7 @@ export default function Profile() {
                                 key={key}
                                 className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col items-center justify-center"
                             >
-                                <div className="text-boxwood/60 text-[11px] uppercase tracking-widest mb-0.5 flex items-center gap-1">
+                                <div className="text-boxwood/60 text-[12px] uppercase tracking-widest mb-0.5 flex items-center gap-1">
                                     <Trophy size={11}/> {t(`ratingCategory.${category}`)}
                                 </div>
                                 <div className="text-2xl font-mono font-bold text-amber-400">{profile[key]}</div>
@@ -348,7 +349,7 @@ export default function Profile() {
                         <div
                             className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
-                                className="text-boxwood/60 text-[10px] xl:text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5 whitespace-nowrap">
+                                className="text-boxwood/60 text-[11px] xl:text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5 whitespace-nowrap">
                                 <Crosshair size={14}/> {t('profile.winDrawLoss')}
                             </div>
                             <div className="text-2xl font-mono font-bold flex gap-2">
@@ -391,7 +392,9 @@ export default function Profile() {
                         <ResponsiveContainer width="100%" height="100%">
                             <LineChart data={chartData}>
                                 <CartesianGrid strokeDasharray="3 3" stroke="#5C3A21" vertical={false}/>
-                                <XAxis dataKey="date" stroke="#8B5A2B" tick={{fill: '#D0A972', fontSize: 12}} dy={10}/>
+                                <XAxis dataKey="seq" type="number" domain={['dataMin', 'dataMax']} ticks={axis.ticks}
+                                       tickFormatter={axis.label} stroke="#8B5A2B"
+                                       tick={{fill: '#D0A972', fontSize: 12}} dy={10}/>
                                 <YAxis domain={['dataMin - 30', 'dataMax + 30']} stroke="#8B5A2B"
                                        tick={{fill: '#D0A972', fontSize: 12}} dx={-10}/>
                                 <Tooltip content={<RatingTooltip/>}/>
@@ -491,12 +494,12 @@ export default function Profile() {
                                                 className="text-xs opacity-70 ml-1">({game.result})</span>
                                             </div>
                                             {game.blindfold && (
-                                                <div className="text-[10px] text-sky-300/90" data-testid="blindfold-badge">
+                                                <div className="text-[11px] text-sky-300/90" data-testid="blindfold-badge">
                                                     {t('blindfold.archiveBadge', {level: game.blindfold, peeks: game.peeks ?? 0})}
                                                 </div>
                                             )}
                                             {game.assisted && (
-                                                <div className="text-[10px] text-amber-300/80" data-testid="assisted-badge">
+                                                <div className="text-[11px] text-amber-300/80" data-testid="assisted-badge">
                                                     {t('coachMode.archiveBadge')}
                                                 </div>
                                             )}

@@ -106,7 +106,7 @@ export function AppearancePickerDropdown({
                                             />
                                             <img src={getPieceSvgUrl(pset.id, 'b', 'Q')} alt="" className="w-5 h-5 object-contain"/>
                                         </div>
-                                        <span className="truncate w-full text-center text-[11px]">
+                                        <span className="truncate w-full text-center text-[12px]">
                                             {pset.shortName}
                                         </span>
                                     </button>
@@ -145,7 +145,7 @@ export function AppearancePickerDropdown({
                                             <div style={{backgroundColor: theme.dark}}/>
                                             <div style={{backgroundColor: theme.light}}/>
                                         </div>
-                                        <span className="truncate w-full text-center text-[11px]">
+                                        <span className="truncate w-full text-center text-[12px]">
                                             {theme.name}
                                         </span>
                                     </button>

@@ -1,25 +1,32 @@
 // Header menu (owner decision 28.11.2026): the groups of navGroups.ts as dropdown buttons. On a narrow screen (below md)
 // one "Menu" button opens a panel with all groups under each other. One menu is open at a time; it closes on a click
 // outside, on Escape and after moving to another page. While one menu is open, hovering another group switches to it, as
-// in a menu bar. Labels are visible from the width where the whole header fits; narrower, icons with tooltips take their
-// place (never both: eight icons next to the words made the header busy, 29.11). Like Lichess, the group buttons carry no
+// in a menu bar. Every group shows its colour glyph; the label stands beside it from the width where the whole header
+// fits (owner request 01.12.2026: words without glyphs read as plain text), narrower only the glyph with a tooltip. Like
+// Lichess, the group buttons carry no
 // arrow. A group the viewer sees with a single page (a guest's "Tools") is a plain link to it, not a dropdown with one
 // item. "Chess legends" was a separate menu with the champions' portraits until 29.11; it is now a School page
 // (/champions, learn/LegendsPage.tsx).
+// Since 30.11 every group and every page has a colour glyph of our own set (ui/glyphs): the dropdown and the mobile panel
+// show glyph and label side by side, larger and bolder than before, so an entry is recognised at a glance.
 import {useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {Menu, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {Glyph} from '../ui';
 import {isGroupActive, NAV_GROUPS, visibleItems} from './navGroups';
 import type {NavGroup} from './navGroups';
 
 /** Header labels: from this width the whole header with labels fits (see the measurements in App.tsx). */
 const LABEL = 'hidden min-[1360px]:inline';
-/** A group icon is shown only where its label is hidden. */
-const ICON = 'min-[1360px]:hidden';
 
-const PANEL = 'absolute top-full left-0 mt-3 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1';
-const ITEM = 'block px-4 py-2 text-[15px] text-boxwood/90 hover:bg-black/40 hover:text-amber-300 transition outline-none whitespace-nowrap';
+const PANEL = 'absolute top-full left-0 mt-3 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1.5';
+/** A menu entry: glyph and label in one row. */
+const ITEM = 'flex items-center gap-3 px-4 py-2 text-[16px] font-semibold text-boxwood-light hover:bg-black/40 hover:text-amber-300 focus-visible:bg-black/40 transition outline-none whitespace-nowrap';
+/** Glyph size in the dropdown and the mobile panel, CSS px. */
+const ITEM_GLYPH = 28;
+/** Glyph size in the header bar, beside the label or alone where the label does not fit. */
+const BAR_GLYPH = 24;
 
 interface Props {
     signedIn: boolean;
@@ -65,7 +72,6 @@ export function MainNav({signedIn, kidMode}: Props) {
     const hover = (id: string) => setOpen((current) => (current !== null ? id : current));
 
     const groupButton = (group: NavGroup) => {
-        const Icon = group.icon;
         const label = t(group.label);
         const active = open === group.id || isGroupActive(group, location.pathname);
         const groupClass = `flex items-center gap-1.5 transition outline-none cursor-pointer ${active ? 'text-amber-300' : 'hover:text-amber-300'}`;
@@ -74,7 +80,7 @@ export function MainNav({signedIn, kidMode}: Props) {
             return (
                 <Link key={group.id} to={items[0].to} state={items[0].state} title={label} aria-label={label}
                       data-testid={`nav-group-${group.id}`} className={groupClass}>
-                    <Icon size={17} className={ICON}/> <span className={LABEL}>{label}</span>
+                    <Glyph name={group.glyph} size={BAR_GLYPH}/><span className={LABEL}>{label}</span>
                 </Link>
             );
         }
@@ -90,14 +96,14 @@ export function MainNav({signedIn, kidMode}: Props) {
                     data-testid={`nav-group-${group.id}`}
                     className={groupClass}
                 >
-                    <Icon size={17} className={ICON}/> <span className={LABEL}>{label}</span>
+                    <Glyph name={group.glyph} size={BAR_GLYPH}/><span className={LABEL}>{label}</span>
                 </button>
                 {open === group.id && (
-                    <div role="menu" aria-label={label} data-testid={`nav-panel-${group.id}`} className={`${PANEL} min-w-56`}>
+                    <div role="menu" aria-label={label} data-testid={`nav-panel-${group.id}`} className={`${PANEL} min-w-64`}>
                         {items.map((item) => (
                             <Link key={`${item.to}-${item.label}`} role="menuitem" to={item.to} state={item.state}
                                   onClick={() => setOpen(null)} className={ITEM}>
-                                {t(item.label)}
+                                <Glyph name={item.glyph} size={ITEM_GLYPH}/>{t(item.label)}
                             </Link>
                         ))}
                     </div>
@@ -108,7 +114,7 @@ export function MainNav({signedIn, kidMode}: Props) {
 
     return (
         <div ref={rootRef} className="flex items-center">
-            <nav className="hidden md:flex items-center gap-3 2xl:gap-4 whitespace-nowrap text-[15px] font-semibold text-boxwood/90">
+            <nav className="hidden md:flex items-center gap-3 2xl:gap-4 whitespace-nowrap text-[16px] font-semibold text-boxwood/90">
                 {NAV_GROUPS.map(groupButton)}
             </nav>
 
@@ -126,22 +132,19 @@ export function MainNav({signedIn, kidMode}: Props) {
             {mobileOpen && (
                 <div data-testid="nav-mobile-panel"
                      className="md:hidden fixed inset-x-0 top-14 bottom-0 overflow-y-auto bg-[#261C14] border-t-2 border-amber-900/60 z-40 px-4 py-3 flex flex-col gap-4">
-                    {NAV_GROUPS.map((group) => {
-                        const Icon = group.icon;
-                        return (
-                            <section key={group.id} aria-label={t(group.label)}>
-                                <h2 className="flex items-center gap-2 text-amber-300 font-bold text-sm uppercase tracking-wide mb-1">
-                                    <Icon size={16}/> {t(group.label)}
-                                </h2>
-                                {visibleItems(group, viewer).map((item) => (
-                                    <Link key={`${item.to}-${item.label}`} to={item.to} state={item.state}
-                                          onClick={() => setMobileOpen(false)} className={`${ITEM} px-2`}>
-                                        {t(item.label)}
-                                    </Link>
-                                ))}
-                            </section>
-                        );
-                    })}
+                    {NAV_GROUPS.map((group) => (
+                        <section key={group.id} aria-label={t(group.label)}>
+                            <h2 className="flex items-center gap-2 text-amber-300 font-bold text-sm uppercase tracking-wide mb-1">
+                                <Glyph name={group.glyph} size={22}/> {t(group.label)}
+                            </h2>
+                            {visibleItems(group, viewer).map((item) => (
+                                <Link key={`${item.to}-${item.label}`} to={item.to} state={item.state}
+                                      onClick={() => setMobileOpen(false)} className={`${ITEM} px-2`}>
+                                    <Glyph name={item.glyph} size={ITEM_GLYPH}/>{t(item.label)}
+                                </Link>
+                            ))}
+                        </section>
+                    ))}
                 </div>
             )}
         </div>

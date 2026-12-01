@@ -3,6 +3,8 @@
 // server against the line the page shows), the moves, whose move and until when, a draw offer and its answer,
 // resignation, and at the end the result with a link to the game in the archive (its review). While it is the
 // opponent's move the page asks the server again every POLL_MS; a notification also says when the opponent has moved.
+// A sent move stays on the board while the server answers (the piece does not jump back to its square); a refusal
+// returns the server position.
 // A simul board (task 17.2, services/simuls.ts) opens here too: no deadline, and the way back leads to the simul.
 // Data: services/correspondence.ts.
 
@@ -16,7 +18,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {correspondenceApi} from '../../services/correspondence';
 import type {CorrespondenceGame} from '../../services/correspondence';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
-import {sanMoves} from '../puzzles/puzzleNotation';
+import {fenAfterUci, sanMoves} from '../puzzles/puzzleNotation';
 import {Button, Page, PageHeader} from '../ui';
 
 /** How often the page asks for the opponent's move while waiting. */
@@ -30,6 +32,8 @@ export function CorrespondenceGamePage() {
     const [game, setGame] = useState<CorrespondenceGame | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState(false);
+    // The move sent and not yet answered: the board shows it at once.
+    const [sentMove, setSentMove] = useState<{ uci: string; fen: string } | null>(null);
 
     const load = useCallback(async () => {
         try {
@@ -60,6 +64,7 @@ export function CorrespondenceGamePage() {
             void load();
         } finally {
             setBusy(false);
+            setSentMove(null);
         }
     };
 
@@ -71,7 +76,12 @@ export function CorrespondenceGamePage() {
         );
     }
 
-    const last = game.moves[game.moves.length - 1];
+    const last = sentMove?.uci ?? game.moves[game.moves.length - 1];
+    const sendMove = (uci: string) => {
+        const fen = fenAfterUci(game.fen, uci);
+        if (fen) setSentMove({uci, fen});
+        void act(() => correspondenceApi.move(game.id, uci, game.moves.length));
+    };
     const sans = sanMoves(START_FEN, game.moves);
     const reasonKey = `status.reasons.${game.termination}` as MessageKey;
     const offeredByMe = game.draw_offer !== null && game.draw_offer === game.my_color;
@@ -88,10 +98,10 @@ export function CorrespondenceGamePage() {
                             : <Link to="/correspondence" className="text-amber-300 hover:text-amber-200 text-sm">{t('correspondence.back')}</Link>}/>
             <div className="flex flex-col lg:flex-row gap-4">
                 <div className="w-full lg:w-[min(70vh,600px)] shrink-0">
-                    <PuzzleBoard fen={game.fen} orientation={game.my_color ?? 'white'}
+                    <PuzzleBoard fen={sentMove?.fen ?? game.fen} orientation={game.my_color ?? 'white'}
                                  interactive={game.my_turn && !busy}
                                  lastMove={last ? {from: last.slice(0, 2), to: last.slice(2, 4)} : null}
-                                 onMove={(uci) => void act(() => correspondenceApi.move(game.id, uci, game.moves.length))}/>
+                                 onMove={sendMove}/>
                 </div>
                 <aside className="flex-1 min-w-0 flex flex-col gap-3 text-sm">
                     <p role="status" data-testid="corr-status" className="font-bold text-amber-300">

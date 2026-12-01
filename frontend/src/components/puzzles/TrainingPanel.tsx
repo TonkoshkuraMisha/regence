@@ -91,7 +91,7 @@ function StageBadge({theme, overview}: { theme: ThemeOverview; overview: Trainin
         return <span className="text-emerald-400 flex items-center gap-0.5"><CheckCircle2 size={12}/>{t('puzzles.training.mastered')}</span>;
     }
     return (
-        <span className="text-boxwood/70 font-mono text-[11px]">
+        <span className="text-boxwood/70 font-mono text-[12px]">
             {t('puzzles.training.stageShort', {stage: theme.stage, clean: cleanCount(theme.recent), pass: overview.pass})}
         </span>
     );

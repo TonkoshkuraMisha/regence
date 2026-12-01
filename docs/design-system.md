@@ -18,13 +18,15 @@ components is the `/design` page (it is not in the menu).
 | `ProgressBar` | Progress such as "3 / 10", readable by screen readers. |
 | `EmptyState` | An empty list: what will appear here and one action. |
 | `Modal` | A window over the page: a heading with an icon; the close button, Esc and a click outside close it. |
+| `Glyph` | A colour picture of a site function (`ui/glyphs`, 30.11): menu entries, puzzle modes, School cards. One metaphor per function, no letters; the style rules are at the top of `glyphArt.tsx`. A new function gets a new entry in `GLYPH_ART`. Small monochrome action icons (close, settings, arrows) stay lucide. |
 
 ## Rules
 
 1. **One primary button per screen.** The rest are `secondary` or `ghost`.
 2. **Spacing rhythm:** 16 px between page blocks (`gap-4`), 8 px inside a section (`gap-2`), 12 px inside a card.
 3. **Fonts:** page heading `text-2xl`, section heading `text-lg`, card heading plain bold, explanations `text-sm` with
-   a muted color. No more than one line of explanation under the page heading.
+   a muted color. No more than one line of explanation under the page heading. The font is Inter (bundled), body text
+   16 px at weight 450; the text steps are 12 / 14 / 16 / 18 / 20 / 24 px (`index.css`, 30.11), nothing below 11 px.
 4. **A grid instead of a long list:** sections and courses use `CardGrid` (1 / 2 / 3 columns), not a column of wide cards.
 5. **Colors only through components.** New shades are not introduced on a page; if a new variant is needed, it is added
    to the component and changes everywhere.

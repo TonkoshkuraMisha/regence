@@ -6,6 +6,13 @@
 
 import {apiRequest} from './http';
 
+/** "+12", "-8", "0": a signed rating change (profile chart, game summary). */
+export function formatRatingDelta(delta: number): string {
+    if (delta > 0) return `+${delta}`;
+    if (delta < 0) return `${delta}`;
+    return '0';
+}
+
 /** Rating category by time control; the same codes on the server. */
 export type RatingCategory = 'bullet' | 'blitz' | 'rapid' | 'classical';
 

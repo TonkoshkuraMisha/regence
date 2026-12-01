@@ -77,6 +77,15 @@ GAMES_FINISHED = Counter(
 TIMEOUT_CHECK_FAILURES = Counter(
     "regence_timeout_check_failures_total", "Failed timeout checks of individual games",
 )
+# Task 35.1: a move is durable in Redis, the games-table copy can lag after a failed write. The gauge is the number of
+# such games waiting for the catch-up (game_state.sync_pending_games); the counter - failed copies right after a move.
+DB_SYNC_PENDING = Gauge(
+    "regence_db_sync_pending_games", "Games whose database copy lags behind Redis after a failed write",
+    multiprocess_mode="mostrecent",
+)
+DB_SYNC_FAILURES = Counter(
+    "regence_db_sync_failures_total", "Failed copies of a game's state to the database right after a move",
+)
 # The engine budget (task 23.3): "CPU per active player per day" =
 #   increase(regence_engine_seconds_total[1d]) / regence_active_players_today (at the end of a UTC day).
 # Engine time is counted by the pool itself (src/services/engine_pool.py), players per day - by a HyperLogLog in Redis.

@@ -3,11 +3,13 @@
 // Chess.com group theirs. Before, the header had seven flat links and thirteen pages were reachable only from inside other
 // pages; every page of the site now has a place here. "Chess legends" (the champions) is a School page since 29.11,
 // not a header menu of its own. A new page is a new item in a group, not a new link in App.tsx.
+// Every group and every page carries a colour glyph of our own set (owner request 30.11.2026, ui/glyphs/glyphArt.tsx), so
+// the picture says what lies behind an entry before its label is read.
 // Pure data without network or state; drawn by MainNav.tsx (desktop dropdowns and the mobile panel).
 
-import type {LucideIcon} from 'lucide-react';
-import {Dumbbell, Eye, GraduationCap, Puzzle, Swords, Users, Wrench} from 'lucide-react';
+import type {GlyphName} from '../ui/glyphs/glyphArt';
 import type {MessageKey} from '../../i18n';
+import {MODE_GLYPHS} from '../puzzles/puzzleModes';
 import type {Mode} from '../puzzles/puzzleModes';
 
 /** One page in a group. */
@@ -16,6 +18,8 @@ export interface NavItem {
     to: string;
     /** Label key. */
     label: MessageKey;
+    /** Colour glyph shown before the label. */
+    glyph: GlyphName;
     /** Route state for a page that opens in a given mode (the puzzle page reads {mode}, as from the daily workout). */
     state?: { mode: Mode };
     /** Shown only to a signed-in player (the page has nothing for a guest). */
@@ -24,11 +28,12 @@ export interface NavItem {
     noKid?: boolean;
 }
 
-/** A header group: its button, its icon and its pages in display order. */
+/** A header group: its button, its glyph and its pages in display order. */
 export interface NavGroup {
     id: 'play' | 'puzzles' | 'learn' | 'train' | 'watch' | 'community' | 'tools';
     label: MessageKey;
-    icon: LucideIcon;
+    /** Colour glyph of the group: in the header (where the label does not fit) and in the mobile panel. */
+    glyph: GlyphName;
     /** The group is marked active on these route prefixes ("/" only on the home page itself). */
     prefixes: string[];
     items: NavItem[];
@@ -37,86 +42,86 @@ export interface NavGroup {
 /** The header groups in display order. */
 export const NAV_GROUPS: NavGroup[] = [
     {
-        id: 'play', label: 'nav.groups.play', icon: Swords,
+        id: 'play', label: 'nav.groups.play', glyph: 'knight',
         prefixes: ['/', '/tournaments', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960', '/correspondence', '/simuls'],
         items: [
-            {to: '/', label: 'nav.items.newGame'},
-            {to: '/tournaments', label: 'nav.items.tournaments'},
-            {to: '/arenas', label: 'nav.items.arenas'},
-            {to: '/time-machine', label: 'nav.items.timeMachine'},
-            {to: '/masters', label: 'nav.items.masters'},
-            {to: '/play/960', label: 'nav.items.chess960'},
-            {to: '/correspondence', label: 'nav.items.correspondence', signedIn: true},
-            {to: '/simuls', label: 'nav.items.simuls', signedIn: true},
+            {to: '/', label: 'nav.items.newGame', glyph: 'newGame'},
+            {to: '/tournaments', label: 'nav.items.tournaments', glyph: 'trophy'},
+            {to: '/arenas', label: 'nav.items.arenas', glyph: 'arena'},
+            {to: '/time-machine', label: 'nav.items.timeMachine', glyph: 'hourglass'},
+            {to: '/masters', label: 'nav.items.masters', glyph: 'portrait'},
+            {to: '/play/960', label: 'nav.items.chess960', glyph: 'shuffle'},
+            {to: '/correspondence', label: 'nav.items.correspondence', glyph: 'envelope', signedIn: true},
+            {to: '/simuls', label: 'nav.items.simuls', glyph: 'simul', signedIn: true},
         ],
     },
     {
-        id: 'puzzles', label: 'nav.groups.puzzles', icon: Puzzle,
+        id: 'puzzles', label: 'nav.groups.puzzles', glyph: 'burst',
         prefixes: ['/puzzles'],
         items: [
-            {to: '/puzzles', label: 'puzzles.modes.rated', state: {mode: 'rated'}},
-            {to: '/puzzles', label: 'puzzles.modes.daily', state: {mode: 'daily'}},
-            {to: '/puzzles', label: 'puzzles.modes.timed', state: {mode: 'timed'}, signedIn: true},
-            {to: '/puzzles', label: 'puzzles.modes.themes', state: {mode: 'themes'}},
-            {to: '/puzzles', label: 'puzzles.modes.defense', state: {mode: 'defense'}, signedIn: true},
-            {to: '/puzzles', label: 'puzzles.modes.save', state: {mode: 'save'}},
-            {to: '/puzzles', label: 'puzzles.modes.personal', state: {mode: 'personal'}, signedIn: true},
+            {to: '/puzzles', label: 'puzzles.modes.rated', glyph: MODE_GLYPHS.rated, state: {mode: 'rated'}},
+            {to: '/puzzles', label: 'puzzles.modes.daily', glyph: MODE_GLYPHS.daily, state: {mode: 'daily'}},
+            {to: '/puzzles', label: 'puzzles.modes.timed', glyph: MODE_GLYPHS.timed, state: {mode: 'timed'}, signedIn: true},
+            {to: '/puzzles', label: 'puzzles.modes.themes', glyph: MODE_GLYPHS.themes, state: {mode: 'themes'}},
+            {to: '/puzzles', label: 'puzzles.modes.defense', glyph: MODE_GLYPHS.defense, state: {mode: 'defense'}, signedIn: true},
+            {to: '/puzzles', label: 'puzzles.modes.save', glyph: MODE_GLYPHS.save, state: {mode: 'save'}},
+            {to: '/puzzles', label: 'puzzles.modes.personal', glyph: MODE_GLYPHS.personal, state: {mode: 'personal'}, signedIn: true},
         ],
     },
     {
-        id: 'learn', label: 'nav.groups.learn', icon: GraduationCap,
+        id: 'learn', label: 'nav.groups.learn', glyph: 'chalkboard',
         prefixes: ['/learn', '/guess', '/champions'],
         items: [
-            {to: '/learn/course', label: 'nav.items.course'},
-            {to: '/learn/basics', label: 'nav.items.basics'},
-            {to: '/learn/mates', label: 'nav.items.mates'},
-            {to: '/learn/endgames', label: 'nav.items.endgames'},
-            {to: '/learn/classics', label: 'nav.items.classics'},
-            {to: '/guess', label: 'nav.items.guess'},
-            {to: '/champions', label: 'nav.legends'},
-            {to: '/learn', label: 'learn.title'},
+            {to: '/learn/course', label: 'nav.items.course', glyph: 'books'},
+            {to: '/learn/basics', label: 'nav.items.basics', glyph: 'block'},
+            {to: '/learn/mates', label: 'nav.items.mates', glyph: 'mate'},
+            {to: '/learn/endgames', label: 'nav.items.endgames', glyph: 'finish'},
+            {to: '/learn/classics', label: 'nav.items.classics', glyph: 'scroll'},
+            {to: '/guess', label: 'nav.items.guess', glyph: 'thought'},
+            {to: '/champions', label: 'nav.legends', glyph: 'laurel'},
+            {to: '/learn', label: 'learn.title', glyph: 'chalkboard'},
         ],
     },
     {
-        id: 'train', label: 'nav.groups.train', icon: Dumbbell,
+        id: 'train', label: 'nav.groups.train', glyph: 'stairs',
         prefixes: ['/train', '/workout', '/programs', '/exam', '/repertoire'],
         items: [
-            {to: '/workout', label: 'nav.items.workout'},
-            {to: '/programs', label: 'nav.items.programs'},
-            {to: '/exam', label: 'nav.items.exam'},
-            {to: '/repertoire', label: 'nav.items.repertoire'},
-            {to: '/train/games', label: 'nav.items.coachGames'},
-            {to: '/train', label: 'nav.items.allTrainers'},
+            {to: '/workout', label: 'nav.items.workout', glyph: 'clipboard'},
+            {to: '/programs', label: 'nav.items.programs', glyph: 'map'},
+            {to: '/exam', label: 'nav.items.exam', glyph: 'exam'},
+            {to: '/repertoire', label: 'nav.items.repertoire', glyph: 'tree'},
+            {to: '/train/games', label: 'nav.items.coachGames', glyph: 'whistle'},
+            {to: '/train', label: 'nav.items.allTrainers', glyph: 'stairs'},
         ],
     },
     {
-        id: 'watch', label: 'nav.groups.watch', icon: Eye,
+        id: 'watch', label: 'nav.groups.watch', glyph: 'screen',
         prefixes: ['/watch', '/library'],
         items: [
-            {to: '/watch', label: 'nav.items.liveGames'},
-            {to: '/library', label: 'nav.items.library'},
+            {to: '/watch', label: 'nav.items.liveGames', glyph: 'screen'},
+            {to: '/library', label: 'nav.items.library', glyph: 'shelf'},
         ],
     },
     {
-        id: 'community', label: 'nav.groups.community', icon: Users,
+        id: 'community', label: 'nav.groups.community', glyph: 'pawns',
         prefixes: ['/leaderboard', '/teams', '/clubs', '/feed', '/messages', '/support'],
         items: [
-            {to: '/leaderboard', label: 'nav.items.leaderboard'},
-            {to: '/conferences', label: 'nav.items.conferences'},
-            {to: '/teams', label: 'nav.items.teams'},
-            {to: '/clubs', label: 'nav.items.clubs'},
-            {to: '/feed', label: 'nav.items.feed', signedIn: true, noKid: true},
-            {to: '/messages', label: 'nav.items.messages', signedIn: true, noKid: true},
-            {to: '/support', label: 'nav.items.support'},
+            {to: '/leaderboard', label: 'nav.items.leaderboard', glyph: 'ranking'},
+            {to: '/conferences', label: 'nav.items.conferences', glyph: 'flags'},
+            {to: '/teams', label: 'nav.items.teams', glyph: 'crest'},
+            {to: '/clubs', label: 'nav.items.clubs', glyph: 'clubhouse'},
+            {to: '/feed', label: 'nav.items.feed', glyph: 'feed', signedIn: true, noKid: true},
+            {to: '/messages', label: 'nav.items.messages', glyph: 'bubble', signedIn: true, noKid: true},
+            {to: '/support', label: 'nav.items.support', glyph: 'heart'},
         ],
     },
     {
-        id: 'tools', label: 'nav.groups.tools', icon: Wrench,
+        id: 'tools', label: 'nav.groups.tools', glyph: 'toolbox',
         prefixes: ['/tools', '/import', '/study'],
         items: [
-            {to: '/tools', label: 'nav.items.analysis'},
-            {to: '/import', label: 'nav.items.importGames', signedIn: true},
-            {to: '/study', label: 'nav.items.study', signedIn: true},
+            {to: '/tools', label: 'nav.items.analysis', glyph: 'magnifier'},
+            {to: '/import', label: 'nav.items.importGames', glyph: 'importGames', signedIn: true},
+            {to: '/study', label: 'nav.items.study', glyph: 'study', signedIn: true},
         ],
     },
 ];

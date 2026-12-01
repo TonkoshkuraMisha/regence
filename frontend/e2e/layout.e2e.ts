@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
 // Layout on a phone and on a wide screen, in both languages (tasks 17.6 and 17.7): the page does not scroll sideways, text
 // does not overflow the screen and is not clipped in buttons, links and blocks with hidden overflow. An intentional ellipsis
-// (`text-overflow: ellipsis`) and blocks with their own horizontal scroll (tables) are not errors. On failure a page
+// (`text-overflow: ellipsis`) and blocks with their own horizontal scroll (tables) are not errors. From the tablet width
+// up, a board for playing or analysis (its `data-square` cells) must be wholly inside the window without scrolling
+// (owner rule: board screens never scroll; the analysis page once cut the board at the window bottom). On failure a page
 // screenshot is attached to the report; E2E_LAYOUT_SHOTS=1 — screenshots of all pages (for the eyes).
 
 import {expect, test} from '@playwright/test';
@@ -16,6 +18,8 @@ const VIEWPORTS = [
     {name: 'phone', width: 360, height: 780, languages: LANGUAGES},
     {name: 'phone', width: 430, height: 932, languages: ['uk'] as const},
     {name: 'wide', width: 1600, height: 900, languages: LANGUAGES},
+    // Full HD: the game page's side columns are at their widest (2xl) and the board at its largest.
+    {name: 'full-hd', width: 1920, height: 1080, languages: ['en'] as const},
     // Tablet and laptop (17.11): pages between the phone and the wide screen used to go unchecked — that is how the header
     // ended up wider than the screen at 768–1366 px. One language: the layout matters here, not the text length.
     {name: 'tablet', width: 768, height: 1024, languages: ['uk'] as const},
@@ -27,19 +31,30 @@ const ROUTES = [
     '/watch', '/guess', '/train/games', '/tournaments', '/arenas', '/conferences', '/teams', '/study', '/leaderboard', '/about', '/settings', '/moderation',
     '/learn/course', '/library', '/programs', '/exam', '/workout', '/repertoire', '/play/960', '/train/structure_quiz',
     '/import', '/transparency', '/time-machine', '/masters', '/champions', '/correspondence', '/simuls', '/support', '/clubs', 'PROFILE',
+    'GAME',
 ];
+/** From this window width the board must fit the window height (phones stack the panels under the board). */
+const BOARD_FIT_MIN_WIDTH = 768;
 
 interface Problem {
-    kind: 'page-scroll' | 'off-screen' | 'clipped';
+    kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut';
     text: string;
     detail: string;
 }
 
 /** Layout problems on the open page (runs in the browser). */
 async function findProblems(page: Page): Promise<Problem[]> {
-    return page.evaluate(() => {
-        const problems: { kind: 'page-scroll' | 'off-screen' | 'clipped'; text: string; detail: string }[] = [];
+    return page.evaluate((boardFitMinWidth) => {
+        const problems: { kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut'; text: string; detail: string }[] = [];
         const doc = document.documentElement;
+        if (window.innerWidth >= boardFitMinWidth) {
+            const cells = Array.from(document.querySelectorAll('[data-square]'))
+                .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+            const bottom = Math.max(...cells.map((r) => r.bottom));
+            if (cells.length > 0 && (bottom > window.innerHeight + 1 || Math.min(...cells.map((r) => r.top)) < -1)) {
+                problems.push({kind: 'board-cut', text: '', detail: `board bottom ${Math.round(bottom)} > ${window.innerHeight}`});
+            }
+        }
         if (doc.scrollWidth > doc.clientWidth + 1) {
             problems.push({kind: 'page-scroll', text: '', detail: `${doc.scrollWidth} > ${doc.clientWidth}`});
         }
@@ -72,7 +87,7 @@ async function findProblems(page: Page): Promise<Problem[]> {
             }
         }
         return problems;
-    });
+    }, BOARD_FIT_MIN_WIDTH);
 }
 
 async function check(page: Page, testInfo: TestInfo, label: string, route: string): Promise<string[]> {
@@ -97,10 +112,20 @@ for (const language of LANGUAGES) {
                 data: {language}, headers: {Authorization: `Bearer ${token}`},
             });
             const me = await (await page.request.get(`${API}/api/v1/profile/me`, {headers: {Authorization: `Bearer ${token}`}})).json();
+            // A finished game for the analysis page (/game/{id}), where the board once went under the window bottom.
+            const saved = await page.request.post(`${API}/api/v1/bots/save-game`, {
+                headers: {Authorization: `Bearer ${token}`},
+                data: {
+                    bot_id: 'morphy', player_color: 'white', result: '1-0',
+                    moves_uci: ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6', 'h5f7'], base_time_ms: 300000, increment_ms: 0,
+                },
+            });
+            const {game_id: gameId} = await saved.json();
             const failures: string[] = [];
             try {
                 for (const route of ROUTES) {
-                    const path = route === 'PROFILE' ? `/profile/${encodeURIComponent(me.username)}` : route;
+                    const path = route === 'PROFILE' ? `/profile/${encodeURIComponent(me.username)}`
+                        : route === 'GAME' ? `/game/${gameId}` : route;
                     failures.push(...await check(page, testInfo, `${language} ${viewport.width}`, path));
                 }
             } finally {

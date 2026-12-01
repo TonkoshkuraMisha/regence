@@ -85,7 +85,7 @@ drill — `docs/research/chess-data-model.md`: a game of any table is read as on
 | What | Keys | Who writes |
 |---|---|---|
 | State of a game in progress: position, clocks, version, draw offer, berserk, lag quota spent | `game:{id}:state`, `game:{id}:commands`, `game:{id}:moves` | `game_state.py` |
-| Which games are in progress and the nearest deadline of each (flag, no-show, abandoned game) | `active_games`, `game_deadlines`, `games:pending_finish`, `user:{id}:current_game` | `game_state.py` |
+| Which games are in progress and the nearest deadline of each (flag, no-show, abandoned game) | `active_games`, `game_deadlines`, `games:pending_finish`, `games:db_sync_pending` (a `games` row lagging behind Redis, caught up by the leader — task 35.1), `server:heartbeat_ms` and `server:outage_compensation` (an outage moves running clocks forward — task 35.2), `user:{id}:current_game` | `game_state.py` |
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
 | Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels | `connection_manager.py` |
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
@@ -110,6 +110,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `src/services/bots/books/*.json` (22) | Bot opening books from masters' games | `scripts/build_opening_books.py`, `build_master_books.py` |
 | `src/services/bots/calibration.json` | Measured bot strength | `scripts/calibrate_bots.py` |
 | `src/services/civility_lexicon.txt` | Dictionary of the insult filter | by hand |
+| `src/services/username_lexicon.txt` | Nickname dictionary: strong roots, refused words, allowed harmless words, staff words | by hand |
 | `frontend/src/content/endgames.json` | Exercises of the endgame trainer, checked against tablebases | `scripts/build_endgames.py` |
 | `frontend/src/content/lessons/*.json` | School lessons in two languages (en, uk) | by hand; checked by `validate.ts` and `scripts/verify_lessons.py` |
 | `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk) | by hand; keys are checked by a test |
@@ -154,7 +155,8 @@ For each section: what it does → files → where the data comes from → how i
 
 ### 4.2. A game between humans
 
-- **What.** A lobby with challenges, automatic matching, an invitation by link, rated and casual games, clocks with an
+- **What.** A lobby with challenges (filtered by time-control category and rated/casual: the server puts the
+  `category` into the queue and Live rows, the client rules are `chessboard/lobbyFilter.ts`), automatic matching, an invitation by link, rated and casual games, clocks with an
   increment, premoves, draws, resignation, rematch, spectators, chat, odds (material, time, "hourglass" — the mover's
   time goes to the opponent, the `games.hourglass` flag), Fischer random chess.
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
@@ -426,6 +428,11 @@ For each section: what it does → files → where the data comes from → how i
   notification centre (a database record and delivery to open tabs over the WebSocket).
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending).
+- **Nicknames** (`username_policy.py`, 30.11): a name is split into words (`_`, `-`, camelCase) and refused
+  (`username_offensive`) when a word is an insult of the message dictionary or a refused word, or the glued name hides a
+  strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
+  staff word as a word of the name ("Admin_Bob") makes it reserved. Edgy and self-ironic names stay free; the dictionary
+  is `username_lexicon.txt`. Applies to registration, Google sign-up and workshop opponent names.
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
   offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
@@ -524,11 +531,12 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 
 ## 6. The client
 
-- `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). The header menu is
+- `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). The logo (emblem and
+  wordmark) is `components/brand/Logo.tsx`; the favicon and app icons are the same emblem. The header menu is
   `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
   (Play, Puzzles, School, Trainers, Watch, Community, Tools); "Chess legends" is a School page (`/champions`,
   `components/learn/LegendsPage.tsx`). Below `md` one "Menu" button opens a panel with all groups. A new page is an item
-  in `NAV_GROUPS`; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
+  in `NAV_GROUPS` with its colour glyph; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
   plain link. The account menu holds the account and the site: profile, messages, moderation, settings, about, report a
   problem, log out; a guest has a settings menu with settings, about and report a problem.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
@@ -544,13 +552,17 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,
-  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Accessibility (26.3): squares are buttons with a
+  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Every board (this page, the game
+  viewer, `PuzzleBoard` on all other pages, the coordinate trainer) is also capped by the free window height measured on
+  the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
+  layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
   `a11y.*`). In blindfold play hidden pieces are not named.
-- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window); rules —
-  `docs/design-system.md`, showcase — `/design`.
+- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window) and the colour glyphs of
+  site functions (`ui/glyphs/`: `glyphArt.tsx` holds the drawings and style rules, `Glyph.tsx` draws one); rules —
+  `docs/design-system.md`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
 - `components/<section>/` — section pages; `services/<section>.ts` — calls to that section's API, all through
   `services/http.ts` (profile — `profile.ts`, account — `account.ts`, game viewing and review — `analysis.ts`, ladder —
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live

@@ -74,6 +74,7 @@ import {outcomeFor, recommendOpponent} from '../services/gameSummary';
 import type {PoolOpponent} from '../services/gameSummary';
 import type {BotCatalog, BotRival} from '../services/botCatalog';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
+import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
@@ -223,6 +224,12 @@ export default function Chessboard() {
     const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
     const timeDropdownRef = useRef<HTMLDivElement>(null);
     const boardContainerRef = useRef<HTMLDivElement>(null);
+    const [heightFitPx, measureBoardRef] = useBoardHeightFit();
+    // The board element is both the container ref (resize, drag) and the measured board.
+    const setBoardContainer = useCallback((el: HTMLDivElement | null) => {
+        boardContainerRef.current = el;
+        measureBoardRef(el);
+    }, [measureBoardRef]);
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
     // An empty name means the player is unknown: on screen "White"/"Black" in the current language instead of it.
@@ -236,6 +243,12 @@ export default function Chessboard() {
         white_new_rating?: number;
         black_new_rating?: number;
     } | null>(null);
+
+    // The player's own rating line in the game result (a rated game only; the values come with game_over).
+    const myNewRating = myColor === 'white' ? ratingInfo?.white_new_rating : ratingInfo?.black_new_rating;
+    const myRatingDelta = myColor === 'white' ? ratingInfo?.white_delta : ratingInfo?.black_delta;
+    const pvpRatingChange = isRatedGame && typeof myNewRating === 'number' && typeof myRatingDelta === 'number'
+        ? {rating: myNewRating, delta: myRatingDelta} : null;
 
     // The moment from which the thinking time of one's own move is counted: it goes to the server with the move (time_taken_ms)
     // and is needed for the lag quota and anti-cheat. The game clock is kept by the server, not by this value.
@@ -1128,9 +1141,16 @@ export default function Chessboard() {
         if (gameRunning) setNewGameOpen(false);
     }, [gameRunning]);
     const shownTab: SideTab = sideTabs.includes(sideTab) ? sideTab : 'moves';
+    // A tab that disappeared (a game started, the x-ray got locked) is forgotten, so it does not pop back by itself
+    // when the game ends.
+    useEffect(() => {
+        if (shownTab !== sideTab) setSideTab(shownTab);
+    }, [shownTab, sideTab]);
     // A coach blunder warning cannot be missed: the "Coach" tab opens by itself, and when the player has answered
     // ("keep the move" or "take back"), the column returns to the moves, unless the player opened it themselves.
-    const coachPending = Boolean(coach.pending);
+    // Only a warning opens it: the background check of every move ('checking') must not, or the column would blink
+    // to the coach and back on each move.
+    const coachPending = coach.pending?.status === 'warning';
     const coachOpenedItself = useRef(false);
     useEffect(() => {
         if (coachPending) {
@@ -1539,7 +1559,10 @@ export default function Chessboard() {
     // One's own challenge is not shown in the lobby list.
     const filteredQueue = queuePlayers.filter(p => p.user_id !== currentUserId);
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
-    const responsiveBoardPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 24) : boardSize;
+    // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
+    // measurement catches anything extra around the board (a banner, a bar), so the board is never cut.
+    const widthFitPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 24) : boardSize;
+    const responsiveBoardPx = heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
 
     // Tournament game: the tournament, round, opponent, table; after the game, the next game and a path to the tournament. After the end of the
     // game it stands next to the end-of-game buttons, above the result (owner's feedback 18.11: the button back to the tournament was not
@@ -1680,7 +1703,7 @@ export default function Chessboard() {
                     <div className="p-2 rounded-md bg-black/55 border border-amber-600/40 text-xs text-amber-100 shrink-0" data-testid="opponent-note">
                         <div className="font-bold text-amber-400 mb-0.5 flex justify-between">
                             <span>{t('bots.thought', {name: activeBotProfile.shortName})}</span>
-                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[11px]">{t('bots.thinking')}</span>}
+                            {isBotThinking && <span className="animate-pulse text-amber-300 font-mono text-[12px]">{t('bots.thinking')}</span>}
                         </div>
                         <div className="text-boxwood-light leading-snug">{botComment ? renderStatus(botComment, t) : activeBotProfile.motto}</div>
                     </div>
@@ -1819,7 +1842,7 @@ export default function Chessboard() {
 
                 {/* CHESS BOARD WITH TOUCH / POINTER EVENTS SUPPORT */}
                 <div
-                    ref={boardContainerRef}
+                    ref={setBoardContainer}
                     onPointerDown={annotations.handlers.onPointerDown}
                     onPointerUp={annotations.handlers.onPointerUp}
                     onContextMenu={(e) => {
@@ -2101,9 +2124,12 @@ export default function Chessboard() {
                         </div>
                     </div>
 
-                    {premove && (
+                    {/* During one's own game the premove bar keeps its place even when empty, so the column does not
+                        jump each time a premove is set and played. */}
+                    {(premove || liveGame) && (
                         <div
-                            className="bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0">
+                            data-testid="premove-bar" aria-hidden={!premove}
+                            className={`${premove ? '' : 'invisible '}bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0`}>
                             <span className="flex items-center gap-1.5 font-bold font-mono">
                                 <Zap size={14} className="text-rose-400"/>
                                 <span data-testid="premove-queue">
@@ -2206,7 +2232,8 @@ export default function Chessboard() {
                     {/* Game result against a human: the review and "Club coach" cards after the game ends; a cancelled
                         game has no moves, and a spectator does not need the result. */}
                     {gameId && gameOverResult && gameOverResult !== '*' && !spectatingGameId && (
-                        <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}/>
+                        <GameSummaryPanel gameId={gameId} playerColor={myColor} recommendation={null}
+                                          ratingChange={pvpRatingChange}/>
                     )}
 
 
@@ -2236,7 +2263,7 @@ export default function Chessboard() {
                             coach={coach}
                             locked={isRatedBotGame && !gameOverResult}
                             inBotGame={Boolean(activeBot) && !gameOverResult}
-                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && !coach.pending && (!activeBot || game.turn() === myColor[0])}
+                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && coach.pending?.status !== 'warning' && (!activeBot || game.turn() === myColor[0])}
                             onAdvice={handleCoachAdvice}
                             onTakeBack={handleCoachTakeBack}
                             auxOpen={auxOpen}

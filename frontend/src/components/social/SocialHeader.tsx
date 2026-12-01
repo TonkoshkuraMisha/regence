@@ -167,7 +167,7 @@ export function NotificationBell() {
                 <Bell size={19}/>
                 {inbox.unread + dmUnread > 0 && (
                     <span data-testid="notification-badge"
-                          className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] leading-4 text-center">
+                          className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-rose-600 text-white text-[11px] leading-4 text-center">
                         {inbox.unread + dmUnread > 9 ? '9+' : inbox.unread + dmUnread}
                     </span>
                 )}

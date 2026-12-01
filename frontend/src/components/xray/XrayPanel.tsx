@@ -37,7 +37,7 @@ export function XrayPanel({settings, canSelect = true}: Props) {
                         <span>
                             {t(`xray.modes.${mode}.name`)}
                             {settings.modes.has(mode) && (
-                                <span className="block text-[10px] text-boxwood/60">{t(`xray.modes.${mode}.legend`)}</span>
+                                <span className="block text-[11px] text-boxwood/60">{t(`xray.modes.${mode}.legend`)}</span>
                             )}
                         </span>
                     </label>

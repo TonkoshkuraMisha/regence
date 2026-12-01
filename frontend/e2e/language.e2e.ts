@@ -11,12 +11,12 @@ test.describe('UI language', () => {
 
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');
         await expect(page.getByRole('banner').getByRole('button', {name: 'Play', exact: true})).toBeVisible();
-        await expect(page.getByRole('button', {name: 'Log in'})).toBeVisible();
+        await expect(page.getByRole('banner').getByRole('button', {name: 'Log in'})).toBeVisible();
 
         await page.getByRole('combobox', {name: 'Language'}).selectOption('uk');
         await expect(page.locator('html')).toHaveAttribute('lang', 'uk');
         await expect(page.getByRole('banner').getByRole('button', {name: 'Гра', exact: true})).toBeVisible();
-        await expect(page.getByRole('button', {name: 'Увійти'})).toBeVisible();
+        await expect(page.getByRole('banner').getByRole('button', {name: 'Увійти'})).toBeVisible();
 
         await page.reload();
         await expect(page.getByRole('banner').getByRole('button', {name: 'Гра', exact: true})).toBeVisible();
@@ -29,7 +29,7 @@ test.describe('UI language', () => {
         await page.goto('/');
 
         await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-        await page.getByRole('button', {name: 'Log in'}).click();
+        await page.getByRole('banner').getByRole('button', {name: 'Log in'}).click();
         await expect(page.getByRole('dialog', {name: 'Log in to regence'})).toBeVisible();
         await context.close();
     });

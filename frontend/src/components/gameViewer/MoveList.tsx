@@ -48,7 +48,7 @@ function MoveCell({san, index, active, analysis, personal, onSelect}: MoveCellPr
                                      data-testid={`personal-badge-${index + 1}`}/>
                 )}
             </span>
-            {analysis && <span className="text-[10px] text-boxwood/55 shrink-0">{analysis.eval_display}</span>}
+            {analysis && <span className="text-[11px] text-boxwood/55 shrink-0">{analysis.eval_display}</span>}
         </button>
     );
 }

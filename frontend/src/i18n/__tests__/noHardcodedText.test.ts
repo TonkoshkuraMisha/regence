@@ -48,8 +48,12 @@ function hardcodedText(file: string): string[] {
     return found;
 }
 
+// Parsing every client file takes a few seconds and grows with the code; on a loaded CI runner it went past the default
+// 5 s (a false failure on 01.12.2026), so this scan has its own limit.
+const FULL_SCAN_TIMEOUT_MS = 60_000;
+
 describe('interface text — only in the catalogs', () => {
-    it('components, hooks, services and configs have no Cyrillic outside comments', () => {
+    it('components, hooks, services and configs have no Cyrillic outside comments', {timeout: FULL_SCAN_TIMEOUT_MS}, () => {
         const offenders = sourceFiles(SRC)
             .filter((file) => !ALLOWED.some((allowed) => file.includes(allowed)))
             .flatMap(hardcodedText);

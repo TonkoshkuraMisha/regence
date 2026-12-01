@@ -3,11 +3,57 @@
 // At the top is an announcement of the nearest arena. Both lists arrive as props from the useGameSocket hook, which polls the
 // server every 1.5 s: GET /profile/matchmaking/queue (challenges) and GET /profile/games/live (games). Chessboard removes one's own challenge from the
 // list. One cannot accept a challenge or start spectating while one's own game against a human is in progress.
+// Under the tabs is the filter by game type (time-control category and rated/casual, rules in lobbyFilter.ts); it
+// applies to both lists, and the tab counters show what passes it.
 
-import {Radio, Play, Eye} from 'lucide-react';
+import {useState} from 'react';
+import {Radio, Play, Eye, Swords} from 'lucide-react';
 import {ArenaBanner} from '../arena/ArenaPages';
 import type {LiveGameItem, QueuePlayer} from './types';
 import {useI18n} from '../../i18n';
+import {
+    isLobbyFilterActive, LOBBY_CATEGORIES, LOBBY_RATED_MODES, matchesLobbyFilter, NO_LOBBY_FILTER, readLobbyFilter,
+    saveLobbyFilter, type LobbyFilter,
+} from './lobbyFilter';
+
+const CHIP = 'px-2 py-0.5 rounded text-xs font-bold transition cursor-pointer';
+const CHIP_ON = 'bg-amber-700 text-amber-100';
+const CHIP_OFF = 'bg-black/30 text-boxwood/70 hover:text-amber-200';
+
+/** Two rows of chips: time-control category and rated/casual. */
+function LobbyFilterBar({filter, onChange}: {filter: LobbyFilter; onChange: (next: LobbyFilter) => void}) {
+    const {t} = useI18n();
+    return (
+        <div className="flex flex-col gap-1 mb-2 shrink-0" role="group" aria-label={t('lobby.filter')}>
+            <div className="flex flex-wrap gap-1">
+                {LOBBY_CATEGORIES.map((category) => (
+                    <button
+                        key={category}
+                        type="button"
+                        aria-pressed={filter.category === category}
+                        onClick={() => onChange({...filter, category})}
+                        className={`${CHIP} ${filter.category === category ? CHIP_ON : CHIP_OFF}`}
+                    >
+                        {category === 'all' ? t('lobby.filterAll') : t(`ratingCategory.${category}`)}
+                    </button>
+                ))}
+            </div>
+            <div className="flex flex-wrap gap-1">
+                {LOBBY_RATED_MODES.map((mode) => (
+                    <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={filter.rated === mode}
+                        onClick={() => onChange({...filter, rated: mode})}
+                        className={`${CHIP} ${filter.rated === mode ? CHIP_ON : CHIP_OFF}`}
+                    >
+                        {t(`lobby.filterRated.${mode}`)}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
 
 export interface LobbyPanelProps {
     lobbyTab: 'lobby' | 'live';
@@ -27,6 +73,23 @@ export function LobbyPanel({
     onAcceptChallenge, onSpectateGame,
 }: LobbyPanelProps) {
     const {t, rich} = useI18n();
+    const [filter, setFilter] = useState<LobbyFilter>(readLobbyFilter);
+    const changeFilter = (next: LobbyFilter) => {
+        setFilter(next);
+        saveLobbyFilter(next);
+    };
+    const shownPlayers = queuePlayers.filter((p) => matchesLobbyFilter(p, filter));
+    const shownGames = liveGames.filter((lg) => matchesLobbyFilter(lg, filter));
+    // The list is not empty, the filter hid everything: say so and offer to show all.
+    const hiddenByFilter = (lobbyTab === 'lobby' ? queuePlayers : liveGames).length > 0 && isLobbyFilterActive(filter);
+    const filteredOut = (
+        <div className="h-full flex flex-col items-center justify-center gap-2 p-4 text-boxwood/60 text-center text-xs sm:text-sm">
+            <span>{t('lobby.filteredOut')}</span>
+            <button type="button" onClick={() => changeFilter(NO_LOBBY_FILTER)} className={`${CHIP} ${CHIP_OFF}`}>
+                {t('lobby.filterReset')}
+            </button>
+        </div>
+    );
     return (
         <div className="flex-1 min-h-0 bg-acacia-dark rounded-md border border-amber-900/50 p-2.5 flex flex-col shadow-inner">
             {/* Arena announcement (17.2). */}
@@ -41,8 +104,9 @@ export function LobbyPanel({
                             : 'text-boxwood/70 hover:text-amber-200'
                     }`}
                 >
+                    <Swords size={13}/>
                     <span>{t('lobby.challenges')}</span>
-                    <span className="text-xs font-mono px-1.5 rounded bg-black/40">{queuePlayers.length}</span>
+                    <span className="text-xs font-mono px-1.5 rounded bg-black/40">{shownPlayers.length}</span>
                 </button>
                 <button
                     type="button"
@@ -53,16 +117,17 @@ export function LobbyPanel({
                             : 'text-boxwood/70 hover:text-amber-200'
                     }`}
                 >
-                    <Radio size={13} className={liveGames.length > 0 ? 'text-emerald-400 animate-pulse' : ''}/>
+                    <Radio size={13} className={shownGames.length > 0 ? 'text-emerald-400 animate-pulse' : ''}/>
                     <span>{t('lobby.live')}</span>
-                    <span className="text-xs font-mono px-1.5 rounded bg-black/40">{liveGames.length}</span>
+                    <span className="text-xs font-mono px-1.5 rounded bg-black/40">{shownGames.length}</span>
                 </button>
             </div>
+            <LobbyFilterBar filter={filter} onChange={changeFilter}/>
 
             <div
                 className="flex-1 min-h-0 overflow-y-auto space-y-2 text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
                 {lobbyTab === 'lobby' ? (
-                    queuePlayers.length === 0 ? (
+                    shownPlayers.length === 0 ? (hiddenByFilter ? filteredOut : (
                         <div className="h-full flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm">
                             <span>
                                 {isSearching
@@ -70,8 +135,8 @@ export function LobbyPanel({
                                     : t('lobby.empty')}
                             </span>
                         </div>
-                    ) : (
-                        queuePlayers.map((p) => (
+                    )) : (
+                        shownPlayers.map((p) => (
                             <div
                                 key={p.user_id}
                                 className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition"
@@ -103,12 +168,12 @@ export function LobbyPanel({
                         ))
                     )
                 ) : (
-                    liveGames.length === 0 ? (
+                    shownGames.length === 0 ? (hiddenByFilter ? filteredOut : (
                         <div className="h-full flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm">
                             <span>{t('lobby.noLiveGames')}</span>
                         </div>
-                    ) : (
-                        liveGames.map((lg) => (
+                    )) : (
+                        shownGames.map((lg) => (
                             <div
                                 key={lg.game_id}
                                 className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition gap-2"

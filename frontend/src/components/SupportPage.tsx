@@ -3,11 +3,11 @@
 // without any advantage in play), route /support, open to guests too. It lists the ways to support from the server
 // (platform links and crypto wallets with a copy button) or says they are coming; a signed-in player tells the
 // moderators they have supported (the way and the transaction id or platform name) and sees their claims; a moderator's
-// confirmation gives the badge (SponsorBadge). Data: services/support.ts.
+// confirmation gives the badge (SponsorBadge, the Regence rose; the page heading wears it too). Data: services/support.ts.
 
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
-import {Copy, Heart} from 'lucide-react';
+import {Copy} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../i18n';
 import type {MessageKey, UiMessage} from '../i18n';
 import {errorMessage} from '../services/apiErrors';
@@ -15,7 +15,7 @@ import {getToken} from '../services/authToken';
 import {supportApi} from '../services/support';
 import type {SupportInfo, SupportMethod} from '../services/support';
 import {GuestNotice} from './GuestNotice';
-import {SponsorBadge} from './SponsorBadge';
+import {SponsorBadge, SponsorRose} from './SponsorBadge';
 import {Badge, Button, buttonClasses, EmptyState, Page, PageHeader, Section} from './ui';
 
 /** The label of a way: the platform name, or the network of a wallet. */
@@ -68,7 +68,7 @@ export function SupportPage() {
 
     return (
         <Page width="narrow" testId="support-page">
-            <PageHeader icon={<Heart size={22}/>} title={t('support.title')} description={t('support.intro')}/>
+            <PageHeader icon={<SponsorRose size={28}/>} title={t('support.title')} description={t('support.intro')}/>
             {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
             {info?.sponsor && (
                 <p className="mb-3 flex items-center gap-2 text-amber-300 font-semibold" data-testid="support-thanks">

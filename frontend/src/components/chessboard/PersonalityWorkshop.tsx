@@ -345,13 +345,13 @@ export function PersonalityWorkshop({
                                value={draft.config[s.key] ?? SLIDER_FALLBACK[s.key] ?? 0}
                                onChange={(e) => setValue(s.key, Number(e.target.value))}
                                className="accent-amber-600"/>
-                        <span className="text-[10px] text-boxwood/60 leading-tight">{s.hint}</span>
+                        <span className="text-[11px] text-boxwood/60 leading-tight">{s.hint}</span>
                     </label>
                 ))}
 
                 <fieldset className="flex flex-col gap-1" data-testid="habits">
                     <legend className="text-amber-200 font-semibold">{t('workshop.habits.label')}</legend>
-                    <span className="text-[10px] text-boxwood/60 leading-tight">{t('workshop.habits.hint')}</span>
+                    <span className="text-[11px] text-boxwood/60 leading-tight">{t('workshop.habits.hint')}</span>
                     <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                         {HABITS.map((habit) => {
                             const chosen = (draft.config.habits ?? []).includes(habit);
@@ -386,7 +386,7 @@ export function PersonalityWorkshop({
                                         }))}/>
 
                 <p className="text-amber-200/90" data-testid="strength-note">{strengthNote(draft.config)}</p>
-                <p className="text-[10px] text-boxwood/60 leading-tight">
+                <p className="text-[11px] text-boxwood/60 leading-tight">
                     {t('workshop.engineNote')}
                 </p>
 

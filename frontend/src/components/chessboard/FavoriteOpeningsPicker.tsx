@@ -123,7 +123,7 @@ export function FavoriteOpeningsPicker({white, black, onChange}: Props) {
     const {t} = useI18n();
     return (
         <div className="flex flex-col gap-1.5" data-testid="favorite-openings">
-            <p className="text-[10px] text-boxwood/60 leading-tight">{t('workshop.openings.hint')}</p>
+            <p className="text-[11px] text-boxwood/60 leading-tight">{t('workshop.openings.hint')}</p>
             <SidePicker side="white" value={white} onChange={(epds) => onChange('white', epds)}/>
             <SidePicker side="black" value={black} onChange={(epds) => onChange('black', epds)}/>
         </div>
@@ -136,5 +136,5 @@ export function OpeningsLine({white = [], black = []}: { white?: string[]; black
     if (white.length + black.length === 0) return null;
     const label = (epd: string) => known.get(epd)?.name ?? '…';
     const parts = [...white.map((epd) => `♔ ${label(epd)}`), ...black.map((epd) => `♚ ${label(epd)}`)];
-    return <span className="block text-[10px] text-boxwood/70 truncate" data-testid="openings-line">{parts.join(' · ')}</span>;
+    return <span className="block text-[11px] text-boxwood/70 truncate" data-testid="openings-line">{parts.join(' · ')}</span>;
 }

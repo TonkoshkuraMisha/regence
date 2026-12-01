@@ -1,7 +1,7 @@
 // Header menu groups (owner decision 28.11.2026): the pure rules of navGroups.ts (visible items, the active group, every
 // page of the site has a place) and the MainNav behaviour - one menu at a time, switching by hover while a menu is open,
 // Escape and a click outside close it, an item leads to its page (with the puzzle mode in the route state), the mobile
-// panel lists every group.
+// panel lists every group, and every entry carries its colour glyph.
 
 import {fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
@@ -65,11 +65,24 @@ describe('MainNav', () => {
         expect(screen.getByTestId('where')).toHaveTextContent('/tools');
     });
 
-    it('a group icon is shown only where its label is hidden', () => {
+    it('every group shows its glyph always, and the label beside it from the width where the header fits', () => {
         renderNav();
-        const play = screen.getByTestId('nav-group-play');
-        expect(play.querySelector('svg')!.getAttribute('class')).toContain('min-[1360px]:hidden');
-        expect(within(play).getByText('Play').className).toBe('hidden min-[1360px]:inline');
+        for (const id of ['play', 'puzzles', 'learn', 'community']) {
+            const button = screen.getByTestId(`nav-group-${id}`);
+            const glyph = button.querySelector('svg')!;
+            expect(glyph.dataset.glyph).toBe(group(id).glyph);
+            expect(glyph.getAttribute('class') ?? '').not.toContain('hidden');
+        }
+        expect(within(screen.getByTestId('nav-group-play')).getByText('Play').className).toBe('hidden min-[1360px]:inline');
+    });
+
+    it('every entry of a dropdown shows its colour glyph next to the label', () => {
+        renderNav();
+        fireEvent.click(screen.getByTestId('nav-group-play'));
+        const entries = within(screen.getByTestId('nav-panel-play')).getAllByRole('menuitem');
+        expect(entries.map((entry) => entry.querySelector('svg')!.dataset.glyph))
+            .toEqual(group('play').items.map((item) => item.glyph));
+        expect(screen.getByTestId('nav-group-play').querySelector('svg')!.dataset.glyph).toBe('knight');
     });
 
     it('opens one menu at a time, switches by hover while open, closes on Escape and a click outside', () => {

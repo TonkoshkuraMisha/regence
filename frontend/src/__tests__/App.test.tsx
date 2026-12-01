@@ -89,6 +89,18 @@ describe('App: viewing a game on a single screen', () => {
 });
 
 describe('App: header menu at medium widths', () => {
+    it('the logo is the emblem and the wordmark, a link home named after the site', () => {
+        renderApp('/library');
+        const logo = screen.getByTestId('logo');
+        expect(logo).toHaveAttribute('href', '/');
+        expect(logo).toHaveAttribute('aria-label', 'regence');
+        expect(within(logo).getByTestId('logo-emblem')).toBeInTheDocument();
+        expect(within(logo).getByTestId('logo-emblem')).toHaveAttribute('src', '/brand/emblem.svg');
+        // The name in the interface font, extra bold (owner, 01.12.2026: the serif clipped the letters).
+        expect(within(logo).getByText('regence').className).toContain('font-extrabold');
+        expect(within(logo).getByText('regence').className).not.toContain('font-logo');
+    });
+
     // At 768–1360 px the group labels are hidden (icons remain): every group button must have a tooltip and an accessible
     // name, and the label itself is a separate element that is shown from the width where the header fits.
     it('every menu group has a tooltip, an accessible name and a label hidden on a narrow header', () => {
@@ -106,8 +118,8 @@ describe('App: header menu at medium widths', () => {
             const label = within(group).getByText(name!);
             expect(label.className).toBe('hidden min-[1360px]:inline');
         }
-        // Without labels the groups are told apart by their icons.
-        const icons = groups.map((group) => group.querySelector('svg')?.getAttribute('class'));
+        // Without labels the groups are told apart by their colour glyphs.
+        const icons = groups.map((group) => group.querySelector('svg')?.getAttribute('data-glyph'));
         expect(new Set(icons).size).toBe(groups.length);
     });
 

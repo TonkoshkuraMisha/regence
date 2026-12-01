@@ -193,8 +193,8 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                                  onCancel={() => setPromotion(null)}/>
             )}
             </div>
-            <p className="text-[10px] text-boxwood/60">{t('coachMode.auxNote')}</p>
-            {moves.length > 0 && <p className="font-mono text-[11px]" data-testid="aux-moves">{moves.join(' ')}</p>}
+            <p className="text-[11px] text-boxwood/60">{t('coachMode.auxNote')}</p>
+            {moves.length > 0 && <p className="font-mono text-[12px]" data-testid="aux-moves">{moves.join(' ')}</p>}
             <div className="flex gap-1.5">
                 <button type="button" onClick={undo} disabled={moves.length === 0} data-testid="aux-undo"
                         className="px-2 py-0.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 disabled:opacity-40 cursor-pointer">

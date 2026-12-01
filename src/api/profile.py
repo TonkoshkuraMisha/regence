@@ -390,7 +390,7 @@ async def get_live_games(db: AsyncSession = Depends(get_db)):
     """
     Returns the list of active games in progress right now (for the Live tab and spectator mode). Open to everyone.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
-    spectators - from connection_manager. New games first.
+    spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter. New games first.
     """
     from src.services.connection_manager import manager
     from src.services.game_state import is_rated_state, state_manager
@@ -441,6 +441,7 @@ async def get_live_games(db: AsyncSession = Depends(get_db)):
             "black_username": black_user.username if black_user else "",
             "black_rating": black_user.rating_for(category) if black_user else 1200,
             "is_rated": is_rated_state(state),
+            "category": category,
             "base_time_ms": int(state.get("base_time_ms", 180000)),
             "increment_ms": int(state.get("increment_ms", 0)),
             "state_version": int(state.get("state_version", 0)),

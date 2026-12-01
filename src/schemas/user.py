@@ -4,8 +4,8 @@ The format of registration and of a response with a player's data, the name rule
 The name: from USERNAME_MIN_LENGTH to USERNAME_MAX_LENGTH characters, only Latin or Cyrillic letters, digits, "_" and
 "-"; mixing alphabets is not allowed (otherwise "Morphy" with a Cyrillic first letter would look like a foreign name). Names
 are compared
-case-insensitively - username_key. Reserved names (routes, bots, champions) are checked by
-src/services/registration.py.
+case-insensitively - username_key. Reserved names (routes, bots, champions, staff words) are checked by
+src/services/registration.py. A name that insults or upsets other players is refused (src/services/username_policy.py).
 """
 
 import re
@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.core.errors import validation_error
 from src.services.kid_mode import GUARDIAN_CODE_MAX_LENGTH, GUARDIAN_CODE_MIN_LENGTH
 from src.services.onboarding import Experience, StrengthBand
+from src.services.username_policy import offensive_name
 
 USERNAME_MIN_LENGTH = 3
 USERNAME_MAX_LENGTH = 30
@@ -36,8 +37,9 @@ def validate_username(value: str) -> str:
     """
     The name rules at registration. A whitelist of characters cuts off spaces, invisible and
     control characters, and the ban on mixing alphabets - forgeries like "Morphy" with a Cyrillic first letter.
-    The name must contain at least one letter. A violation is a validation error with a code from src/core/errors.py
-    (username_invalid_chars, username_mixed_scripts, username_no_letters). The same rules apply to the names of workshop
+    The name must contain at least one letter and must not insult or upset (username_policy.offensive_name). A violation
+    is a validation error with a code from src/core/errors.py (username_invalid_chars, username_mixed_scripts,
+    username_no_letters, username_offensive). The same rules apply to the names of workshop
     opponents (src/api/personalities.py).
     """
     if not _USERNAME_RE.fullmatch(value):
@@ -46,6 +48,8 @@ def validate_username(value: str) -> str:
         raise validation_error("username_mixed_scripts")
     if not any(ch.isalpha() for ch in value):
         raise validation_error("username_no_letters")
+    if offensive_name(value):
+        raise validation_error("username_offensive")
     return value
 
 

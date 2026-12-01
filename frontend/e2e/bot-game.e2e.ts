@@ -34,13 +34,24 @@ async function placement(page: Page): Promise<string> {
     return rows.join('/');
 }
 
-/** A White move without special rules (castling and en passant cannot be checked from a single board): a capture if there is one. */
-function chooseMove(board: string, seed: number) {
-    const game = new Chess(`${board} w - - 0 1`);
+/**
+ * A White move of the real game (the full chess.js game is kept, so castling rights and en passant are right): a capture
+ * if there is one, otherwise any; never a promotion (the promotion dialog is another test).
+ */
+function chooseMove(game: Chess, seed: number) {
     const moves = game.moves({verbose: true}).filter((m) => !m.promotion);
     const captures = moves.filter((m) => m.captured);
     const pool = captures.length ? captures : moves;
     return pool[seed % pool.length];
+}
+
+/** The bot's reply: the legal Black move of the real game that leads to the board shown (castling included). */
+function replyLeadingTo(game: Chess, board: string) {
+    return game.moves({verbose: true}).find((m) => {
+        const probe = new Chess(game.fen());
+        probe.move(m);
+        return probe.fen().split(' ')[0] === board;
+    });
 }
 
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`).first();
@@ -53,11 +64,14 @@ test('game with a bot: drag and click moves, the bot replies', async ({page, req
     await page.getByRole('button', {name: '♔ White'}).first().click();
     await expect.poll(() => placement(page)).toBe('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR');
 
+    // The game as both sides played it, so the rules the board alone cannot show (castling rights, en passant) hold.
+    // Building positions from the board alone once failed the test when the bot castled.
+    const game = new Chess();
     for (let turn = 0; turn < 8; turn++) {
-        const before = await placement(page);
-        const game = new Chess(`${before} w - - 0 1`);
         if (game.isGameOver()) break;
-        const move = chooseMove(before, turn * 7 + 3);
+        const before = await placement(page);
+        expect(before).toBe(game.fen().split(' ')[0]);
+        const move = chooseMove(game, turn * 7 + 3);
         if (turn % 2 === 0) {
             await square(page, move.from).dragTo(square(page, move.to));
         } else {
@@ -68,16 +82,12 @@ test('game with a bot: drag and click moves, the bot replies', async ({page, req
         await expect.poll(async () => (await placement(page)) !== before, {timeout: 10_000}).toBe(true);
         game.move({from: move.from, to: move.to});
         const afterOurs = game.fen().split(' ')[0];
-        // …then the bot replies: the position differs from the one right after our move, and it is a legal Black move.
+        if (game.isGameOver()) break;
+        // …then the bot replies: the position changes again, and it is a legal Black move of this game.
         await expect.poll(async () => (await placement(page)) !== afterOurs, {timeout: 30_000}).toBe(true);
-        const afterBot = await placement(page);
-        const blackToMove = new Chess(`${afterOurs} b - - 0 1`);
-        const legalReplies = blackToMove.moves({verbose: true}).map((m) => {
-            const probe = new Chess(`${afterOurs} b - - 0 1`);
-            probe.move(m);
-            return probe.fen().split(' ')[0];
-        });
-        expect(legalReplies).toContain(afterBot);
+        const reply = replyLeadingTo(game, await placement(page));
+        expect(reply, 'the bot reply is a legal move of the game').toBeTruthy();
+        game.move(reply!);
     }
     await page.screenshot({path: 'test-results/bot-game.png'});
 });

@@ -9,6 +9,7 @@ import {BOARD_THEMES, getSavedBoardThemeKey} from '../../config/boardAppearance'
 import {FILES, coordQuestion, isCorrect, levelToOptions} from '../../trainers/coordinates';
 import type {CoordOptions, CoordTrainer} from '../../trainers/coordinates';
 import {ReservedSlot} from '../ReservedSlot';
+import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
 
 /** Game props: trainer kind, level (encodes the attempt settings), seed and onFinish(score, mistakes). */
 interface Props {
@@ -25,8 +26,11 @@ export function CoordBoard({options, highlight, marks, onSquare}: {
     const theme = BOARD_THEMES[getSavedBoardThemeKey()] ?? BOARD_THEMES.walnut;
     const ranks = options.side === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
     const files = options.side === 'white' ? [...FILES] : [...FILES].reverse();
+    // No taller than the free window height (useBoardHeightFit), like every board.
+    const [heightFit, boardRef] = useBoardHeightFit();
     return (
-        <div className="grid grid-cols-8 w-full max-w-[420px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"
+        <div ref={boardRef} style={heightFit === null ? undefined : {maxWidth: Math.min(420, Math.max(heightFit, BOARD_MIN_SIDE_PX))}}
+             className="grid grid-cols-8 w-full max-w-[420px] aspect-square rounded overflow-hidden border-2 border-black/60 select-none"
              data-testid="coord-board">
             {ranks.flatMap((rank) => files.map((file) => {
                 const square = `${file}${rank}`;
