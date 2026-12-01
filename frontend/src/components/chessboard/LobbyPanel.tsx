@@ -7,7 +7,7 @@
 // applies to both lists, and the tab counters show what passes it.
 
 import {useState} from 'react';
-import {Radio, Play, Eye} from 'lucide-react';
+import {Radio, Play, Eye, Swords} from 'lucide-react';
 import {ArenaBanner} from '../arena/ArenaPages';
 import type {LiveGameItem, QueuePlayer} from './types';
 import {useI18n} from '../../i18n';
@@ -104,6 +104,7 @@ export function LobbyPanel({
                             : 'text-boxwood/70 hover:text-amber-200'
                     }`}
                 >
+                    <Swords size={13}/>
                     <span>{t('lobby.challenges')}</span>
                     <span className="text-xs font-mono px-1.5 rounded bg-black/40">{shownPlayers.length}</span>
                 </button>

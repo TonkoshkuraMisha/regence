@@ -378,9 +378,9 @@ export default function App() {
                         with a long name ran out of room (on Windows 8 px, with a wide font more). */}
                     <Link to="/" aria-label="regence" data-testid="logo"
                           className="flex items-center gap-2 cursor-pointer group outline-none transition hover:brightness-110">
-                        <LogoEmblem size={44}/>
+                        <LogoEmblem size={50}/>
                         <LogoWordmark
-                            className={`hidden ${token && userProfile ? "min-[720px]:inline md:hidden lg:inline" : "min-[440px]:inline"} text-[28px]`}/>
+                            className={`hidden ${token && userProfile ? "min-[720px]:inline md:hidden lg:inline" : "min-[440px]:inline"}`}/>
                     </Link>
 
                     <MainNav signedIn={Boolean(token && userProfile)} kidMode={kidMode}/>

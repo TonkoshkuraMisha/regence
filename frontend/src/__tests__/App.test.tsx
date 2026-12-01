@@ -95,7 +95,10 @@ describe('App: header menu at medium widths', () => {
         expect(logo).toHaveAttribute('href', '/');
         expect(logo).toHaveAttribute('aria-label', 'regence');
         expect(within(logo).getByTestId('logo-emblem')).toBeInTheDocument();
-        expect(within(logo).getByText('regence').className).toContain('font-logo');
+        expect(within(logo).getByTestId('logo-emblem')).toHaveAttribute('src', '/brand/emblem.svg');
+        // The name in the interface font, extra bold (owner, 01.12.2026: the serif clipped the letters).
+        expect(within(logo).getByText('regence').className).toContain('font-extrabold');
+        expect(within(logo).getByText('regence').className).not.toContain('font-logo');
     });
 
     // At 768–1360 px the group labels are hidden (icons remain): every group button must have a tooltip and an accessible
