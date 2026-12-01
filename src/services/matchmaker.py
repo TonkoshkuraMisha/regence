@@ -318,6 +318,7 @@ class Matchmaker:
         """
         Returns the list of all active challenges in the lobby (one per player): walks the queues from ``active_queues``
         and reads the challenge parameters from ``queue:prefs:{user_id}``; a queue entry without parameters is skipped.
+        Each row carries the time-control ``category`` (``classify_time_control``) for the lobby filter.
         """
         players = []
         seen: set[int] = set()
@@ -331,14 +332,18 @@ class Matchmaker:
                 prefs = await self.redis.hgetall(f"queue:prefs:{uid}")
                 if prefs:
                     seen.add(uid)
+                    base_time_ms = int(prefs.get("base_time_ms", 180000))
+                    increment_ms = int(prefs.get("increment_ms", 0))
                     players.append({
                         "user_id": int(prefs.get("user_id", uid)),
                         "username": prefs.get("username", ""),
                         "rating": int(prefs.get("rating", 1200)),
                         "min_rating": int(prefs.get("min_rating", 0)),
                         "max_rating": int(prefs.get("max_rating", UNBOUNDED_MAX_RATING)),
-                        "base_time_ms": int(prefs.get("base_time_ms", 180000)),
-                        "increment_ms": int(prefs.get("increment_ms", 0)),
+                        "base_time_ms": base_time_ms,
+                        "increment_ms": increment_ms,
+                        # The lobby filter groups challenges by it; the server classifies, the client only shows.
+                        "category": classify_time_control(base_time_ms, increment_ms),
                         "rated": _prefs_rated(prefs),
                     })
         return players

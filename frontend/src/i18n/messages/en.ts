@@ -541,6 +541,11 @@ export const en = {
         accept: 'Accept',
         noLiveGames: 'There are no PvP games in progress right now.',
         watch: 'Watch',
+        filter: 'Lobby filter',
+        filterAll: 'All',
+        filteredOut: 'Nothing matches the filter.',
+        filterReset: 'Show all',
+        filterRated: {all: 'All', rated: 'Rated', casual: 'Casual'},
     },
     bots: {
         eloShort: 'Elo {rating}',

@@ -12,6 +12,7 @@ import {mockFetchRouter} from '../../test/mocks';
 import {setToken} from '../../services/authToken';
 import {boardCell, playMove} from '../../test/boardMoves';
 import {soundEngine} from '../../services/soundEngine';
+import {makeI18n} from '../../i18n';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -197,7 +198,8 @@ describe('dragging a piece', () => {
 
     it('if there is no square under the pointer, the cell is found by the board frame coordinates', async () => {
         await renderBoard();
-        const frame = document.querySelector('[role="group"]')!.parentElement as HTMLElement;
+        // The board's own group by its name: other groups (the lobby filter) may come first in the markup.
+        const frame = screen.getByRole('group', {name: makeI18n('en').t('a11y.board')}).parentElement as HTMLElement;
         vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(
             {left: 0, top: 0, width: 800, height: 800, right: 800, bottom: 800, x: 0, y: 0, toJSON: () => ({})} as DOMRect,
         );

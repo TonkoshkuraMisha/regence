@@ -3,6 +3,8 @@
 // game lists are HTTP polling every 1.5 s (GET /profile/matchmaking/queue and /profile/games/live, the useGameSocket hook),
 // chat messages are the WebSocket chat_message event.
 
+import type {RatingCategory} from '../../services/profile';
+
 /** A game in progress between humans in the "Live" list (a row of the GET /profile/games/live response). */
 export interface LiveGameItem {
     game_id: number;
@@ -15,6 +17,8 @@ export interface LiveGameItem {
     spectators_count: number;
     /** false means a friendly game (unrated). */
     is_rated?: boolean;
+    /** Time-control category computed by the server (the lobby filter). */
+    category?: RatingCategory;
 }
 
 /** Game chat message as it is stored on the client (assembled from a chat_message event). */
@@ -53,6 +57,8 @@ export interface QueuePlayer {
     increment_ms: number;
     /** false means a challenge to a friendly game. */
     rated?: boolean;
+    /** Time-control category computed by the server (the lobby filter). */
+    category?: RatingCategory;
 }
 
 /**

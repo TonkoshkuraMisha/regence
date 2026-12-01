@@ -155,7 +155,8 @@ For each section: what it does → files → where the data comes from → how i
 
 ### 4.2. A game between humans
 
-- **What.** A lobby with challenges, automatic matching, an invitation by link, rated and casual games, clocks with an
+- **What.** A lobby with challenges (filtered by time-control category and rated/casual: the server puts the
+  `category` into the queue and Live rows, the client rules are `chessboard/lobbyFilter.ts`), automatic matching, an invitation by link, rated and casual games, clocks with an
   increment, premoves, draws, resignation, rematch, spectators, chat, odds (material, time, "hourglass" — the mover's
   time goes to the opponent, the `games.hourglass` flag), Fischer random chess.
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),

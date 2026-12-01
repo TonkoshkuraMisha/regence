@@ -545,6 +545,11 @@ export const uk: Messages = {
         accept: 'Прийняти',
         noLiveGames: 'Зараз немає активних PvP-партій.',
         watch: 'Дивитися',
+        filter: 'Фільтр лобі',
+        filterAll: 'Усі',
+        filteredOut: 'Нічого не підходить під фільтр.',
+        filterReset: 'Показати все',
+        filterRated: {all: 'Усі', rated: 'Рейтингові', casual: 'Товариські'},
     },
     bots: {
         eloShort: 'Ело {rating}',
