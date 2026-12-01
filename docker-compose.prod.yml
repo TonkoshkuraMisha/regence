@@ -45,7 +45,9 @@ services:
   redis:
     image: redis:7.4-alpine
     # AOF: the state of running games and the Celery queue survive a Redis restart.
-    command: ["redis-server", "--appendonly", "yes"]
+    # Every write reaches the disk before Redis replies (appendfsync always): an acknowledged move survives a crash
+    # (task 35.1; the API checks this at startup - game_state.check_redis_durability).
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
     volumes:
       - redis_data:/data
     healthcheck:
