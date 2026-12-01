@@ -34,6 +34,7 @@ from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import InvalidOutcome, from_chess
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.services import tournaments
 from src.services.bots import memory as bot_memory
@@ -202,8 +203,9 @@ def play_game(
         moves.append(uci)
     if board.is_game_over(claim_draw=True):
         outcome = board.outcome(claim_draw=True)
-        termination = outcome.termination.name.lower() if outcome else "normal"
-        return moves, board.result(claim_draw=True), termination
+        if outcome is None:  # is_game_over(claim_draw=True) guarantees one; a None would be a python-chess change
+            raise InvalidOutcome("a finished simulated game without an outcome")
+        return moves, outcome.result(), from_chess(outcome.termination).value
     return moves, judge(board), "adjudication"
 
 

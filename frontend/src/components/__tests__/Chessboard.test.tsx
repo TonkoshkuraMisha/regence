@@ -971,7 +971,7 @@ describe('draw with a bot (task 21.4)', () => {
         const offer = JSON.parse(String(call(fetchMock, '/bots/draw-offer')![1].body));
         expect(offer).toMatchObject({bot_id: 'philidor', bot_color: 'black'});
         await waitFor(() => expect(call(fetchMock, '/bots/save-game')).toBeTruthy());
-        expect(JSON.parse(String(call(fetchMock, '/bots/save-game')![1].body))).toMatchObject({termination: 'agreement', result: '1/2-1/2'});
+        expect(JSON.parse(String(call(fetchMock, '/bots/save-game')![1].body))).toMatchObject({termination: 'draw_agreement', result: '1/2-1/2'});
     });
 
     it('the bot declined — the game goes on', async () => {

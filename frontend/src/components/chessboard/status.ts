@@ -35,12 +35,13 @@ export function renderStatus(value: GameStatus, t: I18n['t']): string {
     return renderUiMessage(value, t);
 }
 
-// Game termination reasons that have a status.reasons.* label in the catalog. The reason code comes from the server:
-// the reason field of the game_over event or the termination field of the GET /profile/games/{id}/summary response.
+// Game termination reasons that have a status.reasons.* label in the catalog: the server's outcome registry
+// (src/models/game_outcome.py, task 35.3). The reason code comes from the server: the reason field of the game_over event
+// or the termination field of the GET /profile/games/{id}/summary response.
 const GAME_OVER_REASONS = new Set([
-    'checkmate', 'stalemate', 'timeout', 'resignation', 'agreement', 'draw_agreement', 'repetition',
-    '50_move_rule', 'insufficient_material', 'timeout_vs_insufficient_material', 'abandoned',
-    'abandoned_vs_insufficient_material',
+    'checkmate', 'stalemate', 'timeout', 'resignation', 'draw_agreement', 'repetition', 'fivefold_repetition',
+    '50_move_rule', '75_move_rule', 'insufficient_material', 'timeout_vs_insufficient_material', 'abandoned',
+    'abandoned_vs_insufficient_material', 'adjudication', 'fair_play',
 ] as const);
 
 type GameOverReason = typeof GAME_OVER_REASONS extends Set<infer R> ? R : never;

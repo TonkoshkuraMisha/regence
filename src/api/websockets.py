@@ -48,6 +48,7 @@ from src.core.logging_setup import (
     unbind_log_context,
 )
 from src.db.session import get_session_factory
+from src.models.game_outcome import Termination
 from src.models.user import User
 from src.services import kid_mode, moderation, notifications, sponsors
 from src.services.anticheat import trusted_premove
@@ -557,14 +558,14 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
     """
     game = await _participant_game(ctx, data, in_progress=True)
     game_result = "0-1" if ctx.user.id == game.white_id else "1-0"
-    if not await state_manager.claim_game_end(game.game_id, game_result, "resignation"):
+    if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
         return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination="resignation")
+    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
     await game.broadcast({
         "event": "game_over",
         "game_id": game.game_id,
-        "reason": "resignation",
+        "reason": Termination.RESIGNATION,
         "winner_id": game.opponent_of(ctx.user.id),
         "result": game_result,
         **rating_updates,
@@ -612,14 +613,15 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
         return offer.isdigit() and int(offer) != acceptor_id
 
     game_result = "1/2-1/2"
-    if not await state_manager.claim_game_end(game.game_id, game_result, "agreement", guard=_draw_offer_still_valid):
+    if not await state_manager.claim_game_end(
+            game.game_id, game_result, Termination.DRAW_AGREEMENT, guard=_draw_offer_still_valid):
         return
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination="agreement")
+    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
     await game.broadcast({
         "event": "game_over",
         "game_id": game.game_id,
-        "reason": "draw_agreement",
+        "reason": Termination.DRAW_AGREEMENT,
         "result": game_result,
         **rating_updates,
     })

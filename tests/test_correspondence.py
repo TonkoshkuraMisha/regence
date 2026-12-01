@@ -85,7 +85,7 @@ async def test_open_challenge_resignation_and_draws(client, token_user_1, token_
     assert declined["draw_offer"] is None
     client.post(f"{API}/games/{game['id']}/draw", headers=_auth(token_user_1))
     agreed = client.post(f"{API}/games/{game['id']}/draw", headers=_auth(token_user_2)).json()
-    assert (agreed["result"], agreed["termination"]) == ("1/2-1/2", "agreement")
+    assert (agreed["result"], agreed["termination"]) == ("1/2-1/2", "draw_agreement")
 
     second = _start(client, token_user_1, token_user_2)
     resigned = client.post(f"{API}/games/{second['id']}/resign", headers=_auth(token_user_2)).json()

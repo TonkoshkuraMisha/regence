@@ -32,6 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, Simul
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import Termination
+from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
 from src.services import account_state, direct_messages, notifications, openings, player_kinds
 from src.services import correspondence_rules as rules
@@ -298,7 +300,7 @@ async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -
 async def resign(db: AsyncSession, user: User, game_id: int) -> dict:
     game, color = await _active_for(db, game_id, user)
     outbox = _Outbox()
-    await _finish(db, game, rules.resignation(color), "resignation", outbox)
+    await _finish(db, game, rules.resignation(color), Termination.RESIGNATION, outbox)
     await db.commit()
     await outbox.send()
     return await view(db, game, user)
@@ -309,7 +311,7 @@ async def offer_draw(db: AsyncSession, user: User, game_id: int) -> dict:
     game, color = await _active_for(db, game_id, user)
     outbox = _Outbox()
     if game.draw_offer and game.draw_offer != color:
-        await _finish(db, game, "1/2-1/2", "agreement", outbox)
+        await _finish(db, game, "1/2-1/2", Termination.DRAW_AGREEMENT, outbox)
     elif game.draw_offer is None:
         game.draw_offer = color
         await outbox.add(db, _opponent_id(game, color), "correspondence_draw",
@@ -334,7 +336,8 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     Both players get a notification.
     """
     now = _now()
-    game.status, game.result, game.termination = "finished", result, termination
+    reason = validate_outcome(result, termination)  # task 35.3: only a pair the registry allows is written
+    game.status, game.result, game.termination = "finished", result, reason.value
     game.turn_deadline, game.draw_offer, game.finished_at = None, None, now
     white = await db.get(User, game.white_id)
     black = await db.get(User, game.black_id)
@@ -348,7 +351,7 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     days_ms = (game.days_per_move or 0) * 86_400_000
     archived = Game(
         white_player_id=game.white_id, black_player_id=game.black_id, pgn=pgn, board_fen=final_fen, result=result,
-        termination=termination, winner_id=winner, is_rated=False, base_time_ms=days_ms, increment_ms=0,
+        termination=reason.value, winner_id=winner, is_rated=False, base_time_ms=days_ms, increment_ms=0,
         status=GameStatus.COMPLETED, finished_at=now, pgn_date=now.strftime("%Y.%m.%d"), site=site,
         eco=openings.eco_code(moves),
     )

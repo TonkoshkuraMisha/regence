@@ -30,6 +30,7 @@ import chess
 import chess.pgn
 
 from src.core.errors import DomainValueError
+from src.models.game_outcome import Termination
 
 logger = logging.getLogger(__name__)
 
@@ -174,18 +175,38 @@ def _replay_pgn_document(pgn_text: str) -> chess.Board | None:
     return game.end().board()
 
 
-def restore_board(fen: str, pgn_movetext: str = "", start_fen: str | None = None) -> chess.Board:
+def _pgn_start_fen(movetext: str) -> str | None:
+    """The [FEN "..."] header of a PGN document, if any (a game from a position)."""
+    match = re.search(r'\[FEN "([^"]+)"\]', movetext)
+    return match.group(1) if match else None
+
+
+def restore_board(fen: str, pgn_movetext: str = "", start_fen: str | None = None,
+                  moves_uci: str | None = None) -> chess.Board:
     """
     Restores the board together with the move history.
 
     The history is needed for the position repetition rules (threefold / fivefold), which
-    cannot be checked from a single FEN. Moves are replayed from the PGN string of the game
-    ("1. e4 e5 2. Nf3 ...") from the starting position: the ordinary setup or start_fen. A full
-    PGN document with a FEN header is parsed whole -- the starting position is taken from it.
-    If the PGN is empty, damaged or does not lead to the given FEN, the board from the FEN without history is used.
+    cannot be checked from a single FEN. The primary source is the game's UCI move list (task 35.3: the Redis state keeps
+    it as moves_uci), replayed from the start position (start_fen, the PGN's FEN header or the ordinary setup). Older
+    states without the list replay the PGN string ("1. e4 e5 2. Nf3 ..."); a full PGN document with a FEN header is
+    parsed whole. If nothing leads to the given FEN, the board from the FEN without history is used and the loss of the
+    history is logged as an error: repetitions can no longer be detected in that game.
     """
     safe_fen = fen.strip() if fen and fen.strip() else STARTING_FEN
     movetext = (pgn_movetext or "").strip()
+
+    if moves_uci and moves_uci.strip():
+        try:
+            board = board_from_start_fen(start_fen or _pgn_start_fen(movetext))
+            for uci in moves_uci.split():
+                board.push_uci(uci)
+        except ValueError as exc:
+            logger.error("Cannot replay the UCI move list (%s); trying the PGN", exc)
+        else:
+            if fen_of(board) == safe_fen:
+                return board
+            logger.error("The UCI move list does not lead to the stored FEN; trying the PGN")
 
     chess960 = CHESS960_HEADER in movetext or is_chess960_fen(safe_fen)
     if movetext and "[FEN " in movetext:
@@ -208,30 +229,36 @@ def restore_board(fen: str, pgn_movetext: str = "", start_fen: str | None = None
                 return board
             logger.warning("Replayed PGN does not match stored FEN, falling back to FEN-only board")
 
+    if movetext or moves_uci:
+        logger.error("Move history lost: the board is restored from the FEN alone, repetitions cannot be detected")
     return board_from_fen(safe_fen, chess960)
 
 
-def terminal_outcome(board: chess.Board) -> tuple[str, str] | None:
+def terminal_outcome(board: chess.Board) -> tuple[str, Termination] | None:
     """
-    The game result by the position on the board (with move history) or None if the game continues.
+    The game result by the position on the board (with move history) or None if the game continues. The reason is a
+    registry code (src/models/game_outcome.py).
 
-    Draws by repetition and the 50-move rule are recorded automatically, but only by the position
-    that has actually arisen. board.is_game_over(claim_draw=True) is unsuitable here: it awards
-    a draw even when the repetition is merely reachable with the next move.
+    Draws by threefold repetition and the 50-move rule are automatic (owner decision 7.1), but only by the position
+    that has actually arisen: board.is_game_over(claim_draw=True) would award a draw when a repetition is merely
+    reachable with the next move. Fivefold repetition and the 75-move rule are always automatic and keep their own
+    reasons; mate takes priority over every draw rule.
     """
-    if not (board.is_game_over() or board.is_repetition(3) or board.is_fifty_moves()):
-        return None
     if board.is_checkmate():
-        return ("0-1" if board.turn == chess.WHITE else "1-0"), "checkmate"
+        return ("0-1" if board.turn == chess.WHITE else "1-0"), Termination.CHECKMATE
     if board.is_stalemate():
-        return "1/2-1/2", "stalemate"
+        return "1/2-1/2", Termination.STALEMATE
     if board.is_insufficient_material():
-        return "1/2-1/2", "insufficient_material"
+        return "1/2-1/2", Termination.INSUFFICIENT_MATERIAL
+    if board.is_seventyfive_moves():
+        return "1/2-1/2", Termination.SEVENTY_FIVE_MOVE_RULE
+    if board.is_fivefold_repetition():
+        return "1/2-1/2", Termination.FIVEFOLD_REPETITION
     if board.is_fifty_moves():
-        return "1/2-1/2", "50_move_rule"
+        return "1/2-1/2", Termination.FIFTY_MOVE_RULE
     if board.is_repetition(3):
-        return "1/2-1/2", "repetition"
-    return "1/2-1/2", "draw"
+        return "1/2-1/2", Termination.THREEFOLD_REPETITION
+    return None
 
 
 def side_has_mating_material(board_fen: str | None, color: str) -> bool:
@@ -247,10 +274,10 @@ def side_has_mating_material(board_fen: str | None, color: str) -> bool:
 
 
 # Termination reason for a draw on flag: the opponent has no mating material.
-FLAG_DRAW_TERMINATION = "timeout_vs_insufficient_material"
+FLAG_DRAW_TERMINATION = Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL
 
 
-def flag_outcome(board_fen: str | None, flagged_color: str) -> tuple[str, str]:
+def flag_outcome(board_fen: str | None, flagged_color: str) -> tuple[str, Termination]:
     """
     The game result when flagged_color has run out of time (FIDE rule 6.9).
 
@@ -263,7 +290,7 @@ def flag_outcome(board_fen: str | None, flagged_color: str) -> tuple[str, str]:
     winner = "black" if flagged_color == "white" else "white"
     if not side_has_mating_material(board_fen, winner):
         return "1/2-1/2", FLAG_DRAW_TERMINATION
-    return ("0-1" if flagged_color == "white" else "1-0"), "timeout"
+    return ("0-1" if flagged_color == "white" else "1-0"), Termination.TIMEOUT
 
 
 class GameEngine:
@@ -273,7 +300,8 @@ class GameEngine:
     position. It stores no state: the ready instance is `engine` at the end of the module.
     """
     @staticmethod
-    def process_move(fen: str, move_str: str, current_pgn: str = "") -> tuple[bool, dict | None]:
+    def process_move(fen: str, move_str: str, current_pgn: str = "",
+                     moves_uci: str | None = None) -> tuple[bool, dict | None]:
         """
         Validates the move, applies it to the current position (FEN) and returns the new data.
 
@@ -287,10 +315,11 @@ class GameEngine:
         - is_obvious: bool (flag of the only legal move, for the anti-cheat)
         - is_game_over: bool
         - result: str | None ("1-0", "0-1", "1/2-1/2")
-        - termination: str | None ("checkmate", "stalemate", "repetition", etc.)
+        - termination: str | None (a registry code: "checkmate", "stalemate", "repetition", ...)
+        - new_moves_uci: str (moves_uci with this move appended; the history for repetitions, task 35.3)
         """
         try:
-            board = restore_board(fen, current_pgn)
+            board = restore_board(fen, current_pgn, moves_uci=moves_uci)
         except ValueError:
             return False, None
 
@@ -333,8 +362,14 @@ class GameEngine:
         separator = "\n\n" if pgn_base.endswith("]") else " "
         new_pgn = f"{pgn_base}{separator}{move_token}".strip()
 
+        # The full history as UCI, when it is known: the board was replayed from the start (its move stack reaches the
+        # root) - otherwise None, and the state keeps replaying its PGN (a game started before the list existed).
+        history_known = bool(board.move_stack) or board.root().fen() == board.fen() and (
+            moves_uci is not None or not (current_pgn or "").strip() or "[FEN " in (current_pgn or ""))
+
         # 3. Apply the move on the board
         board.push(move)
+        new_moves_uci = " ".join(m.uci() for m in board.move_stack) if history_known else None
         new_fen = fen_of(board)
 
         # 4. Check the game-end conditions
@@ -345,6 +380,7 @@ class GameEngine:
         return True, {
             "new_fen": new_fen,
             "new_pgn": new_pgn,
+            "new_moves_uci": new_moves_uci,
             "san": san,
             "uci": uci,
             "fullmove_number": fullmove_number,

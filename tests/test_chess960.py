@@ -33,7 +33,7 @@ def test_outcome_by_mate_and_repetition():
     mate = c960.replay(518, ["f2f3", "e7e5", "g2g4", "d8h4"])
     assert c960.outcome(mate.board) == ("0-1", "checkmate")
     shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"] * 2
-    assert c960.outcome(c960.replay(518, shuffle).board) == ("1/2-1/2", "threefold_repetition")
+    assert c960.outcome(c960.replay(518, shuffle).board) == ("1/2-1/2", "repetition")
     with pytest.raises(DomainValueError):
         c960.push(mate.board, "e1e2")
 
