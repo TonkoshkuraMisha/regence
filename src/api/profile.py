@@ -34,14 +34,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.api.bots import CUSTOM_BOT_USERNAME
-from src.api.deps import get_current_user
+from src.api.deps import get_current_user, optional_user
 from src.core.errors import ApiError
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, arena_awards, player_kinds, player_marks, sponsors
+from src.services import account_state, activity, arena_awards, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -453,6 +453,18 @@ async def get_live_games(db: AsyncSession = Depends(get_db)):
 
     live_list.sort(key=lambda x: x["game_id"], reverse=True)
     return live_list
+
+
+@router.get("/{username}/activity")
+async def get_user_activity(username: str, db: AsyncSession = Depends(get_db), viewer: User | None = Depends(optional_user)):
+    """
+    The activity calendar of the last year (src/services/activity.py): games by day for everyone; the days the player
+    was on the site - only to the player themselves.
+    """
+    user = await _resolve_user(db, username)
+    if not user:
+        raise ApiError(404, "user_not_found", username=username)
+    return await activity.calendar(db, user, include_visits=viewer is not None and viewer.id == user.id)
 
 
 @router.get("/{username}/achievements")

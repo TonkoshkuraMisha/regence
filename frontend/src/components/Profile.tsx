@@ -33,6 +33,7 @@ import {displayPlayerName} from '../config/players';
 import {ProfileSocial} from './social/ProfileSocial';
 import {ProfilePosts} from './social/FeedPage';
 import {PlayerMarks} from './PlayerMarks';
+import {ActivityCalendar} from './profile/ActivityCalendar';
 import {PlayerAvatar} from './PlayerAvatar';
 import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
@@ -285,6 +286,7 @@ export default function Profile() {
                 </div>
 
                 <div className="md:col-span-2 flex flex-col gap-4">
+                    <ActivityCalendar username={profile.username}/>
                     <Achievements username={profile.username}/>
                     <SkillMap username={profile.username}/>
                     <TournamentHistory username={profile.username}/>
