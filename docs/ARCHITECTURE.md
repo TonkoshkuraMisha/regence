@@ -175,7 +175,7 @@ For each section: what it does → files → where the data comes from → how i
 - **End of the game.** Every finished game carries a (result, termination) pair from one registry, `src/models/game_outcome.py` (task 35.3): services validate it before writing and a CHECK on `games` and `correspondence_games` refuses any other pair; fivefold repetition and the 75-move rule have their own reasons, and repetitions are found from the UCI move list kept in the Redis state (`moves_uci`). Checkmate, stalemate and draws by the rules are determined by `game_engine.py`; the flag, a
   no-show for the first move (30 s) and an abandoned game (the player disconnected for 3 minutes) are handled by the
   `check_timeouts_loop` cycle, run by a single leader process. Only one of the claimants can finish the game
-  (`claim_game_end`). The result is written by `finish_game`: rating, archive, anti-cheat telemetry, arena points,
+  (`claim_game_end`). The result is written by `finish_game`: rating (with its `rating_history` ledger rows in the same transaction — task 35.4; a moderator's cheater mark compensates the victims, `rating_ledger.py`), archive, anti-cheat telemetry, arena points,
   position index and review — in the background.
 - **Rating.** Separate for bullet, blitz, rapid and classical; the rating category is determined by the estimated
   duration "base + 40 × increment" (boundaries 3, 8 and 25 minutes). The Elo formula, K = 40 for the first 30 games in

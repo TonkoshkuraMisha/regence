@@ -73,7 +73,7 @@ from src.models.game_outcome import Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
-from src.services import openings, product_metrics
+from src.services import openings, product_metrics, rating_ledger
 from src.services.anticheat import evaluate_game_telemetry
 from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-exported for tests)
     FLAG_DRAW_TERMINATION,
@@ -1092,6 +1092,9 @@ class GameStateManager:
             setattr(black_user, f"{category}_rating", new_b)
             setattr(white_user, f"{category}_games_played", white_games_count + 1)
             setattr(black_user, f"{category}_games_played", black_games_count + 1)
+            # The ledger rows commit with the result: a second application of this game is refused by the database
+            # (task 35.4, UNIQUE(game_id, user_id, kind)).
+            rating_ledger.record_game(db, db_game, category, white_initial, delta_w, black_initial, delta_b)
 
         db_game.result = result
         db_game.termination = reason.value
