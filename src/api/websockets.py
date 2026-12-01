@@ -740,11 +740,16 @@ async def _record_applied_move(
     try:
         await state_manager.sync_authoritative_state_to_db(ctx.db, gid, res)
     except Exception:
-        logger.exception("Could not sync game %s to the database after a move", gid)
+        logger.exception("Could not sync game %s to the database after a move; queued for catch-up", gid)
         try:
             await ctx.db.rollback()
         except Exception:
             logger.debug("Rollback after failed sync of game %s also failed", gid)
+        # The move is durable in Redis; the leader copies it to the database (task 35.1, sync_pending_games).
+        try:
+            await state_manager.mark_db_sync_pending(gid)
+        except Exception:
+            logger.exception("Could not queue game %s for the database catch-up", gid)
 
 
 @action("make_move")

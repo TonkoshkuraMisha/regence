@@ -7,9 +7,15 @@ version, draw and rematch offers, berserk, lag quota spending, disconnect marks)
 commands game:{id}:commands, the move log with telemetry game:{id}:moves, the player's link to the game
 user:{id}:current_game, the set of running games active_games, the deadlines game_deadlines, the registry of games finished
 in Redis but not
-yet written to the DB games:pending_finish and the key of the timeout loop leader timeouts:leader. Into the games table
-the state is copied after every move (sync_authoritative_state_to_db); if the hash is lost it is restored from
-it (_recover_state_from_db).
+yet written to the DB games:pending_finish, the games whose DB copy lags behind games:db_sync_pending and the key of the
+timeout loop leader timeouts:leader. Into the games table the state is copied after every move
+(sync_authoritative_state_to_db); if the hash is lost it is restored from it (_recover_state_from_db).
+
+Durability of a move (task 35.1, docs/engineering-standard.md): a move is acknowledged after the Redis transaction, and
+in production Redis writes every change to disk before answering (AOF with appendfsync always, checked at startup by
+check_redis_durability). The games-table copy is a projection: if writing it fails right after a move, the game goes
+into games:db_sync_pending and the timeout loop leader catches it up (sync_pending_games) - the copy is never older
+than Redis for longer than a tick, and a later loss of Redis no longer loses the move.
 Called by: src/api/websockets.py (moves, resignation, draw, berserk), src/api/profile.py and src/api/fair_play.py (reading
 the state), src/services/connection_manager.py (player disconnect and return), src/services/arena.py (berserk),
 src/main.py (starting the timeout loop).
@@ -46,8 +52,15 @@ from redis.exceptions import WatchError
 from sqlalchemy import select
 from sqlalchemy.sql import func
 
+from src.core.config import settings
 from src.core.instance import WORKER_ID
-from src.core.observability import GAMES_FINISHED, TIMEOUT_CHECK_FAILURES, bounded_label
+from src.core.observability import (
+    DB_SYNC_FAILURES,
+    DB_SYNC_PENDING,
+    GAMES_FINISHED,
+    TIMEOUT_CHECK_FAILURES,
+    bounded_label,
+)
 from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.game import Game, GameStatus
@@ -110,6 +123,16 @@ PENDING_FINISH_KEY = "games:pending_finish"
 RECONCILE_GRACE_MS = 30_000
 # How often the timeout loop leader runs the Redis/DB reconciliation.
 RECONCILE_INTERVAL_MS = 30_000
+
+# Games whose copy in the games table lags behind Redis after a failed write (task 35.1): id -> first failure (ms).
+# The move itself is safe in Redis; the timeout loop leader catches the copy up (sync_pending_games), and the entry
+# leaves the set only when the database holds the version that Redis holds.
+DB_SYNC_PENDING_KEY = "games:db_sync_pending"
+# How many lagging games one pass of the leader catches up; the rest wait for the next tick (0.5 s).
+DB_SYNC_BATCH = 50
+# The Redis persistence a production server must run with: every write reaches the disk before the reply, so an
+# acknowledged move survives a crash of Redis or of the whole server (docker-compose.prod.yml).
+REQUIRED_REDIS_PERSISTENCE = {"appendonly": "yes", "appendfsync": "always"}
 
 
 def _coerce_state(raw: dict) -> dict:
@@ -768,29 +791,132 @@ class GameStateManager:
     async def sync_authoritative_state_to_db(self, db, game_id: int, res: dict):
         """
         Copies the state after a move into the games table (position, move record, version, move order, clocks): from it
-        the game is restored if it disappears from Redis.
+        the game is restored if it disappears from Redis. The row is locked and an older version never overwrites a
+        newer one (two moves' copies can finish in any order).
         """
-        db_game = await db.get(Game, game_id)
+        move_data = res.get("move_data") or {}
+        await self._write_db_copy(db, game_id, {
+            "board_fen": move_data.get("new_fen"),
+            "pgn": move_data.get("new_pgn"),
+            "state_version": res.get("state_version"),
+            "turn": res.get("turn"),
+            "white_time_ms": res.get("white_time_ms"),
+            "black_time_ms": res.get("black_time_ms"),
+            "last_move_at": res.get("now_ms"),
+        })
+
+    @staticmethod
+    async def _write_db_copy(db, game_id: int, fields: dict) -> bool:
+        """
+        Writes the given state fields (None - leave as is) into the games row under a row lock, unless the row already
+        holds the same or a newer state_version or the game is finished there. True - the row holds the version now.
+        """
+        db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         if not db_game:
-            return
-
-        move_data = res.get("move_data")
-        if move_data:
-            db_game.board_fen = move_data["new_fen"]
-            db_game.pgn = move_data["new_pgn"]
-
-        if "state_version" in res:
-            db_game.state_version = res["state_version"]
-        if "turn" in res:
-            db_game.turn = "w" if res["turn"] == "white" else "b"
-        if "white_time_ms" in res:
-            db_game.white_time_ms = res["white_time_ms"]
-        if "black_time_ms" in res:
-            db_game.black_time_ms = res["black_time_ms"]
-        if "now_ms" in res:
-            db_game.last_move_at = res["now_ms"]
-
+            return False
+        version = fields.get("state_version")
+        if db_game.status in (GameStatus.COMPLETED, GameStatus.ABORTED):
+            await db.rollback()
+            return True  # finish_game wrote the final state; nothing older may replace it
+        if version is not None and (db_game.state_version or 0) > int(version):
+            await db.rollback()
+            return True
+        if fields.get("board_fen") is not None:
+            db_game.board_fen = fields["board_fen"]
+        if fields.get("pgn") is not None:
+            db_game.pgn = fields["pgn"]
+        if version is not None:
+            db_game.state_version = int(version)
+        if fields.get("turn") is not None:
+            db_game.turn = "w" if fields["turn"] in ("white", "w") else "b"
+        for name in ("white_time_ms", "black_time_ms", "last_move_at"):
+            if fields.get(name) is not None:
+                setattr(db_game, name, int(fields[name]))
         await db.commit()
+        return True
+
+    async def mark_db_sync_pending(self, game_id: int, now_ms: int | None = None) -> None:
+        """A failed copy after a move: the game waits for the catch-up (the first failure time is kept)."""
+        DB_SYNC_FAILURES.inc()
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        await self.redis.zadd(DB_SYNC_PENDING_KEY, {str(game_id): now_ms}, nx=True)
+
+    async def sync_pending_games(self) -> int:
+        """
+        Catches up the games-table copies of games in DB_SYNC_PENDING_KEY from their Redis state (no more than
+        DB_SYNC_BATCH per call). A game stays in the set while the copy fails; returns how many games left it.
+        """
+        pending = await self.redis.zrange(DB_SYNC_PENDING_KEY, 0, DB_SYNC_BATCH - 1)
+        synced = 0
+        for game_id_str in pending:
+            try:
+                if await self._sync_pending_game(game_id_str):
+                    synced += 1
+            except Exception:
+                logger.exception("Catching up the database copy of game %s failed; will retry", game_id_str)
+        DB_SYNC_PENDING.set(await self.redis.zcard(DB_SYNC_PENDING_KEY))
+        return synced
+
+    async def _sync_pending_game(self, game_id_str: str) -> bool:
+        """One lagging game: Redis state -> games row; the set entry is removed only if Redis has not moved on meanwhile."""
+        try:
+            game_id = int(game_id_str)
+        except (TypeError, ValueError):
+            logger.error("Removing malformed id %r from %s", game_id_str, DB_SYNC_PENDING_KEY)
+            await self.redis.zrem(DB_SYNC_PENDING_KEY, game_id_str)
+            return False
+        raw = await self.redis.hgetall(self._get_key(game_id))
+        if not raw:
+            # Nothing left to copy (the game finished and was cleared, or Redis lost it - then the set was lost too).
+            await self.redis.zrem(DB_SYNC_PENDING_KEY, game_id_str)
+            return True
+        state = _coerce_state(raw)
+        version = int(state.get("state_version") or 0)
+        async with AsyncSessionLocal() as db:
+            await self._write_db_copy(db, game_id, {
+                "board_fen": state.get("board_fen"),
+                "pgn": state.get("pgn"),
+                "state_version": version,
+                "turn": state.get("turn"),
+                "white_time_ms": state.get("white_time_ms"),
+                "black_time_ms": state.get("black_time_ms"),
+                "last_move_at": state.get("last_move_at"),
+            })
+        return await self._clear_db_sync_pending(game_id, version)
+
+    async def _clear_db_sync_pending(self, game_id: int, synced_version: int) -> bool:
+        """Removes the set entry only if the game's Redis version is still the one just copied (WATCH)."""
+        async with self.redis.pipeline() as pipe:
+            try:
+                await pipe.watch(self._get_key(game_id))
+                current = await pipe.hget(self._get_key(game_id), "state_version")
+                if current is not None and int(current) != synced_version:
+                    return False  # a newer move arrived; the next pass copies it
+                pipe.multi()
+                pipe.zrem(DB_SYNC_PENDING_KEY, str(game_id))
+                await pipe.execute()
+                return True
+            except WatchError:
+                return False
+
+    async def check_redis_durability(self) -> bool:
+        """
+        Startup check (task 35.1): in production Redis must write every change to disk before replying
+        (REQUIRED_REDIS_PERSISTENCE), otherwise an acknowledged move can be lost in a crash. A mismatch is logged as an
+        error (the server still starts: refusing to serve would hurt players more); False - the setting is not as required
+        or cannot be read (managed Redis may forbid CONFIG).
+        """
+        try:
+            actual = {key: (await self.redis.config_get(key)).get(key) for key in REQUIRED_REDIS_PERSISTENCE}
+        except Exception:
+            logger.warning("Could not read the Redis persistence settings (CONFIG GET); move durability is unverified")
+            return False
+        if actual != REQUIRED_REDIS_PERSISTENCE:
+            log = logger.error if settings.is_production else logger.info
+            log("Redis persistence is %s, required %s: an acknowledged move can be lost in a crash",
+                actual, REQUIRED_REDIS_PERSISTENCE)
+            return False
+        return True
 
     async def finish_game(self, db, game_id: int, result: str, termination: str = "unknown",
                           final_pgn: str | None = None) -> dict:
@@ -1091,6 +1217,7 @@ class GameStateManager:
             try:
                 if await self._hold_timeouts_leadership():
                     await self.check_timeouts_once(manager)
+                    await self.sync_pending_games()
                     await self._maybe_reconcile(manager)
             except Exception:
                 # Only failures of the pass itself get here (Redis unavailable and so on);

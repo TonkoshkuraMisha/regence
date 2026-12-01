@@ -148,6 +148,13 @@ a snapshot that cannot be restored will be discovered only on the day of the dis
 it was). If the snapshot was taken on an older schema version, the `migrate` service will catch it up on `up`.
 The state of games in progress is stored in Redis (AOF) and is not covered by the DB snapshot.
 
+**Move durability (task 35.1).** Redis runs with `--appendfsync always`: every write reaches the disk before Redis
+replies, so a move acknowledged to the players survives a crash of Redis or of the server. The API checks this at
+startup and logs an error if Redis runs otherwise (`game_state.check_redis_durability`; a managed Redis that forbids
+`CONFIG GET` gets a warning instead). The `games` table is a copy: if writing it fails after a move, the game is queued
+in `games:db_sync_pending` and the timeout-loop leader catches it up within a tick; the alert `RegenceDbCopyLagging`
+fires if a copy stays behind for a minute.
+
 ## 6. Monitoring
 
 **Logs and bug analysis.** Each log line is json (in production; `LOG_FORMAT=auto`) with the fields `ts`, `level`,
@@ -202,6 +209,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_http_requests_total`, `regence_http_request_seconds` | HTTP by route template and status    |
 | `regence_games_finished_total{termination}`| finished games                                              |
 | `regence_timeout_check_failures_total`     | failures of the flag and no-show checks (should be about zero) |
+| `regence_db_sync_pending_games`, `regence_db_sync_failures_total` | games whose `games` row lags behind Redis after a failed write, and such failures (task 35.1; should be zero) |
 | `regence_engine_seconds_total{kind}`       | time the Stockfish engines are busy: `bot_move`, `analysis`, `coach`, `simulation`, `puzzles`, `other` |
 | `regence_engine_acquire_wait_seconds{kind}`, `regence_engine_busy_total{kind}` | waiting for a free engine and "pool busy" refusals |
 | `regence_active_players_today`             | players who logged in during the UTC day (HyperLogLog in Redis) |

@@ -26,6 +26,15 @@ groups:
           summary: "More than 2% of requests end with a server error"
           description: "See Sentry and the log: python scripts/trace_logs.py --level ERROR."
 
+      - alert: RegenceDbCopyLagging
+        # Task 35.1: games whose database copy could not be written after a move and is still not caught up.
+        expr: max(regence_db_sync_pending_games) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $value }} game(s) have a database copy older than their Redis state"
+          description: "Moves are safe in Redis, but a Redis loss now would lose them: check the database (pool, disk, locks) and the log line 'Catching up the database copy'."
+
       - alert: RegenceMoveLatencyHigh
         expr: histogram_quantile(0.95, sum by (le) (rate(regence_ws_action_seconds_bucket{action="make_move"}[5m]))) > 0.5
         for: 10m

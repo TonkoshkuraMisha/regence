@@ -100,6 +100,7 @@ async def lifespan(app: FastAPI):
     the Redis key timeouts:leader). At stop the loop is cancelled, the Stockfish processes and the Redis connection are closed.
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
+    await state_manager.check_redis_durability()
     timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
 
     yield
