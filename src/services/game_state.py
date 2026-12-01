@@ -54,7 +54,7 @@ from typing import Protocol
 import chess
 import chess.pgn
 from redis.exceptions import WatchError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.sql import func
 
 from src.core.config import settings
@@ -68,6 +68,7 @@ from src.core.observability import (
 )
 from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
+from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import Termination
 from src.models.game_outcome import validate as validate_outcome
@@ -343,6 +344,11 @@ def next_timeout_deadline_ms(state: dict) -> int:
                 deadlines.append(started_at + ABANDON_TIMEOUT_MS)
 
     return min(deadlines)
+
+
+async def release_live_slots(db, game_id: int) -> None:
+    """The game is over: its players' active_game_players rows go in the same transaction (task 35.6)."""
+    await db.execute(delete(ActiveGamePlayer).where(ActiveGamePlayer.game_id == game_id))
 
 
 class GameStateManager:
@@ -1098,6 +1104,7 @@ class GameStateManager:
 
         db_game.result = result
         db_game.termination = reason.value
+        await release_live_slots(db, game_id)
 
         if result == "1-0":
             db_game.winner_id = white_user.id
@@ -1531,6 +1538,7 @@ class GameStateManager:
 
         if db_game and db_game.status not in (GameStatus.COMPLETED, GameStatus.ABORTED):
             db_game.status = GameStatus.ABORTED
+            await release_live_slots(db, game_id)
             db_game.result = "*"
             db_game.termination = Termination.ABORTED
             db_game.white_rating_delta = 0
