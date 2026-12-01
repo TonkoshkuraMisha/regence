@@ -1,25 +1,39 @@
-// The regence emblem is drawn in three places - the header logo (Logo.tsx), the favicon and the app icon - and must be
-// the same picture: the knight stands on the medallion's vertical axis (owner remark 01.12.2026: it sat right of centre)
-// and the two SVG copies carry exactly the logo's knight transform.
+// The regence emblem (a knight in a laurel wreath) is one generated file, frontend/public/brand/emblem.svg: the header
+// logo shows it, the favicon is the same file and the app icon nests it. The test keeps the copies equal and checks the
+// symmetry the owner asked for (01.12.2026): the left branch is the mirror of the right one around x = 24, and the
+// knight's plinth stands on that axis.
 
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {EMBLEM_AXIS_X, KNIGHT_SCALE, KNIGHT_TRANSFORM} from '../Logo';
+import {EMBLEM_SRC} from '../Logo';
 
 const PUBLIC = join(__dirname, '..', '..', '..', '..', 'public');
-/** The knight's plinth in its own coordinates (x, width) - see Logo.tsx. */
-const PLINTH = {x: 8, width: 16.5};
+const read = (file: string) => readFileSync(join(PUBLIC, file), 'utf8').replace(/\r\n/g, '\n');
+const EMBLEM = read(EMBLEM_SRC.slice(1));
+/** The emblem's vertical axis on its 48x48 grid. */
+const AXIS_X = 24;
+/** The knight's plinth centre in the knight's own coordinates (x 8, width 16.5). */
+const PLINTH_CENTRE_X = 16.25;
 
 describe('the regence emblem', () => {
-    it('the knight and its plinth stand on the medallion axis, like the crown', () => {
-        const shiftX = Number(/translate\(([\d.]+) /.exec(KNIGHT_TRANSFORM)?.[1]);
-        const plinthCentre = shiftX + (PLINTH.x + PLINTH.width / 2) * KNIGHT_SCALE;
-        expect(plinthCentre).toBeCloseTo(EMBLEM_AXIS_X, 2);
+    it('the favicon is the emblem itself', () => {
+        expect(read('favicon.svg')).toBe(EMBLEM);
     });
 
-    it.each(['favicon.svg', 'icons/icon.svg'])('%s carries the same knight transform as the logo', (file) => {
-        const svg = readFileSync(join(PUBLIC, file), 'utf8');
-        expect(svg).toContain(`transform="${KNIGHT_TRANSFORM}"`);
+    it('the app icon nests the emblem drawing', () => {
+        const body = EMBLEM.slice(EMBLEM.indexOf('<defs>'), EMBLEM.lastIndexOf('</svg>'));
+        expect(read('icons/icon.svg')).toContain(body.trim());
+    });
+
+    it('the left branch is the right one mirrored around the axis', () => {
+        expect(EMBLEM).toContain(`<use href="#branch" transform="matrix(-1 0 0 1 ${2 * AXIS_X} 0)"/>`);
+    });
+
+    it('the knight stands on the axis', () => {
+        const match = /<g transform="translate\(([\d.]+) [\d.]+\) scale\(([\d.]+)\)"/.exec(EMBLEM);
+        expect(match).not.toBeNull();
+        const [, shift, scale] = match!;
+        expect(Number(shift) + PLINTH_CENTRE_X * Number(scale)).toBeCloseTo(AXIS_X, 2);
     });
 });
