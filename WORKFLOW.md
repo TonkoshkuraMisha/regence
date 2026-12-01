@@ -154,6 +154,12 @@ Performed when a logical stage (or sprint) is complete in `dev` and everything w
 
 *(The last command `git checkout dev` is mandatory, so that you never stay on the `master` branch).*
 
+**Version numbers (owner decision 01.12.2026).** SemVer, one number in three places: `settings.VERSION`
+(`src/core/config.py`), `pyproject.toml` and `frontend/package.json` (`tests/test_version.py` checks they match). The
+project stays below 1.0 until the first release for players: 1.0.0 is the owner's call - ask the owner before it, never
+bump to 1.x on your own. A release raises the minor number (0.6.0 → 0.7.0), a fix-only release the patch number, and
+gets a tag `v0.X.Y` on the release merge.
+
 ---
 
 ## 3. Working from several hosts (gaming laptop, desktop PC, work laptop)
