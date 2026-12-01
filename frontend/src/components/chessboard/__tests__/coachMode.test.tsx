@@ -308,6 +308,15 @@ describe('CoachPanel: hint stages', () => {
         expect((screen.getByTestId('coach-advice') as HTMLButtonElement).disabled).toBe(true);
     });
 
+    it('the move check line keeps its place, so the panel does not jump on every move', () => {
+        const checking = {status: 'checking', previousGame: new Chess(), fenBefore: '', uci: 'e2e4', fenAfter: ''} as const;
+        const {rerender} = render(<CoachPanel coach={fakeCoach()} {...props}/>);
+        expect(screen.getByTestId('coach-checking')).toHaveClass('invisible');
+        rerender(<CoachPanel coach={fakeCoach({pending: checking})} {...props}/>);
+        expect(screen.getByTestId('coach-checking')).not.toHaveClass('invisible');
+        expect((screen.getByTestId('coach-advice') as HTMLButtonElement).disabled).toBe(false);
+    });
+
     it('the dispute is sent — thanks; the auxiliary board — by the button', () => {
         const onToggleAux = vi.fn();
         render(

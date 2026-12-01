@@ -703,7 +703,8 @@ export function useGameSocket({
                         setLiveGames(await liveRes.json());
                     }
                 } else {
-                    setQueuePlayers([]);
+                    // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
+                    setQueuePlayers((prev) => (prev.length ? [] : prev));
                 }
             } catch (e) {
                 console.error('Failed to sync lobby/active game data', e);

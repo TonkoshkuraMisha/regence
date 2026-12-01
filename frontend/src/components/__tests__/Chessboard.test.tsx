@@ -168,6 +168,8 @@ describe('premove', () => {
             expect(screen.queryByText(/Premove:/)).not.toBeInTheDocument();
         });
         expect(screen.getByText('e5')).toBeInTheDocument();
+        // The bar keeps its place while the game goes on, so the column does not jump on every premove.
+        expect(screen.getByTestId('premove-bar')).toHaveClass('invisible');
     });
 
     it('a chain: the second premove — with the piece from the first one\'s square, executed one by one', async () => {
@@ -577,12 +579,14 @@ describe('play with the mentor', () => {
             arrows: [{from: 'd8', to: 'h4', kind: 'threat'}], highlights: []},
     };
 
-    async function startCoachedGame(check: object) {
+    /** `check` is the move-check response; null keeps the check in flight (the server has not answered yet). */
+    async function startCoachedGame(check: object | null) {
         localStorage.setItem('regence_coach_enabled', '1');
         const calls: string[] = [];
         vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
             const url = String(input);
             calls.push(url);
+            if (check === null && url.includes('/analysis/check-move')) return new Promise<Response>(() => {});
             const body = (() => {
                 if (url.includes('/analysis/check-move')) return check;
                 if (url.includes('/bots/move')) return BOT_MOVE_DEFAULT;
@@ -601,6 +605,16 @@ describe('play with the mentor', () => {
         });
         return {calls};
     }
+
+    it('while a move is being checked the column stays on the moves (no blinking to the mentor tab)', async () => {
+        const {calls} = await startCoachedGame(null);
+        clickSquare('e2');
+        clickSquare('e4');
+        await waitFor(() => expect(calls.some((url) => url.includes('/analysis/check-move'))).toBe(true));
+
+        expect(screen.getByTestId('side-tab-moves')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByTestId('side-panel-coach')).toHaveClass('hidden');
+    });
 
     it('a blunder: the game does not wait for advice, "Why?" draws an arrow, "Take the move back" returns the position before the move', async () => {
         const {calls} = await startCoachedGame(BLUNDER);

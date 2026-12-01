@@ -1134,9 +1134,16 @@ export default function Chessboard() {
         if (gameRunning) setNewGameOpen(false);
     }, [gameRunning]);
     const shownTab: SideTab = sideTabs.includes(sideTab) ? sideTab : 'moves';
+    // A tab that disappeared (a game started, the x-ray got locked) is forgotten, so it does not pop back by itself
+    // when the game ends.
+    useEffect(() => {
+        if (shownTab !== sideTab) setSideTab(shownTab);
+    }, [shownTab, sideTab]);
     // A coach blunder warning cannot be missed: the "Coach" tab opens by itself, and when the player has answered
     // ("keep the move" or "take back"), the column returns to the moves, unless the player opened it themselves.
-    const coachPending = Boolean(coach.pending);
+    // Only a warning opens it: the background check of every move ('checking') must not, or the column would blink
+    // to the coach and back on each move.
+    const coachPending = coach.pending?.status === 'warning';
     const coachOpenedItself = useRef(false);
     useEffect(() => {
         if (coachPending) {
@@ -2107,9 +2114,12 @@ export default function Chessboard() {
                         </div>
                     </div>
 
-                    {premove && (
+                    {/* During one's own game the premove bar keeps its place even when empty, so the column does not
+                        jump each time a premove is set and played. */}
+                    {(premove || liveGame) && (
                         <div
-                            className="bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0">
+                            data-testid="premove-bar" aria-hidden={!premove}
+                            className={`${premove ? '' : 'invisible '}bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0`}>
                             <span className="flex items-center gap-1.5 font-bold font-mono">
                                 <Zap size={14} className="text-rose-400"/>
                                 <span data-testid="premove-queue">
@@ -2243,7 +2253,7 @@ export default function Chessboard() {
                             coach={coach}
                             locked={isRatedBotGame && !gameOverResult}
                             inBotGame={Boolean(activeBot) && !gameOverResult}
-                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && !coach.pending && (!activeBot || game.turn() === myColor[0])}
+                            canAdvise={viewIndex === -1 && !gameOverResult && !game.isGameOver() && coach.pending?.status !== 'warning' && (!activeBot || game.turn() === myColor[0])}
                             onAdvice={handleCoachAdvice}
                             onTakeBack={handleCoachTakeBack}
                             auxOpen={auxOpen}
