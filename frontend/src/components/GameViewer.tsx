@@ -29,6 +29,7 @@ import {
     getDefaultBoardSize
 } from './Chessboard';
 import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
+import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
 import {positionWords, squareLabel} from '../services/a11y/speech';
@@ -126,6 +127,7 @@ export default function GameViewer({library = false, imported = false}: { librar
     // The same board side as on the game page: set smaller by hand, otherwise the largest that fits (boardUtils).
     const [boardSize, setBoardSize] = useState<number>(() => fittedBoardSize(savedBoardSize()));
     const [isResizing, setIsResizing] = useState(false);
+    const [heightFitPx, boardRef] = useBoardHeightFit();
     const resizeStartRef = useRef<{ startX: number; startY: number; startSize: number } | null>(null);
 
     const [loading, setLoading] = useState(true);
@@ -482,7 +484,10 @@ export default function GameViewer({library = false, imported = false}: { librar
         blackIndex: pair.blackIdx ?? -1,
     }));
 
-    const responsiveBoardPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 56) : boardSize;
+    // The player bars stand above and below the board here, so the game page's constants are not enough: the board is
+    // also capped by the measured free height (useBoardHeightFit), so the whole board and its bars are always on screen.
+    const widthFitPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 56) : boardSize;
+    const responsiveBoardPx = heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
 
     return (
         <div
@@ -516,7 +521,7 @@ export default function GameViewer({library = false, imported = false}: { librar
                     </span>
                 </div>
 
-                <div className="flex flex-col items-center gap-2.5">
+                <div data-testid="board-column" className="flex flex-col items-center gap-2.5">
                     <div
                         style={{width: `${responsiveBoardPx}px`}}
                         className="bg-acacia-dark px-3.5 py-2 rounded-lg shadow-heavy border-2 border-amber-900/50 flex justify-between items-center text-boxwood-light"
@@ -546,6 +551,7 @@ export default function GameViewer({library = false, imported = false}: { librar
                     </div>
 
                     <div
+                        ref={boardRef}
                         onContextMenu={(e) => e.preventDefault()}
                         onPointerDown={notes.handlers.onPointerDown}
                         onPointerUp={notes.handlers.onPointerUp}

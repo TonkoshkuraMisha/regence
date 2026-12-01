@@ -551,7 +551,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,
-  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Accessibility (26.3): squares are buttons with a
+  `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Every board (this page, the game
+  viewer, `PuzzleBoard` on all other pages, the coordinate trainer) is also capped by the free window height measured on
+  the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
+  layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys

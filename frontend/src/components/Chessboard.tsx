@@ -74,6 +74,7 @@ import {outcomeFor, recommendOpponent} from '../services/gameSummary';
 import type {PoolOpponent} from '../services/gameSummary';
 import type {BotCatalog, BotRival} from '../services/botCatalog';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
+import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
@@ -223,6 +224,12 @@ export default function Chessboard() {
     const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
     const timeDropdownRef = useRef<HTMLDivElement>(null);
     const boardContainerRef = useRef<HTMLDivElement>(null);
+    const [heightFitPx, measureBoardRef] = useBoardHeightFit();
+    // The board element is both the container ref (resize, drag) and the measured board.
+    const setBoardContainer = useCallback((el: HTMLDivElement | null) => {
+        boardContainerRef.current = el;
+        measureBoardRef(el);
+    }, [measureBoardRef]);
     const notationScrollRef = useRef<HTMLDivElement>(null);
 
     // An empty name means the player is unknown: on screen "White"/"Black" in the current language instead of it.
@@ -1552,7 +1559,10 @@ export default function Chessboard() {
     // One's own challenge is not shown in the lobby list.
     const filteredQueue = queuePlayers.filter(p => p.user_id !== currentUserId);
     // Size the board is drawn at: the saved one, but no wider than the window (on a phone almost the full width).
-    const responsiveBoardPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 24) : boardSize;
+    // Also capped by the measured free height (useBoardHeightFit): the constants describe the usual layout, the
+    // measurement catches anything extra around the board (a banner, a bar), so the board is never cut.
+    const widthFitPx = typeof window !== 'undefined' ? Math.min(boardSize, window.innerWidth - 24) : boardSize;
+    const responsiveBoardPx = heightFitPx === null ? widthFitPx : Math.min(widthFitPx, Math.max(heightFitPx, MIN_BOARD_SIZE));
 
     // Tournament game: the tournament, round, opponent, table; after the game, the next game and a path to the tournament. After the end of the
     // game it stands next to the end-of-game buttons, above the result (owner's feedback 18.11: the button back to the tournament was not
@@ -1832,7 +1842,7 @@ export default function Chessboard() {
 
                 {/* CHESS BOARD WITH TOUCH / POINTER EVENTS SUPPORT */}
                 <div
-                    ref={boardContainerRef}
+                    ref={setBoardContainer}
                     onPointerDown={annotations.handlers.onPointerDown}
                     onPointerUp={annotations.handlers.onPointerUp}
                     onContextMenu={(e) => {
