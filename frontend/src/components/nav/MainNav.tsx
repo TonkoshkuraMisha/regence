@@ -13,12 +13,19 @@ import {useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {Menu, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {useMediaQuery} from '../chessboard/hooks/useMediaQuery';
 import {Glyph} from '../ui';
 import {isGroupActive, NAV_GROUPS, visibleItems} from './navGroups';
 import type {NavGroup} from './navGroups';
 
 /** Header labels: from this width the whole header with labels fits (see the measurements in App.tsx). */
 const LABEL = 'hidden min-[1360px]:inline';
+/**
+ * The same width as a media query (keep the two in step: Tailwind needs the literal class above). Where the label is on
+ * screen the group has no tooltip - a native tooltip repeating the visible word was a box over the open menu (owner
+ * remark 01.12.2026); where only the glyph is shown, the tooltip names the group.
+ */
+const LABEL_QUERY = '(min-width: 1360px)';
 
 const PANEL = 'absolute top-full left-0 mt-3 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1.5';
 /** A menu entry: glyph and label in one row. */
@@ -37,6 +44,7 @@ interface Props {
 export function MainNav({signedIn, kidMode}: Props) {
     const {t} = useI18n();
     const location = useLocation();
+    const labelsShown = useMediaQuery(LABEL_QUERY);
     const [open, setOpen] = useState<string | null>(null);
     const [mobileOpen, setMobileOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -73,12 +81,13 @@ export function MainNav({signedIn, kidMode}: Props) {
 
     const groupButton = (group: NavGroup) => {
         const label = t(group.label);
+        const tooltip = labelsShown ? undefined : label;
         const active = open === group.id || isGroupActive(group, location.pathname);
         const groupClass = `flex items-center gap-1.5 transition outline-none cursor-pointer ${active ? 'text-amber-300' : 'hover:text-amber-300'}`;
         const items = visibleItems(group, viewer);
         if (items.length === 1) {
             return (
-                <Link key={group.id} to={items[0].to} state={items[0].state} title={label} aria-label={label}
+                <Link key={group.id} to={items[0].to} state={items[0].state} title={tooltip} aria-label={label}
                       data-testid={`nav-group-${group.id}`} className={groupClass}>
                     <Glyph name={group.glyph} size={BAR_GLYPH}/><span className={LABEL}>{label}</span>
                 </Link>
@@ -89,7 +98,7 @@ export function MainNav({signedIn, kidMode}: Props) {
                 <button
                     type="button"
                     onClick={() => toggle(group.id)}
-                    title={label}
+                    title={tooltip}
                     aria-label={label}
                     aria-haspopup="menu"
                     aria-expanded={open === group.id}

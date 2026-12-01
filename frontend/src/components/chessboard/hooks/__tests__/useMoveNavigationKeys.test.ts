@@ -44,6 +44,17 @@ describe('moveNavigationAction', () => {
         expect(moveNavigationAction(press('ArrowRight', element('<button role="tab"></button>')))).toBeNull();
     });
 
+    it('a square or a tab focused by a click gives the arrows back to the moves; Tab makes them the control\'s again', () => {
+        const square = element('<button data-square="e2"></button>');
+        const tab = element('<button role="tab"></button>');
+        square.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+        expect(moveNavigationAction(press('ArrowLeft', square))).toBe('prev');
+        expect(moveNavigationAction(press('ArrowUp', tab))).toBe('first');
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', bubbles: true}));
+        expect(moveNavigationAction(press('ArrowLeft', square))).toBeNull();
+        expect(moveNavigationAction(press('ArrowUp', tab))).toBeNull();
+    });
+
     it('shortcuts with a modifier are the browser\'s', () => {
         expect(moveNavigationAction(press('ArrowLeft', document.body, {altKey: true}))).toBeNull();
         expect(moveNavigationAction(press('ArrowRight', document.body, {ctrlKey: true}))).toBeNull();

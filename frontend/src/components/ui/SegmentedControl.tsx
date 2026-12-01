@@ -6,6 +6,7 @@
 
 import {useRef} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
+import {focusFromPointer} from '../../services/a11y/focusSource';
 
 /** Tab: id - the selection value, label - the label in the player's language. */
 export interface SegmentOption<T extends string> {
@@ -30,7 +31,8 @@ interface Props<T extends string> {
 export function SegmentedControl<T extends string>({options, value, onChange, label, stretch = false, testIdPrefix}: Props<T>) {
     const refs = useRef<(HTMLButtonElement | null)[]>([]);
     const onKey = (event: KeyboardEvent, index: number) => {
-        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        // Arrows switch tabs only for a keyboard user; after a click they belong to the page (move navigation, focusSource.ts).
+        if ((event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') || focusFromPointer()) return;
         event.preventDefault();
         const next = (index + (event.key === 'ArrowRight' ? 1 : options.length - 1)) % options.length;
         onChange(options[next].id);
