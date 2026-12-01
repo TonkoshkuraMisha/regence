@@ -56,6 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.db import redis as redis_module
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
+from src.models.game_outcome import Termination
 from src.models.user import User
 from src.services import arena_schedule
 from src.services import conference_match_rules as match_rules
@@ -475,7 +476,8 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     )).scalars()}
     white_score = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
     # An agreed draw at the very start brings no points (and breaks the streak): the table is for games actually played.
-    early_draw = result == "1/2-1/2" and termination == "agreement" and plies is not None and plies < EARLY_DRAW_PLIES
+    early_draw = (result == "1/2-1/2" and termination == Termination.DRAW_AGREEMENT
+                  and plies is not None and plies < EARLY_DRAW_PLIES)
     game.result = result
     sides = ((game.white_id, white_score, "white"), (game.black_id, 1.0 - white_score, "black"))
     arena = await db.get(Arena, game.arena_id)

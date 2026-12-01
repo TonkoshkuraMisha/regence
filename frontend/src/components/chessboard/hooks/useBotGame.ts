@@ -199,7 +199,7 @@ export interface UseBotGameResult {
         playerColor: 'white' | 'black',
         result: string,
         completedGame: Chess,
-        termination?: 'resignation' | 'timeout' | 'agreement',
+        termination?: 'resignation' | 'timeout' | 'draw_agreement',
     ) => Promise<void>;
     /** Offer the bot a draw (task 21.4): the answer is based on the position evaluation and the bot's attitude to draws. */
     offerDrawToBot: () => Promise<void>;
@@ -269,7 +269,7 @@ export function useBotGame({
         playerColor: 'white' | 'black',
         result: string,
         completedGame: Chess,
-        termination?: 'resignation' | 'timeout' | 'agreement'
+        termination?: 'resignation' | 'timeout' | 'draw_agreement'
     ) => {
         if (botGameSavedRef.current) return;
         const token = getToken();
@@ -646,7 +646,7 @@ export function useBotGame({
             setDrawOfferStatus(status('status.botDrawAccepted', {bot: botNameParam(activeBot)}));
             updateSessionStats(result);
             playOutcomeSound(result, myColorNow);
-            await saveBotGameToDatabase(activeBot, myColorNow, result, game, 'agreement');
+            await saveBotGameToDatabase(activeBot, myColorNow, result, game, 'draw_agreement');
         } catch {
             setDrawOfferStatus(status('status.botDrawFailed'));
         }

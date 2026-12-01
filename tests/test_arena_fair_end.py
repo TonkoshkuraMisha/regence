@@ -77,9 +77,9 @@ async def test_early_agreed_draw_scores_nothing(db_session, test_user_1, test_us
     for user in (test_user_1, test_user_2):
         await arena.join(db_session, item, user)
     quick = await _game(db_session, item, test_user_1, test_user_2)
-    await arena.on_game_finished(db_session, quick, "1/2-1/2", termination="agreement", plies=6)
+    await arena.on_game_finished(db_session, quick, "1/2-1/2", termination="draw_agreement", plies=6)
     played = await _game(db_session, item, test_user_2, test_user_1)
-    await arena.on_game_finished(db_session, played, "1/2-1/2", termination="agreement", plies=60)
+    await arena.on_game_finished(db_session, played, "1/2-1/2", termination="draw_agreement", plies=60)
     by_rule = await _game(db_session, item, test_user_1, test_user_2)
     await arena.on_game_finished(db_session, by_rule, "1/2-1/2", termination="stalemate", plies=8)
     await db_session.commit()
