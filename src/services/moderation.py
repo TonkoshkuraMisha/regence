@@ -45,7 +45,7 @@ from src.core.errors import DomainError
 from src.models.moderation import Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import notifications, sponsors
+from src.services import notifications, rating_ledger, sponsors
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -304,6 +304,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
             target.is_cheater = True
+            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows).
+            await rating_ledger.compensate_cheater_victims(db, target.id)
         elif action == "clear_cheater":
             target.is_cheater = False
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)

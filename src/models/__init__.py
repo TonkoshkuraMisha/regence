@@ -42,6 +42,7 @@ from src.models.puzzle import (
     PuzzleTimedScore,
     ThemeProgress,
 )
+from src.models.rating_history import RatingHistory
 from src.models.repertoire import Repertoire, RepertoireCard, RepertoireMove
 from src.models.social import (
     Block,
@@ -129,6 +130,7 @@ __all__ = [
     "TournamentGame",
     "TournamentPlayer",
     "User",
+    "RatingHistory",
     "UserAchievement",
 ]
 
