@@ -3,7 +3,8 @@
 Moderation (task 17.4): player reports (about a player or a chat message), automatic requests to review the unfair-play flag
 and appeals; since task 30.3 also reports about a specific text (a direct message, a post,
 a comment) and texts held by the insult filter; since 17.7 - suggestions to fix a translation. The queue is
-worked by a moderator (users.is_moderator), the decision is a code (src/services/moderation.py).
+worked by a moderator (users.is_moderator), the decision is a code (src/services/moderation.py). Since task 35.5 every
+decision is also a row of the append-only audit log moderation_actions (ModerationLogEntry).
 """
 
 from datetime import datetime
@@ -67,3 +68,25 @@ class Report(Base):
     moderator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ModerationLogEntry(Base):
+    """
+    The audit log of moderator actions (task 35.5, the engineering standard 5.10: "decision with reasons -> audit log"):
+    one row per decision - who (moderator_id), what (action on report_id about target_id), when (created_at) and why
+    (note, the moderator's own words). Rows are only ever added: the report row keeps just its latest state (an upheld
+    decision appeal rewrites the decision's action to overturn), the log keeps every step. Written by
+    src/services/moderation.resolve in the same transaction as the decision; read by GET /moderation/log.
+    A deleted account leaves its rows with the id set to NULL, so the history of decisions stays complete.
+    """
+    __tablename__ = "moderation_actions"
+    __table_args__ = (one_of("moderation_actions", "action", REPORT_ACTIONS),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    moderator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    report_id: Mapped[int | None] = mapped_column(ForeignKey("reports.id", ondelete="SET NULL"), nullable=True, index=True)
+    target_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    action: Mapped[str] = mapped_column(String(16))
+    # The moderator's reason in their own words (human input for other moderators, not an interface string).
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

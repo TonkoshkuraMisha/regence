@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/services/moderation.ts ---
-// Moderation (task 17.4): reports, appeal, queue and moderator decisions.
+// Moderation (task 17.4): reports, appeal, queue and moderator decisions; the audit log of decisions (task 35.5).
 // All requests go to /api/v1/moderation and only with login (routes src/api/moderation.py, rules —
 // src/services/moderation.py). The queue and decisions are served only to a moderator; automation only creates tickets.
 
@@ -51,6 +51,19 @@ export interface ModerationMe {
     chat_banned_until: string | null;
 }
 
+/** A row of the moderators' audit log (GET /moderation/log): who decided what, about whom, when and why. */
+export interface ModerationLogEntry {
+    id: number;
+    report_id: number | null;
+    action: ModerationAction;
+    /** The moderator's reason in their own words; null - none was written. */
+    note: string | null;
+    /** null - the account was deleted. */
+    moderator: string | null;
+    target: string | null;
+    created_at: string | null;
+}
+
 /** Request to /api/v1/moderation via the common http.ts wrapper (token, JSON, errors). */
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/moderation${path}`, init);
 
@@ -99,6 +112,9 @@ export const moderationApi = {
     /** Report on a message, post or comment (task 30.3): subject — "dm:12", "post:5", "comment:7". */
     reportText: (subject: string, reason: ReportReason) =>
         call<{ id: number }>('/reports/text', {method: 'POST', body: JSON.stringify({subject, reason})}),
-    resolve: (id: number, action: ModerationAction) =>
-        call<{ id: number; action: string }>(`/reports/${id}/resolve`, {method: 'POST', body: JSON.stringify({action})}),
+    /** A decision on a ticket; note - the reason for the audit log (the server requires it for mark_cheater). */
+    resolve: (id: number, action: ModerationAction, note?: string) =>
+        call<{ id: number; action: string }>(`/reports/${id}/resolve`, {method: 'POST', body: JSON.stringify({action, note: note || null})}),
+    /** The latest moderator decisions with their reasons (moderators only). */
+    log: () => call<{ entries: ModerationLogEntry[] }>('/log'),
 };

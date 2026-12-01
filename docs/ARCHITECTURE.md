@@ -70,7 +70,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
 | Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries` | `library.py`, `collection.py` |
-| Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
+| Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `moderation_actions`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
 | Beta | `invites`, `feedback`, `users.invite_id` (partner links: who came and started to play) | `beta.py` |
 
 The schema is changed only by migrations (`migrations/versions/`); CI applies them to an empty database and checks them
@@ -193,8 +193,10 @@ For each section: what it does → files → where the data comes from → how i
   is also refused.
 - **Anti-cheat** (`src/services/anticheat.py`). After the game, a penalty to the player's trust factor
   (`users.trust_factor`, starting at 100) is computed from the move telemetry: an even "machine" rhythm of moves by the
-  server's clock is the main signal, window focus loss only strengthens it. Below 30 — the `is_cheater` flag and a
-  review request to the moderator; a human decides (`src/services/moderation.py`), and the player may file an appeal.
+  server's clock is the main signal, window focus loss only strengthens it. Below 30 — only a review request to the
+  moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
+  `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
+  audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
@@ -434,7 +436,7 @@ For each section: what it does → files → where the data comes from → how i
   staff word as a word of the name ("Admin_Bob") makes it reserved. Edgy and self-ironic names stay free; the dictionary
   is `username_lexicon.txt`. Applies to registration, Google sign-up and workshop opponent names.
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
-  offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page). A
+  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,

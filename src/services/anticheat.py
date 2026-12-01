@@ -42,7 +42,7 @@ MIN_MOVES_FOR_ANALYSIS = 5
 # The share of moves with focus loss is computed over moves after this move number (the first moves of the game are not
 # counted).
 OPENING_MOVE_CUTOFF = 8
-# Trust factor below this value — the is_cheater flag and a report to the moderator.
+# Trust factor below this value — a review request to the moderator (never the is_cheater flag itself).
 CHEATER_TRUST_THRESHOLD = 30
 # Lifetime of the "game already evaluated" marker in Redis (90 days): within this period repeated evaluation does not penalise.
 EVALUATED_MARKER_TTL_S = 90 * 24 * 60 * 60
