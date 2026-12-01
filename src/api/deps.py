@@ -16,6 +16,7 @@ Login checks - route dependencies.
 """
 
 import uuid
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Query, Request, WebSocket, WebSocketException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -109,18 +110,27 @@ async def get_user_or_guest_id(
         raise _not_authenticated() from None
 
 
-def ws_origin_allowed(origin: str | None, allowed: set[str]) -> bool:
+def ws_origin_allowed(origin: str | None, allowed: set[str], host: str | None = None) -> bool:
     """
     Whether a WebSocket handshake may proceed by its Origin header (task 35.8). A browser always sends Origin, so a page
-    of another site trying to open our socket with the player's cookies-derived ticket is refused; a client without the
-    header (a native app, a test, the load test) is not a browser and has no cross-site risk.
+    of another site trying to open our socket is refused. Allowed: the same site (the Origin's host name is the host the
+    socket was opened on - the site behind nginx under any domain or port), the configured origins (the development
+    client on another port) and a client without the header (a native app, a test, the load test: not a browser, no
+    cross-site risk).
     """
-    return origin is None or origin.rstrip("/") in allowed
+    if origin is None:
+        return True
+    if origin.rstrip("/") in allowed:
+        return True
+    origin_host = urlsplit(origin).hostname
+    request_host = urlsplit(f"//{host}").hostname if host else None
+    return origin_host is not None and origin_host == request_host
 
 
 async def check_ws_origin(websocket: WebSocket) -> None:
     """The WebSocket dependency that runs before the ticket is spent: a foreign Origin closes with 1008."""
-    if not ws_origin_allowed(websocket.headers.get("origin"), settings.ws_allowed_origins):
+    host = websocket.headers.get("x-forwarded-host") or websocket.headers.get("host")
+    if not ws_origin_allowed(websocket.headers.get("origin"), settings.ws_allowed_origins, host):
         raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
 
 

@@ -28,6 +28,15 @@ def test_origin_rule(origin, allowed):
     assert ws_origin_allowed(origin, ALLOWED) is allowed
 
 
+@pytest.mark.parametrize(("origin", "host", "allowed"), [
+    ("http://localhost:8080", "localhost", True),  # behind nginx: Host without the port
+    ("https://regence.club", "regence.club", True),
+    ("https://evil.example", "regence.club", False),
+])
+def test_the_same_site_is_allowed_whatever_its_address(origin, host, allowed):
+    assert ws_origin_allowed(origin, set(), host) is allowed
+
+
 def test_the_site_itself_is_an_allowed_origin():
     assert settings.PUBLIC_BASE_URL.rstrip("/") in settings.ws_allowed_origins
 
