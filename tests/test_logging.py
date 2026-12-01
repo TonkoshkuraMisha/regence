@@ -126,7 +126,7 @@ def test_authenticated_request_binds_user_id(client, captured, token_user_1):
 
 def test_client_error_is_logged_with_breadcrumbs_and_related_request_ids(client, captured):
     body = {
-        "kind": "reload", "message": "page reloaded during a game", "url": "/play", "release": "1.2.2", "game_id": 77,
+        "kind": "reload", "message": "page reloaded during a game", "url": "/play", "release": "0.6.0", "game_id": 77,
         "breadcrumbs": [
             {"t": 1, "kind": "request", "name": "GET /tournaments/2", "status": 200, "request_id": "req-abcdef01"},
             {"t": 2, "kind": "socket", "name": "move accepted"},

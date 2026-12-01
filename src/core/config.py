@@ -30,8 +30,10 @@ class Settings(BaseSettings):
     environment or .env the process does not start. Environment variable names match the field names (case-sensitively).
     """
     PROJECT_NAME: str = "Regence API"
-    # The application version: served by /health and /beta/config, and it is also the release tag in Sentry.
-    VERSION: str = "1.2.2"
+    # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
+    # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
+    # in pyproject.toml and frontend/package.json (tests/test_version.py).
+    VERSION: str = "0.6.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
