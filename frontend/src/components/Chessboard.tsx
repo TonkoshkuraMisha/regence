@@ -75,6 +75,7 @@ import type {PoolOpponent} from '../services/gameSummary';
 import type {BotCatalog, BotRival} from '../services/botCatalog';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
+import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
@@ -534,61 +535,53 @@ export default function Chessboard() {
     // page through the game by move, up goes to the start, down to the live position. Arrows are not intercepted in input fields.
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                setPendingPromotion(null);
-                setPremove(null);
-                setSelectedSquare(null);
-                setShowAppearanceDropdown(false);
-                return;
-            }
-            const {history, viewIndex} = navigationRef.current;
-            if (history.length === 0) return;
-            if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-            // Focus on a board square: the arrows move focus between squares (onSquareKey), they do not page through moves.
-            if (e.target instanceof HTMLElement && e.target.dataset.square) return;
-
-            // setViewIndex takes only a ready value, not an updater function: React
-            // StrictMode in development calls such a function twice, and the sound from a side effect
-            // inside it would play twice in a row (out of sync, on different Audio ticks).
-            // Audio).
-            if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
-                const nextIdx = current <= 0 ? -2 : current - 1;
-                if (nextIdx === viewIndex) return;
-                setViewIndex(nextIdx);
-                if (nextIdx >= 0 && history[nextIdx]) {
-                    playAudio(resolveMoveSound(history[nextIdx].san));
-                } else {
-                    playAudio('move');
-                }
-            } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                if (viewIndex === -1) return;
-                const nextIdx = viewIndex === -2
-                    ? (history.length > 1 ? 0 : -1)
-                    : (viewIndex + 1 >= history.length - 1 ? -1 : viewIndex + 1);
-                setViewIndex(nextIdx);
-                const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
-                if (targetMove) {
-                    playAudio(resolveMoveSound(targetMove.san));
-                }
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (viewIndex === -2) return;
-                setViewIndex(-2);
-                playAudio('move');
-            } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                if (viewIndex === -1) return;
-                setViewIndex(-1);
-                playAudio('move');
-            }
+            if (e.key !== 'Escape') return;
+            setPendingPromotion(null);
+            setPremove(null);
+            setSelectedSquare(null);
+            setShowAppearanceDropdown(false);
         };
-
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [playAudio]);
+    }, []);
+
+    // Paging through the game from the keyboard: the shared keys (useMoveNavigationKeys - ← → ↑ ↓ Home End). The
+    // handlers read the history through navigationRef. setViewIndex takes only a ready value, not an updater function:
+    // React StrictMode in development calls such a function twice, and the sound from a side effect inside it would
+    // play twice in a row.
+    useMoveNavigationKeys({
+        prev: () => {
+            const {history, viewIndex} = navigationRef.current;
+            if (history.length === 0) return;
+            const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
+            const nextIdx = current <= 0 ? -2 : current - 1;
+            if (nextIdx === viewIndex) return;
+            setViewIndex(nextIdx);
+            playAudio(nextIdx >= 0 && history[nextIdx] ? resolveMoveSound(history[nextIdx].san) : 'move');
+        },
+        next: () => {
+            const {history, viewIndex} = navigationRef.current;
+            if (history.length === 0 || viewIndex === -1) return;
+            const nextIdx = viewIndex === -2
+                ? (history.length > 1 ? 0 : -1)
+                : (viewIndex + 1 >= history.length - 1 ? -1 : viewIndex + 1);
+            setViewIndex(nextIdx);
+            const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
+            if (targetMove) playAudio(resolveMoveSound(targetMove.san));
+        },
+        first: () => {
+            const {history, viewIndex} = navigationRef.current;
+            if (history.length === 0 || viewIndex === -2) return;
+            setViewIndex(-2);
+            playAudio('move');
+        },
+        last: () => {
+            const {history, viewIndex} = navigationRef.current;
+            if (history.length === 0 || viewIndex === -1) return;
+            setViewIndex(-1);
+            playAudio('move');
+        },
+    });
 
     // The move list follows the shown move: the active move to the middle of the list window, and if there is none
     // (hidden or no moves yet) on the live position, scrolling to the end.

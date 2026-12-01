@@ -73,4 +73,23 @@ describe('Master games', () => {
         fireEvent.click(screen.getByRole('button', {name: 'Move forward'}));
         expect(screen.queryByTestId('classic-stop')).toBeNull();
     });
+
+    it('the keyboard pages through the game like the buttons: ← → ↑ ↓ Home End', async () => {
+        renderAt('/learn/classics/botvinnik-tal-1961');
+        await screen.findByTestId('classic-intro');
+        fireEvent.click(screen.getByTestId('classic-stops-toggle'));
+        const moves = () => within(screen.getByTestId('classic-moves')).getAllByRole('button');
+        const active = () => moves().findIndex((b) => b.className.includes('bg-amber-700'));
+
+        for (let i = 0; i < 3; i++) fireEvent.keyDown(window, {key: 'ArrowRight'});
+        expect(active()).toBe(2);
+        fireEvent.keyDown(window, {key: 'ArrowLeft'});
+        expect(active()).toBe(1);
+        fireEvent.keyDown(window, {key: 'End'});
+        expect(active()).toBe(moves().length - 1);
+        fireEvent.keyDown(window, {key: 'ArrowUp'});
+        expect(active()).toBe(-1);
+        fireEvent.keyDown(window, {key: 'ArrowDown'});
+        expect(active()).toBe(moves().length - 1);
+    });
 });
