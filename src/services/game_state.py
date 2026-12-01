@@ -24,7 +24,11 @@ A move (process_atomic_move) is one Redis transaction (WATCH/MULTI): move order,
 (src/services/game_engine.py), time deduction, the new position. A repeat of the same command (command_id) is not applied.
 
 Clocks: time runs for the side to move, from the moment of the last move by the server clock; a connection break does not
-stop it. The lag quota is LAG_PER_MOVE_MS and LAG_PER_GAME_MS: network delay (server time minus the
+stop it. A server outage does (task 35.2): the heartbeat server:heartbeat_ms is written by the timeout-loop leader, and a
+gap of OUTAGE_MIN_MS or more moves every running game's clock timestamps forward by the gap (compensate_outage, also run
+at process start before any move is served); a game recovered from the database after a Redis loss restarts the mover's
+clock at the recovery moment. All time reads go through the injected clock (Clock, SystemClock).
+The lag quota is LAG_PER_MOVE_MS and LAG_PER_GAME_MS: network delay (server time minus the
 thinking time stated by the client) is returned to the player within the quota, and the flag falls with a delay by its
 remainder.
 
@@ -45,6 +49,7 @@ import json
 import logging
 import time
 from datetime import UTC
+from typing import Protocol
 
 import chess
 import chess.pgn
@@ -123,6 +128,37 @@ PENDING_FINISH_KEY = "games:pending_finish"
 RECONCILE_GRACE_MS = 30_000
 # How often the timeout loop leader runs the Redis/DB reconciliation.
 RECONCILE_INTERVAL_MS = 30_000
+
+# Task 35.2: a server outage must not cost players time. The timeout-loop leader writes a heartbeat every tick; a
+# process that starts (or a leader that ticks) after a gap of OUTAGE_MIN_MS or more shifts the clock fields of every
+# running game by the gap, as if the clocks had been frozen (compensate_outage). Shorter gaps are a leader hand-over
+# (TIMEOUTS_LEADER_TTL_MS + a tick) and are covered by the lag quota.
+HEARTBEAT_KEY = "server:heartbeat_ms"
+OUTAGE_LOCK_KEY = "server:outage_compensation"
+OUTAGE_MIN_MS = 5000
+# The lock lives at most this long if its holder dies; a waiting process gives up after the same time.
+OUTAGE_LOCK_TTL_MS = 30_000
+OUTAGE_LOCK_POLL_S = 0.05
+# Absolute moments in the game hash that run with the clock and move with it on compensation.
+CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_disconnect_started_at")
+
+
+class Clock(Protocol):
+    """The time source of game clocks (ms). Injected so tests control time; see SystemClock."""
+
+    def now_ms(self) -> int: ...
+
+
+class SystemClock:
+    """
+    Wall-clock milliseconds. Not monotonic on purpose: deadlines are shared by several processes through Redis, so all
+    of them must read the same time line; the permitted skew between processes and the handling of jumps
+    (compensate_outage catches a forward jump as an outage) are in docs/engineering-standard.md.
+    """
+
+    def now_ms(self) -> int:
+        return int(time.time() * 1000)
+
 
 # Games whose copy in the games table lags behind Redis after a failed write (task 35.1): id -> first failure (ms).
 # The move itself is safe in Redis; the timeout loop leader catches the copy up (sync_pending_games), and the entry
@@ -319,6 +355,7 @@ class GameStateManager:
         # Redis/DB reconciliation (leader of the timeout loop only): 0 -- the first pass right at start.
         self._last_reconcile_ms = 0
         self._missing_state_seen: set[int] = set()
+        self.clock: Clock = SystemClock()
 
     def _get_key(self, game_id: int) -> str:
         return f"game:{game_id}:state"
@@ -334,7 +371,7 @@ class GameStateManager:
         arena -- an arena game (33.3): {"arena_id": ..., "berserk_allowed": bool} -- goes into the game state.
         hourglass -- an "hourglass" clock (odds, 21.1).
         """
-        now_ms = int(time.time() * 1000)
+        now_ms = self.clock.now_ms()
         state = {
             "white_id": str(white_id),
             "black_id": str(black_id),
@@ -431,7 +468,7 @@ class GameStateManager:
                         await pipe.unwatch()
                         return None
 
-                    ended_at = int(time.time() * 1000)
+                    ended_at = self.clock.now_ms()
                     pipe.multi()
                     pipe.hset(game_key, mapping={
                         "status": status,
@@ -458,11 +495,14 @@ class GameStateManager:
                 if not db_game:
                     return None
 
-                now_ms = int(time.time() * 1000)
+                now_ms = self.clock.now_ms()
                 turn_str = "white" if db_game.turn in ("w", "white") else "black"
                 white_time = db_game.white_time_ms if db_game.white_time_ms is not None else db_game.base_time_ms
                 black_time = db_game.black_time_ms if db_game.black_time_ms is not None else db_game.base_time_ms
-                last_move = db_game.last_move_at if db_game.last_move_at is not None else now_ms
+                # A running game is recovered only after Redis lost it - an outage on our side. The mover's clock
+                # starts again now (task 35.2): the remaining time is the one last copied to the database.
+                last_move = now_ms if db_game.status == GameStatus.IN_PROGRESS or db_game.last_move_at is None \
+                    else db_game.last_move_at
 
                 status_map = {
                     GameStatus.IN_PROGRESS: "in_progress",
@@ -604,7 +644,7 @@ class GameStateManager:
                             return {"status": "error", "reason": "not_your_turn"}
                         return _move_rejection("not_your_turn", state)
 
-                    now_ms = int(time.time() * 1000)
+                    now_ms = self.clock.now_ms()
                     last_move_at = int(state["last_move_at"])
                     elapsed_ms = max(0, now_ms - last_move_at)
 
@@ -771,7 +811,7 @@ class GameStateManager:
                     if is_berserk(state, color):
                         await pipe.unwatch()
                         return {"status": "ignored"}
-                    now_ms = int(time.time() * 1000)
+                    now_ms = self.clock.now_ms()
                     half = int(state["base_time_ms"]) // 2
                     updates = {f"{color}_time_ms": str(half), f"{color}_berserk": "1"}
                     fresh = {**state, f"{color}_time_ms": half, f"{color}_berserk": "1"}
@@ -838,7 +878,7 @@ class GameStateManager:
     async def mark_db_sync_pending(self, game_id: int, now_ms: int | None = None) -> None:
         """A failed copy after a move: the game waits for the catch-up (the first failure time is kept)."""
         DB_SYNC_FAILURES.inc()
-        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        now_ms = self.clock.now_ms() if now_ms is None else now_ms
         await self.redis.zadd(DB_SYNC_PENDING_KEY, {str(game_id): now_ms}, nx=True)
 
     async def sync_pending_games(self) -> int:
@@ -898,6 +938,63 @@ class GameStateManager:
                 return True
             except WatchError:
                 return False
+
+    async def compensate_outage(self) -> int:
+        """
+        Task 35.2: if the heartbeat is OUTAGE_MIN_MS or more behind now, the server was down (or the clock jumped forward):
+        every running game's clock fields move forward by the gap, so nobody loses time to it. Then the heartbeat is
+        written. One process at a time (OUTAGE_LOCK_KEY); a process that finds the lock taken waits until it is released,
+        so it never serves moves before the clocks are fixed. Returns the compensated gap in ms (0 - none).
+        """
+        token = f"{WORKER_ID}:{self.clock.now_ms()}"
+        if not await self.redis.set(OUTAGE_LOCK_KEY, token, nx=True, px=OUTAGE_LOCK_TTL_MS):
+            for _ in range(int(OUTAGE_LOCK_TTL_MS / 1000 / OUTAGE_LOCK_POLL_S)):
+                if not await self.redis.exists(OUTAGE_LOCK_KEY):
+                    break
+                await asyncio.sleep(OUTAGE_LOCK_POLL_S)
+            return 0
+        try:
+            now_ms = self.clock.now_ms()
+            last = await self.redis.get(HEARTBEAT_KEY)
+            gap = now_ms - int(last) if last is not None else 0
+            compensated = 0
+            if gap >= OUTAGE_MIN_MS:
+                game_ids = await self.redis.smembers("active_games")
+                for game_id_str in game_ids:
+                    try:
+                        await self._shift_game_clock(int(game_id_str), gap)
+                    except Exception:
+                        logger.exception("Could not compensate the outage for game %s", game_id_str)
+                compensated = gap
+                logger.warning("Server outage of %s ms: clocks of %s running games moved forward", gap, len(game_ids))
+            await self.redis.set(HEARTBEAT_KEY, now_ms)
+            return compensated
+        finally:
+            if await self.redis.get(OUTAGE_LOCK_KEY) == token:
+                await self.redis.delete(OUTAGE_LOCK_KEY)
+
+    async def _shift_game_clock(self, game_id: int, gap_ms: int) -> None:
+        """Moves the clock timestamps of one running game forward by gap_ms and re-plans its deadline (WATCH/MULTI)."""
+        key = self._get_key(game_id)
+        async with self.redis.pipeline() as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    raw = await pipe.hgetall(key)
+                    if not raw or raw.get("status") != "in_progress":
+                        return
+                    shifted = {
+                        name: str(int(raw[name]) + gap_ms)
+                        for name in CLOCK_TIMESTAMP_FIELDS
+                        if int(raw.get(name) or 0) > 0
+                    }
+                    pipe.multi()
+                    pipe.hset(key, mapping=shifted)
+                    pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms({**raw, **shifted})})
+                    await pipe.execute()
+                    return
+                except WatchError:
+                    continue
 
     async def check_redis_durability(self) -> bool:
         """
@@ -1113,7 +1210,7 @@ class GameStateManager:
         color = "white" if user_id == white_id else "black"
         opponent_id = black_id if color == "white" else white_id
 
-        now_ms = int(time.time() * 1000)
+        now_ms = self.clock.now_ms()
         fresh = await self._update_if_in_progress(game_id, {
             f"{color}_disconnected": "true",
             f"{color}_disconnect_started_at": str(now_ms),
@@ -1216,6 +1313,7 @@ class GameStateManager:
         while True:
             try:
                 if await self._hold_timeouts_leadership():
+                    await self.compensate_outage()
                     await self.check_timeouts_once(manager)
                     await self.sync_pending_games()
                     await self._maybe_reconcile(manager)
@@ -1239,7 +1337,7 @@ class GameStateManager:
         A game that fails over and over is postponed with a growing pause, but not dropped:
         on a temporary DB failure otherwise all running games would be lost.
         """
-        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        now_ms = self.clock.now_ms() if now_ms is None else now_ms
         due_game_ids = await self.redis.zrangebyscore(GAME_DEADLINES_KEY, 0, now_ms)
 
         # Failure counters of games that are no longer active (finished another way) are not needed.
@@ -1270,7 +1368,7 @@ class GameStateManager:
 
     async def _maybe_reconcile(self, manager) -> None:
         """Runs the Redis/DB reconciliation no more often than once per RECONCILE_INTERVAL_MS."""
-        now_ms = int(time.time() * 1000)
+        now_ms = self.clock.now_ms()
         if now_ms - self._last_reconcile_ms < RECONCILE_INTERVAL_MS:
             return
         # We mark the time before the pass: a failed reconciliation must not repeat every half second.
@@ -1446,7 +1544,7 @@ class GameStateManager:
            moves and clocks work. The state must be absent on two passes in a row --
            otherwise one could catch a just-created game before initialize_game.
         """
-        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        now_ms = self.clock.now_ms() if now_ms is None else now_ms
         report: dict[str, list[int]] = {"finished": [], "aborted": [], "restored": [], "failed": []}
 
         overdue = await self.redis.zrangebyscore(PENDING_FINISH_KEY, 0, now_ms - RECONCILE_GRACE_MS)
@@ -1556,13 +1654,13 @@ class GameStateManager:
         if int(state.get("state_version", 0)) >= 2:
             return False
 
-        now_ms = int(time.time() * 1000)
+        now_ms = self.clock.now_ms()
         last_move_at = int(state.get("last_move_at", now_ms))
         if now_ms - last_move_at < timeout_ms:
             return False
 
         def _still_idle(fresh: dict) -> bool:
-            return int(time.time() * 1000) - int(fresh.get("last_move_at", 0)) >= timeout_ms
+            return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= timeout_ms
 
         res = await self.abort_game(db, game_id, guard=_still_idle)
         if res.get("status") == "aborted" and manager is not None:

@@ -101,6 +101,11 @@ async def lifespan(app: FastAPI):
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
     await state_manager.check_redis_durability()
+    # Before any move is served: a downtime since the last heartbeat must not be charged to anyone's clock (task 35.2).
+    try:
+        await state_manager.compensate_outage()
+    except Exception:
+        logger.exception("Outage compensation at startup failed; the timeout loop will retry")
     timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
 
     yield
