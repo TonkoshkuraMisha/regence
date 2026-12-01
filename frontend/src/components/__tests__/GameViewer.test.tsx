@@ -264,7 +264,8 @@ describe('GameViewer', () => {
         await expectPiece('f3', 'w p');
 
         const keydownRegistrations = addListener.mock.calls.filter(([type]) => type === 'keydown');
-        expect(keydownRegistrations).toHaveLength(1);
+        // Two window listeners, each registered once: Escape and the shared move keys.
+        expect(keydownRegistrations).toHaveLength(2);
         addListener.mockRestore();
     });
 

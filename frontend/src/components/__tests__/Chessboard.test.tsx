@@ -566,7 +566,8 @@ describe('keyboard', () => {
         fireEvent.keyDown(window, {key: 'ArrowDown'});
         await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp'));
 
-        expect(addListener.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+        // Two window listeners, each registered once and never again: Escape and the shared move keys.
+        expect(addListener.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(2);
         addListener.mockRestore();
     });
 });

@@ -20,6 +20,7 @@ import {importApi} from '../../services/gameImport';
 import type {ImportedGameView} from '../../services/gameImport';
 import type {FullGameAnalysisReport} from '../gameViewer/viewerModel';
 import type {Analysis960, Archive960} from '../../services/chess960';
+import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './Chess960LiveGame';
@@ -117,16 +118,8 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
     const last = record ? record.moves.length : 0;
     const go = useCallback((to: number) => setIndex(Math.max(0, Math.min(last, to))), [last]);
 
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === 'ArrowLeft') go(index - 1);
-            else if (event.key === 'ArrowRight') go(index + 1);
-            else if (event.key === 'Home') go(0);
-            else if (event.key === 'End') go(last);
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [go, index, last]);
+    // The shared move keys: ← → ↑ ↓ Home End (useMoveNavigationKeys).
+    useMoveNavigationKeys({prev: () => go(index - 1), next: () => go(index + 1), first: () => go(0), last: () => go(last)});
 
     const analyse = async () => {
         setBusy(true);
