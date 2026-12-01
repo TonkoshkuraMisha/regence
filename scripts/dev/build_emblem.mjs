@@ -1,5 +1,6 @@
-// The regence emblem (owner request 01.12.2026): an ivory knight inside a large laurel wreath - two branches of bright,
-// individually shaded leaves that almost close into a circle, tied at the bottom with a gold ribbon. The leaves are
+// The regence emblem (owner request 01.12.2026; variant 2 of the owner's choice of twelve wreaths, 01.12): an ivory knight
+// standing free inside a large laurel wreath - no medallion behind it - two branches of bright, individually shaded
+// leaves that almost close into a circle, tied at the bottom with a gold ribbon. The leaves are
 // computed, not hand-placed, so the two branches are exact mirror images around the vertical axis x = 24.
 // Writes frontend/public/brand/emblem.svg (the header logo, components/brand/Logo.tsx) and the same picture as
 // frontend/public/favicon.svg; the app icons are made from it by scripts/dev/build_pwa_icons.mjs.
@@ -41,7 +42,6 @@ const LEAF_OUTLINE = '#0F3A1A';
 const VEIN = '#F3FFD6';
 const STEM = '#4A6B1F';
 const GOLD = ['#FCE7A6', '#E9B949', '#B07A1E'];
-const FIELD = ['#5C3A21', '#241509'];
 const IVORY = ['#FFF8EA', '#E6CFA4'];
 const INK = '#1A0F07';
 
@@ -106,8 +106,12 @@ function leafElement(leaf) {
         + '</g>';
 }
 
-/** The knight (the same drawing as the previous cameo), centred on the axis inside the wreath. */
-const KNIGHT = {scale: 0.7, plinthCentreX: 16.25, topY: 11.6};
+/**
+ * The knight (the same drawing as the previous cameo), centred on the axis inside the wreath. Scale 0.84 (was 0.7 on a
+ * medallion): the owner asked for a slightly larger knight once the medallion was gone; topY centres its 24-unit height a
+ * little above the wreath centre, clear of the ribbon.
+ */
+const KNIGHT = {scale: 0.84, plinthCentreX: 16.25, topY: 10.6};
 function knight() {
     const tx = round(CX - KNIGHT.plinthCentreX * KNIGHT.scale);
     return `<g transform="translate(${tx} ${KNIGHT.topY}) scale(${KNIGHT.scale})" stroke="${INK}" stroke-linejoin="round">
@@ -140,10 +144,8 @@ export function emblemSvg() {
   <defs>
     ${gradients}
     <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${GOLD[0]}"/><stop offset="0.5" stop-color="${GOLD[1]}"/><stop offset="1" stop-color="${GOLD[2]}"/></linearGradient>
-    <radialGradient id="field" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="${FIELD[0]}"/><stop offset="1" stop-color="${FIELD[1]}"/></radialGradient>
     <linearGradient id="ivory" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${IVORY[0]}"/><stop offset="1" stop-color="${IVORY[1]}"/></linearGradient>
   </defs>
-  <circle cx="${CX}" cy="${CY}" r="12.4" fill="url(#field)" stroke="url(#gold)" stroke-width="1.1"/>
   <g id="branch">
     <path d="${rightStem()}" fill="none" stroke="${STEM}" stroke-width="0.9" stroke-linecap="round"/>
     ${leaves}
