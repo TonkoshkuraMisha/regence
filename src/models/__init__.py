@@ -26,7 +26,7 @@ from src.models.imported_game import ImportedGame, ImportSubscription
 from src.models.ladder import LadderBeaten
 from src.models.lesson import LessonProgress
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
-from src.models.moderation import Report
+from src.models.moderation import ModerationLogEntry, Report
 from src.models.move import Move
 from src.models.oauth import OAuthIdentity
 from src.models.personality import BotPersonality
@@ -104,6 +104,7 @@ __all__ = [
     "LessonProgress",
     "Move",
     "Report",
+    "ModerationLogEntry",
     "LadderBeaten",
     "PersonalPuzzle",
     "ProductEvent",

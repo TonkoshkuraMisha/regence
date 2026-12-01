@@ -6,6 +6,8 @@
 // server, src/api/moderation.py). Feedback and
 // beta-invite panels live in beta/BetaAdmin.tsx. /moderation?appeal=<report id> (the link of the moderation_action
 // notification, DSA statement of reasons) shows the form to disagree with that decision (DecisionAppealForm). Route - App.tsx; ReportButton is rendered by the profile and ProfileSocial.tsx.
+// Task 35.5: every queue item has a "reason" field sent with the decision into the audit log (the server refuses
+// mark_cheater without it); ModerationLog lists the latest decisions with their reasons.
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
@@ -17,6 +19,7 @@ import {moderationApi} from '../../services/moderation';
 import {FeedbackPanel, InvitesPanel} from '../beta/BetaAdmin';
 import {ViolationsSummary} from './ViolationsSummary';
 import {ProductMetricsPanel} from './ProductMetricsPanel';
+import {ModerationLog} from './ModerationLog';
 import type {ModerationAction, ModerationMe, QueueItem, ReportReason} from '../../services/moderation';
 import {MODERATION_TEXT_MAX} from '../../config/textLimits';
 
@@ -114,6 +117,9 @@ export function ModerationPage() {
     const [me, setMe] = useState<ModerationMe | null>(null);
     const [queue, setQueue] = useState<QueueItem[]>([]);
     const [appealText, setAppealText] = useState('');
+    // The moderator's reason per queue item (by its id) and a counter that reloads the audit log after a decision.
+    const [notes, setNotes] = useState<Record<number, string>>({});
+    const [decisions, setDecisions] = useState(0);
     const [error, setError] = useState<UiMessage | null>(null);
     const appealOf = Number(new URLSearchParams(useLocation().search).get('appeal')) || null;
 
@@ -126,6 +132,10 @@ export function ModerationPage() {
     useEffect(load, [load]);
 
     const act = (action: Promise<unknown>) => action.then(load).catch((err) => setError(errorMessage(err, 'common.networkError')));
+    const decide = (id: number, action: ModerationAction) => act(moderationApi.resolve(id, action, notes[id]).then(() => {
+        setError(null);
+        setDecisions((n) => n + 1);
+    }));
 
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="moderation-page">
@@ -172,9 +182,12 @@ export function ModerationPage() {
                             {item.message_text && <blockquote className="border-l-2 border-rose-600 pl-2 italic">{item.message_text}</blockquote>}
                             {item.comment && <p className="text-boxwood/85">{item.comment}</p>}
                             {item.game_id && <Link to={`/game/${item.game_id}`} className="text-amber-300 underline self-start">{t('moderation.openGame')}</Link>}
+                            <input value={notes[item.id] ?? ''} onChange={(e) => setNotes((all) => ({...all, [item.id]: e.target.value}))}
+                                   maxLength={MODERATION_TEXT_MAX} placeholder={t('moderation.note')} aria-label={t('moderation.note')}
+                                   className="bg-black/40 rounded px-2 py-1" data-testid={`mod-note-${item.id}`}/>
                             <div className="flex flex-wrap gap-1.5">
                                 {ACTIONS[item.kind].map((action) => (
-                                    <button key={action} type="button" onClick={() => void act(moderationApi.resolve(item.id, action))}
+                                    <button key={action} type="button" onClick={() => void decide(item.id, action)}
                                             data-testid={`act-${item.id}-${action}`}
                                             className="px-2 py-1 rounded bg-black/40 border border-amber-800/60 hover:border-amber-500">
                                         {t(`moderation.actions.${action}`)}
@@ -185,6 +198,7 @@ export function ModerationPage() {
                     ))}
                 </section>
             )}
+            {me?.is_moderator && <ModerationLog reloadKey={decisions}/>}
             {me?.is_moderator && <ViolationsSummary/>}
             {me?.is_moderator && <ProductMetricsPanel/>}
             {me?.is_moderator && <FeedbackPanel/>}

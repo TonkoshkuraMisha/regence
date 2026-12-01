@@ -83,7 +83,7 @@ async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_ses
     report = Report(reporter_id=None, target_id=cheater.id, kind="cheat_review", reason="cheating", status="open")
     db_session.add(report)
     await db_session.commit()
-    await moderation.resolve(db_session, moderator, report.id, "mark_cheater")
+    await moderation.resolve(db_session, moderator, report.id, "mark_cheater", "engine moves in game")
 
     await db_session.refresh(victim)
     assert victim.blitz_rating == 1500

@@ -65,8 +65,11 @@ async def test_human_telemetry_keeps_high_trust_factor(db_session):
 
 
 @pytest.mark.asyncio
-async def test_robotic_blurred_telemetry_flags_cheater(db_session):
-    """A constant window_blurred_before_move=True and a monotonic time of 4500 ms lower trust_factor below 30."""
+async def test_robotic_blurred_telemetry_sends_to_review_without_flag(db_session):
+    """
+    A constant window_blurred_before_move=True and a monotonic time of 4500 ms lower trust_factor below 30: a review
+    request goes to the moderator, but the flag stays off - only a moderator sets it (task 35.5).
+    """
     cheater = User(
         username="tab_switcher_bot", hashed_password="pw", bullet_rating=1500, blitz_rating=1500,
         rapid_rating=1500, classical_rating=1500, trust_factor=100, is_cheater=False
