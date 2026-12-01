@@ -78,11 +78,11 @@ describe('SupportPage', () => {
 });
 
 describe('SponsorBadge', () => {
-    it('is the Regence rose linking to the support page for a sponsor and nothing otherwise', () => {
+    it('is the patron wreath linking to the support page for a sponsor and nothing otherwise', () => {
         const {rerender} = render(<MemoryRouter><SponsorBadge sponsor/></MemoryRouter>);
         expect(screen.getByTestId('sponsor-badge')).toHaveAttribute('href', '/support');
-        expect(screen.getByTestId('sponsor-badge').querySelector('[data-glyph="sponsor-rose"]')).not.toBeNull();
-        expect(screen.getByLabelText('The Regence rose: this player supports the project')).toBeInTheDocument();
+        expect(screen.getByTestId('sponsor-badge').querySelector('[data-glyph="sponsor-wreath"]')).not.toBeNull();
+        expect(screen.getByLabelText('Patron of Regence: this player supports the project')).toBeInTheDocument();
         rerender(<MemoryRouter><SponsorBadge sponsor={false}/></MemoryRouter>);
         expect(screen.queryByTestId('sponsor-badge')).not.toBeInTheDocument();
     });

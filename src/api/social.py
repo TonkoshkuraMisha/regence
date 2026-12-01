@@ -18,7 +18,7 @@ from src.core.errors import ApiError
 from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
-from src.services import notifications, player_kinds, sponsors
+from src.services import notifications, player_kinds, player_marks
 from src.services.connection_manager import manager
 from src.services.matchmaker import matchmaker
 
@@ -40,10 +40,9 @@ async def _player(db: AsyncSession, username: str) -> User:
     return user
 
 
-async def _card(user: User) -> dict:
+async def _card(user: User, marks: dict) -> dict:
     return {"username": user.username, "online": await manager.is_user_online(user.id),
-            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar,
-            "sponsor": sponsors.badge(user)}
+            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar, **marks}
 
 
 @router.get("/search")
@@ -55,7 +54,8 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
         select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players())
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()
-    return {"players": [await _card(u) for u in rows]}
+    marks = await player_marks.of_users(db, rows)
+    return {"players": [await _card(u, marks[u.id]) for u in rows]}
 
 
 @router.post("/follow/{username}")
@@ -103,7 +103,8 @@ async def following_list(db: AsyncSession = Depends(get_db), user: User = Depend
     mutual = set((await db.execute(
         select(Follow.follower_id).where(Follow.followee_id == user.id)
     )).scalars().all())
-    players = [{**await _card(u), "friend": u.id in mutual} for u in rows]
+    marks = await player_marks.of_users(db, rows)
+    players = [{**await _card(u, marks[u.id]), "friend": u.id in mutual} for u in rows]
     players.sort(key=lambda p: (not p["online"], p["username"].lower()))
     return {"players": players}
 

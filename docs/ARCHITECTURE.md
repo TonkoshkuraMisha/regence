@@ -465,9 +465,14 @@ For each section: what it does → files → where the data comes from → how i
 - **Supporting the project** (`sponsors.py`, routes `src/api/support.py`, page `/support`; task 25.4): no paid plans —
   the ways to support (platform links, crypto wallets) come from the `SUPPORT_METHODS` setting; a player's claim (the
   way and a transaction id or platform name) goes to the moderators' queue as `reports.kind = sponsor_claim`, and the
-  decision `grant_sponsor` sets `users.sponsor_since`. The badge (`sponsor` in player cards; `SponsorBadge`, the ring of
-  `PlayerAvatar`) shows in the profile, the leaderboard, the search, messages, the feed and the game's player bar
-  (`white_sponsor` / `black_sponsor` in `match_found`, spectating and `my-active`, `sponsors.pair`) and gives nothing in play.
+  decision `grant_sponsor` sets `users.sponsor_since`. The badge - the patron's gold wreath with the monogram R
+  (`SponsorBadge`, the ring of `PlayerAvatar`) - gives nothing in play.
+- **Marks after a name** (`player_marks.py`, 01.12): `sponsor` and `podium` - the best prize place (1-3) of the last 24
+  hours in an arena, a Swiss or a tournament against the masters (`arena_awards`, `tournament_players.place`), drawn as a
+  gold, silver or bronze cup in a green wreath (`PodiumCup`). One batch of queries per list (`of_users`); the game
+  payloads carry `white_/black_sponsor` and `white_/black_podium` (`pair`: `match_found`, spectating, `my-active`).
+  `PlayerMarks.tsx` draws the row (cup first, then the wreath) in the profile, the leaderboard, the search, messages,
+  the feed and the game's player bars.
   Claims and the badge are in the export and are erased with the account.
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`, `clubs`, `club_rules`.
