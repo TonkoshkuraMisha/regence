@@ -3,7 +3,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
-    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
+    BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
     getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
     STANDARD_START_FEN, validateFen,
 } from '../boardUtils';
@@ -186,5 +186,12 @@ describe('getMaxViewportBoardSize — the board takes the window height left aft
         expect(getMaxViewportBoardSize()).toBe(1300 - BOARD_SIDE_COLUMNS_PX);
         windowOf(1300, 300);
         expect(getMaxViewportBoardSize()).toBe(MIN_BOARD_SIZE);
+    });
+
+    it('from 1536 px the side columns are wider: the board leaves them their room (the right column went off-screen at 1600 px)', () => {
+        windowOf(1600, 1200);
+        expect(getMaxViewportBoardSize()).toBe(1600 - BOARD_SIDE_COLUMNS_2XL_PX);
+        windowOf(1535, 1200);
+        expect(getMaxViewportBoardSize()).toBe(1535 - BOARD_SIDE_COLUMNS_PX);
     });
 });

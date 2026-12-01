@@ -40,6 +40,14 @@ export const BOARD_WIDE_VERTICAL_CHROME_PX = 68;
 export const BOARD_SIDE_COLUMNS_PX = 850;
 
 /**
+ * Window width from which the side columns of the game page are wider (Tailwind 2xl: 2xl:w-[440px] and 2xl:w-[430px] in
+ * Chessboard.tsx), and their width with the same gaps. Without it the board took those 80 px at 1536-1919 px and pushed
+ * the right column past the screen edge (the layout e2e caught it at 1600 px).
+ */
+export const WIDER_COLUMNS_MIN_WIDTH = 1536;
+export const BOARD_SIDE_COLUMNS_2XL_PX = 930;
+
+/**
  * The board frame around the squares, px; dropping a dragged piece counts from it. 0 since 29.11: the wooden frame was
  * removed, the squares go to the rounded edge (more room for the pieces and a softer look).
  */
@@ -67,7 +75,8 @@ export const PROMOTION_OPTIONS: Array<{ type: PromotionPiece; readonly label: st
 
 /**
  * The largest board side that fits the window. On the wide layout (from WIDE_LAYOUT_MIN_WIDTH): the window height minus
- * BOARD_WIDE_VERTICAL_CHROME_PX and the width minus BOARD_SIDE_COLUMNS_PX; narrower: the height minus
+ * BOARD_WIDE_VERTICAL_CHROME_PX and the width minus BOARD_SIDE_COLUMNS_PX (BOARD_SIDE_COLUMNS_2XL_PX from
+ * WIDER_COLUMNS_MIN_WIDTH); narrower: the height minus
  * BOARD_VERTICAL_CHROME_PX (the player bars are above and below the board) and the full width minus 24 px. Not less than
  * MIN_BOARD_SIZE and not more than MAX_BOARD_SIZE.
  */
@@ -76,7 +85,7 @@ export function getMaxViewportBoardSize(): number {
     const wide = window.innerWidth >= WIDE_LAYOUT_MIN_WIDTH;
     const availableHeight = window.innerHeight - (wide ? BOARD_WIDE_VERTICAL_CHROME_PX : BOARD_VERTICAL_CHROME_PX);
     const availableWidth = wide
-        ? window.innerWidth - BOARD_SIDE_COLUMNS_PX
+        ? window.innerWidth - (window.innerWidth >= WIDER_COLUMNS_MIN_WIDTH ? BOARD_SIDE_COLUMNS_2XL_PX : BOARD_SIDE_COLUMNS_PX)
         : window.innerWidth - 24;
     const limit = Math.min(availableHeight, availableWidth, MAX_BOARD_SIZE);
     return Math.max(MIN_BOARD_SIZE, Math.min(limit, window.innerWidth - 24));
