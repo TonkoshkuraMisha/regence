@@ -84,7 +84,7 @@ client packages, starts PostgreSQL and Redis, applies the migrations, loads the 
 * **Client:** http://127.0.0.1:3000
 * **API description (Swagger):** http://127.0.0.1:8000/docs
 
-Manual start and the checks are in `QUICKSTART.md`.
+Manual start and the checks are in `WORKFLOW.md`, section 4.
 
 ---
 
@@ -93,7 +93,7 @@ Manual start and the checks are in `QUICKSTART.md`.
 | File | What it covers |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Project structure: sections, files, data, tests |
-| [QUICKSTART.md](QUICKSTART.md) | Installing from scratch, daily start, checks |
+| [WORKFLOW.md](WORKFLOW.md) | Git process; installing from scratch, daily start, checks (section 4) |
 | [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers |
 | [DEPLOY.md](DEPLOY.md) | Production: Docker Compose, settings, backups, monitoring, service scripts |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Licences and sources of data and assets, open questions |
