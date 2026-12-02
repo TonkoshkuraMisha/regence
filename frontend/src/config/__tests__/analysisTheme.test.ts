@@ -11,10 +11,10 @@ afterEach(() => localStorage.clear());
 describe('review theme', () => {
     it('by default it matches the game theme', () => {
         localStorage.setItem('regence_board_theme', 'oak');
-        localStorage.setItem('regence_piece_set', 'cburnett');
+        localStorage.setItem('regence_piece_set', 'celtic');
         expect(hasAnalysisAppearance()).toBe(false);
         expect(getAnalysisBoardThemeKey()).toBe('oak');
-        expect(getAnalysisPieceSetKey()).toBe('cburnett');
+        expect(getAnalysisPieceSetKey()).toBe('celtic');
     });
 
     it('its own review theme does not change the game theme; reset returns "as in the game"', () => {
@@ -22,7 +22,7 @@ describe('review theme', () => {
         setAnalysisAppearance('marble', 'celtic');
         expect(hasAnalysisAppearance()).toBe(true);
         expect([getAnalysisBoardThemeKey(), getAnalysisPieceSetKey()]).toEqual(['marble', 'celtic']);
-        expect([getSavedBoardThemeKey(), getSavedPieceSetKey()]).toEqual(['oak', 'merida']);
+        expect([getSavedBoardThemeKey(), getSavedPieceSetKey()]).toEqual(['oak', 'chessnut']);
         setAnalysisAppearance(null, null);
         expect(getAnalysisBoardThemeKey()).toBe('oak');
     });
@@ -31,6 +31,6 @@ describe('review theme', () => {
         localStorage.setItem('regence_analysis_board_theme', 'gone');
         localStorage.setItem('regence_analysis_piece_set', 'celtic');
         expect(hasAnalysisAppearance()).toBe(false);
-        expect(getAnalysisPieceSetKey()).toBe('merida');
+        expect(getAnalysisPieceSetKey()).toBe('chessnut');
     });
 });

@@ -77,7 +77,7 @@ describe('config data is translated together with the interface', () => {
         setLanguage('en', {persist: false});
         expect(HISTORICAL_BOTS.morphy.name).toBe('Paul Charles Morphy');
         expect(CHAMPIONS_LIST.find((c) => c.id === 'Ding')!.years).toBe('2023–present');
-        expect(PIECE_SETS.cburnett.shortName).toBe('Staunton');
+        expect(PIECE_SETS.chessnut.shortName).toBe('Chessnut');
         expect(TIME_CONTROLS[1].title).toBe('Blitz');
         expect(ALL_TIME_CONTROLS.find((o) => o.id === 'blitz-3+2')!.label).toBe('3 min + 2 sec/move');
         expect(ALL_TIME_CONTROLS.find((o) => o.id === 'bullet-manual')!.label).toBe('Manual setup (Bullet)');

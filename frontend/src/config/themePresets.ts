@@ -22,16 +22,16 @@ export interface ThemePreset {
 }
 
 export const THEME_PRESETS: ThemePreset[] = [
-    {id: 'club', board: 'walnut', pieces: 'merida', pattern: 'none', palette: 'room', sound: 'wood'},
+    {id: 'club', board: 'walnut', pieces: 'chessnut', pattern: 'none', palette: 'room', sound: 'wood'},
     {id: 'marble_hall', board: 'marble', pieces: 'celtic', pattern: 'marble', palette: 'teal', sound: 'marble'},
-    {id: 'study', board: 'leather', pieces: 'mpchess', pattern: 'manuscript', palette: 'parchment', sound: 'wood'},
-    {id: 'tournament', board: 'vinyl', pieces: 'cburnett', pattern: 'none', palette: 'room', sound: 'soft'},
+    {id: 'study', board: 'leather', pieces: 'fantasy', pattern: 'manuscript', palette: 'parchment', sound: 'wood'},
+    {id: 'tournament', board: 'vinyl', pieces: 'chessnut', pattern: 'none', palette: 'room', sound: 'soft'},
     {id: 'night', board: 'ebony', pieces: 'spatial', pattern: 'celtic', palette: 'teal', sound: 'soft'},
     {id: 'kids', board: 'tournament', pieces: 'totoy', pattern: 'bauhaus', palette: 'room', sound: 'bright'},
     // Task 31.1 (owner's idea): autumn in a chess park, a fifties club hall, a school club.
-    {id: 'autumn_park', board: 'autumn', pieces: 'cburnett', pattern: 'leaves', palette: 'autumn', sound: 'wood'},
-    {id: 'club_1950s', board: 'club50', pieces: 'merida', pattern: 'parquet', palette: 'bottle', sound: 'wood'},
-    {id: 'chess_school', board: 'chalkboard', pieces: 'merida', pattern: 'notebook', palette: 'ink', sound: 'soft'},
+    {id: 'autumn_park', board: 'autumn', pieces: 'chessnut', pattern: 'leaves', palette: 'autumn', sound: 'wood'},
+    {id: 'club_1950s', board: 'club50', pieces: 'chessnut', pattern: 'parquet', palette: 'bottle', sound: 'wood'},
+    {id: 'chess_school', board: 'chalkboard', pieces: 'chessnut', pattern: 'notebook', palette: 'ink', sound: 'soft'},
 ];
 
 export const PRESET_STORAGE_KEY = 'regence_theme_preset';
