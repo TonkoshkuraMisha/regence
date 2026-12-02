@@ -110,6 +110,31 @@ In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` 
 
 ## 5. Backups
 
+### Targets: RPO and RTO (task 35.11)
+
+| What is lost | RPO - data that may be lost | RTO - until the site works again |
+|---|---|---|
+| A mistake in the data (a bad migration, a wrong delete), the server is fine | **≤ 1 minute**: point-in-time recovery to just before the mistake (WAL archive on the server) | **≤ 1 hour** |
+| The whole server or its disk, the off-server copy is on (`--profile offsite`) | **≤ 6 minutes**: WAL is archived at least every minute and copied off the server every 5 | **≤ 4 hours** (a new VPS, `git clone`, `.env`, the copy downloaded, `pitr-restore`) |
+| The whole server, **no** off-server copy | **everything** | - |
+
+**The off-server copy is mandatory before launch** - without it the third row applies. It needs a storage account and its
+keys (the owner, `TodoMe.md`). Games in progress are written to the `games` table on every move (35.1), so they are
+covered by the same RPO; only the clocks of the last seconds and the lobby (Redis) are not.
+
+The numbers are checked by the **restore drill**: once every `BACKUP_DRILL_EVERY_DAYS` days (30) the `backup` service
+restores the latest snapshot and the latest base backup + WAL on the side (the database itself is not touched), times
+both and appends one JSON line to `BACKUP_DIR/drills.log` (`ok`, seconds, user and game counts next to the live
+ones). A failure is an `ERROR` line and an alert (`BACKUP_ALERT_WEBHOOK_URL`). Once a month, read the last line of
+`drills.log`; if a drill took longer than the RTO, or the counts are far from the live ones, that is an incident.
+
+    docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill   # a drill right now
+
+The first drill (02.12.2026, a test database on Docker): the dump restored in 1 s, base backup + WAL in 5 s with every
+row written after the base backup back; a deleted table was brought back to the second before the delete.
+
+### Snapshots
+
 The `backup` service takes a DB snapshot immediately at start and then every `BACKUP_INTERVAL_HOURS` hours
 (24 by default) into the host folder `BACKUP_DIR` (`./backups`): `regence_YYYYmmdd_HHMMSS.dump`,
 `pg_dump -Fc` format. Snapshots older than `BACKUP_KEEP_DAYS` days (14) are deleted.
@@ -127,9 +152,10 @@ a monitoring service).
     docker compose -f docker-compose.prod.yml --profile offsite up -d
 
 The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
-for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_HOURS`
-hours (24) the new `regence_*.dump` files are copied; deletion of old snapshots in the storage is configured by the storage's
-own policy. A storage account and keys are needed — that is on the owner.
+for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
+minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files); deletion of old snapshots in the storage is configured by the storage's
+own policy - keep at least `BACKUP_KEEP_DAYS` days of `base/` and `wal/`. A storage account and keys are needed —
+that is on the owner.
 
     # a snapshot right now (for example, before an update with migrations)
     docker compose -f docker-compose.prod.yml run --rm --no-deps backup once
@@ -140,7 +166,31 @@ own policy. A storage account and keys are needed — that is on the owner.
 Check restoration regularly (at least once a week, for example with a cron job running `verify`):
 a snapshot that cannot be restored will be discovered only on the day of the disaster.
 
-### Restore
+### Point-in-time recovery (WAL archive and base backups)
+
+The `db` service archives every finished WAL segment (the database's change log) into `BACKUP_DIR/wal`, at least
+every `WAL_ARCHIVE_TIMEOUT_S` seconds (60). After every snapshot the `backup` service also takes a base backup
+(`BACKUP_DIR/base/base_YYYYmmdd_HHMMSS`, `pg_basebackup`); base backups older than `BACKUP_KEEP_DAYS` go, and the WAL
+older than the oldest kept one with them. A base backup plus the WAL after it restore the database to any second
+since that base backup.
+
+    docker compose -f docker-compose.prod.yml run --rm --no-deps backup base     # a base backup right now
+
+To undo a mistake or recover after a crash (the time is UTC, just before the mistake; without it - the end of the archive):
+
+    docker compose -f docker-compose.prod.yml stop api worker beat db
+    docker compose -f docker-compose.prod.yml run --rm --no-deps backup pitr-restore base_20261202_095632 "2026-12-02 09:57:10+00"
+    docker compose -f docker-compose.prod.yml up -d
+
+`pitr-restore` first saves the current database files to `BACKUP_DIR/pre_restore_<time>.tar.gz`, then replaces them;
+the next start of `db` replays the WAL up to that time, logs `recovery stopping before ...` and `archive recovery
+complete` and opens the database. Take the newest base backup older than the target time. On a new server, first put
+the off-server copy back into `BACKUP_DIR` (`rclone copy offsite:<bucket> ./backups`).
+
+The database's network logins (including the base backups' replication login) require a password:
+`scripts/backup/pg_hba.conf`.
+
+### Restoring a snapshot
 
     docker compose -f docker-compose.prod.yml stop api worker
     docker compose -f docker-compose.prod.yml run --rm --no-deps backup restore regence_20261111_094729.dump

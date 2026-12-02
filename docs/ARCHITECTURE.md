@@ -23,7 +23,8 @@ task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rul
 
 In production these are the nine services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
 a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery schedule), `migrate`, `db`, `redis` and
-`backup`. Details — `DEPLOY.md`.
+`backup` (daily snapshots and base backups; `db` archives its WAL, so the database can be restored to any minute;
+a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 
 ## 2. How a request is handled
 
