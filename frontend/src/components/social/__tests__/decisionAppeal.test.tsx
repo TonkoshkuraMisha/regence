@@ -47,3 +47,20 @@ describe('moderation_action', () => {
         expect(screen.getByTestId('decision-appeal-sent')).toBeInTheDocument();
     });
 });
+
+describe('the moderator’s explanation and the fair-play mark (task 36.5)', () => {
+    it('adds the moderator’s note to the statement of reasons', () => {
+        const {t} = makeI18n('en');
+        const text = notificationText({...NOTE, payload: {...NOTE.payload, note: 'insults in game 12'}}, t);
+        expect(text).toContain('The moderator wrote: “insults in game 12”.');
+    });
+
+    it('announces the fair-play mark with its reason and its removal; the link leads to the appeal page', () => {
+        const {t} = makeI18n('uk');
+        const flagged = {id: 6, kind: 'fair_play_flag', read: false, created_at: '',
+            payload: {action: 'mark_cheater', note: 'engine match'}} as AppNotification;
+        expect(notificationText(flagged, t)).toContain('«engine match»');
+        expect(notificationText({...flagged, payload: {action: 'clear_cheater', note: null}}, t)).toContain('знято');
+        expect(notificationLink(flagged)).toBe('/moderation');
+    });
+});

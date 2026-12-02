@@ -444,7 +444,8 @@ For each section: what it does → files → where the data comes from → how i
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
-  20).
+  20). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
+  the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client
@@ -510,7 +511,10 @@ For each section: what it does → files → where the data comes from → how i
   and records (`users.puzzle_best_3/5`), `GET /puzzles/timed/leaders`; filled in `puzzles.finish_run`.
 - **The violations summary** (`src/services/moderation_report.py`, `GET /moderation/summary`, moderator only): reports
   over 30 days by kind and decision, the queue, offenders, frequent complaints; client —
-  `components/social/ViolationsSummary.tsx`.
+  `components/social/ViolationsSummary.tsx`. Its anonymous public counterpart (DSA arts. 15, 24, task 36.5):
+  `transparency()`, `GET /moderation/transparency?days=30|365` without sign-in — notices by reason, automated requests,
+  decisions, objections filed and upheld, the median time to a decision; client —
+  `components/social/ModerationTransparency.tsx` on the `/transparency` page.
 - **Alerts** (`ops/prometheus/alerts.yml`): Prometheus rules on the metrics of `observability.py` (including the length
   of the Celery queues `regence_celery_queue_length`), connected at deployment (`DEPLOY.md`, section 6).
 - **Logs** (`src/core/logging_setup.py`, `src/api/client_errors.py`, `scripts/trace_logs.py`; client —
