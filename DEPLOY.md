@@ -81,8 +81,10 @@ attempts and on engine requests are counted by client IP.
    from `CF-Connecting-IP`, but only from Cloudflare addresses (from other sources `CF-Connecting-IP` is ignored, so it cannot
    be forged). It then goes to the API as `X-Forwarded-For` — for limits, logs and anti-cheat.
 4. **Launch.** `docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml up -d` — adds port 443
-   (`HTTPS_PORT`) with `frontend/nginx-tls.conf`; HSTS is sent only over HTTPS (30 days; once everything is verified,
-   raise it to a year in `map $hsts_value`, `frontend/nginx.conf`).
+   (`HTTPS_PORT`) with `frontend/nginx-tls.conf`; HSTS is sent only over HTTPS (a year with includeSubDomains since
+   task 36.12, `map $hsts_value` in `frontend/nginx.conf`; no `preload` — the owner's decision, it is hard to undo). The
+   other headers (CSP with `upgrade-insecure-requests` and violation reports to `/api/v1/csp-report`, COOP, CORP) are in
+   `frontend/security_headers.inc`; violations show up in the API log as `csp_violation`.
 5. **Close the origin against bypass.** `sudo scripts/deploy/cloudflare_ips.sh ufw` allows 80/443 only for the Cloudflare
    ranges (allow SSH separately: `ufw allow OpenSSH`, then `ufw default deny incoming`). The ranges change
    rarely: rerun the scripts (`nginx`, `ufw`) once a month, after `nginx` — `docker compose ... restart web`.

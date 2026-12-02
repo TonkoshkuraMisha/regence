@@ -11,6 +11,7 @@ import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {importApi} from '../../services/gameImport';
 import type {ImportSource, ImportSubscriptionView} from '../../services/gameImport';
+import {showFailure} from '../../services/failures';
 
 /** Props: the site of the open tab, the username typed in the form and the storage limit (for the "storage full" text). */
 interface Props {
@@ -28,7 +29,7 @@ export function DailyImport({source, nick, maxStored}: Props) {
 
     useEffect(() => {
         let alive = true;
-        importApi.subscriptions().then((body) => alive && setSubscriptions(body.subscriptions ?? [])).catch(() => undefined);
+        importApi.subscriptions().then((body) => alive && setSubscriptions(body.subscriptions ?? [])).catch(showFailure('common.networkError'));
         return () => {
             alive = false;
         };

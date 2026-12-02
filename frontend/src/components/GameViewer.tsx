@@ -81,6 +81,7 @@ import {scrollMoveIntoList} from './chessboard/scrollMove';
 import {NavigationControls} from './gameViewer/NavigationControls';
 import {ViewerAppearancePanel} from './gameViewer/ViewerAppearancePanel';
 import {useKidMode} from '../services/kidMode';
+import {quietFailure} from '../services/failures';
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -267,7 +268,7 @@ export default function GameViewer({library = false, imported = false}: { librar
 
         if (gameId) loadGame();
         setLibraryAnnotation(null);
-        if (gameId && library) libraryApi.annotation(gameId).then(setLibraryAnnotation).catch(() => undefined);
+        if (gameId && library) libraryApi.annotation(gameId).then(setLibraryAnnotation).catch(quietFailure('library annotation'));
     }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleRunFullAnalysis = async () => {
@@ -380,7 +381,7 @@ export default function GameViewer({library = false, imported = false}: { librar
         const plies = imported
             ? importApi.game(gameId).then((body) => body.puzzle_plies)
             : puzzlesApi.personalPlies(Number(gameId)).then((body) => body.plies);
-        plies.then((list) => setPersonalPlies(new Set(list))).catch(() => undefined);
+        plies.then((list) => setPersonalPlies(new Set(list))).catch(quietFailure('personal puzzle plies'));
     }, [gameId]);
     const currentCoach = viewIndex >= 0 ? analysisReport?.moves[viewIndex]?.coach ?? null : null;
     const currentCoachText = coachText(currentCoach, t);

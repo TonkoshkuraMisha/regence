@@ -3,6 +3,7 @@
 // jsdom does not implement some of the APIs that Chessboard.tsx really uses — we put in
 // minimal stubs once here, and not in every test file.
 
+import {loadAllCatalogs} from '../i18n';
 import '@testing-library/jest-dom/vitest';
 import {afterEach, beforeEach} from 'vitest';
 import {cleanup, configure} from '@testing-library/react';
@@ -62,3 +63,6 @@ if (!navigator.clipboard) {
         configurable: true,
     });
 }
+
+// The non-English catalogs are lazy chunks in the app (task 36.13); tests see every language at once.
+await loadAllCatalogs();

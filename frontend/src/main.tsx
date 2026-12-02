@@ -13,6 +13,7 @@ import '@fontsource-variable/inter'
 // The logo wordmark font (components/brand/Logo.tsx); only its Latin subset is downloaded.
 import './index.css'
 import App from './App.tsx'
+import { getLanguage, loadCatalog, setLanguage } from './i18n'
 import { applyPageBackground } from './config/pageBackground'
 import { initPwa } from './services/pwa'
 import { installClientErrorReporting } from './services/clientErrors'
@@ -26,10 +27,20 @@ installClientErrorReporting()
 // Add-to-home-screen installation and the offline page (task 24.2); the service worker only in the production build.
 initPwa()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
-  </StrictMode>,
-)
+function render() {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </StrictMode>,
+  )
+}
+
+// The stored language's catalog comes before the first paint (task 36.13: only it is fetched, and English never flashes
+// first); if it cannot be fetched, the page starts in English rather than not at all.
+loadCatalog(getLanguage()).then(render, (err: unknown) => {
+  console.warn('Language catalog did not load, starting in English:', err)
+  setLanguage('en', {persist: false})
+  render()
+})

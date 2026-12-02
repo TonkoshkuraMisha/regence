@@ -9,6 +9,7 @@ import {Link} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {moderationApi} from '../../services/moderation';
 import type {ModerationLogEntry} from '../../services/moderation';
+import {showFailure} from '../../services/failures';
 
 export function ModerationLog({reloadKey}: { reloadKey: number }) {
     const {t, dateLocale} = useI18n();
@@ -16,7 +17,7 @@ export function ModerationLog({reloadKey}: { reloadKey: number }) {
 
     useEffect(() => {
         let cancelled = false;
-        moderationApi.log().then((r) => { if (!cancelled) setEntries(r.entries); }).catch(() => undefined);
+        moderationApi.log().then((r) => { if (!cancelled) setEntries(r.entries); }).catch(showFailure('common.networkError'));
         return () => { cancelled = true; };
     }, [reloadKey]);
 

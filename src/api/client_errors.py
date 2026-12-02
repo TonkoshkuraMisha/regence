@@ -13,8 +13,12 @@ the limit, and it must not retry sending). Nothing is written to the database. T
 or personal data;
 in any case the server writes only the short fields that were sent. The client part -
 frontend/src/services/clientErrors.ts.
+
+POST /csp-report (task 36.12) takes the browser's own Content Security Policy violation reports the same way: limited,
+logged as `csp_violation` without query strings, always 204.
 """
 
+import json
 import logging
 from typing import Literal
 
@@ -69,4 +73,47 @@ async def report_client_error(report: ClientErrorIn, request: Request) -> Respon
         "client_kind": report.kind, "client_message": report.message, "client_stack": report.stack,
         "client_url": report.url, "release": report.release, "breadcrumbs": crumbs, "related_request_ids": related,
     })
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# Content Security Policy violation reports (task 36.12, standard: CSP reports). The browser POSTs them to the
+# report-uri of the policy (frontend/security_headers.inc) as application/csp-report, which is not JSON to FastAPI's
+# body parser, so the raw body is read here. Only the directive and the blocked source are logged, without query
+# strings (they may carry personal data); the same per-address limit and the same silent 204 as the client errors.
+CSP_REPORT_MAX_BYTES = 8192
+CSP_FIELDS = ("violated-directive", "effective-directive", "blocked-uri", "document-uri", "source-file", "line-number")
+CSP_FIELD_MAX = 200
+
+
+def _strip_query(value: object) -> str | int | None:
+    """A report field as logged: text without the query string and the fragment, cut to CSP_FIELD_MAX."""
+    if isinstance(value, int):
+        return value
+    if not isinstance(value, str):
+        return None
+    return value.split("?", 1)[0].split("#", 1)[0][:CSP_FIELD_MAX]
+
+
+def csp_violation(body: bytes) -> dict | None:
+    """The fields worth logging from a report body ({"csp-report": {...}}); None for anything else."""
+    if len(body) > CSP_REPORT_MAX_BYTES:
+        return None
+    try:
+        report = json.loads(body).get("csp-report")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(report, dict):
+        return None
+    return {field: _strip_query(report.get(field)) for field in CSP_FIELDS if report.get(field) is not None}
+
+
+@router.post("/csp-report", status_code=status.HTTP_204_NO_CONTENT)
+async def report_csp_violation(request: Request) -> Response:
+    """Writes a browser's CSP violation report to the log (csp_violation); always 204, nothing for the page to do."""
+    if not await try_consume("csp_report", f"ip:{client_ip(request)}",
+                             settings.RATE_LIMIT_CLIENT_ERRORS, settings.RATE_LIMIT_CLIENT_ERRORS_WINDOW_S):
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    violation = csp_violation(await request.body())
+    if violation:
+        client_logger.warning("csp_violation", extra={"csp": violation})
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -9,8 +9,8 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 
-/** The gzip budget of the first load, KB. Measured 02.12.2026 at 438 KB (both language catalogs still in it); headroom. */
-const FIRST_LOAD_BUDGET_KB = 520;
+/** The gzip budget of the first load, KB. Measured 02.12.2026 at 326 KB (only English in it since task 36.13); headroom. */
+const FIRST_LOAD_BUDGET_KB = 400;
 
 const DIST = join(import.meta.dirname, '..', 'dist');
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');

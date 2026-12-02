@@ -34,6 +34,7 @@ import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
 import {getToken} from '../../../services/authToken';
+import {quietFailure, showFailure} from '../../../services/failures';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
@@ -477,8 +478,7 @@ export function useGameSocket({
                 setCreatedInviteCode(data.code);
                 const url = `${window.location.origin}/challenge/${data.code}`;
                 if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(url).catch(() => {
-                    });
+                    navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
                 }
                 setInviteCopied(true);
                 playAudio('offer');
@@ -795,8 +795,7 @@ export function useGameSocket({
             apiResponse(`/profile/matchmaking/leave`, {
                 method: 'POST',
                 headers: {'Authorization': `Bearer ${token}`}
-            }).catch(() => {
-            });
+            }).catch(quietFailure('leave the matchmaking queue'));  // the socket message above already left it
         }
     }, [setIsSearching, setDrawOfferStatus]);
 
@@ -843,8 +842,7 @@ export function useGameSocket({
         if (!createdInviteCode) return;
         const url = `${window.location.origin}/challenge/${createdInviteCode}`;
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).catch(() => {
-            });
+            navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
         }
         setInviteCopied(true);
         setTimeout(() => setInviteCopied(false), 2500);

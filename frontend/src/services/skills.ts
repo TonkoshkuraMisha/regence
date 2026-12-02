@@ -5,6 +5,7 @@
 
 import {apiRequest} from './http';
 import {getToken} from './authToken';
+import {quietFailure} from './failures';
 
 /** Response of GET /skills: a summary of puzzle sections, mistakes, openings, courses and the diagnostic exam. */
 export interface SkillMapData {
@@ -24,5 +25,5 @@ export interface SkillMapData {
 /** Skill map of the current player; without a token or on any failure (server, network) — null: the block is simply not rendered. */
 export async function fetchSkillMap(): Promise<SkillMapData | null> {
     if (!getToken()) return null;
-    return apiRequest<SkillMapData>('/skills').catch(() => null);
+    return apiRequest<SkillMapData>('/skills').catch(quietFailure('skill map'));
 }

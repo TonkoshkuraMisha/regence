@@ -10,6 +10,7 @@ import {useI18n} from '../../i18n';
 import {arenasApi} from '../../services/arenas';
 import type {ArenaLeague as LeagueData, LeagueCategory, LeagueRow} from '../../services/arenas';
 import {EmptyState, SegmentedControl, Section} from '../ui';
+import {showFailure} from '../../services/failures';
 
 // Time control category the league opens with (if the server gave no other tabs).
 const DEFAULT_CATEGORY: LeagueCategory = 'blitz';
@@ -22,7 +23,7 @@ export function ArenaLeague() {
 
     useEffect(() => {
         let alive = true;
-        arenasApi.league(category).then((next) => alive && setData(next)).catch(() => undefined);
+        arenasApi.league(category).then((next) => alive && setData(next)).catch(showFailure('common.networkError'));
         return () => {
             alive = false;
         };

@@ -11,6 +11,7 @@ import {listTournaments} from '../../services/tournaments';
 import type {TournamentSummary} from '../../services/tournaments';
 import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
+import {quietFailure} from '../../services/failures';
 
 /** Shown only in the signed-in player's profile: tournaments are visible only to their owner. */
 export function TournamentHistory({username}: { username: string }) {
@@ -22,10 +23,10 @@ export function TournamentHistory({username}: { username: string }) {
         if (!token) return;
         let alive = true;
         accountApi.me()
-            .catch(() => null)
+            .catch(quietFailure('own profile'))
             .then((me) => (me?.username === username ? listTournaments() : null))
             .then((list) => alive && Array.isArray(list) && setItems(list))
-            .catch(() => undefined);
+            .catch(quietFailure('tournament history'));
         return () => {
             alive = false;
         };

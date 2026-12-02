@@ -32,6 +32,10 @@ a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery sc
    the shared `services/http.ts` — `apiRequest` (JSON response) or `apiFetch` (the whole response: PGN text, headers),
    `apiUrl` — the address for links. It adds the sign-in token and Content-Type, and turns a failure into a `UiError`
    with text chosen by the server's code (`services/apiErrors.ts`); if the network is unavailable — "no connection".
+   A caught failure is never silent (task 36.8, `services/failures.ts`): what the player asked for ends in
+   `showFailure` — a short notice at the bottom of the screen (`components/ui/FailureToasts.tsx`) — and an optional
+   extra (a badge, a card, a poll) in `quietFailure(context)`, which logs it; `src/__tests__/noSilentCatch.test.ts`
+   fails on a catch handler that does neither.
    The game hooks (`useBotGame`, `useGameSocket`, `useCoachMode`) and `App.tsx` call `apiResponse`: the same token and
    request number, but the status is read by the caller (401 — refresh the session, 5xx — retry the bot move). The only
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
@@ -113,7 +117,7 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `src/services/username_lexicon.txt` | Nickname dictionary: strong roots, refused words, allowed harmless words, staff words | by hand |
 | `frontend/src/content/endgames.json` | Exercises of the endgame trainer, checked against tablebases | `scripts/build_endgames.py` |
 | `frontend/src/content/lessons/*.json` | School lessons in two languages (en, uk) | by hand; checked by `validate.ts` and `scripts/verify_lessons.py` |
-| `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk) | by hand; keys are checked by a test |
+| `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk); English is in the first bundle, every other catalog is a chunk loaded for its language (`CATALOG_LOADERS`, task 36.13) | by hand; keys are checked by a test |
 
 Puzzles are loaded into the database by the `migrate` service at every deployment (`scripts/import_puzzles.py`). The
 owner's library games and the masters' archive are not part of the repository — they are loaded by scripts (`DEPLOY.md`,
@@ -166,6 +170,10 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
+- **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in
+  `PlayerInfoBar.tsx` turns red with a named alarm sign and pulses while it runs. The status banner (the result, a draw
+  offer) sits in an assertive live region, so the end of a game is spoken at once; moves are spoken by `BoardSpeech.tsx`.
+  "Reduce motion" in the system stops all animations and transitions (`index.css`).
 - **How a move goes.** `make_move` → `GameStateManager.process_atomic_move`: in a single Redis transaction
   (WATCH/MULTI) the turn order, the state version and legality are checked, time is deducted and the new position is
   recorded. The same move sent twice is applied once (`command_id`). Then the move is broadcast to both players and the
@@ -447,7 +455,8 @@ For each section: what it does → files → where the data comes from → how i
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
-  20).
+  20). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
+  the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client
@@ -513,7 +522,10 @@ For each section: what it does → files → where the data comes from → how i
   and records (`users.puzzle_best_3/5`), `GET /puzzles/timed/leaders`; filled in `puzzles.finish_run`.
 - **The violations summary** (`src/services/moderation_report.py`, `GET /moderation/summary`, moderator only): reports
   over 30 days by kind and decision, the queue, offenders, frequent complaints; client —
-  `components/social/ViolationsSummary.tsx`.
+  `components/social/ViolationsSummary.tsx`. Its anonymous public counterpart (DSA arts. 15, 24, task 36.5):
+  `transparency()`, `GET /moderation/transparency?days=30|365` without sign-in — notices by reason, automated requests,
+  decisions, objections filed and upheld, the median time to a decision; client —
+  `components/social/ModerationTransparency.tsx` on the `/transparency` page.
 - **Alerts** (`ops/prometheus/alerts.yml`): Prometheus rules on the metrics of `observability.py` (including the length
   of the Celery queues `regence_celery_queue_length`), connected at deployment (`DEPLOY.md`, section 6).
 - **Logs** (`src/core/logging_setup.py`, `src/api/client_errors.py`, `scripts/trace_logs.py`; client —

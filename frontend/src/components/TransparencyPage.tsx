@@ -3,6 +3,7 @@
 // for each bot, run logs as they are, export of one's own games to PGN and a description of the read-only open API.
 // Data is services/botCatalog.ts (bot strengths) and services/transparency.ts (calibration runs, the tuning log,
 // the public API description, PGN export). The page is visible without sign-in; export only when signed in. Route is App.tsx.
+// The last section is the public moderation report (task 36.5, DSA): social/ModerationTransparency.tsx.
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
@@ -13,9 +14,11 @@ import type {MessageKey, UiMessage} from '../i18n';
 import {errorMessage} from '../services/apiErrors';
 import {getToken} from '../services/authToken';
 import {fetchBotCatalog} from '../services/botCatalog';
+import {ModerationTransparency} from './social/ModerationTransparency';
 import type {BotStrength} from '../services/botCatalog';
 import {downloadMyGamesPgn, runUrl, transparencyApi} from '../services/transparency';
 import type {CalibrationMeta, CalibrationRun, PublicApiInfo, TuningLog} from '../services/transparency';
+import {showFailure} from '../services/failures';
 
 /** Strength table row: a catalog bot and a name catalog key (for archetypes the key with the archetype: prefix). */
 interface Row extends BotStrength {
@@ -64,9 +67,9 @@ export function TransparencyPage({username = null}: { username?: string | null }
         transparencyApi.runs().then((body) => {
             setMeta(body.calibration);
             setRuns(body.runs);
-        }).catch(() => undefined);
-        transparencyApi.publicApi().then(setApi).catch(() => undefined);
-        transparencyApi.tuningLog().then(setTuning).catch(() => undefined);
+        }).catch(showFailure('common.networkError'));
+        transparencyApi.publicApi().then(setApi).catch(showFailure('common.networkError'));
+        transparencyApi.tuningLog().then(setTuning).catch(showFailure('common.networkError'));
     }, []);
 
     const showRun = async (name: string) => {
@@ -245,6 +248,11 @@ export function TransparencyPage({username = null}: { username?: string | null }
                         </li>
                     ))}
                 </ul>
+            </section>
+
+            <section className={sectionClass} data-testid="transparency-moderation">
+                <h2 className={headingClass}>{t('moderation.transparency.title')}</h2>
+                <ModerationTransparency/>
             </section>
 
             <section className={sectionClass} data-testid="transparency-data">

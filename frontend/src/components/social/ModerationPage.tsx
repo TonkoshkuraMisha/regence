@@ -22,6 +22,7 @@ import {ProductMetricsPanel} from './ProductMetricsPanel';
 import {ModerationLog} from './ModerationLog';
 import type {ModerationAction, ModerationMe, QueueItem, ReportReason} from '../../services/moderation';
 import {MODERATION_TEXT_MAX} from '../../config/textLimits';
+import {showFailure} from '../../services/failures';
 
 // Reasons for reporting a player.
 const REASONS: ReportReason[] = ['cheating', 'abuse', 'spam', 'other'];
@@ -126,7 +127,7 @@ export function ModerationPage() {
     const load = useCallback(() => {
         moderationApi.me().then((status) => {
             setMe(status);
-            if (status.is_moderator) moderationApi.queue().then((r) => setQueue(r.reports)).catch(() => undefined);
+            if (status.is_moderator) moderationApi.queue().then((r) => setQueue(r.reports)).catch(showFailure('common.networkError'));
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, []);
     useEffect(load, [load]);

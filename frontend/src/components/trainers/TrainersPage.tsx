@@ -25,6 +25,7 @@ import type {QuizKind} from './CalcGames';
 import {PLACEMENT_PUZZLES, TOUR_SIZES} from '../../trainers/boardPuzzles';
 import {COORD_TRAINERS, levelToOptions, optionsToLevel} from '../../trainers/coordinates';
 import type {CoordTrainer} from '../../trainers/coordinates';
+import {quietFailure, showFailure} from '../../services/failures';
 
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
@@ -33,7 +34,7 @@ const LEVELS = 10;
 function useRecords(): Partial<Record<TrainerId, TrainerRecord>> {
     const [records, setRecords] = useState<Partial<Record<TrainerId, TrainerRecord>>>({});
     useEffect(() => {
-        if (getToken()) trainersApi.records().then((r) => setRecords(r.records)).catch(() => undefined);
+        if (getToken()) trainersApi.records().then((r) => setRecords(r.records)).catch(quietFailure('trainer records'));
     }, []);
     return records;
 }
@@ -128,7 +129,7 @@ export function TrainerPage() {
     const startedAt = useRef(0);
 
     useEffect(() => {
-        if (id && getToken()) trainersApi.history(id).then((r) => setHistory(r.results.map((x) => x.score))).catch(() => undefined);
+        if (id && getToken()) trainersApi.history(id).then((r) => setHistory(r.results.map((x) => x.score))).catch(quietFailure('trainer history'));
     }, [id]);
 
     if (!id) return <p className="p-4 text-rose-300">{t('trainers.notFound')}</p>;
@@ -153,7 +154,7 @@ export function TrainerPage() {
                 setOutcome({score, mistakes, timeMs, record: r.record});
                 setHistory((h) => [...h, score].slice(-50));
             })
-            .catch(() => undefined);
+            .catch(showFailure('learn.progressNotSaved'));
     };
 
     return (

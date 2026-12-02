@@ -6,6 +6,8 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        actionFailed: 'That did not work — please try again',
+        copyFailed: 'Could not copy — select the text and copy it by hand',
         pageError: 'Something went wrong on this page',
         pageErrorHint: 'The rest of the site works: reload the page or go to the main page. If it happens again, tell us what you did.',
         pageReload: 'Reload',
@@ -1155,6 +1157,7 @@ export const en = {
         premovePromotion: '={piece}',
     },
     board: {
+        lowTime: 'Low time',
         connection: {
             reconnecting: 'Connection lost — reconnecting…',
             offline: 'No network — your moves will be sent when it is back',
@@ -1386,6 +1389,9 @@ export const en = {
         feedback_not_found: 'Message not found',
         feedback_invalid: 'Please describe the problem in a few words',
         too_many_feedback: 'Too many messages — please try again in {retry_after} s',
+        too_many_reports: 'Too many reports today — please try again in {retry_after} s',
+        transparency_period_invalid: 'The report covers {periods} days',
+
         too_many_webhooks: 'Too many webhook deliveries — please try again in {retry_after} s',
         too_many_invite_checks: 'Too many attempts — please try again in {retry_after} s',
         translation_helper_off: 'Turn on translation helper mode in your profile first',
@@ -2678,6 +2684,9 @@ export const en = {
             clubJoined: '{username} joined your club “{club}”',
             clubAssignment: 'New homework in “{club}”: {title}',
             moderationAction: 'A moderator’s decision about your {about}: {action}. Reason: {reason}. Open it to disagree.',
+            moderatorNote: 'The moderator wrote: “{note}”.',
+            fairPlayFlagged: 'A moderator marked your account for unfair play: “{note}”. Rated play, arenas and leaderboards are closed. Open it to appeal.',
+            fairPlayCleared: 'The unfair-play mark on your account has been removed. Everything is open again.',
             reportAnswer: 'An answer to your report',
             postComment: 'New comment from {from} on your post',
         },
@@ -3738,7 +3747,23 @@ export const en = {
         queue: 'Queue: {n}',
         queueEmpty: 'The queue is empty.',
         flagged: 'After a review, a moderator has flagged your account for unfair play: rated games are unavailable to you. If this is a mistake, file an appeal and a moderator will review it again.',
-        note: 'Reason for the decision (goes to the log)',
+        note: 'Reason for the decision (the player sees it; it goes to the log)',
+        transparency: {
+            title: 'Moderation report',
+            intro: 'What moderators and the automatic checks did, in numbers. No player is named. Reports and objections are explained in the community rules.',
+            period: 'Period',
+            days30: 'Last 30 days',
+            days365: 'Last year',
+            notices: 'Reports from players: {count}',
+            median: 'Half of the reports were decided within {hours} h.',
+            noDecisions: 'No report was decided in this period.',
+            decisions: 'Decisions: {count}',
+            automated: 'Raised automatically',
+            automatedKinds: {held: 'Texts held by the filter', cheat_review: 'Fair-play checks'},
+            appeals: 'Objections',
+            appealsLine: 'Filed: {filed}. Upheld (decision reversed or mark removed): {upheld}.',
+            actions: {dismiss: 'Dismissed', warn: 'Warnings', chat_ban: 'Chat disabled for a day', mark_cheater: 'Unfair-play marks', clear_cheater: 'Marks removed', hide: 'Texts removed', release: 'Held texts released', overturn: 'Decisions reversed', accept: 'Accepted', grant_sponsor: 'Sponsor badges'},
+        },
         log: {
             title: 'Moderation log',
             empty: 'No decisions yet.',
@@ -3797,6 +3822,8 @@ export const en = {
         fromLearn: 'Test yourself on positions from champions\' games.',
     },
     learn: {
+        progressNotSaved: 'Your progress was not saved — check the connection',
+        progressNotLoaded: 'Your progress did not load — check the connection',
         title: 'School',
         intro: 'Short lessons: an explanation, a demonstration on the board and questions. Each lesson ends with a short exam.',
         trainers: 'Courses and trainers',
