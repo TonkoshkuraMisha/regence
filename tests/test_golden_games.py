@@ -71,13 +71,12 @@ def test_chess960_castling_both_sides(uci, king, rook):
     assert board.piece_at(rook) == chess.Piece(chess.ROOK, chess.WHITE)
 
 
-@pytest.mark.parametrize(("typed", "stored"), [("e1h1", "e1g1"), ("e1a1", "e1c1")])
-def test_ordinary_castling_typed_as_king_takes_rook_is_stored_canonically(typed, stored):
-    """Found by the differential test of test_perft.py: the move was accepted and stored as typed."""
+@pytest.mark.parametrize("typed", ["e1h1", "e1a1", "0000"])
+def test_non_canonical_and_null_moves_are_refused(typed):
+    """Found by the differential test of test_perft.py: king-takes-rook castling in ordinary chess was accepted and
+    stored as typed; python-chess's own parser also takes the null move. Only the canonical legal moves pass."""
     fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
-    ok, data = GameEngine.process_move(fen, typed, moves_uci="")
-    assert ok and data["uci"] == stored
-    assert data["new_moves_uci"] == stored
+    assert GameEngine.process_move(fen, typed, moves_uci="") == (False, None)
 
 
 def test_san_is_not_accepted():

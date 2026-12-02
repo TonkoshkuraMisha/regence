@@ -3,9 +3,9 @@
 Chess rules for games: move validation, the game result, starting positions, PGN writing. All on python-chess,
 without an engine.
 
-* legal_move -- a player's UCI move checked against the position and written canonically: one function for every
-  place that takes a move from a player (games, correspondence, puzzles, trainers, repertoire). python-chess also
-  accepts castling written as "king takes rook" (e1h1) in ordinary chess - it is stored as e1g1, never as typed.
+* legal_move -- a player's UCI move accepted only if it is exactly one of the position's legal moves: one function for
+  every place that takes a move from a player (games, correspondence, puzzles, trainers, repertoire). python-chess's own
+  parsing would also take "king takes rook" castling in ordinary chess and the null move 0000 - both are refused here.
 * process_move -- whether a move is legal in the position; the new position, the move record and, if the game ended, its
   result.
 * terminal_outcome -- mate, stalemate, insufficient material, threefold repetition and the 50-move rule; draws
@@ -88,13 +88,16 @@ def game_variant(fen: str | None, pgn: str | None = "") -> str:
 
 def legal_move(board: chess.Board, uci: str) -> chess.Move | None:
     """
-    The player's move uci if it is legal in the position, in the board's canonical form (ordinary castling e1g1, Fischer
-    castling king-takes-rook); None for a malformed or illegal move. SAN is not accepted (task 35.9: UCI only).
+    The player's move uci if it is exactly one of the legal moves of the position, as the rules library writes them
+    (ordinary castling e1g1, Fischer castling king-takes-rook); None otherwise. Nothing is reinterpreted: SAN (task 35.9),
+    the null move 0000 and castling in the other variant's notation are refused, so a stored move is always canonical.
     """
     try:
-        return board.parse_uci(uci)
-    except ValueError:  # InvalidMoveError, IllegalMoveError and AmbiguousMoveError are ValueErrors
+        move = chess.Move.from_uci(uci)
+    except ValueError:
         return None
+    # Compared with the generated moves, not with "move in board.legal_moves": that check normalises castling notation.
+    return move if move in set(board.generate_legal_moves()) else None
 
 
 def board_from_fen(fen: str, chess960: bool = False) -> chess.Board:
