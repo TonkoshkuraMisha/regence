@@ -12,6 +12,7 @@ import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
 import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
+import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
@@ -112,7 +113,13 @@ interface UserProfile {
     avatar?: string | null;
     /** Kid mode (task 23.1): no free-text chat, messages or feed. */
     kid_mode?: boolean;
+    /** A newer edition of the terms awaits the player's answer (task 36.4), and that edition. */
+    consent_outdated?: boolean;
+    terms_version?: string;
 }
+
+/** Pages where the "new edition of the terms" window is not shown: the documents and the settings (to delete instead). */
+const TERMS_WINDOW_FREE_PATHS = new Set(['/terms', '/rules', '/privacy', '/settings']);
 
 /** How long to wait for sign-in restoration before showing the page without it. */
 export const SESSION_RESTORE_WAIT_MS = 3000;
@@ -654,6 +661,10 @@ export default function App() {
                     inviteOnly={siteConfig.inviteOnly}
                     inviteCode={inviteCode}
                 />
+            )}
+            {userProfile?.consent_outdated && userProfile.terms_version && !TERMS_WINDOW_FREE_PATHS.has(location.pathname) && (
+                <TermsUpdateModal version={userProfile.terms_version}
+                                  onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
             )}
             {googleSignup && (
                 <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
