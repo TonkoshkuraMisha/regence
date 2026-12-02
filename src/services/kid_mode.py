@@ -62,7 +62,7 @@ def ensure_not_kid(user: User | None, code: str) -> None:
 
 def enable(user: User, guardian_code: str | None) -> None:
     """
-    Turns kid mode on. With a guardian code, only that code turns it off later (the code is stored as a bcrypt hash, like a
+    Turns kid mode on. With a guardian code, only that code turns it off later (the code is stored as a hash, like a
     password). Turning it on again with a new code replaces the old one; without a code the old one is kept.
     """
     user.kid_mode = True

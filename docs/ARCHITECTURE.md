@@ -164,7 +164,12 @@ For each section: what it does → files → where the data comes from → how i
   stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
   them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
-  `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (bcrypt, like a password).
+  `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (hashed like a password).
+- **Password hashes (task 35.13).** Argon2id (`src/core/security.py`); bcrypt hashes from before 35.13 still verify and
+  are replaced with Argon2id at the next successful login. The limits that guard accounts (login, failed logins,
+  registration, mail) count in the process when Redis is down instead of letting everything through
+  (`rate_limit.ACCOUNT_GUARD_SCOPES`), and nginx limits the account routes per address in front of every process
+  (`limit_req` zone `account_guard`, `frontend/nginx.conf` and `nginx_locations.inc`).
 - **Tests.** `auth_sessions`, `auth_hardening`, `token_lifecycle`, `account`, `kid_mode`, `email_links`, `onboarding`,
   `legal_consent`.
 

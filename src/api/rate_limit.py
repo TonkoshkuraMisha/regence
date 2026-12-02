@@ -9,7 +9,10 @@ ip:<address>, account:<name> or to:<e-mail>. The quota is counted per user if th
 came with a valid Bearer token, otherwise per IP address (guest games with bots and viewing
 analysis are available without login). The token is only decoded, without touching the DB (a revoked but not yet expired token
 is still counted for its player - that is enough for the counter). The limits themselves are the RATE_LIMIT_* settings
-(src/core/config.py). When Redis is unavailable requests are let through: an accounting failure must not stop the site.
+(src/core/config.py). When Redis is unavailable requests are let through: an accounting failure must not stop the site -
+except the scopes that guard accounts (ACCOUNT_GUARD_SCOPES: login, failed logins, registration, mail; task 35.13,
+standard section 10 "login protection must not disappear"). They fall back to counters in the memory of the process
+(_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps the address in front of all processes.
 
 DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they limit nothing.
 """
@@ -25,6 +28,47 @@ from src.core.errors import ApiError
 from src.db import redis as redis_module
 
 logger = logging.getLogger(__name__)
+
+# The scopes that guard accounts: password guessing, mass sign-ups, mail sent to strangers. While Redis is down they are
+# counted in this process instead of being let through.
+ACCOUNT_GUARD_SCOPES = frozenset({"login", "login_failures", "register", "mail"})
+# How many keys the in-process fallback keeps before it drops the expired ones (each key is one address or account in
+# one window, so this bounds the memory of a long outage under an attack from many addresses).
+LOCAL_COUNTERS_PURGE_AT = 10_000
+
+
+class _LocalCounters:
+    """
+    Fixed-window counters in the memory of one process: the fallback of ACCOUNT_GUARD_SCOPES while Redis is unavailable.
+    Every uvicorn process counts on its own, so an attacker gets at most (processes x limit) attempts per window - still
+    a limit, where the old behaviour had none.
+    """
+
+    def __init__(self) -> None:
+        self._counts: dict[str, tuple[int, float]] = {}
+
+    def incr(self, key: str, window_s: int) -> int:
+        """Counts one more attempt under key (a key already carries its window number) and returns the total."""
+        now = time.time()
+        if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
+            self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
+        count, expires = self._counts.get(key, (0, now + window_s + 1))
+        if expires <= now:
+            count, expires = 0, now + window_s + 1
+        self._counts[key] = (count + 1, expires)
+        return count + 1
+
+    def get(self, key: str) -> int:
+        """The attempts counted under key, 0 once its window has passed."""
+        count, expires = self._counts.get(key, (0, 0.0))
+        return count if expires > time.time() else 0
+
+    def clear(self) -> None:
+        """Forgets every counter (tests)."""
+        self._counts.clear()
+
+
+_local = _LocalCounters()
 
 
 def _client_identity(request: Request) -> str:
@@ -73,7 +117,7 @@ def _too_many(code: str, retry_after: int) -> HTTPException:
 async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> bool:
     """
     Counts an attempt; False if there are already more than limit of them in the current window.
-    limit <= 0 - no limit. When Redis is unavailable it lets through (fail-open).
+    limit <= 0 - no limit. When Redis is unavailable it lets through (fail-open), except ACCOUNT_GUARD_SCOPES.
     """
     if limit <= 0:
         return True
@@ -85,9 +129,11 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
         if count == 1:
             await redis_client.expire(key, window_s + 1)
     except Exception as exc:
-        # Redis is unavailable - we do not block users (fail-open), but we record the problem.
+        # Redis is unavailable: an account guard counts in this process, anything else is let through (fail-open).
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
-        return True
+        if scope not in ACCOUNT_GUARD_SCOPES:
+            return True
+        count = _local.incr(key, window_s)
     return count <= limit
 
 
@@ -102,11 +148,14 @@ async def ensure_below_limit(scope: str, identity: str, limit: int, window_s: in
     if limit <= 0:
         return
     window_id, retry_after = _window(window_s)
+    key = f"ratelimit:{scope}:{identity}:{window_id}"
     try:
-        count = int(await redis_module.redis_client.get(f"ratelimit:{scope}:{identity}:{window_id}") or 0)
+        count = int(await redis_module.redis_client.get(key) or 0)
     except Exception as exc:
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
-        return
+        if scope not in ACCOUNT_GUARD_SCOPES:
+            return
+        count = _local.get(key)
     if count >= limit:
         raise _too_many(code, retry_after)
 
@@ -120,6 +169,8 @@ async def record_attempt(scope: str, identity: str, window_s: int) -> None:
             await redis_module.redis_client.expire(key, window_s + 1)
     except Exception as exc:
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
+        if scope in ACCOUNT_GUARD_SCOPES:
+            _local.incr(key, window_s)
 
 
 DAY_S = 86400

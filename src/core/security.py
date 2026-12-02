@@ -1,43 +1,75 @@
 """
 Passwords and login tokens.
 
-* A password is stored only as a bcrypt hash (users.hashed_password). Bots and archived players have instead of a hash
-  a marker that matches no password - one cannot log in as them.
-* The access token is a JWT signed with SECRET_KEY: sub - the player id (a name can be changed, an id cannot), ver - the token
-version
-  (users.token_version). A password change and "log out everywhere" increase the version, and all tokens issued earlier stop
-  being accepted (the check is src/api/deps.user_from_token). The lifetime is ACCESS_TOKEN_EXPIRE_MINUTES.
+* A password is stored only as a hash (users.hashed_password): Argon2id (argon2-cffi, the RFC 9106 parameters below,
+  task 35.13 by standard section 10). Hashes made before 35.13 are bcrypt; they are still checked (the bcrypt library),
+  and a successful login replaces such a hash with Argon2id (password_needs_rehash, src/api/auth.py). Bots and archived
+  players have instead of a hash a marker that matches no password - one cannot log in as them.
+* The access token is a JWT signed with SECRET_KEY: sub - the player id (a name can be changed, an id cannot), ver - the
+  token version (users.token_version). A password change and "log out everywhere" increase the version, and all tokens
+  issued earlier stop being accepted (the check is src/api/deps.user_from_token). The lifetime is
+  ACCESS_TOKEN_EXPIRE_MINUTES.
 
 Long login (a refresh token in a cookie) - src/services/auth_sessions.py.
 """
 
 from datetime import UTC, datetime, timedelta
 
+import bcrypt
 import jwt
-from passlib.context import CryptContext
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from src.core.config import settings
 
-# Password hashing: the bcrypt algorithm (the passlib library).
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Argon2id cost, the RFC 9106 "low memory" profile: 3 passes over 64 MiB with 4 lanes (about 50 ms on a server core).
+# Raising them later is safe: password_needs_rehash re-hashes each player at their next login.
+ARGON2_TIME_COST = 3
+ARGON2_MEMORY_KIB = 64 * 1024
+ARGON2_PARALLELISM = 4
+_argon2 = PasswordHasher(time_cost=ARGON2_TIME_COST, memory_cost=ARGON2_MEMORY_KIB, parallelism=ARGON2_PARALLELISM)
+
+# The prefixes of the two hash formats in users.hashed_password; anything else (the bots' marker) is no hash.
+_ARGON2_PREFIX = "$argon2"
+_BCRYPT_PREFIXES = ("$2a$", "$2b$", "$2y$")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """
-    Checks the password against the hash from users.hashed_password.
+    Checks the password against the hash from users.hashed_password (Argon2id, or bcrypt made before task 35.13).
 
-    A value that passlib does not recognise as a hash (the marker of bots and archived players) matches no
-    password: the function returns False and does not raise, - otherwise an attempt to log in as a bot would give a 500 error.
+    A value that is neither hash (the marker of bots and archived players) matches no password: the function returns
+    False and does not raise - otherwise an attempt to log in as a bot would give a 500 error.
     """
-    try:
-        return pwd_context.verify(plain_password, hashed_password)
-    except (ValueError, TypeError):
+    if not hashed_password:
         return False
+    if hashed_password.startswith(_ARGON2_PREFIX):
+        try:
+            return _argon2.verify(hashed_password, plain_password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            return False
+    if hashed_password.startswith(_BCRYPT_PREFIXES):
+        try:
+            return bcrypt.checkpw(plain_password.encode(), hashed_password.encode())
+        except ValueError:
+            return False
+    return False
+
+
+def password_needs_rehash(hashed_password: str) -> bool:
+    """True for a real hash that is not Argon2id with today's parameters: the login that just proved the password
+    stores a fresh hash. The bots' marker is no hash and is never replaced."""
+    if hashed_password.startswith(_ARGON2_PREFIX):
+        try:
+            return _argon2.check_needs_rehash(hashed_password)
+        except InvalidHashError:
+            return False
+    return hashed_password.startswith(_BCRYPT_PREFIXES)
 
 
 def get_password_hash(password: str) -> str:
-    """A bcrypt hash for a new password - only it is stored in the database."""
-    return pwd_context.hash(password)
+    """An Argon2id hash for a new password - only it is stored in the database."""
+    return _argon2.hash(password)
 
 
 class InvalidTokenError(Exception):

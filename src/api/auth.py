@@ -29,7 +29,7 @@ from src.api.deps import WS_TICKET_PREFIX, get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
-from src.core.security import create_user_token, get_password_hash, verify_password
+from src.core.security import create_user_token, get_password_hash, password_needs_rehash, verify_password
 from src.db import redis as redis_module
 from src.db.session import get_db
 from src.models.user import User
@@ -100,6 +100,10 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     if user is None or not password_ok:
         await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
+    if password_needs_rehash(user.hashed_password):
+        # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
+        user.hashed_password = get_password_hash(form_data.password)
+        await db.commit()
     return user
 
 
