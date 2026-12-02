@@ -205,7 +205,12 @@ For each section: what it does → files → where the data comes from → how i
 - **Tests.** `game_state`, `game_moves_server`, `game_end_atomicity`, `game_end_reconciliation`, `disconnect_clock`,
   `timeouts_loop`, `multiworker`, `matchmaking_rules`, `rating_categories`, `casual_games`, `odds_pvp`,
   `chess960_pvp`, `ws_rate_limit`, `ws_db_sessions`, `arena_berserk_lag` (lag quota); browser —
-  `e2e/pvp-game.e2e.ts`.
+  `e2e/pvp-game.e2e.ts`. **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
+  and Chess960; the full set nightly - `.github/workflows/nightly.yml`) and the differential check that the server
+  accepts exactly the legal moves; `golden_games` (every ending through the move path); `properties` (Hypothesis:
+  random games, round-trips, clock, Elo, fuzzing); `integration/test_game_races` (two moves for one half-move, a
+  move against a resignation or a draw acceptance, on a real Redis). Every player's move is parsed by one function,
+  `game_engine.legal_move` (canonical UCI).
 
 ### 4.3. Fair play and anti-cheat
 

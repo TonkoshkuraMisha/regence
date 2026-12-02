@@ -3,6 +3,9 @@
 Chess rules for games: move validation, the game result, starting positions, PGN writing. All on python-chess,
 without an engine.
 
+* legal_move -- a player's UCI move checked against the position and written canonically: one function for every
+  place that takes a move from a player (games, correspondence, puzzles, trainers, repertoire). python-chess also
+  accepts castling written as "king takes rook" (e1h1) in ordinary chess - it is stored as e1g1, never as typed.
 * process_move -- whether a move is legal in the position; the new position, the move record and, if the game ended, its
   result.
 * terminal_outcome -- mate, stalemate, insufficient material, threefold repetition and the 50-move rule; draws
@@ -81,6 +84,17 @@ def is_chess960_fen(fen: str | None) -> bool:
 def game_variant(fen: str | None, pgn: str | None = "") -> str:
     """The variant of a running game for the client: "chess960" (by the PGN header or Shredder-FEN) or "standard"."""
     return "chess960" if CHESS960_HEADER in (pgn or "") or is_chess960_fen(fen) else "standard"
+
+
+def legal_move(board: chess.Board, uci: str) -> chess.Move | None:
+    """
+    The player's move uci if it is legal in the position, in the board's canonical form (ordinary castling e1g1, Fischer
+    castling king-takes-rook); None for a malformed or illegal move. SAN is not accepted (task 35.9: UCI only).
+    """
+    try:
+        return board.parse_uci(uci)
+    except ValueError:  # InvalidMoveError, IllegalMoveError and AmbiguousMoveError are ValueErrors
+        return None
 
 
 def board_from_fen(fen: str, chess960: bool = False) -> chess.Board:
@@ -323,24 +337,9 @@ class GameEngine:
         except ValueError:
             return False, None
 
-        # 1. Try to parse the move (UCI or SAN)
-        move = None
-        try:
-            candidate = chess.Move.from_uci(move_str)
-            if candidate in board.legal_moves:
-                move = candidate
-        except ValueError:
-            pass
-
+        # 1. The move: UCI only, legal, in canonical form
+        move = legal_move(board, move_str)
         if move is None:
-            try:
-                candidate = board.parse_san(move_str)
-                if candidate in board.legal_moves:
-                    move = candidate
-            except ValueError:
-                return False, None
-
-        if move is None or move not in board.legal_moves:
             return False, None
 
         # 2. Collect metadata BEFORE making the move
