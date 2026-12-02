@@ -93,8 +93,8 @@ Manual start and the checks are in `WORKFLOW.md`, section 4.
 | File | What it covers |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Project structure: sections, files, data, tests |
-| [WORKFLOW.md](WORKFLOW.md) | Git process; installing from scratch, daily start, checks (section 4) |
-| [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers |
+| [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers; installing from scratch, daily start, checks (section 4) |
+| [docs/guide/PLATFORM_GUIDE.md](docs/guide/PLATFORM_GUIDE.md) | The platform guide: what is on the site, where, how to use it and what it does not do |
 | [DEPLOY.md](DEPLOY.md) | Production: Docker Compose, settings, backups, monitoring, service scripts |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Licences and sources of data and assets, open questions |
 | [CLAUDE.md](CLAUDE.md) | Short rules and a module map for the AI assistant |
