@@ -45,7 +45,8 @@ class User(Base):
     # from PGN and bots it is NULL: their names from game headers can differ only by case,
     # and a unique index does not restrict NULL.
     username_key: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True)
-    # A bcrypt hash (src/core/security.py). For bots and archived players - a marker that is not a hash
+    # A password hash: Argon2id, or bcrypt from before task 35.13 (src/core/security.py).
+    # For bots and archived players - a marker that is not a hash
     # ("!historical_bot_no_login!" - src/api/bots.py, player_kinds.ARCHIVE_PASSWORD_MARKER - src/db/seed.py): one cannot
     # log in as them. Archive players are told apart by is_archive, not by the marker.
     hashed_password: Mapped[str] = mapped_column(String)
@@ -61,8 +62,8 @@ class User(Base):
     # restore it (src/services/account.py). The index serves the daily purge.
     deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     # Kid mode (task 23.1, src/services/kid_mode.py): no free-text chat, messages or feed. Turned on at registration for
-    # players under 16 (with a guardian's consent) or by the player in the settings. kid_guardian_hash is the bcrypt hash of
-    # the guardian code: when set, only that code turns kid mode off.
+    # players under 16 (with a guardian's consent) or by the player in the settings. kid_guardian_hash is the guardian
+    # code, hashed like a password: when set, only that code turns kid mode off.
     kid_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
     kid_guardian_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     # The invitation the player registered with (task 26.2, src/services/beta.py): partner links of clubs and bloggers show

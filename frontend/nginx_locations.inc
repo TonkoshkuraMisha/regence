@@ -4,19 +4,15 @@
 
 # --- API and WebSocket ------------------------------------------------------------------
 location /api/ {
-    proxy_pass http://regence_api;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    # We overwrite rather than append: the client cannot inject its own X-Forwarded-For
-    # and bypass the per-IP limits.
-    proxy_set_header X-Forwarded-For $remote_addr;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection $connection_upgrade;
-    # The game WebSocket lives long; the server itself drops dead connections by ping/pong.
-    proxy_read_timeout 1h;
-    proxy_send_timeout 1h;
+    include /etc/nginx/conf.d/api_proxy.inc;
+}
+
+# Login, registration, account restore, password change and reset (task 35.13, standard section 10): limited per address
+# here, in front of every API process, so password guessing stays limited even while Redis (the API's own limiter) is
+# down. The zone and its rate are in nginx.conf.
+location ~ ^/api/v1/(auth/(login|register|restore|change-password|oauth/google/signup)|account/password-reset(/confirm)?)$ {
+    limit_req zone=account_guard burst=20 nodelay;
+    include /etc/nginx/conf.d/api_proxy.inc;
 }
 
 # /health (old name of readiness), /health/live and /health/ready (task 35.10) - for an external uptime check.

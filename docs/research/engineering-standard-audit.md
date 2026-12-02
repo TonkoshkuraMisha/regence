@@ -126,7 +126,7 @@ The gaps cluster in five places:
 | No swallowed exceptions | 🟡 | ~4 silent `pass` (`analysis_service.py:205, 463`, `connection_manager.py:249`, `engine_pool.py:125`) |
 | No blocking calls, no orphan tasks | ✅ | engine via `to_thread`; task references kept |
 | Dependencies pinned, automated updates | 🟡 | `uv.lock` + `--frozen`; no Dependabot/Renovate |
-| Password hashing | 🟡 | bcrypt through unmaintained passlib; no argon2id |
+| Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |
 | 2FA for moderators | ❌ | `is_moderator` is a plain flag |
 | Rate limiting | ✅/🟡 | broad coverage; fails open when Redis is down |
 | CSP, HSTS, CORS | ✅ | strict CSP; HSTS 30 days without preload |
