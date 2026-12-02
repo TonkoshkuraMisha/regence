@@ -14,6 +14,7 @@ import {socialApi} from '../../services/social';
 import type {Relation} from '../../services/social';
 import {ReportButton} from './ModerationPage';
 import {useKidMode} from '../../services/kidMode';
+import {showFailure} from '../../services/failures';
 
 /** Action panel over another player's profile: "online" status, follow, challenge, message and report. */
 export function ProfileSocial({username, kidMode: theirKidMode = false}: { username: string; kidMode?: boolean }) {
@@ -30,7 +31,7 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
     if (!relation || relation.self) return null;
 
     const toggle = () => (relation.following ? socialApi.unfollow(username) : socialApi.follow(username))
-        .then(setRelation).catch(() => undefined);
+        .then(setRelation).catch(showFailure());
 
     return (
         <div className="flex flex-wrap items-center justify-center gap-2 mt-3 z-10 text-sm" data-testid="profile-social">

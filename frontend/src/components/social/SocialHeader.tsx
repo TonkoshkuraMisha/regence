@@ -21,6 +21,7 @@ import {eventTitle} from '../../services/timeMachine';
 import {useKidMode} from '../../services/kidMode';
 import type {AppNotification, Inbox, PlayerCard} from '../../services/social';
 import {PLAYER_SEARCH_MAX} from '../../config/textLimits';
+import {quietFailure} from '../../services/failures';
 
 // Notification polling period (ms) in case no socket event arrives.
 export const POLL_MS = 30_000;
@@ -136,9 +137,9 @@ export function NotificationBell() {
     const kidMode = useKidMode();
 
     const refresh = useCallback(() => {
-        socialApi.notifications().then((r) => alive.current && setInbox(r)).catch(() => undefined);
+        socialApi.notifications().then((r) => alive.current && setInbox(r)).catch(quietFailure('notifications poll'));
         if (kidMode) setDmUnread(0);
-        else messagesApi.unread().then((r) => alive.current && setDmUnread(r.unread)).catch(() => undefined);
+        else messagesApi.unread().then((r) => alive.current && setDmUnread(r.unread)).catch(quietFailure('unread messages poll'));
     }, [kidMode]);
 
     useEffect(() => {
@@ -162,7 +163,7 @@ export function NotificationBell() {
         const next = !open;
         setOpen(next);
         if (next && inbox.unread > 0) {
-            socialApi.markRead().then((r) => alive.current && setInbox(r)).catch(() => undefined);
+            socialApi.markRead().then((r) => alive.current && setInbox(r)).catch(quietFailure('mark notifications read'));
         }
     };
 

@@ -3,6 +3,7 @@
 The player's profile and everything that pages read about games over HTTP (/profile).
 
 * /me and /me/settings - one's own profile: ratings, the provisional rating flag, language, theme, avatar, country.
+  /me also says whether a newer edition of the terms awaits the player (consent_outdated, task 36.4).
 * /leaderboard - the leaderboard by time-control category: without bots and archived players, without deleted
   accounts and players with the unfair-play flag.
 * /{username}, /stats, /rating-history, /games, /achievements - the public profile. The rating history is taken from
@@ -35,13 +36,14 @@ from sqlalchemy.orm import aliased
 
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
+from src.core.config import settings
 from src.core.errors import ApiError
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, activity, arena_awards, player_kinds, player_marks, sponsors
+from src.services import account_state, activity, arena_awards, legal, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -184,6 +186,9 @@ async def get_my_profile(current_user: User = Depends(get_current_user), db: Asy
         "created_at": current_user.created_at,
         # The confirmed e-mail (task 17.5) - only to the player themselves.
         "email": current_user.email,
+        # Re-acceptance of the terms (task 36.4, src/services/legal.py): true when a newer edition awaits the answer.
+        "consent_outdated": legal.consent_outdated(current_user, settings.REQUIRE_TERMS_CONSENT),
+        "terms_version": legal.TERMS_VERSION,
         # Provisional rating (task 17.8): categories where fewer than PROVISIONAL_GAMES games were played (K = 40).
         "provisional": [c for c in RATING_CATEGORIES if current_user.games_played_for(c) < PROVISIONAL_GAMES],
         # Languages (task 17.7): the interface language from the profile and the "translation helper" mode.

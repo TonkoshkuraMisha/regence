@@ -10,6 +10,7 @@ import {X} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {fetchOpenings, MAX_FAVORITE_OPENINGS} from '../../services/personalities';
 import type {OpeningEntry} from '../../services/personalities';
+import {quietFailure} from '../../services/failures';
 
 type Side = 'white' | 'black';
 
@@ -37,7 +38,7 @@ export function useOpeningNames(epds: string[]): Map<string, OpeningEntry> {
         fetchOpenings({epds: key.split('|')}).then((found) => {
             for (const entry of found) names.set(entry.epd, entry);
             if (alive) setVersion((v) => v + 1);
-        }).catch(() => undefined);
+        }).catch(quietFailure('opening names'));
         return () => {
             alive = false;
         };

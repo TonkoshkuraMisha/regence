@@ -9,6 +9,7 @@ import {useI18n} from '../i18n';
 import type {MessageKey} from '../i18n';
 import {fetchWeekSummary} from '../services/workout';
 import type {WeekSummary} from '../services/workout';
+import {quietFailure} from '../services/failures';
 
 export function WeekSummaryCard() {
     const {t} = useI18n();
@@ -16,7 +17,7 @@ export function WeekSummaryCard() {
 
     useEffect(() => {
         let cancelled = false;
-        fetchWeekSummary().then((r) => { if (!cancelled) setWeek(r); }).catch(() => undefined);
+        fetchWeekSummary().then((r) => { if (!cancelled) setWeek(r); }).catch(quietFailure('week summary'));
         return () => { cancelled = true; };
     }, []);
 

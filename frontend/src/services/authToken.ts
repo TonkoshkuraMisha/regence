@@ -7,6 +7,7 @@
 // The access token lifetime is set by the server (ACCESS_TOKEN_EXPIRE_MINUTES, 15 minutes); the client reads it from the token's exp field.
 
 import {API_BASE_URL} from '../config/api';
+import {quietFailure} from './failures';
 
 /** localStorage key where the token lived in earlier versions; now it is only erased (dropLegacyToken). */
 const LEGACY_STORAGE_KEY = 'token';
@@ -85,7 +86,7 @@ export function refreshSession(): Promise<string | null> {
         const before = current;
         inFlight = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include'})
             .then(async (res) => (res.ok ? ((await res.json()).access_token as string) : null))
-            .catch(() => null)
+            .catch(quietFailure('session refresh'))
             .then((token) => {
                 // The player may have logged in again while the request was running — a failure does not erase the fresh token.
                 if (token) setToken(token);

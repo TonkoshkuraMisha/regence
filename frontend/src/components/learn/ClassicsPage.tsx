@@ -21,6 +21,7 @@ import type {ClassicGame} from '../../content/classics';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
+import {showFailure} from '../../services/failures';
 
 /** Coach arrow colour by its kind: best move, threat, idea. */
 const ARROW_COLORS: Record<string, BoardArrow['color']> = {best: 'green', threat: 'red', idea: 'blue'};
@@ -47,7 +48,7 @@ export function ClassicsPage() {
         if (token) {
             fetchLessonProgress(token)
                 .then((items) => setProgress(Object.fromEntries(items.map((p) => [p.lesson_id, p]))))
-                .catch(() => undefined);
+                .catch(showFailure('learn.progressNotLoaded'));
         }
     }, []);
     return (
@@ -138,7 +139,7 @@ export function ClassicGamePage() {
         setPly(next);
         if (next === total) {
             const token = getToken();
-            if (token) saveLessonProgress(token, progressId(game.id), {step: 0, steps_total: 1, completed: true}).catch(() => undefined);
+            if (token) saveLessonProgress(token, progressId(game.id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
         }
     };
     navigation.current = {goTo, ply, total};

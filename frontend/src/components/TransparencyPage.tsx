@@ -18,6 +18,7 @@ import {ModerationTransparency} from './social/ModerationTransparency';
 import type {BotStrength} from '../services/botCatalog';
 import {downloadMyGamesPgn, runUrl, transparencyApi} from '../services/transparency';
 import type {CalibrationMeta, CalibrationRun, PublicApiInfo, TuningLog} from '../services/transparency';
+import {showFailure} from '../services/failures';
 
 /** Strength table row: a catalog bot and a name catalog key (for archetypes the key with the archetype: prefix). */
 interface Row extends BotStrength {
@@ -66,9 +67,9 @@ export function TransparencyPage({username = null}: { username?: string | null }
         transparencyApi.runs().then((body) => {
             setMeta(body.calibration);
             setRuns(body.runs);
-        }).catch(() => undefined);
-        transparencyApi.publicApi().then(setApi).catch(() => undefined);
-        transparencyApi.tuningLog().then(setTuning).catch(() => undefined);
+        }).catch(showFailure('common.networkError'));
+        transparencyApi.publicApi().then(setApi).catch(showFailure('common.networkError'));
+        transparencyApi.tuningLog().then(setTuning).catch(showFailure('common.networkError'));
     }, []);
 
     const showRun = async (name: string) => {

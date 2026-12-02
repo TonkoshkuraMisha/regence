@@ -18,6 +18,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {MiniGameId} from './MiniGames';
 import {Button} from '../ui';
 import {ReservedSlot} from '../ReservedSlot';
+import {showFailure} from '../../services/failures';
 
 /** Room polling period (ms): this is how the page learns about the opponent's move, there is no separate channel for rooms. */
 export const POLL_MS = 1000;
@@ -88,7 +89,7 @@ export function MiniGameRoomPage() {
                 : t(turn === 'white' ? 'miniGames.whiteToMove' : 'miniGames.blackToMove');
 
     const copy = () => {
-        void navigator.clipboard?.writeText(roomLink(room.code)).then(() => setCopied(true)).catch(() => undefined);
+        void navigator.clipboard?.writeText(roomLink(room.code)).then(() => setCopied(true)).catch(showFailure('common.copyFailed'));
     };
 
     return (

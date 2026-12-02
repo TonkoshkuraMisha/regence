@@ -47,6 +47,7 @@ import {KidModeSection} from './settings/KidModeSection';
 import {downloadMyGamesPgn} from '../services/transparency';
 import {saveProfileSettings, setTranslationHelper} from '../services/profileSettings';
 import {clearToken, setToken} from '../services/authToken';
+import {showFailure} from '../services/failures';
 
 
 /** token and username are empty for a guest: then only local appearance is available. */
@@ -110,7 +111,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         setPagePattern(preset.pattern);
         setPagePalette(preset.palette);
         setSoundSetState(preset.sound);
-        if (token) saveProfileSettings({theme_preset: preset.id}).catch(() => undefined);
+        if (token) saveProfileSettings({theme_preset: preset.id}).catch(showFailure());
     };
     const chooseSoundSet = (id: SoundSetId) => {
         soundEngine.setSoundSet(id);
@@ -296,7 +297,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.avatar')}</h2>
                     <AvatarPicker username={username} value={avatar} onChange={(code) => {
                         setAvatar(code);
-                        saveProfileSettings({avatar: code}).catch(() => undefined);
+                        saveProfileSettings({avatar: code}).catch(showFailure());
                     }}/>
                 </section>
             )}
@@ -477,7 +478,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    const value = e.target.checked;
                                    setHelper(value);
                                    setTranslationHelper(value);
-                                   saveProfileSettings({translation_helper: value}).catch(() => undefined);
+                                   saveProfileSettings({translation_helper: value}).catch(showFailure());
                                }}/>
                         <span>
                             <span className="font-bold">{t('translationHelper.setting')}</span>

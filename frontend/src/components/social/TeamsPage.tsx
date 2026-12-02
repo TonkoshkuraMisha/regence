@@ -13,6 +13,7 @@ import {getToken} from '../../services/authToken';
 import {teamsApi} from '../../services/teams';
 import type {LeagueTable, TeamView} from '../../services/teams';
 import {TEAM_NAME_MAX} from '../../config/textLimits';
+import {quietFailure} from '../../services/failures';
 
 /** Teams page: own team (roster and points), creation form (if there is no team) and the month's league table with joining. */
 export function TeamsPage() {
@@ -25,7 +26,7 @@ export function TeamsPage() {
 
     const load = useCallback(() => {
         teamsApi.league().then(setLeague).catch((err) => setError(errorMessage(err, 'common.networkError')));
-        if (loggedIn) teamsApi.mine().then((r) => setMine(r.team)).catch(() => undefined);
+        if (loggedIn) teamsApi.mine().then((r) => setMine(r.team)).catch(quietFailure('my team'));
     }, [loggedIn]);
 
     useEffect(load, [load]);

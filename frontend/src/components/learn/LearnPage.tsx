@@ -18,6 +18,7 @@ import type {LessonProgress} from '../../services/lessonProgress';
 import {LessonPlayer} from './LessonPlayer';
 import {getToken} from '../../services/authToken';
 import {ReservedSlot} from '../ReservedSlot';
+import {showFailure} from '../../services/failures';
 
 /** Lesson progress of a signed-in user by lesson_id and a "loaded" flag; a guest has no request, loaded is true at once. */
 function useProgress(): [Record<string, LessonProgress>, boolean] {
@@ -32,7 +33,7 @@ function useProgress(): [Record<string, LessonProgress>, boolean] {
         let alive = true;
         fetchLessonProgress(token)
             .then((items) => alive && setProgress(Object.fromEntries(items.map((p) => [p.lesson_id, p]))))
-            .catch(() => undefined)
+            .catch(showFailure('learn.progressNotLoaded'))
             .finally(() => alive && setLoaded(true));
         return () => {
             alive = false;

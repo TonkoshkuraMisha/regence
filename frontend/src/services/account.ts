@@ -1,7 +1,7 @@
 // --- FILE: frontend/src/services/account.ts ---
 // Login, registration and the account: POST /api/v1/auth/login (OAuth2 form and the long-login refresh cookie),
 // /auth/register, /auth/change-password (src/api/auth.py); email linking and unlinking, confirmation by link, password
-// reset, data export, deletion and kid mode — /api/v1/account/* (src/api/account.py), restoring an account waiting for
+// reset, data export, deletion, kid mode and re-acceptance of the terms — /api/v1/account/* (src/api/account.py), restoring an account waiting for
 // deletion — /auth/restore; the email address and profile flags —
 // GET /profile/me. Used by AuthModal.tsx, Settings.tsx and EmailLinkPages.tsx. Request and errors — apiRequest (http.ts);
 // storing the token is the caller's job (authToken.setToken).
@@ -100,6 +100,9 @@ export const accountApi = {
     /** Request deletion: the account closes at once and is erased after the grace period; returns that moment (ISO). */
     deleteAccount: (password: string) =>
         apiRequest<{ delete_after: string }>('/account/delete', post({password}), 'settings.deleteFailed'),
+    /** Accept the current edition of the terms, rules and privacy summary (re-acceptance, task 36.4). */
+    acceptTerms: () =>
+        apiRequest<{ terms_version: string }>('/account/accept-terms', post({}), 'terms.updateFailed'),
     /** Kid mode on (password, optional guardian code) or off (the guardian code if one is set, otherwise the password). */
     setKidMode: (enabled: boolean, secret: { password?: string; guardian_code?: string }) =>
         apiRequest<KidModeState>('/account/kid-mode', post({enabled, ...secret}), 'settings.kidModeFailed'),

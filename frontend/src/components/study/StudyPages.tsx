@@ -24,6 +24,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {validateLesson} from '../../content/lessons/validate';
 import type {CourseInfo, Lesson} from '../../content/lessons/format';
 import {ReservedSlot} from '../ReservedSlot';
+import {showFailure} from '../../services/failures';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -67,7 +68,7 @@ export function StudyLobby() {
     const [materials, setMaterials] = useState<{ id: number; title: string }[]>([]);
     const [error, setError] = useState<UiMessage | null>(null);
     useEffect(() => {
-        if (getToken()) studyApi.materials().then((r) => setMaterials(r?.materials ?? [])).catch(() => undefined);
+        if (getToken()) studyApi.materials().then((r) => setMaterials(r?.materials ?? [])).catch(showFailure('common.networkError'));
     }, []);
     if (!getToken()) return <p className="p-4 text-amber-300">{t('study.loginRequired')}</p>;
     const create = () => studyApi.create().then((room) => navigate(`/study/${room.code}`))

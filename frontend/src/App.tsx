@@ -12,6 +12,7 @@ import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
 import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
+import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
@@ -38,6 +39,8 @@ import {titleWhenTruncated} from './components/ui/truncation';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
+import {showFailure} from './services/failures';
+import {FailureToasts} from './components/ui/FailureToasts';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -130,7 +133,13 @@ interface UserProfile {
     avatar?: string | null;
     /** Kid mode (task 23.1): no free-text chat, messages or feed. */
     kid_mode?: boolean;
+    /** A newer edition of the terms awaits the player's answer (task 36.4), and that edition. */
+    consent_outdated?: boolean;
+    terms_version?: string;
 }
+
+/** Pages where the "new edition of the terms" window is not shown: the documents and the settings (to delete instead). */
+const TERMS_WINDOW_FREE_PATHS = new Set(['/terms', '/rules', '/privacy', '/settings']);
 
 /** How long to wait for sign-in restoration before showing the page without it. */
 export const SESSION_RESTORE_WAIT_MS = 3000;
@@ -170,7 +179,7 @@ export default function App() {
         }
         if (userProfile.language !== language) {
             setUserProfile((p) => (p ? {...p, language} : p));
-            saveProfileSettings({language}).catch(() => undefined);
+            saveProfileSettings({language}).catch(showFailure());
         }
     }, [token, userProfile, language, setLanguage]);
     // The theme set from the profile (task 18.3) is applied on sign-in if another one is chosen in the browser.
@@ -656,6 +665,7 @@ export default function App() {
             </main>
             <TranslationHelper/>
             {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
+            <FailureToasts/>
 
             {showAuthModal && (
                 <AuthModal
@@ -675,6 +685,10 @@ export default function App() {
                     inviteOnly={siteConfig.inviteOnly}
                     inviteCode={inviteCode}
                 />
+            )}
+            {userProfile?.consent_outdated && userProfile.terms_version && !TERMS_WINDOW_FREE_PATHS.has(location.pathname) && (
+                <TermsUpdateModal version={userProfile.terms_version}
+                                  onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
             )}
             {googleSignup && (
                 <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}

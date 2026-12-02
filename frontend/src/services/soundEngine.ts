@@ -5,6 +5,8 @@
 // Settings are stored only in the browser (localStorage): regence_sound_muted — sound off, regence_sound_set —
 // the selected set. They are not sent to the server.
 
+import {quietFailure} from './failures';
+
 /** Interface events that have a sound: moves, game signals (start, result, offer, chat) and warnings. */
 export type SoundEventType =
     | 'move'
@@ -115,8 +117,7 @@ class SoundEngine {
             }
         }
         if (this.ctx && this.ctx.state === 'suspended') {
-            this.ctx.resume().catch(() => {
-            });
+            this.ctx.resume().catch(quietFailure('resume audio'));
         }
         return this.ctx;
     }
