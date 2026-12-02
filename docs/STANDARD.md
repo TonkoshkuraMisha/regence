@@ -1010,7 +1010,7 @@ in `ToDo.md`.
 | Commands | `CLAUDE.md` section 1 |
 | Owners | the owner decides product, legal and money (`docs/owner-decisions/`) |
 
-### Decisions (owner, 01.12.2026; details in `docs/owner-decisions/07-engineering-standard.md`)
+### Decisions (owner, 01.12.2026; details in `docs/owner-decisions/README.md`, section 07)
 
 | Standard's open choice | Regence decision |
 |---|---|
@@ -1043,7 +1043,7 @@ by hand (auto `is_cheater`, `LICENSE` placeholder, no block list in matchmaking,
 ledger, best-effort DB sync after a move). Line numbers are as of `dev` at #398.
 
 **Status legend:** ✅ meets · 🟡 partial · ❌ missing. Tasks are sprint 35 in `ToDo.md`; product choices the code cannot
-make on its own are in `docs/owner-decisions/07-engineering-standard.md`.
+make on its own are in `docs/owner-decisions/README.md`, section 07.
 
 ### 1. Summary
 
