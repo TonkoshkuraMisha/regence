@@ -214,6 +214,9 @@ describe('resignation', () => {
         });
 
         expect(screen.getByText(/You resigned.*\(0-1\)/)).toBeInTheDocument();
+        // Spoken at once (task 36.9): the result is inside the assertive live region.
+        expect(screen.getByTestId('board-status-live')).toHaveTextContent(/You resigned/);
+        expect(screen.getByTestId('board-status-live')).toHaveAttribute('aria-live', 'assertive');
     });
 
     it('a cancelled confirmation does not end the game', async () => {

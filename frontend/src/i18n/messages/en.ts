@@ -1141,6 +1141,7 @@ export const en = {
         premovePromotion: '={piece}',
     },
     board: {
+        lowTime: 'Low time',
         connection: {
             reconnecting: 'Connection lost — reconnecting…',
             offline: 'No network — your moves will be sent when it is back',

@@ -153,3 +153,14 @@ body {
 html {
     scrollbar-gutter: stable;
 }
+
+/* Less motion (task 36.9, WCAG 2.3.3): a player who asked the system for reduced motion gets no animations, transitions
+   or smooth scrolling anywhere - pulses, slides and piece glides stop; the state they show stays (colours, signs). */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

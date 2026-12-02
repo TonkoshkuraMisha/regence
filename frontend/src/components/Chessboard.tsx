@@ -1603,6 +1603,7 @@ export default function Chessboard() {
 
     // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
     const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
+    const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     const topBar = (
         <PlayerInfoBar
@@ -1619,6 +1620,7 @@ export default function Chessboard() {
             capturedSymbols={topCaptured}
             advantage={topAdvantage}
             timeMs={topPlayerTime}
+            running={clockRunning && (game.turn() === 'w') === topIsWhite}
         />
     );
     const bottomBar = (
@@ -1636,6 +1638,7 @@ export default function Chessboard() {
             capturedSymbols={bottomCaptured}
             advantage={bottomAdvantage}
             timeMs={bottomPlayerTime}
+            running={clockRunning && (game.turn() === 'w') !== topIsWhite}
         />
     );
 
@@ -2153,28 +2156,32 @@ export default function Chessboard() {
                         </div>
                     )}
 
-                    {drawOfferStatus && (
-                        <div
-                            className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                            <span>{renderStatus(drawOfferStatus, t)}</span>
-                            {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
-                                <div className="flex justify-center gap-2">
-                                    <button
-                                        onClick={acceptDraw}
-                                        className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                    >
-                                        {t('common.accept')}
-                                    </button>
-                                    <button
-                                        onClick={declineDraw}
-                                        className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                    >
-                                        {t('common.decline')}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    )}
+                    {/* The game's end and a draw offer are spoken at once (task 36.9): an always-mounted live region
+                        around the banner; empty, it cancels its own gap so nothing moves. */}
+                    <div aria-live="assertive" aria-atomic="true" data-testid="board-status-live" className="shrink-0 empty:-mt-2">
+                        {drawOfferStatus && (
+                            <div
+                                className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
+                                <span>{renderStatus(drawOfferStatus, t)}</span>
+                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
+                                    <div className="flex justify-center gap-2">
+                                        <button
+                                            onClick={acceptDraw}
+                                            className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
+                                        >
+                                            {t('common.accept')}
+                                        </button>
+                                        <button
+                                            onClick={declineDraw}
+                                            className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
+                                        >
+                                            {t('common.decline')}
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
 
                     <div {...tabPanel('moves')}>
                     {!spectatingGameId && (
