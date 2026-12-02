@@ -23,7 +23,7 @@ from src.services.themes import (
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CATALOGS = ROOT / "frontend" / "src" / "i18n" / "messages"
-DOC = ROOT / "docs" / "training" / "tactical-themes.md"
+DOC = ROOT / "docs" / "RESEARCH.md"  # the tactical-themes catalog is a section of it (03.12.2026)
 CODE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
