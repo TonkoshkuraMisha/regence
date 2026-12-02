@@ -159,7 +159,10 @@ For each section: what it does → files → where the data comes from → how i
   `services/kidMode.ts` (the shared flag that hides social UI), `components/AuthModal.tsx`, `components/Settings.tsx`,
   `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`.
 - **How.** A short-lived access token (15 minutes) lives only in the page's memory; the long-lived sign-in keeps a
-  refresh token in an HttpOnly cookie, and only its hash is stored in Redis. A password change, "sign out
+  refresh token in an HttpOnly cookie, and only its hash is stored in Redis. Every refresh rotates it (task 36.12): the
+  replaced token works only for a 60-second grace (another tab), and its later use closes that device's session as
+  stolen. Settings lists the signed-in devices (`GET /auth/sessions`: browser and system codes, dates) and signs any of
+  them out (`DELETE /auth/sessions/{id}`; `components/settings/DevicesSection.tsx`). A password change, "sign out
   everywhere" and a deletion request increment `users.token_version` — all previous tokens stop working. Data:
   `users.deletion_requested_at`, `users.kid_mode`, `users.kid_guardian_hash` (bcrypt, like a password).
 - **Tests.** `auth_sessions`, `auth_hardening`, `token_lifecycle`, `account`, `kid_mode`, `email_links`, `onboarding`,

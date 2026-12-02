@@ -22,6 +22,16 @@ export interface OwnAccount {
     kid_guardian_code?: boolean;
 }
 
+/** A signed-in device (task 36.12, GET /auth/sessions): browser and system codes, Unix-second dates, this one or not. */
+export interface SignedInDevice {
+    id: string;
+    browser: string;
+    system: string;
+    signed_in_at: number;
+    last_used_at: number;
+    current: boolean;
+}
+
 /** Kid mode state after a change (POST /account/kid-mode). */
 export interface KidModeState {
     kid_mode: boolean;
@@ -103,6 +113,11 @@ export const accountApi = {
     /** Accept the current edition of the terms, rules and privacy summary (re-acceptance, task 36.4). */
     acceptTerms: () =>
         apiRequest<{ terms_version: string }>('/account/accept-terms', post({}), 'terms.updateFailed'),
+    /** The signed-in devices; the cookie goes along, so the server can mark this one. */
+    devices: () => apiRequest<{ sessions: SignedInDevice[] }>('/auth/sessions', {credentials: 'include'}),
+    /** Sign one device out. */
+    signOutDevice: (id: string) =>
+        apiRequest<unknown>(`/auth/sessions/${encodeURIComponent(id)}`, {method: 'DELETE'}, 'settings.devices.signOutFailed'),
     /** Kid mode on (password, optional guardian code) or off (the guardian code if one is set, otherwise the password). */
     setKidMode: (enabled: boolean, secret: { password?: string; guardian_code?: string }) =>
         apiRequest<KidModeState>('/account/kid-mode', post({enabled, ...secret}), 'settings.kidModeFailed'),

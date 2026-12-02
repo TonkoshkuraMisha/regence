@@ -254,6 +254,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
 - **Sign-in methods:** password, Google; log out on all devices.
+- **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
+  sign out any one of them. A copied sign-in is closed automatically.
 - **My data:** download everything the site holds about you; delete your account.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,

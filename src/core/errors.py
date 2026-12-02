@@ -103,6 +103,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "transparency_period_invalid": "The report covers {periods} days",
 
     "too_many_webhooks": "Too many webhook deliveries, please try again in {retry_after} s",
+    "session_not_found": "This device is not signed in",
     "too_many_invite_checks": "Too many attempts, please try again in {retry_after} s",
     "translation_helper_off": "Turn on translation helper mode in your profile first",
     "blindfold_not_allowed": "Blindfold play is only for unrated games",

@@ -1,5 +1,9 @@
 # --- FILE: tests/test_auth_sessions.py ---
-"""Login sessions (task 17.5): short-lived access token + refresh token in an httpOnly cookie, renewal and revocation."""
+"""
+Login sessions (task 17.5): short-lived access token + refresh token in an httpOnly cookie, renewal and revocation.
+Task 36.12: every refresh rotates the token, a replaced one works only within its grace and a late replay signs the
+device out; the player lists the signed-in devices and signs any of them out.
+"""
 
 from src.services import auth_sessions
 
@@ -90,3 +94,73 @@ def test_refresh_ignores_the_old_platform_cookie_name(client):
     client.cookies.clear()
     client.cookies.set("michess_refresh", token, path="/api/v1/auth")
     assert client.post(REFRESH).status_code == 401
+
+
+# Rotation, theft detection and the device list (task 36.12, E1).
+CHROME_WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def _cookie(client) -> str:
+    return client.cookies.get(auth_sessions.REFRESH_COOKIE)
+
+
+def _use(client, token: str):
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, token, path="/api/v1/auth")
+    return client.post(REFRESH)
+
+
+def test_device_codes_from_the_user_agent():
+    assert auth_sessions.device_of(CHROME_WINDOWS) == ("chrome", "windows")
+    assert auth_sessions.device_of("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Version/18.0 Mobile Safari/604.1") == (
+        "safari", "ios")
+    assert auth_sessions.device_of("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0") == (
+        "firefox", "linux")
+    assert auth_sessions.device_of(None) == ("other", "other")
+
+
+def test_refresh_rotates_the_token_and_a_late_replay_closes_the_device(client, monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    _login(client)
+    first = _cookie(client)
+    assert client.post(REFRESH).status_code == 200
+    second = _cookie(client)
+    assert second != first  # rotated
+    # Another tab with the old cookie a moment later: still signed in, no new cookie (it already has the new one).
+    clock[0] += auth_sessions.GRACE_S - 1
+    within = _use(client, first)
+    assert within.status_code == 200 and "set-cookie" not in within.headers
+    # The old cookie used after the grace: someone copied it - the device is signed out, the new token too.
+    clock[0] += 10
+    assert _use(client, first).status_code == 401
+    assert _use(client, second).status_code == 401
+
+
+async def test_a_legacy_record_is_read_and_rotated():
+    from src.db import redis as redis_module
+    await redis_module.redis_client.set(auth_sessions._key("legacy"), "5:2")
+    assert await auth_sessions.lookup("legacy") == (5, 2)
+    user_id, version, fresh = await auth_sessions.rotate("legacy")
+    assert (user_id, version) == (5, 2) and fresh
+    assert await auth_sessions.lookup(fresh) == (5, 2)
+
+
+def test_the_device_list_and_signing_one_out(client):
+    client.headers["User-Agent"] = CHROME_WINDOWS
+    token = _login(client).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    this_device = _cookie(client)
+    client.post(LOGIN, data={"username": "Sessioner", "password": PASSWORD})  # a second device
+    other_device = _cookie(client)
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, this_device, path="/api/v1/auth")
+    sessions = client.get("/api/v1/auth/sessions", headers=headers).json()["sessions"]
+    assert len(sessions) == 2
+    assert {(s["browser"], s["system"]) for s in sessions} == {("chrome", "windows")}
+    current = [s for s in sessions if s["current"]]
+    other = [s for s in sessions if not s["current"]]
+    assert len(current) == 1 and len(other) == 1
+    assert client.delete(f"/api/v1/auth/sessions/{other[0]['id']}", headers=headers).status_code == 204
+    assert _use(client, other_device).status_code == 401
+    assert _use(client, this_device).status_code == 200
+    missing = client.delete("/api/v1/auth/sessions/nope", headers=headers)
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "session_not_found"

@@ -103,9 +103,10 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     return user
 
 
-async def _open_session(response: Response, user: User) -> dict:
+async def _open_session(response: Response, user: User, request: Request) -> dict:
     """A short access token in the body and the long-login refresh cookie (src/services/auth_sessions.py)."""
-    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(user.id, user.token_version or 0))
+    token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
+    auth_sessions.set_refresh_cookie(response, token)
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
@@ -125,7 +126,7 @@ async def login(
     when = account_service.deletion_date(user)
     if when is not None and user.deleted_at is None:
         raise ApiError(status.HTTP_403_FORBIDDEN, "account_deletion_pending", delete_after=when.date().isoformat())
-    return await _open_session(response, user)
+    return await _open_session(response, user, request)
 
 
 @router.post("/restore")
@@ -141,7 +142,7 @@ async def restore_account(
     """
     user = await _authenticate(request, form_data, db)
     await account_service.restore(db, user)
-    return await _open_session(response, user)
+    return await _open_session(response, user, request)
 
 
 @router.post("/refresh")
@@ -152,7 +153,7 @@ async def refresh_session(request: Request, response: Response, db: AsyncSession
     deletion).
     """
     token = auth_sessions.read_refresh_cookie(request.cookies)
-    found = await auth_sessions.lookup(token)
+    found = await auth_sessions.rotate(token, request.headers.get("user-agent"))
     user = await db.get(User, found[0]) if found else None
     if (token is None or found is None or user is None or user.deleted_at is not None
             or (user.token_version or 0) != found[1]):
@@ -161,8 +162,9 @@ async def refresh_session(request: Request, response: Response, db: AsyncSession
                                 headers={"WWW-Authenticate": "Bearer"})
         auth_sessions.clear_refresh_cookie(rejected)
         return rejected
-    # The cookie lifetime is extended together with the Redis entry: an active player does not log out on their own.
-    auth_sessions.set_refresh_cookie(response, token)
+    # The rotated token goes to the cookie (task 36.12); within the grace of a replaced token the cookie already has it.
+    if found[2] is not None:
+        auth_sessions.set_refresh_cookie(response, found[2])
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
@@ -204,6 +206,22 @@ async def _revoke_all_tokens(db: AsyncSession, user: User) -> None:
     user.token_version = (user.token_version or 0) + 1
     await db.commit()
     await manager.revoke_sessions(user.id)
+    await auth_sessions.forget_all(user.id)
+
+
+@router.get("/sessions")
+async def my_devices(request: Request, current_user: User = Depends(get_current_user)):
+    """The signed-in devices of the player (task 36.12): browser and system codes, dates, which one is this."""
+    current = auth_sessions.read_refresh_cookie(request.cookies)
+    return {"sessions": await auth_sessions.devices(current_user.id, current)}
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def sign_device_out(session_id: str, current_user: User = Depends(get_current_user)) -> Response:
+    """Signs one device out (its refresh token stops working); 404 session_not_found for an unknown id."""
+    if not await auth_sessions.revoke_session(current_user.id, session_id):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "session_not_found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
@@ -221,6 +239,7 @@ class PasswordChange(BaseModel):
 @router.post("/change-password")
 async def change_password(
         payload: PasswordChange,
+        request: Request,
         response: Response,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
@@ -244,5 +263,6 @@ async def change_password(
     current_user.hashed_password = get_password_hash(payload.new_password)
     await _revoke_all_tokens(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
-    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version))
+    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,
+                                                                        request.headers.get("user-agent")))
     return {"access_token": create_user_token(current_user), "token_type": "bearer"}

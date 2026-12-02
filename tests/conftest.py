@@ -188,11 +188,12 @@ class MockAsyncRedis:
     async def sismember(self, name, value):
         return str(value) in self.sets.get(name, set())
 
-    async def set(self, name, value, ex=None, px=None, nx=False):
+    async def set(self, name, value, ex=None, px=None, nx=False, get=False):
         if nx and name in self.kv:
             return None
+        before = self.kv.get(name)
         self.kv[name] = str(value)
-        return True
+        return before if get else True
 
     async def pexpire(self, name, time):
         return name in self.kv

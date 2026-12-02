@@ -45,8 +45,9 @@ def _flow_cookie(response: Response, name: str, value: str, max_age: int) -> Non
                         path=google_oauth.COOKIE_PATH)
 
 
-async def _signed_in(response: Response, user: User) -> None:
-    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(user.id, user.token_version or 0))
+async def _signed_in(response: Response, user: User, request: Request) -> None:
+    token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
+    auth_sessions.set_refresh_cookie(response, token)
 
 
 @router.get("/google/start")
@@ -77,7 +78,7 @@ async def google_callback(request: Request, code: str | None = Query(None, max_l
     else:
         if outcome.user is not None:
             response = RedirectResponse(google_oauth.site_url(outcome.next_path), status_code=status.HTTP_303_SEE_OTHER)
-            await _signed_in(response, outcome.user)
+            await _signed_in(response, outcome.user, request)
         else:
             response = RedirectResponse(google_oauth.site_url("/", oauth_signup=outcome.signup_token or ""),
                                         status_code=status.HTTP_303_SEE_OTHER)
@@ -122,7 +123,7 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     await google_oauth.link(db, user, signup)
     user = await registration.finish(db, user)
-    await _signed_in(response, user)
+    await _signed_in(response, user, request)
     response.delete_cookie(google_oauth.SIGNUP_COOKIE, path=google_oauth.COOKIE_PATH)
     return {"access_token": create_user_token(user), "token_type": "bearer", "next": signup["next"]}
 
