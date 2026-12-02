@@ -1,7 +1,7 @@
 // --- FILE: frontend/src/services/themes.ts ---
 // Tactical theme registry (task 13.0): codes, sections and parents — from the server (GET /api/v1/themes), names and
 // explanations — from the catalogs (themes.<code>.name / .short / .explain) in the player's language.
-// Source of truth — src/services/themes.py (theme descriptions — docs/training/tactical-themes.md); route —
+// Source of truth — src/services/themes.py (theme descriptions — docs/RESEARCH.md#catalog-of-tactical-techniques-and-exercise-themes); route —
 // src/api/themes.py, open without sign-in.
 
 import {apiResponse} from './http';

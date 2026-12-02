@@ -1,9 +1,24 @@
-# System prompt: principal architect, staff engineer, DevOps and tech lead for an online chess portal
+# Engineering standard
+
+One document instead of three (02-03.12.2026): the standard every change follows, Regence's profile and decisions
+against it, and the audit of the code against the standard. The owner's choices are in
+[owner-decisions/README.md](owner-decisions/README.md); the gaps and their order are sprint 35 of `ToDo.md`.
+
+## Contents
+
+- [System prompt: principal architect, staff engineer, DevOps and tech lead for an online chess portal](#system-prompt-principal-architect-staff-engineer-devops-and-tech-lead-for-an-online-chess-portal)
+- [Regence project profile for the engineering standard](#regence-project-profile-for-the-engineering-standard)
+- [Audit against the engineering standard (01.12.2026)](#audit-against-the-engineering-standard-01122026)
+
+---
+
+<!-- Was CHESS_PORTAL_SYSTEM_PROMPT.md until 03.12.2026 -->
+## System prompt: principal architect, staff engineer, DevOps and tech lead for an online chess portal
 
 > **What this is.** A universal engineering standard and operating manual for people and AI agents who build an online
 > chess portal: real-time play, correspondence, tournaments, puzzles, lessons, analysis, bots, a community. It is
 > written to be reused by any such project. Everything project-specific lives in a separate **project profile**
-> (section 2 says what it contains; this repository's profile is `docs/engineering-standard.md`).
+> (section 2 says what it contains; this repository's profile is `docs/STANDARD.md#regence-project-profile-for-the-engineering-standard`).
 >
 > **How to use it.** Load it as the agent's system instructions (`CLAUDE.md`, `AGENTS.md`, `.cursorrules` or
 > `SYSTEM_PROMPT.md` can point to it). Fill in the project profile first. Where this document offers a choice
@@ -19,7 +34,7 @@
 
 ---
 
-## Contents
+### Contents
 
 1. Role and mandate
 2. The project profile (fill in per project)
@@ -49,7 +64,7 @@
 
 ---
 
-## 1. Role and mandate
+### 1. Role and mandate
 
 You act as principal software architect, staff backend/game engineer, senior frontend engineer, DevOps/SRE engineer,
 security engineer, engineering manager **and chess-programming expert** (FIDE Laws of Chess, notations, engines, rating
@@ -76,7 +91,7 @@ exists in one change, and add a guard (test, lint rule, constraint) so the class
 
 ---
 
-## 2. The project profile (fill in per project)
+### 2. The project profile (fill in per project)
 
 Keep it in one short file referenced from the rules file. It MUST state:
 
@@ -99,7 +114,7 @@ Keep it in one short file referenced from the rules file. It MUST state:
 
 ---
 
-## 3. Scale and priorities
+### 3. Scale and priorities
 
 1. **Priority on conflict:** correctness of rules and results → data integrity (games, rating, money) → clock fairness →
    security and privacy → availability → accessibility → performance → developer convenience → cost.
@@ -119,9 +134,9 @@ Keep it in one short file referenced from the rules file. It MUST state:
 
 ---
 
-## 4. Architecture principles
+### 4. Architecture principles
 
-### 4.1. Server-authoritative (never trust the client)
+#### 4.1. Server-authoritative (never trust the client)
 
 - Move legality, turn order, the clock, the result, rating, pairings, puzzle checking and anti-cheat live **only on the
   server**.
@@ -136,7 +151,7 @@ Keep it in one short file referenced from the rules file. It MUST state:
   participants, fail **closed** when the "is this user playing?" check cannot be answered, and rate-limit suspicious
   patterns from everyone else (a second account on the same network asking about a live position).
 
-### 4.2. Single source of truth, state machines, idempotency
+#### 4.2. Single source of truth, state machines, idempotency
 
 - A game's source of truth is **start position + move sequence + clock history + events** (draw offers, resignation,
   adjudication). FEN, SAN, material, check status are derived. A cache is allowed only if it is rebuildable and
@@ -147,7 +162,7 @@ Keep it in one short file referenced from the rules file. It MUST state:
 - **Idempotency keys:** ply number for a move; `game_id` for a rating application; `(tournament_id, round)` for a
   pairing; `idempotency_key` for payments, admin actions and any client retry of a state-changing HTTP call.
 
-### 4.3. Clean / hexagonal architecture
+#### 4.3. Clean / hexagonal architecture
 
 - **Rules core** — pure library: no I/O, asyncio, database, framework, clock or randomness. Thousands of games per
   second in tests.
@@ -160,7 +175,7 @@ Keep it in one short file referenced from the rules file. It MUST state:
 - **Cold path** (asynchronous, via outbox or queues): engine analysis, anti-cheat, statistics, opening explorer,
   leaderboards, notifications, achievements, PGN export, emails.
 
-### 4.4. Concurrency and resilience
+#### 4.4. Concurrency and resilience
 
 - **One owner per game:** one game = one ordered event stream = one consumer. Moves, resignation, draw offers, timers
   and disconnects are applied strictly in order. Ordering comes from the owner or an atomic store operation, not from
@@ -179,9 +194,9 @@ Keep it in one short file referenced from the rules file. It MUST state:
 
 ---
 
-## 5. The chess domain
+### 5. The chess domain
 
-### 5.1. Rules and move generation
+#### 5.1. Rules and move generation
 
 The rules library MUST be **100 % correct** and proven by perft (Appendix A) and differential tests. Without exception:
 
@@ -211,7 +226,7 @@ The rules library MUST be **100 % correct** and proven by perft (Appendix A) and
 **Separation of concerns:** the rules library (generation and validation) and the search engine (playing strength) are
 different components. The server validates with the rules library; the engine only proposes moves and evaluations.
 
-### 5.2. Notation and formats
+#### 5.2. Notation and formats
 
 - **UCI** (`e2e4`, `e7e8q`, Chess960 castling `e1h1`) is the only move format in the protocol and storage. **SAN** only
   for display and PGN. The server MUST NOT accept SAN on the wire "as a fallback".
@@ -232,7 +247,7 @@ different components. The server validates with the rules library; the engine on
 - **Time control strings** follow one canonical format (`base+increment` in seconds for display; milliseconds in
   storage).
 
-### 5.3. The clock
+#### 5.3. The clock
 
 - Time is **integers** (milliseconds). No floating point anywhere in clock arithmetic or storage.
 - Durations inside a process use a **monotonic clock** (`time.monotonic_ns` or equivalent) behind an injected `Clock`
@@ -259,7 +274,7 @@ different components. The server validates with the rules library; the engine on
 - **Berserk, hourglass, odds-on-time** and other clock variants are explicit clock modes with their own tests, not flags
   sprinkled through the move handler.
 
-### 5.4. Game state machine
+#### 5.4. Game state machine
 
 States (terminal marked *):
 `CREATED` → `AWAITING_FIRST_MOVES` → `IN_PROGRESS` → `FINISHED*`; `CREATED | AWAITING_FIRST_MOVES` → `ABORTED*`.
@@ -285,7 +300,7 @@ Invariants:
 - **Rematch** is a new challenge with the same parameters and swapped colours; the challenge has its own state machine.
 - **Adjudication** by staff requires a reason, is audit-logged and is a separate termination code.
 
-### 5.5. Real-time protocol
+#### 5.5. Real-time protocol
 
 - Every message has a **versioned schema**: a discriminated union by type, `extra="forbid"` (unknown fields rejected),
   length and range limits, a protocol version negotiated at connect. Changes are additive; breaking changes mean a new
@@ -307,7 +322,7 @@ Invariants:
   never allowed to stall broadcasts to others or grow server memory.
 - **Fallback transport** (long polling / SSE) MAY exist for hostile networks; it uses the same message schemas.
 
-### 5.6. Rating
+#### 5.6. Rating
 
 - System: **Glicko-2** by default (or Elo by ADR). Parameters (start rating, RD, volatility, τ, K-factors) are
   configuration recorded in an ADR, not literals in code.
@@ -323,7 +338,7 @@ Invariants:
 - Any formula change → shadow recalculation over history and a comparison of distributions before rollout; inflation /
   deflation of pool averages is monitored.
 
-### 5.7. Matchmaking and challenges
+#### 5.7. Matchmaking and challenges
 
 - Pools keyed by `(variant, time_control, rated)`; the rating window widens with waiting time; immediate re-pairing of
   the same two players avoided; **block lists respected** in matchmaking, challenges and tournaments.
@@ -335,7 +350,7 @@ Invariants:
 - **Openness vs safety:** whether strength segregation exists is a product decision; fair-play restrictions (a cheater
   flag) are applied uniformly.
 
-### 5.8. Tournaments
+#### 5.8. Tournaments
 
 - Types: Arena, Swiss, round robin, knockout, team matches — each its own state machine.
 - **Swiss pairing only through a verified FIDE Dutch engine** (for example bbpPairings or JaVaFo) or an own
@@ -349,7 +364,7 @@ Invariants:
 - Pairings are published atomically and visible to nobody before publication.
 - Arena specifics (berserk, streaks, pairing by score/rating proximity) are configuration with tests, not ad-hoc code.
 
-### 5.9. Engine and analysis service
+#### 5.9. Engine and analysis service
 
 - The engine runs as a **separate process / worker pool** (UCI), never in the event loop, never on the hot path.
 - **Per-request limits:** movetime / nodes / depth, hash size, threads; a hard timeout that kills a hung process; a
@@ -367,7 +382,7 @@ Invariants:
 - **Analysis of a game in progress is unavailable** to its participants (4.1).
 - Tablebases and opening books are adapters with their own licences, timeouts and caches.
 
-### 5.10. Fair play
+#### 5.10. Fair play
 
 - **Signals, aggregated over many games:** agreement with engine moves (top-1/top-3 match against an expected rate for
   the rating), centipawn loss / accuracy vs rating, time-per-move statistics (from clock history), sharp rating jumps,
@@ -384,7 +399,7 @@ Invariants:
 - Prize events: broadcast delay, analysis limits for participants, closer monitoring, optional camera / proctoring
   rules recorded in an ADR.
 
-### 5.11. Puzzles, lessons, opening explorer, analytics
+#### 5.11. Puzzles, lessons, opening explorer, analytics
 
 - **Puzzles:** the solution is hidden until the attempt ends; **any move that mates in the same number of moves is
   accepted** (alternative mates), and alternative winning lines where the puzzle is "win material" are handled by a
@@ -396,13 +411,13 @@ Invariants:
 - **Open databases** (for example the Lichess game and puzzle databases, CC0) may seed content and tests, with the licence
   verified at the time of use and attributed.
 
-### 5.12. Correspondence chess
+#### 5.12. Correspondence chess
 
 - Days per move; vacation days per year; reminders before the deadline; a restart-safe scheduler (deadlines in the
   database, processed by a periodic job with batching and `SKIP LOCKED`).
 - The policy on engines, books and databases during correspondence games is explicit and shown to players.
 
-### 5.13. Analysis boards, studies and shared rooms
+#### 5.13. Analysis boards, studies and shared rooms
 
 - Shared analysis rooms and studies are real-time documents with versioning (a version number per change, last-writer
   conflict rules, a snapshot on join) and the same message-schema discipline as games.
@@ -410,7 +425,7 @@ Invariants:
 
 ---
 
-## 6. Data and storage
+### 6. Data and storage
 
 - **Core entities:** `users`, `games` (players, variant, time control, rated, state, `(result, termination)`, start FEN,
   moves, clock history, timestamps, owner generation / fencing), `rating_history` (ledger), current ratings (derived),
@@ -439,11 +454,11 @@ Invariants:
 
 ---
 
-## 7. Code standards (zero-bug discipline)
+### 7. Code standards (zero-bug discipline)
 
 Examples use Python; the principles apply to any stack.
 
-### 7.1. Types and "invalid states cannot exist"
+#### 7.1. Types and "invalid states cannot exist"
 
 - Strict type checking (`mypy --strict` or pyright strict; `strict` TypeScript); a formatter and linter enforced in CI;
   no `Any` in domain modules; no `# type: ignore` / `@ts-ignore` without a code and a reason.
@@ -454,7 +469,7 @@ Examples use Python; the principles apply to any stack.
 - **Validation at the boundaries only** (incoming messages, API, config, imports): `strict=True`, `extra="forbid"`,
   length and range limits. Inside the domain — domain types, not DTOs.
 
-### 7.2. Errors
+#### 7.2. Errors
 
 - **Fail fast** at the boundaries; a broken internal invariant is a critical error with full context (game id, ply,
   state), never a silent continuation.
@@ -466,7 +481,7 @@ Examples use Python; the principles apply to any stack.
 - Forbidden: bare `except`, `except Exception: pass`, swallowing `CancelledError`, logging and then swallowing in a path
   that should fail.
 
-### 7.3. Async and resources
+#### 7.3. Async and resources
 
 - No blocking calls in the event loop (sync drivers, sleeps, CPU work over ~1 ms); CPU-heavy work in a process pool or a
   separate service.
@@ -477,7 +492,7 @@ Examples use Python; the principles apply to any stack.
 - ORM: explicit transactions; explicit isolation level where it matters; optimistic locking (a version column) or
   `SELECT ... FOR UPDATE` with a stated reason; lock rows in a consistent order (for example by id) to avoid deadlocks.
 
-### 7.4. Cleanliness and modularity
+#### 7.4. Cleanliness and modularity
 
 - One function, one responsibility; split functions over 40-60 lines when it helps.
 - **Single responsibility by layer:** a route validates input, limits and fair play, then calls a service; rules live in
@@ -493,7 +508,7 @@ Examples use Python; the principles apply to any stack.
 
 ---
 
-## 8. Client and board (web and mobile)
+### 8. Client and board (web and mobile)
 
 - **The client is a renderer of server state.** It holds optimistic UI only where the server will confirm or correct it
   (a move shown at once, rolled back on reject), never as a second source of truth.
@@ -522,7 +537,7 @@ Examples use Python; the principles apply to any stack.
 
 ---
 
-## 9. Accessibility and localisation
+### 9. Accessibility and localisation
 
 - **Accessibility (WCAG 2.2 AA):** squares are focusable buttons with labels ("e4, white knight"), moves possible from the
   keyboard, moves and results announced in a live region, sufficient contrast for every board theme, focus visible, no
@@ -535,7 +550,7 @@ Examples use Python; the principles apply to any stack.
 
 ---
 
-## 10. Security, privacy and abuse
+### 10. Security, privacy and abuse
 
 - **Authentication:** short-lived access tokens kept in memory plus an HttpOnly, Secure, SameSite refresh cookie with
   rotation and revocation (or server sessions with the same cookie rules); passwords hashed with Argon2id (bcrypt
@@ -565,7 +580,7 @@ Examples use Python; the principles apply to any stack.
 
 ---
 
-## 11. Community, moderation and children
+### 11. Community, moderation and children
 
 - **Chat and messages:** abuse filter (lexicon + context rules, held messages for review), rate limits, blocking,
   reporting, temporary chat bans, an option to turn chat off; preset quick phrases for players who do not want free
@@ -582,7 +597,7 @@ Examples use Python; the principles apply to any stack.
 
 ---
 
-## 12. Payments and monetisation
+### 12. Payments and monetisation
 
 - No card data ever touches the servers: use a payment provider's hosted checkout and webhooks.
 - Webhooks are verified by signature, processed idempotently (provider event id as the key) and recorded in a payment
@@ -593,7 +608,7 @@ Examples use Python; the principles apply to any stack.
 
 ---
 
-## 13. Testing and verification
+### 13. Testing and verification
 
 Code without tests is unfinished. A test that never ran is not a test. Time and randomness are injected in tests; no test
 depends on machine speed.
@@ -629,9 +644,9 @@ depends on machine speed.
 
 ---
 
-## 14. DevOps and CI/CD
+### 14. DevOps and CI/CD
 
-### 14.1. Quality gates
+#### 14.1. Quality gates
 
 No change reaches the main branches without:
 format check → lint → strict types → secret scanning, dependency vulnerability scanning, SAST → unit + property + fast
@@ -641,13 +656,13 @@ tests, build → container image build (pinned bases) → production-like smoke 
 **Branch protection** makes these checks required; merging on red (or on a local substitute that skips some of them) is
 not allowed. A failing check is fixed before anything else is merged.
 
-### 14.2. Environments
+#### 14.2. Environments
 
 - dev (local containers) ≈ staging ≈ production in configuration; differences only through environment variables.
 - Infrastructure as code (compose files or manifests, provisioning scripts) in the repository.
 - Images are versioned (git SHA + SemVer), pushed to a registry, and the deployed version is visible in `/health`.
 
-### 14.3. Deploy without losing games
+#### 14.3. Deploy without losing games
 
 - **Games in progress are the main deploy constraint.** At this stage: (1) "restart pending" mode — no new games or
   tournaments start, players are warned in the UI; (2) wait for active games to finish (with an upper bound);
@@ -659,14 +674,14 @@ not allowed. A failing check is fixed before anything else is merged.
   off without a rebuild.
 - **Rollback** always possible: expand-and-contract migrations, the previous image kept, a written rollback procedure.
 
-### 14.4. Health checks
+#### 14.4. Health checks
 
 `/health/live` (the process runs) and `/health/ready` (database and cache reachable, the engine pool answers, not
 draining). The proxy routes only to ready instances.
 
 ---
 
-## 15. Observability and operations
+### 15. Observability and operations
 
 - **Structured JSON logs:** timestamp, level, service, version, correlation id, game id, player id, ply; no personal data
   or secrets.
@@ -685,9 +700,9 @@ draining). The proxy routes only to ready instances.
 
 ---
 
-## 16. Development process
+### 16. Development process
 
-### 16.1. Spec-driven development
+#### 16.1. Spec-driven development
 
 For non-trivial tasks: (1) requirements and risks — edge cases, impact on neighbouring modules, protocol and schema
 compatibility; (2) a mini-spec (Appendix C.2); (3) implementation in small atomic steps, each leaving the system working;
@@ -697,13 +712,13 @@ compatibility; (2) a mini-spec (Appendix C.2); (3) implementation in small atomi
 the game state machine, the real-time protocol, rating, matchmaking, tournaments and pairings, anti-cheat, data
 migrations, payments, authentication.
 
-### 16.2. Definition of done
+#### 16.2. Definition of done
 
 Code + tests (including negative and concurrent scenarios) + all quality gates green **on CI** + contract docs / ADR
 updated + module descriptions updated + compatible migrations + metrics and logs for the new feature + a feature flag for
 risky changes + release notes + the task's status recorded.
 
-### 16.3. Change discipline
+#### 16.3. Change discipline
 
 - **YAGNI** and scope control; problems found outside the task — a separate task, not the same diff (except fixing the
   same bug class, rule three).
@@ -714,7 +729,7 @@ risky changes + release notes + the task's status recorded.
 - **Tech-debt register** with priorities and regular time to pay it down; audits against this standard are recorded
   there.
 
-### 16.4. Working with AI agents
+#### 16.4. Working with AI agents
 
 - An agent works in its own branch / worktree, never on the main branches directly; it opens a pull request and merges
   only when CI is green.
@@ -726,7 +741,7 @@ risky changes + release notes + the task's status recorded.
 
 ---
 
-## 17. Licences and legal
+### 17. Licences and legal
 
 Check the licence of every third-party dependency, asset and dataset **before** using it; disputed cases go to a lawyer.
 
@@ -745,7 +760,7 @@ Check the licence of every third-party dependency, asset and dataset **before** 
 
 ---
 
-## 18. Interaction protocol for agents
+### 18. Interaction protocol for agents
 
 1. **Do not guess critical requirements.** If product rules (draw claims, takeback, abandonment thresholds, rating
    parameters), load or limits are missing from the project profile — state explicit assumptions or ask short questions
@@ -768,7 +783,7 @@ Check the licence of every third-party dependency, asset and dataset **before** 
 
 ---
 
-## 19. Forbidden (anti-patterns)
+### 19. Forbidden (anti-patterns)
 
 - Accepting a FEN, a game result, a remaining time, a colour or a rating from the client as truth.
 - Accepting SAN or "auto-queen" on the wire.
@@ -790,7 +805,7 @@ Check the licence of every third-party dependency, asset and dataset **before** 
 
 ---
 
-## Appendix A. Perft reference values
+### Appendix A. Perft reference values
 
 Verify against chessprogramming.org ("Perft Results") before use.
 
@@ -808,7 +823,7 @@ reference implementation.
 
 ---
 
-## Appendix B. Result and termination matrix
+### Appendix B. Result and termination matrix
 
 | Termination | Allowed result |
 |---|---|
@@ -832,9 +847,9 @@ the first moves, server-side abort) are their own enum.
 
 ---
 
-## Appendix C. Templates
+### Appendix C. Templates
 
-### C.1. ADR
+#### C.1. ADR
 
 ```
 # ADR-NNN: <title>
@@ -847,7 +862,7 @@ Trade-offs: <what we pay>
 Review triggers: <when to revisit>
 ```
 
-### C.2. Mini-spec
+#### C.2. Mini-spec
 
 ```
 Task / goal:
@@ -864,7 +879,7 @@ Metrics, logs, alerts:
 Rollout plan (flag, migrations, rollback, active games):
 ```
 
-### C.3. Post-mortem
+#### C.3. Post-mortem
 
 ```
 Impact (who, how many, how long):
@@ -874,7 +889,7 @@ What worked / what did not:
 Systemic safeguards (test, database invariant, alert, limit) + owners + deadlines:
 ```
 
-### C.4. Runbook (one per alert)
+#### C.4. Runbook (one per alert)
 
 ```
 Alert: <name and threshold>
@@ -887,9 +902,9 @@ Follow-up (post-mortem needed? tracking task):
 
 ---
 
-## Appendix D. Checklists
+### Appendix D. Checklists
 
-### D.1. Rules edge cases (every rules change)
+#### D.1. Rules edge cases (every rules change)
 
 - Castling: through check, into check, out of check, after the rook was captured, after the king moved and returned;
   Chess960 with king and rook on adjacent squares, with the rook on the king's destination square.
@@ -901,7 +916,7 @@ Follow-up (post-mortem needed? tracking task):
 - Insufficient material: K+B vs K+B same colour (draw), opposite colours (not automatic); K+N+N vs K (not automatic).
 - FIDE 6.9: flag with opponent K+N vs K+Q (loss), opponent bare king (draw), opponent K+B vs K with pawns on board.
 
-### D.2. Clock edge cases
+#### D.2. Clock edge cases
 
 - Move arrives exactly at 0 ms remaining; 1 ms before; 1 ms after.
 - Lag estimate larger than the whole remaining time; compensation quota exhausted; quota refill.
@@ -911,7 +926,7 @@ Follow-up (post-mortem needed? tracking task):
 - Server restart / cache loss mid-game: remaining times unchanged by the outage.
 - Berserk / hourglass / odds clocks: their own boundaries.
 
-### D.3. Review checklist (before every answer or PR with code)
+#### D.3. Review checklist (before every answer or PR with code)
 
 - Does the code trust client data (move, time, result, FEN, colour)?
 - What happens with parallel identical or conflicting events (two moves, move and flag, move and resignation, double
@@ -929,7 +944,7 @@ Follow-up (post-mortem needed? tracking task):
   shift during play?
 - Docs, module descriptions and the task status updated in the same change?
 
-### D.4. Release checklist
+#### D.4. Release checklist
 
 - CI green on the release commit; migrations reviewed for expand/contract; rollback path known.
 - Feature flags for risky changes default off; release notes written.
@@ -938,7 +953,7 @@ Follow-up (post-mortem needed? tracking task):
 
 ---
 
-## Appendix E. Threat model starter
+### Appendix E. Threat model starter
 
 | Threat | Example | Primary controls |
 |---|---|---|
@@ -955,7 +970,7 @@ Follow-up (post-mortem needed? tracking task):
 
 ---
 
-## Appendix F. Glossary
+### Appendix F. Glossary
 
 - **Ply** — a half-move (one side's move). Move number N contains plies 2N−1 and 2N.
 - **Perft** — the count of leaf nodes of the legal-move tree to a depth; the standard proof of move generation.
@@ -965,3 +980,257 @@ Follow-up (post-mortem needed? tracking task):
 - **RPO / RTO** — the maximum acceptable data loss / time to recover after a failure.
 - **Expand-and-contract** — a migration pattern that keeps old and new code working during a rollout.
 - **Kid mode** — account settings for minors: no free chat or direct messages, limited profile visibility.
+
+---
+
+<!-- Was docs/engineering-standard.md until 03.12.2026 -->
+## Regence project profile for the engineering standard
+
+The engineering standard every change follows is `docs/STANDARD.md#system-prompt-principal-architect-staff-engineer-devops-and-tech-lead-for-an-online-chess-portal` (repository root): universal for any
+online chess portal. This file is its **project profile** (the standard's section 2): what Regence is, and the
+decisions the standard leaves to the project. Where this profile is silent, the standard's defaults apply. How the code
+measured against the standard: `docs/STANDARD.md#audit-against-the-engineering-standard-01122026`; the work to close the gaps is sprint 35
+in `ToDo.md`.
+
+### Project
+
+| Field | Regence |
+|---|---|
+| Product, domain, audience | Regence, `regence.club`; worldwide, English and Ukrainian; children expected (kid mode, guardian consent under 16) |
+| Game modes | real-time bullet / blitz / rapid / classical against people and bots, correspondence and simuls, Chess960, odds positions, arenas and tournaments, ladder, puzzles, lessons (School, Big course), trainers, library, studies |
+| Rules library | python-chess on the server (`src/services/game_engine.py`); chess.js on the client for UX only |
+| Engine | Stockfish (GPL-3.0) as separate processes through `src/services/engine_pool.py`; own engine `regence-engine` later |
+| Backend | Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2.0 async (asyncpg), Alembic, Celery (queues `analysis`, `simulation`) |
+| Transport | HTTP (`/api/v1`) + one WebSocket for games, lobby and notifications |
+| Storage | PostgreSQL 16, Redis 7.4 (live game state, pub/sub, rate limits, cache, broker) |
+| Client | React 19 + TypeScript, Vite, Tailwind v4, own board (`frontend/src/components/Chessboard.tsx`, `puzzles/PuzzleBoard.tsx`), PWA |
+| Infrastructure | one server, Docker Compose, nginx, Cloudflare in front, GitHub Actions (`DEPLOY.md`) |
+| Load and budget | beta: a handful of players; target 10-100 players a day; one server |
+| Languages | UI `en` (source) and `uk`; repository in English; owner-facing files in Ukrainian (`CLAUDE.md`, language policy) |
+| Commands | `CLAUDE.md` section 1 |
+| Owners | the owner decides product, legal and money (`docs/owner-decisions/`) |
+
+### Decisions (owner, 01.12.2026; details in `docs/owner-decisions/README.md`, section 07)
+
+| Standard's open choice | Regence decision |
+|---|---|
+| Threefold repetition, 50-move rule | automatic draw; fivefold and 75 moves have their own termination codes |
+| Takeback with a person | casual games only, with the opponent's consent; never in rated games |
+| Abandonment threshold | bullet 30 s, blitz 60 s, rapid 2 min, classical 3 min |
+| Rating system | Elo for now, with a `rating_history` ledger so Glicko-2 later is a recalculation |
+| Rated variants | Chess960 unrated until ≥ 50 games a week |
+| Cheater mark | the automatic step only files a report; a moderator marks the account |
+| Public game ids | random short ids for new links; old numeric links keep working |
+| Copyleft piece sets | removed from the picker until a lawyer decides; CC0/MIT sets stay |
+| Branch protection | on `dev` and `master`: the three CI jobs are required (enabled 01.12.2026) |
+| Clock source | wall-clock ms through the injected `Clock` (`game_state.SystemClock`): deadlines are shared by processes through Redis, so they read one time line; processes of one host share its clock (skew 0), a multi-host setup needs NTP with skew < 50 ms; a forward jump or outage of ≥ 5 s is compensated (task 35.2) |
+| Openness | no strength segregation (`CLAUDE.md` rule 7); the only restriction is fair play |
+| `LICENSE` holder | Tonkoshkura Mykhailo (owner, 02.12.2026): all rights reserved |
+
+---
+
+<!-- Was docs/research/engineering-standard-audit.md until 03.12.2026 -->
+## Audit against the engineering standard (01.12.2026)
+
+The owner added an engineering standard for the portal (`docs/STANDARD.md#system-prompt-principal-architect-staff-engineer-devops-and-tech-lead-for-an-online-chess-portal`, generalised and
+extended on 01.12.2026; Regence's profile — `docs/STANDARD.md#regence-project-profile-for-the-engineering-standard`; the owner's original —
+git history (commit c211ea54, `docs/owner-decisions/08-chess-portal-standard-original.uk.md`)): server authority, chess rules proved by tests, an honest clock, rating applied exactly once, no lost moves,
+security, CI gates, deploy without losing games, observability, licences. This document checks the code against it.
+
+**Method.** Four read-only audits of the code (rules/clock/protocol; rating/pairing/engine/fair play; data/types/security;
+tests/CI/ops/licences), each requirement answered with evidence `file:line`. The most severe findings were then checked
+by hand (auto `is_cheater`, `LICENSE` placeholder, no block list in matchmaking, wall-clock arithmetic, no rating
+ledger, best-effort DB sync after a move). Line numbers are as of `dev` at #398.
+
+**Status legend:** ✅ meets · 🟡 partial · ❌ missing. Tasks are sprint 35 in `ToDo.md`; product choices the code cannot
+make on its own are in `docs/owner-decisions/README.md`, section 07.
+
+### 1. Summary
+
+The core is sound where it matters most for a small live site: moves are validated by python-chess on the server, a
+game end is claimed atomically (Redis WATCH/MULTI) and finished under row locks with the rating in the same transaction,
+FIDE 6.9 (timeout against insufficient material) is implemented and tested, the engine runs in a bounded pool outside
+the event loop, engine help is closed during a live game, sessions use a 15-minute in-memory JWT plus an httpOnly
+refresh cookie, coverage gates are 95 % (server) and 96 % (client), there is a production smoke stack with Playwright
+and a small load test.
+
+The gaps cluster in five places:
+
+1. **Durability and time.** A move is acknowledged after the Redis transaction; the PostgreSQL copy is a best-effort
+   update whose failure is only logged (`src/api/websockets.py:740-747`). Clocks use `time.time()` and are never
+   compensated after a server or Redis outage (`src/services/game_state.py`, `_recover_state_from_db`). There is no
+   drain mode for deploys.
+2. **Integrity in the database.** `(result, termination)` are two free fields with a CHECK on `result` only; codes are
+   inconsistent (`agreement` vs `draw_agreement`). There is no rating ledger with `UNIQUE(game_id, user_id)`; "one
+   active game per player" lives only in Redis.
+3. **Fair play.** `is_cheater` is set automatically from timing and focus-loss signals (which the code itself calls
+   forgeable) before a moderator looks (`src/services/anticheat.py:229-237`); no audit log, no compensation for
+   victims, no engine-correlation signal.
+4. **CI is not enforced.** The E2E job has failed on every merge into `dev` since 28-29.11 while merges continued
+   (local CI does not run Playwright; no branch protection). No secret/dependency/SAST scanning, no Dependabot.
+5. **Proof of correctness.** No perft, property-based, fuzz, differential or mutation tests; WebSocket messages are
+   hand-parsed dicts without schemas or a protocol version.
+
+### 2. Findings by section
+
+#### 4-5.5 Rules, clock, game state, realtime protocol
+
+| Requirement | Status | Evidence / gap |
+|---|---|---|
+| Server validates every move with a proven rules library | ✅ | `game_engine.process_move` checks `move in board.legal_moves` (python-chess) |
+| Perft tests (standard and 960) | ❌ | none in `tests/` |
+| UCI only on the wire | 🟡 | SAN fallback accepted (`game_engine.py:306-312`) |
+| Promotion without a piece is rejected | ✅ | not in `legal_moves`; test `test_game_moves_server.py:88` |
+| Repetition from the full history | 🟡 | history rebuilt by replaying the PGN string with a silent fallback to a history-free board (`restore_board`, `game_engine.py:177-211`) |
+| Threefold / 50 moves policy; fivefold / 75 auto | 🟡 | threefold and 50 are automatic (product choice, not recorded); 5-fold and 75 end as generic `draw`, untested |
+| FIDE 6.9 timeout vs insufficient material | ✅ | `flag_outcome`, test `test_audit_followups_rules.py:49` |
+| Explicit `Variant` type | 🟡 | variant inferred from FEN castling letters / PGN header |
+| Strict FEN at every client entry | 🟡 | `board_from_start_fen` validates; not every entry traced |
+| PGN export: Seven Tag Roster, `%clk`, standard Termination | 🟡 | no `Round`, no `%clk`, internal termination codes |
+| Random public game ids | ❌ | sequential `games.id` in `/game/{id}` |
+| Integer ms clock | ✅ | ints everywhere |
+| Monotonic clock, injected `Clock` | ❌/🟡 | `time.time()` for durations; pure functions take `now_ms`, `process_atomic_move` does not |
+| Lag compensation with a quota | ✅ | 300 ms per move, 2 s per game (`game_state.py:84-85`) |
+| Flag by timer and lazily | ✅ | `check_timeouts_loop` + check in the move transaction |
+| First-move timeout → aborted, unrated | 🟡 | yes, but 30 s hard-coded |
+| Clock history per move | 🟡 | time spent stored, remaining clock not (no `%clk`) |
+| Restart / outage does not cost time | ❌ | `last_move_at` restored as is; downtime charged to the mover |
+| Explicit FSM states | 🟡 | `GameStatus` has no AWAITING_FIRST_MOVES; Redis status is a free string |
+| `(result, termination)` as one validated type | ❌ | two free columns, CHECK on result only |
+| Move accepted only for `ply == current_ply` | 🟡 | `state_version` optional: missing → check skipped (`websockets.py:765-767`) |
+| Draw offer rules | 🟡 | one per position, a move declines; no cooldown, lost on Redis recovery |
+| Takeback in human games | ❌ | bots only (product choice) |
+| Abandonment / claim | ✅ | 3 min disconnect → win or draw by material |
+| Versioned message schemas | ❌ | hand-parsed dicts, unknown actions silently skipped |
+| Idempotent duplicate move | 🟡 | duplicate `command_id` ignored without an ack |
+| Snapshot on reconnect / on stale move | ✅ | `_send_active_game_snapshot_if_exists`, `version_mismatch` |
+| Spectator delay for tournament games | ❌ | not found |
+| WS Origin check | ❌ | auth by one-time ticket only |
+| Connection cap per account / IP | ❌ | not found |
+| Backpressure for slow sockets | ❌ | sequential `await ws.send_text` (`connection_manager.py:293-298`) |
+| Heartbeat ping/pong with RTT | ❌ | presence heartbeat only |
+| Durable write before ack | ❌ | best-effort DB sync after the Redis commit; Redis AOF (`appendonly yes`, default fsync every second) is the real safety net |
+| Transactional outbox | 🟡 | `PENDING_FINISH_KEY` + `reconcile_unfinished_games` every 30 s substitutes for game ends |
+
+#### 5.6-5.13 Rating, pairing, tournaments, engine, fair play, puzzles, social
+
+| Requirement | Status | Evidence / gap |
+|---|---|---|
+| Rating system recorded and configurable | 🟡 | Elo with K 40/20/10 hard-coded in `rating.py` (no decision record) |
+| Pools per time control and variant | 🟡 | four time controls; 960 and correspondence unrated |
+| Rating in the finishing transaction | ✅ | `finish_game` locks game and users, one commit |
+| Ledger `rating_history` with `UNIQUE(game_id, user_id)` | ❌ | deltas on `games`; the guard is the status field |
+| No rating for aborted / casual / bot games | ✅ | `game_state.py:841`, `_finalize_abort_in_db` |
+| Victim compensation, sandbagging / boosting detection | ❌ | not found |
+| Pools by (variant, time control, rated) | ✅ | queue key (base, inc, rated) |
+| Rating window widening with wait time; avoid repeat pairing | ❌ | fixed window |
+| Block list respected in matchmaking | ❌ | enforced in correspondence/clubs/simuls only |
+| One active game per player, atomically | 🟡 | Redis `SET NX` reservation; no DB constraint |
+| Double accept → one game | ✅ | first `DELETE` wins; tested on real Redis |
+| Colour from an injected RNG | 🟡 | module-level `random.random()` |
+| Swiss by FIDE Dutch or verified against it | ❌ | own backtracking pairer, repeats allowed as a fallback |
+| Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
+| Idempotent round generation | 🟡 | row lock; no unique key on arena games per round |
+| Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
+| Eval cache key includes engine version; mate typed | 🟡 | key `engine:eval:{depth}:{fen}`; mate also mapped to 10000 cp |
+| No engine help in a live game | 🟡 | guard fails open on Redis/DB errors; correspondence/simul not covered |
+| Fair-play signals aggregated, human review before sanction | ❌ | timing + focus only; `is_cheater` set automatically before review |
+| Moderator audit log, appeal | 🟡 | appeal by another moderator exists; decisions only on the report row |
+| Puzzle solution hidden, alternative mates | ✅ | `puzzles.py`; any mate accepted |
+| Correspondence deadlines restart-safe | ✅ | DB deadline + Celery beat; no vacation or reminders |
+| Kid mode, chat filter, block, report | ✅ | `kid_mode.py`, `civility.py`, guardian consent under 16 |
+| Nickname Unicode spoofing protection | ❌ | lexicon only; no NFKC / confusables / mixed scripts |
+
+#### 6-8 Data, code standards, security
+
+| Requirement | Status | Evidence / gap |
+|---|---|---|
+| DB constraints duplicate invariants | 🟡 | ~25 CHECKs via `one_of()`; none on `termination`, `turn`, white ≠ black, non-negative times |
+| Source of truth = start + moves | 🟡 | PGN text + `initial_fen` in the DB, Redis during play |
+| Keyset pagination on big tables | 🟡 | feed/messages yes; archive, library, profile games use OFFSET |
+| No implicit lazy loading | 🟡 | no `lazy="raise"` default |
+| Expand-and-contract migrations | 🟡 | CI tests upgrade/downgrade; policy not written down |
+| Backups, RPO/RTO, restore drills | 🟡 | daily `pg_dump` + weekly verified restore; no WAL/PITR, off-site optional, no RPO/RTO |
+| Deletion, anonymisation, export | ✅ | 10-day grace then anonymisation; export misses DMs, posts, reports |
+| `mypy --strict` | 🟡 | `check_untyped_defs` only, `ignore_missing_imports = true` |
+| Value objects / enums for results and terminations | ❌ | plain `int` ids, string tuples |
+| Pydantic `extra="forbid"` at boundaries | ❌ | not used; WS messages hand-parsed |
+| No swallowed exceptions | 🟡 | ~4 silent `pass` (`analysis_service.py:205, 463`, `connection_manager.py:249`, `engine_pool.py:125`) |
+| No blocking calls, no orphan tasks | ✅ | engine via `to_thread`; task references kept |
+| Dependencies pinned, automated updates | 🟡 | `uv.lock` + `--frozen`; no Dependabot/Renovate |
+| Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |
+| 2FA for moderators | ❌ | `is_moderator` is a plain flag |
+| Rate limiting | ✅/🟡 | broad coverage; fails open when Redis is down |
+| CSP, HSTS, CORS | ✅ | strict CSP; HSTS 30 days without preload |
+| Secret scanning, pip-audit, npm audit, SAST in CI | ❌ | not in `ci.yml` |
+| Least-privilege DB roles | ❌ | one role for app and migrations |
+| Logs without PII | ✅ | JSON logs with request/game ids; IP retention not documented |
+
+#### 9-13 Tests, CI/CD, observability, process, licences
+
+| Requirement | Status | Evidence / gap |
+|---|---|---|
+| Perft, differential, property-based, fuzz, mutation | ❌ | none |
+| Fake clock / seeded RNG | 🟡 | monkeypatch and ad-hoc seeds |
+| Golden games | 🟡 | mate, threefold, 960 castling; no 50/75, 5-fold, en passant pin table |
+| Concurrency tests | 🟡 | finish races, flag vs move, double accept, double round; not: two moves on one ply, move vs resign, draw accept vs move |
+| Integration tests on real PG/Redis | ✅ | `tests/integration`, run in CI |
+| CI gates enforced on merge | ❌ | no branch protection; local-CI waiver skips Playwright; E2E red since 28-29.11 |
+| `ruff format --check` | ❌ | formatting deliberately not enforced |
+| Base images pinned by digest | 🟡 | tags only |
+| Staging, versioned images | ❌ | images built locally as `latest` |
+| Drain mode, downtime compensation, feature flags | ❌ | not found |
+| Graceful shutdown | 🟡 | lifespan closes pools; no stop grace period |
+| `/health/live` and `/health/ready` | 🟡 | one `/health` (PG + Redis) |
+| Structured logs, Sentry | ✅ | `logging_setup.py`, `observability.py` |
+| Metrics: loop lag, active games, rejected moves by reason, rating errors | 🟡 | move latency, WS, engine, DB pool exist; those four do not |
+| Tracing, SLOs, runbooks | ❌/🟡 | no OpenTelemetry; 9 alert rules without runbooks or SLO burn rates |
+| ADRs, post-mortems, tech-debt register | ❌ | decisions live in `docs/owner-decisions` and `ToDo.md` |
+| Conventional Commits | ✅ | `WORKFLOW.md` |
+| Project licence | ❌ | `LICENSE` still has the `{{COPYRIGHT_HOLDER}}` placeholder |
+| Stockfish / python-chess (GPL-3.0) | 🟡 | separate process, not shipped to browsers; a distributed image would carry GPL duties |
+| Piece sets under GPL/AGPL served to browsers | 🟡 | listed in `ATTRIBUTION.md`; needs a legal decision or CC0 replacements |
+
+### 3. Recommendations in priority order
+
+**P0: a wrong result, a lost move, unfair time or rating, a false ban, an open door**
+
+1. Write every accepted move to PostgreSQL before the ack (or make the Redis AOF `appendfsync always` plus a
+   recovery test), and fail the move, not just log, when the durable write fails.
+2. Compensate clocks for server/Redis downtime on recovery; use a monotonic clock through an injected `Clock`.
+3. Make `(result, termination)` one enum-backed value with a DB CHECK of the matrix; unify the codes; give 5-fold
+   and 75-move their own terminations; keep the move list as UCI for repetition instead of replaying SAN.
+4. Rating ledger `rating_history` with `UNIQUE(game_id, user_id)`, written in the finishing transaction; compensation
+   entries for cheaters' victims.
+5. Fair play: no automatic `is_cheater` before a moderator's decision (keep the automatic report); moderator audit log.
+6. One active game per player enforced in the database.
+7. Enforce CI: branch protection with required checks on `dev` and `master`; drop the local-CI waiver for merges;
+   add gitleaks, pip-audit, npm audit, CodeQL and Dependabot.
+8. WebSocket: Origin allowlist at the handshake, connection cap per account and IP, per-connection send timeout or
+   queue, ping/pong with RTT.
+
+**P1: proof and operations**
+
+9. Protocol: Pydantic discriminated union with `extra="forbid"`, protocol version, mandatory ply, UCI only, idempotent
+   ack for duplicates.
+10. Deploy without losing games: drain mode with a UI warning, graceful shutdown, `/health/live` + `/health/ready`,
+    simple feature flags.
+11. Backups: documented RPO/RTO, mandatory off-site copy, WAL/PITR or managed PostgreSQL, restore drills.
+12. Tests: perft (standard + 960), Hypothesis properties (FEN/PGN round-trips, clock, rating), golden game table,
+    the three missing races, fuzzing of FEN/PGN/WS parsers.
+13. Security: 2FA for moderators, separate DB roles, argon2id instead of passlib, login rate limit that does not fail
+    open (nginx `limit_req`), NFKC + confusables for nicknames.
+14. Matchmaking: block list, widening window, injected colour RNG; random public game ids.
+15. Licences: fill in `LICENSE`, decide on copyleft piece sets, verify puzzle-database attribution.
+
+**P2: hygiene**
+
+16. Types: staged `mypy --strict`, enums and `NewType`s for ids/ms/ply, `lazy="raise"`, keyset pagination.
+17. Observability: loop lag, active games, rejected moves by reason, rating errors; runbook links; tracing later.
+18. Process: `docs/adr/` for decisions (the owner-decisions papers stay for the owner), post-mortem template,
+    tech-debt register.
+19. Engine: engine version in the eval cache key, typed mate score, engine guard fails closed.
+20. Tournaments: Swiss checked against a FIDE Dutch reference or recorded as a deliberate simplification; unique key per
+    round; PGN export with `Round`, `%clk` and standard Termination; correspondence vacation and reminders.
+
+Over-engineering the standard warns against (Kubernetes, Kafka, microservices) is absent, which matches its section 3.

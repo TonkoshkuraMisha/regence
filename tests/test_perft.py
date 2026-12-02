@@ -4,7 +4,7 @@ Task 35.12: the rules library is proved by perft, and the server's move check ag
 
 The server validates moves with python-chess (src/services/game_engine.py). Perft counts every legal move sequence to a
 depth; one wrong rule (castling through check, en passant out of a pin, promotion, Chess960 castling) changes the
-count. Reference values: the standard positions - CHESS_PORTAL_SYSTEM_PROMPT.md, appendix A; Chess960 - the
+count. Reference values: the standard positions - docs/STANDARD.md, appendix A; Chess960 - the
 chessprogramming.org table "Chess960 Perft Results" (checked 02.12.2026). The fast set runs in every CI run; the
 full set (marker perft_full) runs nightly (.github/workflows/nightly.yml).
 

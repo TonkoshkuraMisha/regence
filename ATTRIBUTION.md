@@ -137,7 +137,7 @@ Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its
 | What | Source | Status |
 |---|---|---|
 | Archive of historical games | PGN collections of pgnmentor.com (`src/db/seed.py`), downloader `scripts/chessgames_downloader.py` | A record of a game's moves is a fact and is not protected by copyright. The terms of the source sites and the rights to the selection as a database have not been checked — see "Open questions". |
-| Puzzles (`data/puzzles/lichess_subset.csv.gz`, `lichess_themes_extra.csv.gz`) | A selection from the open [lichess puzzle database](https://database.lichess.org/#puzzles) by `scripts/dev/build_puzzle_subset.py` (`data/puzzles/README.md`) | CC0-1.0 (public domain); credited here although CC0 does not require it |
+| Puzzles (`data/puzzles/lichess_subset.csv.gz`, `lichess_themes_extra.csv.gz`) | A selection from the open [lichess puzzle database](https://database.lichess.org/#puzzles) by `scripts/dev/build_puzzle_subset.py` (`ATTRIBUTION.md#puzzles`) | CC0-1.0 (public domain); credited here although CC0 does not require it |
 | Endgame technique puzzles (`data/puzzles/endgame_generated.csv.gz`) | Own positions built by `scripts/dev/build_endgame_puzzles.py`; the correctness of the only move was verified against the open lichess endgame tablebase API (Syzygy tables) | A position and its tablebase result are facts; the selection and tagging are our own. Only positions (FEN) were sent to the tablebase server. |
 | Openings table (`src/services/data/openings.tsv`) | [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) — ECO codes and names; converted by `scripts/build_openings.py` (position instead of moves) | CC0-1.0 (the repository licence was checked on 15.11.2026). |
 | Bot opening books (`src/services/bots/books/*.json`) | Built by `scripts/build_opening_books.py` from the same games | Move statistics, own processing. |
@@ -162,8 +162,8 @@ module code is our own; it is a development tool and is not used in the product.
   anyone, GPL-3.0 creates no obligations. If the server code is distributed (including as a closed product), it must
   be distributed under GPL-3.0.
 * **The `LICENSE` file** — a draft proprietary licence was added on 23.11.2026 (the section "Third-party software notices" below — third-party
-  components); the owner's decision (proprietary or AGPL-3.0, private repository) — `docs/owner-decisions/02-legal-and-licenses.md`.
-* **PGN sources** (terms checked on 23.11.2026 — `docs/owner-decisions/pgn-sources.md`: pgnmentor.com has no licence,
+  components); the owner's decision (proprietary or AGPL-3.0, private repository) — `docs/owner-decisions/README.md#1518-юридичне-обґрунтування-рішень`.
+* **PGN sources** (terms checked on 23.11.2026 — `docs/owner-decisions/README.md#18-джерела-pgn-що-можна-використовувати`: pgnmentor.com has no licence,
   chessgames.com is closed). Before a public launch it is worth switching to a collection with explicit permission to
   use it, or checking the terms of pgnmentor.com and chessgames.com.
 
@@ -199,3 +199,34 @@ texts are shipped with the packages. Keep their copyright notices when redistrib
 
 See `ATTRIBUTION.md`: lichess opening names (CC0), endgame tables (facts), champion portraits (public domain / CC0),
 fonts and piece sets with their licences.
+
+---
+
+<!-- Was data/puzzles/README.md until 03.12.2026 -->
+## Puzzles
+
+`lichess_subset.csv.gz` - a selection from the open lichess puzzle database (https://database.lichess.org/#puzzles),
+licence **CC0** (public domain). Selection: `scripts/dev/build_puzzle_subset.py` - stable rating
+(deviation <= 80), popularity >= 85, at least 300 plays; rating 600-2600 evenly across buckets of 100 points
+and a quota for each tag that the theme registry maps to its own theme.
+
+Columns: `PuzzleId, FEN, Moves, Rating, RatingDeviation, Popularity, NbPlays, Themes` - as in the source database:
+FEN is the position before the opponent's move, the first move in `Moves` is the opponent's move, then the solution and replies alternate.
+
+`lichess_themes_extra.csv.gz` - a supplement from the same database (CC0) for themes without lichess tags (task 27.8): themes are counted
+by the recognisers in `src/services/theme_detectors.py` and the mate classifier, the quota is the shortfall of a theme to the tier minimum in
+the main selection. Build: `uv run --with zstandard python -m scripts.dev.build_theme_extra <database.csv.zst>`.
+The same file also holds "save the game" puzzles (27.11): the solver is at least 3 points down and saves the game with
+a perpetual check or a stalemate, and Stockfish confirms the first move is the only one that keeps the balance.
+They are appended (the file's other rows are kept) by
+`uv run --with zstandard python -m scripts.dev.build_save_puzzles <database.csv.zst>`; run it after `build_theme_extra`,
+which rewrites the file.
+
+`endgame_generated.csv.gz` - our own puzzles on endgame technique (opposition, key squares, outflanking, the rule of the square,
+the "wrong" bishop) and on the stalemate defence of a queen against a bishop or rook pawn on the seventh (task 27.9, theme
+`save_by_stalemate` for "Save the game"): the open database has almost none. The positions are built by `scripts/dev/build_endgame_puzzles.py` and verified against
+endgame tablebases: a puzzle is taken only if exactly one move is correct. Same format; the theme is the tag
+`regence:<registry code>`, the source in the database is `regence` (until 19.11.2026 - `michess`; old records were renamed by a migration). Build (needs network, about an hour):
+`uv run python -m scripts.dev.build_endgame_puzzles`.
+
+Loading into the server database: `python -m scripts.import_puzzles` (after migrations; re-running is safe).

@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/Button.tsx ---
-// Platform buttons (shared design components, owner plan of 18.11; rules in docs/design-system.md). Hierarchy:
+// Platform buttons (shared design components, owner plan of 18.11; rules in docs/ARCHITECTURE.md#regence-shared-design-components). Hierarchy:
 // primary - the single main action on a screen (amber fill), secondary - ordinary actions (dark with border),
 // ghost - secondary (text only), danger - irreversible (resign, delete). Sizes: sm - in dense panels,
 // md - default, lg - the main call to action of a page. ButtonLink - the same look for a router link. Classes

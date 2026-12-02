@@ -395,7 +395,7 @@ def pack_parts(
 CORE_FILE_NAME = "regence_core_for_review.txt"
 CORE_SECTIONS: list[tuple[str, list[str]]] = [
     ("1. Rules and architecture", [
-        "CLAUDE.md", "docs/engineering-standard.md", "docs/ARCHITECTURE.md", "CHESS_PORTAL_SYSTEM_PROMPT.md",
+        "CLAUDE.md", "docs/STANDARD.md", "docs/ARCHITECTURE.md",
     ]),
     ("2. Domain models", [
         "src/models/game_outcome.py", "src/models/game.py", "src/models/user.py", "src/models/active_game.py",
@@ -478,7 +478,7 @@ def build_core(root: Path, output: Path) -> Path:
         "",
         "SUGGESTED REVIEW FOCUS: correctness and races of the live game (moves, clocks, game end, rating applied once),",
         "security (auth, WebSocket, rate limits, personal data), operability (deploy, backups, health), and gaps",
-        "against CHESS_PORTAL_SYSTEM_PROMPT.md, the standard the project follows (section 1 of this file).",
+        "against docs/STANDARD.md, the standard the project follows (section 1 of this file).",
         "",
         "CONTENTS",
     ]

@@ -1,4 +1,4 @@
-// Header menu groups (owner decision 28.11.2026, docs/research/navigation-benchmark.md): seven sections by the player's
+// Header menu groups (owner decision 28.11.2026, docs/RESEARCH.md#navigation-benchmark-where-things-live-on-other-chess-sites-and-on-ours): seven sections by the player's
 // goal - Play, Puzzles, School, Trainers, Watch, Community, Tools - each a dropdown with its pages, the way Lichess and
 // Chess.com group theirs. Before, the header had seven flat links and thirteen pages were reachable only from inside other
 // pages; every page of the site now has a place here. "Chess legends" (the champions) is a School page since 29.11,

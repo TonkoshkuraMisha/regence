@@ -15,7 +15,7 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   (matchmaker.start_pvp_game), White goes to whoever has played White less often in this arena (on a tie — the one who pressed
   "Play");
 * points: win 2, draw 1, loss 0; with FIRE_AFTER wins in a row ("fire") — doubled; a draw or loss breaks the streak;
-* fair end (task 33.1, docs/research/arenas.md): new pairs only until the "last start" (end minus the
+* fair end (task 33.1, docs/RESEARCH.md): new pairs only until the "last start" (end minus the
   game length: 2 x (base + GAME_MOVES x increment)); results are final when the last game has finished (until then
   the status is closing); every game played is counted;
 * no-show: the first move is not made and the game is cancelled by timeout — a loss for the side to move, a

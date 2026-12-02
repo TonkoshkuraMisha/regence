@@ -1,6 +1,6 @@
 # --- FILE: src/services/conferences.py ---
 """
-Conferences (task 33.6, docs/research/arenas.md section 9): a team competition on top of the common arena pool.
+Conferences (task 33.6, docs/RESEARCH.md section 9): a team competition on top of the common arena pool.
 
 The five conferences are named by compass direction from Ukraine; every country in the world is in exactly one (the COUNTRIES
 table below,

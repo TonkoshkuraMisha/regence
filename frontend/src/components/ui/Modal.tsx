@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/Modal.tsx ---
-// Modal window (shared design components, owner plan of 18.11; docs/design-system.md): backdrop, title with
+// Modal window (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): backdrop, title with
 // icon, close cross, closing on Esc and on a click outside the window. The same look used to be repeated by the sign-in and "Report a
 // problem" windows; currently "Report a problem" (beta/ReportProblem.tsx) and "New game"
 // (chessboard/NewGameDialog.tsx) are built on the shared Modal, the sign-in window (AuthModal.tsx) still has its own markup. Texts come from the caller (both languages).

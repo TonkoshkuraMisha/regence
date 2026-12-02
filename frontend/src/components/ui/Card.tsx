@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/Card.tsx ---
-// Card (shared design components, owner plan of 18.11; docs/design-system.md) - one shape for school sections,
+// Card (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components) - one shape for school sections,
 // tournaments and puzzle modes: icon, title, short description, status badge, progress and an action at the bottom. Variants:
 // default - regular, muted - secondary (closed tournament, "coming soon"), hero - the main one on a page (for example,
 // "Grand Course"). With to the whole card is a link; with onClick - a button; otherwise just a block (then actions go
