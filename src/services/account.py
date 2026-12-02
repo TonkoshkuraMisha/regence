@@ -51,6 +51,7 @@ from src.models.imported_game import ImportedGame, ImportSubscription
 from src.models.lesson import LessonProgress
 from src.models.moderation import Report
 from src.models.oauth import OAuthIdentity
+from src.models.patreon import PatreonEvent
 from src.models.personality import BotPersonality
 from src.models.product_event import ProductEvent
 from src.models.push import PushSubscription
@@ -128,6 +129,7 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "post_comments": (PostComment, _owned(PostComment.author_id)),
     "post_likes": (PostLike, _owned(PostLike.user_id)),
     "team_memberships": (TeamMember, _owned(TeamMember.user_id)),
+    "patreon_events": (PatreonEvent, _owned(PatreonEvent.user_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
@@ -307,6 +309,7 @@ PERSONAL_TABLES = (
     (StudyMaterial, StudyMaterial.owner_id), (TrainerResult, TrainerResult.user_id),
     (ExamResult, ExamResult.user_id), (BotRival, BotRival.user_id), (BotRivalStat, BotRivalStat.user_id),
     (Club, Club.coach_id), (PushSubscription, PushSubscription.user_id), (OAuthIdentity, OAuthIdentity.user_id),
+    (PatreonEvent, PatreonEvent.user_id),
 )
 # Social rows: (model, columns - a row goes when any of them is the player). Comments and likes go before posts; posts
 # take the rest of their comments and likes with them (ON DELETE CASCADE).

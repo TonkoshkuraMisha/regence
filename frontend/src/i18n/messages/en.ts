@@ -307,6 +307,7 @@ export const en = {
         toHome: 'To the main page',
     },
     settings: {
+        notation: {title: 'Moves in the move list', letters: 'Letters: {sample}', figurines: 'Figurines: {sample}'},
         devices: {
             title: 'Signed-in devices',
             intro: 'Where your account is signed in. Sign out a device you do not recognise; a copied sign-in is closed automatically.',
@@ -1403,6 +1404,8 @@ export const en = {
         too_many_feedback: 'Too many messages — please try again in {retry_after} s',
         too_many_reports: 'Too many reports today — please try again in {retry_after} s',
         transparency_period_invalid: 'The report covers {periods} days',
+
+        too_many_webhooks: 'Too many webhook deliveries — please try again in {retry_after} s',
         too_many_invite_checks: 'Too many attempts — please try again in {retry_after} s',
         translation_helper_off: 'Turn on translation helper mode in your profile first',
         blindfold_not_allowed: 'Blindfold play is only for unrated games',

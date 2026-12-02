@@ -311,6 +311,7 @@ export const uk: Messages = {
         toHome: 'На головну',
     },
     settings: {
+        notation: {title: 'Ходи у списку ходів', letters: 'Літери: {sample}', figurines: 'Фігурки: {sample}'},
         devices: {
             title: 'Пристрої, де виконано вхід',
             intro: 'Де виконано вхід у ваш акаунт. Вийдіть на пристрої, якого не впізнаєте; скопійований вхід закривається автоматично.',
@@ -1417,6 +1418,8 @@ export const uk: Messages = {
         too_many_feedback: 'Забагато повідомлень — спробуйте через {retry_after} с',
         too_many_reports: 'Забагато скарг за сьогодні — спробуйте через {retry_after} с',
         transparency_period_invalid: 'Звіт охоплює {periods} днів',
+
+        too_many_webhooks: 'Забагато доставок вебхука — спробуйте через {retry_after} с',
         too_many_invite_checks: 'Забагато спроб — спробуйте через {retry_after} с',
         translation_helper_off: 'Спершу увімкніть у профілі режим «помічник перекладу»',
         blindfold_not_allowed: 'Наосліп можна грати лише без рейтингу',
