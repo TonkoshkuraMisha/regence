@@ -162,7 +162,7 @@ describe('App: "Chess legends" in the School menu', () => {
         await act(async () => {
             fireEvent.click(within(screen.getByTestId('nav-panel-learn')).getByRole('menuitem', {name: 'Chess legends'}));
         });
-        expect(screen.getByTestId('where')).toHaveTextContent('/champions');
+        await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/champions'));
     });
 });
 

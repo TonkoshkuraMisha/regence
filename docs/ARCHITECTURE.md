@@ -545,7 +545,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 
 ## 6. The client
 
-- `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). The logo (emblem and
+- `frontend/src/App.tsx` — the header, the account menu and all routes (about 60 of them). Pages are lazy chunks
+  (`React.lazy`, task 36.6); the first load is budgeted in CI (`npm run size`, `frontend/scripts/check-bundle-size.mjs`). The logo (emblem and
   wordmark) is `components/brand/Logo.tsx`; the favicon and app icons are the same emblem. The header menu is
   `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
   (Play, Puzzles, School, Trainers, Watch, Community, Tools); "Chess legends" is a School page (`/champions`,
