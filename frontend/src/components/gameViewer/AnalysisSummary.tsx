@@ -1,9 +1,9 @@
 // --- FILE: frontend/src/components/gameViewer/AnalysisSummary.tsx ---
 // Parts of the game review panel (extracted from GameViewer.tsx, task 17.6): critical moments, a side card,
-// the evaluation graph and the coach's comment. Pure calculations are in viewerModel.ts; data comes as props
+// the evaluation graph (its chart is the separate chunk EvalChart.tsx) and the coach's comment. Pure calculations are in viewerModel.ts; data comes as props
 // from GameViewer.tsx (the server review report and the coach text assembled by the client from coach.* codes).
 
-import {Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
+import {lazy, Suspense} from 'react';
 import {GraduationCap} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {GAME_PHASES, criticalMoments} from './viewerModel';
@@ -66,33 +66,16 @@ export function SideStatsCard({symbol, name, stats, side}: {
     );
 }
 
+/** The chart itself is a separate chunk (recharts is heavy, task 36.6); this frame has its size, so nothing jumps. */
+const EVAL_CHART_FRAME = 'h-24 w-full bg-room-dark rounded border border-amber-900/50';
+const EvalChartImpl = lazy(() => import('./EvalChart').then((m) => ({default: m.EvalChart})));
+
 /** Evaluation graph by move; a click on a point goes to that move. */
-export function EvalChart({data, onSelect}: { data: ChartPoint[]; onSelect: (index: number) => void }) {
+export function EvalChart(props: { data: ChartPoint[]; onSelect: (index: number) => void }) {
     return (
-        <div className="h-24 w-full bg-room-dark rounded border border-amber-900/50 p-1">
-            <ResponsiveContainer width="100%" height="100%">
-                <AreaChart
-                    data={data}
-                    onClick={(state: { activeTooltipIndex?: unknown } | null) => {
-                        if (!state || typeof state.activeTooltipIndex !== 'number') return;
-                        onSelect(state.activeTooltipIndex);
-                    }}
-                >
-                    <XAxis dataKey="ply" hide/>
-                    <YAxis domain={[-10, 10]} hide/>
-                    <ReferenceLine y={0} stroke="#7A4B31" strokeDasharray="3 3"/>
-                    <Tooltip
-                        contentStyle={{backgroundColor: '#1A120B', borderColor: '#7A4B31', fontSize: '12px', padding: '4px 8px'}}
-                        formatter={(_val: unknown, _name: unknown, props: { payload?: ChartPoint }) => [
-                            `${props.payload?.display} (${props.payload?.classification})`,
-                            props.payload?.label,
-                        ]}
-                        labelFormatter={() => ''}
-                    />
-                    <Area type="monotone" dataKey="evalPawns" stroke="#f59e0b" fill="#E6C998" fillOpacity={0.35} strokeWidth={2}/>
-                </AreaChart>
-            </ResponsiveContainer>
-        </div>
+        <Suspense fallback={<div className={EVAL_CHART_FRAME} data-testid="eval-chart-loading"/>}>
+            <EvalChartImpl {...props}/>
+        </Suspense>
     );
 }
 

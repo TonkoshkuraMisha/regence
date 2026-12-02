@@ -130,6 +130,9 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: First-load size budget (task 36.6)
+        run: npm run size
+
   production-stack:
     name: Production images smoke test
     runs-on: ubuntu-latest
