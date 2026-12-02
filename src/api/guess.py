@@ -14,6 +14,7 @@ from src.db.session import get_db
 from src.models.guess import GuessPosition
 from src.models.user import User
 from src.services import guess as guess_service
+from src.services.game_engine import legal_move
 from src.services.guess_quiz import check_quiz
 
 router = APIRouter(dependencies=[Depends(rate_limit("guess", "RATE_LIMIT_PUZZLES"))])
@@ -110,11 +111,8 @@ async def answer(position_id: int, payload: AnswerRequest, request: Request, db:
     """The player's answer; the answer of a logged-in player changes the position rating (src/services/guess.py)."""
     position = await _position(db, position_id)
     board = chess.Board(position.fen)
-    try:
-        move = chess.Move.from_uci(payload.move)
-    except ValueError:
-        move = None
-    if move is None or move not in board.legal_moves:
+    move = legal_move(board, payload.move)
+    if move is None:
         raise ApiError(400, "illegal_move", move=payload.move)
     user_id = await optional_user_id(request, db)
     user = await db.get(User, user_id) if user_id else None

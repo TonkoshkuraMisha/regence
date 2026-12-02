@@ -119,7 +119,7 @@ analysis and training advice are informational and not a guarantee of results.
 ## 13. Intellectual property
 
 The Service's software, design, lessons, courses and texts belong to us or our licensors; third-party components are
-listed in `THIRD_PARTY_NOTICES.md` and `ATTRIBUTION.md` (for example the Stockfish engine under GPL-3.0, whose source
+listed in `ATTRIBUTION.md` (for example the Stockfish engine under GPL-3.0, whose source
 code is linked from the “About” page). If you believe something on the Service infringes your rights, write to
 `{{CONTACT_EMAIL}}` with the details; we will review it promptly.
 

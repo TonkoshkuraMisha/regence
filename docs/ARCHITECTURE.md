@@ -6,7 +6,7 @@ A guide for the project owner and for developers: for each section of the site, 
 where its data comes from and which test checks it. The detailed rules of each section are written at the top of its
 module (the docstring); this document is the map that leads to them. State as of 17.11.2026 (sprint 33).
 
-Related documents: launch — `QUICKSTART.md`, deployment — `DEPLOY.md`, working with branches — `WORKFLOW.md`, plan and
+Related documents: launch — `WORKFLOW.md` (section 4), deployment — `DEPLOY.md`, working with branches — `WORKFLOW.md`, plan and
 task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rules for the AI assistant — `CLAUDE.md`.
 
 ## 1. What the system consists of
@@ -23,7 +23,8 @@ task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rul
 
 In production these are the nine services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
 a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery schedule), `migrate`, `db`, `redis` and
-`backup`. Details — `DEPLOY.md`.
+`backup` (daily snapshots and base backups; `db` archives its WAL, so the database can be restored to any minute;
+a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 
 ## 2. How a request is handled
 
@@ -53,7 +54,10 @@ The list of all routes is assembled by `src/main.py` (`create_app`); in developm
 
 **WebSocket** (`src/api/websockets.py`, address `/api/v1/ws/matchmaking`). Sign-in is by a one-time ticket
 (`POST /auth/ws-ticket`), not by a token in the address. Every client message is an action (`join_queue`, `make_move`,
-`resign`, `offer_draw`, `berserk`, `chat_message` and others): each has its own handler function in `ACTION_HANDLERS`,
+`resign`, `offer_draw`, `berserk`, `chat_message` and others) checked first against its schema (`src/api/ws_protocol.py`:
+no unknown fields, strict types, limits; an unknown action gets `unknown_action`, a malformed one `invalid_message`). The
+protocol has a version (`v` in every message, `protocol_version` in `connected`; version 2 requires the half-move number
+`ply` of a move; a message without `v` is an old tab, still served). Each action has its own handler function in `ACTION_HANDLERS`,
 a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action — the database connection is released
 before the response is sent to the network (`ActionContext.release_db`).
 
@@ -91,7 +95,8 @@ drill — `docs/research/chess-data-model.md`: a game of any table is read as on
 | State of a game in progress: position, clocks, version, draw offer, berserk, lag quota spent | `game:{id}:state`, `game:{id}:commands`, `game:{id}:moves` | `game_state.py` |
 | Which games are in progress and the nearest deadline of each (flag, no-show, abandoned game) | `active_games`, `game_deadlines`, `games:pending_finish`, `games:db_sync_pending` (a `games` row lagging behind Redis, caught up by the leader — task 35.1), `server:heartbeat_ms` and `server:outage_compensation` (an outage moves running clocks forward — task 35.2), `user:{id}:current_game` | `game_state.py` |
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
-| Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels | `connection_manager.py` |
+| Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
+| The drain before a restart (no new live games; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
@@ -173,13 +178,19 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
+- **Deploy without losing games (task 35.10).** Before a restart the server drains (`src/services/drain.py`): matchmaker
+  and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
+  `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game
+  sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
+  database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`.
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in
   `PlayerInfoBar.tsx` turns red with a named alarm sign and pulses while it runs. The status banner (the result, a draw
   offer) sits in an assertive live region, so the end of a game is spoken at once; moves are spoken by `BoardSpeech.tsx`.
   "Reduce motion" in the system stops all animations and transitions (`index.css`).
 - **How a move goes.** `make_move` → `GameStateManager.process_atomic_move`: in a single Redis transaction
-  (WATCH/MULTI) the turn order, the state version and legality are checked, time is deducted and the new position is
-  recorded. The same move sent twice is applied once (`command_id`). Then the move is broadcast to both players and the
+  (WATCH/MULTI) the turn order, the state version, the half-move number and legality (UCI only) are checked, time is
+  deducted and the new position is recorded. The same move sent twice is applied once (`command_id`) and the resend
+  gets `move_ack` with the current position. Then the move is broadcast to both players and the
   spectators.
 - **Clocks.** Time runs only for the side to move and is computed by the server from the moment of the previous move; a
   lost connection does not stop the clock. **Lag quota:** the client reports how long it thought over the move; the
@@ -197,7 +208,12 @@ For each section: what it does → files → where the data comes from → how i
 - **Tests.** `game_state`, `game_moves_server`, `game_end_atomicity`, `game_end_reconciliation`, `disconnect_clock`,
   `timeouts_loop`, `multiworker`, `matchmaking_rules`, `rating_categories`, `casual_games`, `odds_pvp`,
   `chess960_pvp`, `ws_rate_limit`, `ws_db_sessions`, `arena_berserk_lag` (lag quota); browser —
-  `e2e/pvp-game.e2e.ts`.
+  `e2e/pvp-game.e2e.ts`. **Proofs (task 35.12):** `perft` (the rules library against the reference counts, standard
+  and Chess960; the full set nightly - `.github/workflows/nightly.yml`) and the differential check that the server
+  accepts exactly the legal moves; `golden_games` (every ending through the move path); `properties` (Hypothesis:
+  random games, round-trips, clock, Elo, fuzzing); `integration/test_game_races` (two moves for one half-move, a
+  move against a resignation or a draw acceptance, on a real Redis). Every player's move is parsed by one function,
+  `game_engine.legal_move` (canonical UCI).
 
 ### 4.3. Fair play and anti-cheat
 

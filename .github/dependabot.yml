@@ -1,0 +1,28 @@
+# --- FILE: .github/dependabot.yml ---
+# Automatic dependency updates (task 35.7): Dependabot opens pull requests into dev for the locked Python packages
+# (uv.lock), the client's npm packages, the GitHub Actions used by the workflows and the Docker base images. Each update
+# is an ordinary pull request: it merges only when CI is green (branch protection), like any other change.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    target-branch: "dev"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "monthly"
+  - package-ecosystem: "docker"
+    directories: ["/", "/frontend"]
+    target-branch: "dev"
+    schedule:
+      interval: "monthly"

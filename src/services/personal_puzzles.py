@@ -41,6 +41,7 @@ from src.models.user import User
 from src.services import game_record
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, engine_work, get_engine_pool
+from src.services.game_engine import legal_move
 from src.services.mentor_service import analyze_move
 from src.services.themes import themes_for_motif
 
@@ -346,11 +347,8 @@ async def answer(db: AsyncSession, user: User, puzzle_id: int, uci: str) -> dict
 
         raise PuzzleError("puzzle_not_found", 404, puzzle_id=puzzle_id)
     board = chess.Board(puzzle.fen)
-    try:
-        move = chess.Move.from_uci(uci)
-    except ValueError:
-        raise DomainValueError("illegal_move", move=uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, uci)
+    if move is None:
         raise DomainValueError("illegal_move", move=uci)
     after = board.copy(stack=False)
     after.push(move)

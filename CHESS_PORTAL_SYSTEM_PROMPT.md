@@ -15,7 +15,7 @@
 > deviation needs a recorded reason; **MAY** — optional.
 >
 > Origin: written for Regence (regence.club) from the owner's standard of 01.12.2026 and generalised; the owner's
-> original is kept in `docs/owner-decisions/08-chess-portal-standard-original.uk.md`.
+> original is kept in the git history (commit c211ea54, `docs/owner-decisions/08-chess-portal-standard-original.uk.md`).
 
 ---
 

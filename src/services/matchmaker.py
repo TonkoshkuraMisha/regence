@@ -45,7 +45,7 @@ from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import player_marks
+from src.services import drain, player_marks
 from src.services.game_engine import game_variant
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control
@@ -262,6 +262,7 @@ class Matchmaker:
         player's previous
         challenge: a player has at most one challenge in the lobby.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         uid = int(user_id)
         rating = int(rating)
         base_ms, inc_ms = validate_time_control(base_time_ms, increment_ms)
@@ -568,6 +569,7 @@ class Matchmaker:
         both players
         count as initiators). Both players are reserved for the start; the reservation is released in any case.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         white_id, black_id = int(white_id), int(black_id)
         if white_id == black_id:
             raise MatchmakingError("self_play")
@@ -611,6 +613,7 @@ class Matchmaker:
         A challenge of a player who is already playing another game is considered stale and removed from the lobby. Colours
         are random.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         c_id = int(challenger_id)
         a_id = int(acceptor_id)
         if c_id == a_id:
@@ -682,6 +685,7 @@ class Matchmaker:
         invitations
         are not revoked by this method: each lives until its own expiry.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         from src.services.odds import GIVERS, KINDS
 
         await self._ensure_not_in_game(user_id, is_self=True)
@@ -783,6 +787,7 @@ class Matchmaker:
         in a game or busy with another start), the invitation is returned to Redis so that it can be
         used later -- with a new full INVITE_TTL_S lifetime.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         await self._ensure_not_in_game(acceptor_id, is_self=True)
 
         accepted = await self.accept_private_invite(code, acceptor_id)

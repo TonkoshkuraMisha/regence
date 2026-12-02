@@ -16,7 +16,8 @@
   default branch on GitHub) released from `dev` so it does not show stale content.
 - **Ukrainian for the files the owner reads fast while developing:** `README.uk.md` (a Ukrainian copy of the README:
   update both together), `ToDo.md`, `TodoMe.md`,
-  `docs/owner-decisions/` (the owner's decision papers). When you add a line to them, write it in Ukrainian
+  `docs/owner-decisions/` (the owner's decision papers), `docs/guide/PLATFORM_GUIDE.uk.md` (the Ukrainian copy of the
+  platform guide `docs/guide/PLATFORM_GUIDE.md`: update both together), `docs/history/todo-done.md` (the archive of done tasks). When you add a line to them, write it in Ukrainian
   (keep the English primary names of code, files and commands as they are).
 - **Player-facing text:** lessons, explanations, UI strings — `en` is the source, `uk` the translation, both always
   complete. No other language keys in lesson/content JSON.
@@ -40,11 +41,24 @@
 - Tests: first targeted (the needed file/test); full run only before the commit.
 - Do not edit this `CLAUDE.md` in the middle of a session unless asked (it resets the prompt cache).
 
+**GitHub is the only shelf (owner decision of 02.12.2026 — always, without being reminded).** The owner works from three
+machines and cannot remember what was left where. Nothing may exist only on one machine:
+- Any work that is paused, postponed, frozen, experimental or half-done goes to GitHub at once, on its own branch with
+  a **draft pull request** (title starting `wip:` or `freeze:`) and a line in the "▶ Now" block of `ToDo.md` saying
+  where it is and how to resume. No stashes, no local-only branches, no "I will push it later".
+- Frozen features live in a `freeze/<name>` branch with a draft PR that is not merged until the owner reopens them
+  (example: `freeze/regence-studio`, #446).
+- At the start of a session run `bash scripts/dev/lost_work_report.sh`; anything it lists is pushed (or, with the
+  owner's consent, dropped) before new work starts. Before the owner switches machines, and whenever a task stops
+  midway, push everything (`scripts/sync_host.ps1 -Leave` does it for uncommitted changes).
+
 **Finishing a task (mandatory before /clear):**
 1. Rewrite the "▶ Now" block at the start of `ToDo.md` (≤ 15 lines, Ukrainian).
-2. Move the task result as one entry into the "Done" part of the matching `ToDo.md` section.
+2. Mark the task `[x]` in `ToDo.md` (keep its header and any "Залишилось" line there) and write the task result as one
+   entry into its section of the done-tasks archive `docs/history/todo-done.md`.
 3. Update descriptions: the docstring of the changed module, and, if the behaviour of a section, a setting or the set
-   of modules changed, `docs/ARCHITECTURE.md`, `DEPLOY.md` / `.env.example` and the module map below (rule 6).
+   of modules changed, `docs/ARCHITECTURE.md`, `DEPLOY.md` / `.env.example` and the module map below (rule 6); if something a
+   player sees or can do changed, the platform guide `docs/guide/PLATFORM_GUIDE.md` and its Ukrainian copy.
 4. Commit with a clear message; then a pull request into `dev`, green CI, merge (`WORKFLOW.md`, step 5).
 
 ## Compact instructions

@@ -161,7 +161,7 @@ module code is our own; it is a development tool and is not used in the product.
 * **python-chess — GPL-3.0.** As long as the server runs as a network service and its code is not handed to
   anyone, GPL-3.0 creates no obligations. If the server code is distributed (including as a closed product), it must
   be distributed under GPL-3.0.
-* **The `LICENSE` file** — a draft proprietary licence was added on 23.11.2026 (`THIRD_PARTY_NOTICES.md` — third-party
+* **The `LICENSE` file** — a draft proprietary licence was added on 23.11.2026 (the section "Third-party software notices" below — third-party
   components); the owner's decision (proprietary or AGPL-3.0, private repository) — `docs/owner-decisions/02-legal-and-licenses.md`.
 * **PGN sources** (terms checked on 23.11.2026 — `docs/owner-decisions/pgn-sources.md`: pgnmentor.com has no licence,
   chessgames.com is closed). Before a public launch it is worth switching to a collection with explicit permission to
@@ -169,3 +169,33 @@ module code is our own; it is a development tool and is not used in the product.
 
 Closed: the external avatar service (DiceBear) was removed in task 18.4 — avatars now come from our own set, and
 the player's name is not sent to a third-party service.
+
+## Third-party software notices
+
+(Merged from the former `THIRD_PARTY_NOTICES.md` on 02.12.2026.)
+
+Full lists: `uv.lock` (server) and `frontend/package-lock.json` (client); sources, data and images —
+`ATTRIBUTION.md`. Checked 23.11.2026 with `importlib.metadata` and `package-lock.json`.
+
+### Components under copyleft or weak-copyleft licences
+
+| Component | Licence | Where used | What it means for us |
+|---|---|---|---|
+| `chess` / `python-chess` | GPL-3.0-or-later | server (move rules, PGN, tablebases) | GPL obliges to offer the source only when the program is **distributed**. The server runs on our own host and is not given to anyone. If server code, a Docker image or an archive is ever handed to others, GPL-3.0 applies to that distribution. |
+| Stockfish | GPL-3.0 | server, separate process | Same. If a binary or image containing it is distributed, include the GPL text and the source (or a written offer): https://github.com/official-stockfish/Stockfish |
+| `certifi`, `pathspec` | MPL-2.0 | server dependencies | Permits closed use; only changes to the MPL files themselves must be shared. |
+
+The browser bundle has **no** GPL, LGPL or MPL dependencies (all runtime packages are MIT, ISC, BSD or Apache-2.0),
+so nothing under GPL is sent to players' browsers. Re-check with `npm ls --omit=dev` and the lock file whenever a
+client dependency is added.
+
+### Permissive components
+
+Everything else is MIT, BSD, ISC, Apache-2.0, PSF or similar: FastAPI, SQLAlchemy, Pydantic, Celery, redis-py,
+React, React Router, Tailwind CSS, Recharts, date-fns, lucide (ISC), chess.js (BSD-2-Clause), and others. Their licence
+texts are shipped with the packages. Keep their copyright notices when redistributing.
+
+### Data and design assets
+
+See `ATTRIBUTION.md`: lichess opening names (CC0), endgame tables (facts), champion portraits (public domain / CC0),
+fonts and piece sets with their licences.

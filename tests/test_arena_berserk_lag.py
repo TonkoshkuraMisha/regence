@@ -120,10 +120,10 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
             assert (res["result"], res["termination"]) == ("0-1", "timeout")
 
 
-@pytest.mark.parametrize(("time_taken", "refunded"), [(700, True), ("abc", False), (True, False), (-5, False),
-                                                      (None, False)])
+@pytest.mark.parametrize(("time_taken", "refunded"), [(700, True), (None, False)])
 async def test_client_move_message_carries_the_thinking_time(frozen_clock, time_taken, refunded):
-    """The real client path: make_move with time_taken_ms; garbage instead of a number — no time is returned."""
+    """The real client path: make_move with time_taken_ms; without it no time is returned (garbage is refused by the
+    protocol schema - tests/test_ws_protocol.py)."""
     await state_manager.initialize_game(game_id=3304, white_id=921, black_id=922, base_time_ms=60_000, increment_ms=0)
     await _rewind(3304, frozen_clock, 1000)
     socket = await _run(_user(921), [{"action": "make_move", "game_id": 3304, "move": "e2e4", "state_version": 0,

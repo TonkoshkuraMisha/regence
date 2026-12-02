@@ -71,6 +71,7 @@ IMPORTANT RULE ABOUT THE DATABASE:
    ruff check .                          # linter (rules in pyproject.toml), any finding fails CI
    mypy                                  # type check of src/
    python -m pytest --cov                # tests and coverage (threshold in pyproject.toml)
+   python -m pytest -m perft_full tests/test_perft.py   # the full perft set (CI runs it nightly)
 
    Integration tests (`tests/integration`) run only when `TEST_DATABASE_URL` and
    `TEST_REDIS_URL` are set and **drop all tables** in the given database — use a separate database, not the working one:
@@ -105,7 +106,7 @@ Commit prefixes:
 * `refactor:` — code refactoring
 * `perf:` — speed-ups and query optimization
 * `chore:` — infrastructure, configs, dependencies
-* `docs:` — documentation (`README.md`, `QUICKSTART.md`, `WORKFLOW.md`, `ToDo.md`, `docs/`)
+* `docs:` — documentation (`README.md`, `WORKFLOW.md`, `ToDo.md`, `docs/`)
 * `content:` — chess content (lessons, tournaments, catalog texts)
 * `test:` — tests only
 
@@ -122,20 +123,23 @@ When the task is verified and the local checks pass:
     gh pr checks <number> --watch
 
 The PR triggers the `Regence CI` pipeline of three checks: server (linter, types, tests, migrations), client
-(linter, tests, build) and a build of the production images with browser scenarios (Playwright). Merge only when
-all three are green:
+(linter, tests, build) and a build of the production images with browser scenarios (Playwright). Branch protection on
+`dev` and `master` requires all three (owner decision 01.12.2026): merge only when they are green:
 
     gh pr merge <number> --merge
 
 After the merge, CI runs once more, now on `dev` — wait for it as well: `gh run list --branch dev --limit 1`.
 If `dev` has moved ahead in the meantime, pull it into your branch before merging: `git merge origin/dev`.
 
-When GitHub Actions is not available (for example, the month's Actions minutes are used up), the owner may allow
-merging on a local run of the same checks instead: `uv run python scripts/dev/local_ci.py` (add `--images` when the
-Dockerfiles, compose or nginx change). It repeats the server and client jobs - ruff, mypy, migrations on an empty
-database, pytest with coverage and the integration tests on real PostgreSQL and Redis, oxlint, vitest with coverage,
-the build - and prints a summary to paste into the PR. The full smoke test, Playwright and the load test are not
-repeated locally; the first CI run after Actions returns checks everything merged meanwhile.
+A local run is a way to check a branch before pushing it, never a substitute for CI when merging: `uv run python
+scripts/dev/local_ci.py` (add `--images` when the Dockerfiles, compose or nginx change) repeats the server and client
+jobs, but not Playwright, the full smoke test or the load test - merging on it let red E2E sit on `dev` for days in
+November 2026. If GitHub Actions is unavailable, wait for it.
+
+The `Security` workflow (`.github/workflows/security.yml`: gitleaks, pip-audit, npm audit, CodeQL; also weekly) runs on
+every pull request too. It is not a required check yet - a fresh advisory in a dependency must not block an unrelated fix
+- but a red security job is fixed in its own pull request soon after; Dependabot (`.github/dependabot.yml`) opens the
+update pull requests into `dev`.
 
 Before finishing the task: rewrite the "Now" block at the top of `ToDo.md` (no more than 15 lines), mark the task as
 done and describe in one "Done" entry what was done and where.
@@ -163,6 +167,12 @@ gets a tag `v0.X.Y` on the release merge.
 ---
 
 ## 3. Working from several hosts (gaming laptop, desktop PC, work laptop)
+
+**GitHub is the only shelf (owner decision of 02.12.2026).** Whatever is paused, postponed, frozen or experimental is
+pushed to its own branch with a draft pull request (`wip:` or `freeze:` in the title) and noted in the "▶ Now" block
+of `ToDo.md` - never left in a stash or a local-only branch. A frozen feature keeps a `freeze/<name>` branch whose
+draft pull request is not merged until the owner reopens it. On arrival run `bash scripts/dev/lost_work_report.sh`
+(it lists work that exists only on this machine) and push what it shows.
 
 Code is synchronized through GitHub, and everything that is not in git (venv, `node_modules`, Stockfish, PGN archives,
 the dev DB schema) is restored by the script `scripts/sync_host.ps1`. There is one rule: **arrive — sync,
@@ -197,3 +207,116 @@ What the script does:
 Secrets from `.env` do not get into git: keep `.env` in a password manager and when adding a new key
 update both it and `.env.example`. The commit author's name and email (`git config --global user.name/user.email`)
 must be the same on all hosts.
+
+---
+
+## 4. Quick start and restoring regence on a new host
+
+(Merged from the former `QUICKSTART.md` on 02.12.2026.)
+
+### 1. Installing from scratch (cold start on a new PC)
+
+#### Step 1. Cloning and environment variables
+
+    git clone https://github.com/TonkoshkuraMisha/regence.git regence
+    cd regence
+    git checkout dev
+
+    Copy-Item .env.example .env -ErrorAction SilentlyContinue
+    Copy-Item frontend/.env.example frontend/.env -ErrorAction SilentlyContinue
+
+#### Step 2. Starting the database and Redis
+
+    docker compose up -d db redis
+    docker compose ps
+
+#### Step 3. Setting up the Python environment, migrations and the Stockfish engine (backend)
+
+    uv sync                       # creates .venv: Python 3.14 from .python-version, packages strictly from uv.lock
+    .\.venv\Scripts\Activate.ps1
+    python scripts/setup_stockfish.py     # the Stockfish engine into bin/ (all tests work without it, but bots and analysis do not)
+    python scripts/download_champions.py  # chess player portraits under a free licence (Wikimedia Commons)
+    alembic upgrade head                  # database schema
+    python -m scripts.import_puzzles      # puzzles from data/puzzles/ into the database (safe to re-run)
+    python -m src.db.seed                 # optional: archive of world champions' games
+
+#### Step 4. Installing the frontend packages
+
+    cd frontend
+    npm install
+    cd ..
+
+---
+
+### 2. Daily launch
+
+#### Option A — Automatic (one command from the root on any PC)
+
+    .\start_dev.ps1
+
+To stop the background servers:
+
+    Get-Job | Stop-Job; Get-Job | Remove-Job
+
+#### Option B — Manual (in 4 terminals)
+
+**Terminal 1 — Infrastructure (Docker):**
+
+    docker compose up -d db redis
+
+**Terminal 2 — Backend (FastAPI):**
+
+    .\.venv\Scripts\Activate.ps1
+    alembic upgrade head
+    python -m uvicorn src.main:app --host 127.0.0.1 --port 8000 --reload
+
+**Terminal 3 — Celery worker (game analysis and bot games in tournaments):**
+
+    .\.venv\Scripts\Activate.ps1
+    celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo -Q analysis,simulation
+
+`--pool=solo` is needed on Windows: Celery's prefork pool does not work there. There are two queues: `analysis` (game
+analysis, position index, reminders) and `simulation` (bot-versus-bot games) — in development one worker listens to both.
+
+Scheduled tasks (warm-up and arena-start reminders, bot self-play) are run by a separate process; in ordinary
+development it is not needed, and `start_dev.ps1` does not start it:
+
+    celery -A src.worker.celery_app beat --loglevel=INFO
+
+**Terminal 4 — Frontend (Vite):**
+
+    cd frontend
+    npm run dev
+
+* **Frontend:** [http://127.0.0.1:3000](http://127.0.0.1:3000)
+* **Swagger API:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+
+---
+
+### Production
+
+Deployment in Docker (nginx, API, Celery, PostgreSQL, Redis) — see [DEPLOY.md](DEPLOY.md).
+
+---
+
+### 3. Checking the health of the project (linters and tests)
+
+**Backend:**
+
+    .\.venv\Scripts\Activate.ps1
+    uv sync                               # dev tools (ruff, mypy, pytest-cov) are installed by default
+    ruff check .                          # linter (rules — pyproject.toml)
+    mypy                                  # type check of src/
+    python -m pytest --cov                # tests and coverage (threshold — pyproject.toml)
+
+The tests need neither PostgreSQL, nor Redis, nor Stockfish: the database is in-memory SQLite, and Redis and the engine
+are mocked. A single section: `python -m pytest tests/test_arena.py -q`. Which test covers which section —
+`docs/ARCHITECTURE.md`, §4.
+
+**Frontend:**
+
+    cd frontend
+    npm run lint
+    npm run test
+    npm run build
+    cd ..

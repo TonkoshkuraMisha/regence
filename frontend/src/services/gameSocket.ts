@@ -14,6 +14,7 @@ import {apiResponse} from './http';
 import {clearToken, getToken} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
 import {CONNECTION_STATE_EVENT} from './connectionState';
+import {PROTOCOL_VERSION} from './wsProtocol';
 import type {ConnectionState} from './connectionState';
 
 type EventCallback = (data: any) => void;
@@ -242,11 +243,11 @@ class GameWebSocketService {
     }
 
     /**
-     * Send an action {action, ...payload}. Without an open connection the message waits in the queue and is sent after
+     * Send an action {action, v, ...payload} (v - the protocol version, services/wsProtocol.ts). Without an open connection the message waits in the queue and is sent after
      * connecting (the connection is started right here); if the player is not logged in, the message is lost with a console entry.
      */
     send(action: string, payload: any = {}) {
-        const serialized = JSON.stringify({action, ...payload});
+        const serialized = JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(serialized);

@@ -17,7 +17,6 @@ import asyncio
 import os
 
 import pytest
-import redis.asyncio as redis_asyncio
 from sqlalchemy import func, select
 
 from src.models.game import Game, GameStatus
@@ -35,18 +34,6 @@ pytestmark = [
         reason="TEST_DATABASE_URL / TEST_REDIS_URL not set (real PostgreSQL and Redis required)",
     ),
 ]
-
-
-@pytest.fixture
-async def real_redis(monkeypatch):
-    client = redis_asyncio.from_url(REDIS_URL, decode_responses=True)
-    await client.flushdb()
-    monkeypatch.setattr(state_manager, "redis", client)
-    monkeypatch.setattr("src.db.redis.redis_client", client)
-    # Publishing background analysis to the Celery broker is disabled by the shared no_celery_publish fixture (conftest).
-    yield client
-    await client.flushdb()
-    await client.aclose()
 
 
 async def _create_users(pg, *ratings: int) -> list[int]:

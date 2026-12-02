@@ -81,6 +81,7 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     STARTING_FEN,
     board_from_fen,
     engine,
+    fen_ply,
     flag_outcome,
     side_has_mating_material,
 )
@@ -607,6 +608,7 @@ class GameStateManager:
             move_str: str,
             expected_version: int | None = None,
             client_elapsed_ms: int | None = None,
+            expected_ply: int | None = None,
     ) -> dict:
         """
         Atomically (WATCH/MULTI) applies a player's move: command_id repeat, version, move order, legality,
@@ -614,6 +616,8 @@ class GameStateManager:
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
         closed in Redis but not in the DB), "ignored" (a command repeat) or "error" with a code in reason; on a player refusal
         the current position is put into the response.
+        expected_ply -- the half-move number the client made the move from (protocol v2, task 35.9): a move made on a
+        board of another half-move is refused with ply_mismatch and the current position. None -- not checked.
         client_elapsed_ms -- the move thinking time by the client's clock: the difference from the server clock is lag, which
         is returned to the player within the quota (lag_credit_ms). None -- no refund.
         """
@@ -639,6 +643,9 @@ class GameStateManager:
                     if expected_version is not None and int(expected_version) != current_version:
                         await pipe.unwatch()
                         return _move_rejection("version_mismatch", state)
+                    if expected_ply is not None and expected_ply != fen_ply(state.get("board_fen") or ""):
+                        await pipe.unwatch()
+                        return _move_rejection("ply_mismatch", state)
 
                     turn = state.get("turn", "white")
                     white_id = int(state["white_id"])

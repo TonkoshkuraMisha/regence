@@ -27,6 +27,7 @@ from collections.abc import Iterable
 
 import chess
 
+from src.services.game_engine import legal_move
 from src.services.mentor_service import PIECE_VALUE, Motif, analyze_move, detect_motifs
 from src.services.positional import move_idea, positional_features
 
@@ -483,11 +484,7 @@ def _legal(board: chess.Board, uci: str | None) -> chess.Move | None:
     """The move from a UCI string if it is legal in the position; an empty, unreadable string or an illegal move — None."""
     if not uci:
         return None
-    try:
-        move = chess.Move.from_uci(uci)
-    except ValueError:
-        return None
-    return move if move in board.legal_moves else None
+    return legal_move(board, uci)
 
 
 # --- advice on a position ------------------------------------------------------------------------------------------

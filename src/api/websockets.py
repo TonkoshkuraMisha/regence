@@ -5,7 +5,9 @@ The WebSocket of games and the lobby (/ws/matchmaking): all player actions durin
 Login - by a one-time ticket (src/api/deps.get_current_user_ws). On connection the player receives a snapshot of their
 game in progress, if there is one (_send_active_game_snapshot_if_exists).
 
-Each client message is {"action": name, ...}; the action handler is registered in ACTION_HANDLERS:
+Each client message is {"action": name, "v": version, ...}. Before its handler runs it is checked against the action's
+schema (src/api/ws_protocol.py, task 35.9): an unknown action gets unknown_action, a malformed one invalid_message -
+both counted as rejected. The handler (registered in ACTION_HANDLERS) receives only the schema's fields:
 
 * lobby - join_queue, leave_queue, accept_challenge, create_invite, accept_invite;
 * spectators and chat - spectate_game, leave_spectate, chat_message;
@@ -13,7 +15,8 @@ Each client message is {"action": name, ...}; the action handler is registered i
 * rematch - offer_rematch, accept_rematch, decline_rematch.
 
 General rules: an action on a game is accepted only from its participant and only in a suitable status
-(_participant_game), otherwise it is silently ignored; a refusal with an explanation goes as an error code
+(_participant_game), otherwise it is silently ignored; a resent move (the same command_id) gets move_ack;
+a refusal with an explanation goes as an error code
 (src/core/errors.py).
 The database session is opened for one action and released before sending to the network (ActionContext.release_db) - otherwise
 a slow client would hold a pool connection. Message frequency is limited by group (WS_RATE_LIMITS: moves, chat,
@@ -38,6 +41,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
 from src.api.rate_limit import try_consume
+from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
+from src.api.ws_protocol import PROTOCOL_VERSION, ProtocolError, parse_action
+from src.core import feature_flags
 from src.core import observability as obs
 from src.core.errors import DomainError, error_payload
 from src.core.logging_setup import (
@@ -50,7 +56,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import kid_mode, moderation, notifications, player_marks
+from src.services import drain, kid_mode, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -252,35 +258,12 @@ class GameRef:
         await broadcast_to_game_participants_and_spectators(self.game_id, self.white_id, self.black_id, payload)
 
 
-def _int_field(data: dict, key: str, default: int | None = None) -> int:
-    """An integer message field; garbage instead of a number is not an "internal error" but ignored input."""
-    value = data.get(key, default)
-    if value is None or isinstance(value, bool):
-        raise _Ignore
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        raise _Ignore from None
-
-
-def _rated_flag(data: dict) -> bool:
-    """The game type from the message: casual only with an explicit rated: false."""
-    return data.get("rated") is not False
-
-
-def _required_game_id(data: dict) -> int:
-    """The game id from the message; without it the action is ignored."""
-    if not data.get("game_id"):
-        raise _Ignore
-    return _int_field(data, "game_id")
-
-
 async def _load_game(data: dict) -> GameRef:
     """
     The game from data["game_id"] by the state in Redis (a lost state is restored from the database); an unknown
     game - the action is ignored. The player's participation is not checked here - see _participant_game.
     """
-    gid = _required_game_id(data)
+    gid = data["game_id"]  # checked by the action's schema (src/api/ws_protocol.py)
     state = await state_manager.get_game_state(gid)
     if not state:
         raise _Ignore
@@ -324,8 +307,7 @@ async def _join_queue(ctx: ActionContext, data: dict) -> None:
     (match_found is sent to both by matchmaker); otherwise the player gets queue_joined.
     """
     fresh_user = await _fresh_current_user(ctx.db, ctx.user)
-    base_time_ms = _int_field(data, "base_time_ms", 180000)
-    increment_ms = _int_field(data, "increment_ms", 0)
+    base_time_ms, increment_ms = data["base_time_ms"], data["increment_ms"]
     category = classify_time_control(base_time_ms, increment_ms)
     matched_game_id = await matchmaker.join_queue(
         fresh_user.id, fresh_user.username, fresh_user.rating_for(category),
@@ -334,7 +316,7 @@ async def _join_queue(ctx: ActionContext, data: dict) -> None:
         min_rating=data.get("min_rating"),
         max_rating=data.get("max_rating"),
         db=ctx.db,
-        rated=_rated_flag(data),
+        rated=data["rated"],
     )
     if matched_game_id is None:
         await ctx.send({"event": "queue_joined"})
@@ -351,9 +333,7 @@ async def _leave_queue(ctx: ActionContext, data: dict) -> None:
 async def _accept_challenge(ctx: ActionContext, data: dict) -> None:
     """Accept the challenge of player target_user_id from the lobby; the game is created and both are notified by
     matchmaker."""
-    if not data.get("target_user_id"):
-        raise _Ignore
-    await matchmaker.accept_challenge(_int_field(data, "target_user_id"), ctx.user.id, manager, state_manager, db=ctx.db)
+    await matchmaker.accept_challenge(data["target_user_id"], ctx.user.id, manager, state_manager, db=ctx.db)
 
 
 @action("create_invite")
@@ -364,19 +344,18 @@ async def _create_invite(ctx: ActionContext, data: dict) -> None:
     invitation itself is stored by matchmaker in Redis.
     """
     fresh_user = await _fresh_current_user(ctx.db, ctx.user)
-    base_time_ms = _int_field(data, "base_time_ms", 180000)
-    increment_ms = _int_field(data, "increment_ms", 2000)
+    base_time_ms, increment_ms = data["base_time_ms"], data["increment_ms"]
     invite_data = await matchmaker.create_private_invite(
         user_id=fresh_user.id,
         username=fresh_user.username,
         rating=fresh_user.rating_for(classify_time_control(base_time_ms, increment_ms)),
         base_time_ms=base_time_ms,
         increment_ms=increment_ms,
-        color_pref=str(data.get("color_pref", "random")),
-        rated=_rated_flag(data),
-        odds_kind=str(data.get("odds_kind", "") or ""),
-        odds_giver=str(data.get("odds_giver", "creator") or "creator"),
-        variant=str(data.get("variant", "standard") or "standard"),
+        color_pref=data["color_pref"],
+        rated=data["rated"],
+        odds_kind=data["odds_kind"],
+        odds_giver=data["odds_giver"] or "creator",
+        variant=data["variant"] or "standard",
     )
     await ctx.send({"event": "invite_created", **invite_data})
 
@@ -384,7 +363,7 @@ async def _create_invite(ctx: ActionContext, data: dict) -> None:
 @action("accept_invite")
 async def _accept_invite(ctx: ActionContext, data: dict) -> None:
     """Accept a private invitation by code: the game is started by matchmaker.start_game_from_invite."""
-    code = str(data.get("code", "")).strip()
+    code = data["code"].strip()
     if not code:
         raise _Ignore
     await matchmaker.start_game_from_invite(code, ctx.user.id, manager, db=ctx.db)
@@ -436,8 +415,8 @@ async def _spectate_game(ctx: ActionContext, data: dict) -> None:
 @action("leave_spectate")
 async def _leave_spectate(ctx: ActionContext, data: dict) -> None:
     """Stop watching the game game_id; without an id - all games the player is watching."""
-    if data.get("game_id"):
-        await manager.remove_spectator(_int_field(data, "game_id"), ctx.user.id)
+    if "game_id" in data:
+        await manager.remove_spectator(data["game_id"], ctx.user.id)
     else:
         await manager.remove_user_from_all_spectating(ctx.user.id)
     await ctx.send({"event": "spectate_left"})
@@ -459,7 +438,7 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     phrases pass; free text gets chat_kid_mode (src/services/kid_mode.py).
     """
     preset = data.get("preset")
-    raw_text = str(data.get("text", "")).strip()
+    raw_text = data["text"].strip()
     if preset is not None:
         if preset not in CHAT_PRESETS:
             raise _Ignore
@@ -754,6 +733,16 @@ async def _record_applied_move(
             logger.exception("Could not queue game %s for the database catch-up", gid)
 
 
+async def _move_ack(game_id: int, command_id: str) -> dict:
+    """The move_ack event for a resent move: the command id and the current position of the game."""
+    state = await state_manager.get_game_state(game_id) or {}
+    return {
+        "event": "move_ack", "game_id": game_id, "command_id": command_id,
+        "fen": state.get("board_fen"), "pgn": state.get("pgn", ""),
+        "state_version": int(state.get("state_version", 0)),
+    }
+
+
 @action("make_move")
 async def _make_move(ctx: ActionContext, data: dict) -> None:
     """
@@ -764,29 +753,26 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
     finish_game and
     broadcast as game_over.
     """
-    move_str = data.get("move")
-    if not move_str or not isinstance(move_str, str) or len(move_str) > 10:
-        raise _Ignore
-    gid = _required_game_id(data)
-    command_id = str(data.get("command_id") or uuid.uuid4().hex)[:64]
-    expected_version = data.get("state_version")
-    if isinstance(expected_version, bool) or not isinstance(expected_version, int):
-        expected_version = None
-
-    # Thinking time by the client's clock - for the lag quota (33.3); garbage instead of a number - no time is returned.
+    move_str = data["move"]
+    gid = data["game_id"]
+    # A protocol-1 client may omit the command id: then a resend cannot be recognised, the move is unique.
+    command_id = data.get("command_id") or uuid.uuid4().hex
+    # Thinking time by the client's clock - for the lag quota (33.3); without it no time is returned.
     client_elapsed_ms = data.get("time_taken_ms")
-    if isinstance(client_elapsed_ms, bool) or not isinstance(client_elapsed_ms, int | float) or client_elapsed_ms < 0:
-        client_elapsed_ms = None
 
     res = await state_manager.process_atomic_move(
         game_id=gid,
         user_id=ctx.user.id,
         command_id=command_id,
         move_str=move_str,
-        expected_version=expected_version,
+        expected_version=data.get("state_version"),
         client_elapsed_ms=int(client_elapsed_ms) if client_elapsed_ms is not None else None,
+        expected_ply=data.get("ply"),
     )
     if res["status"] == "ignored":
+        # The same command came again (a resend after a reconnect): it was applied once; the sender gets an
+        # acknowledgement with the current position instead of silence, so it never waits for an answer.
+        await ctx.send(await _move_ack(gid, command_id))
         return
     if res["status"] == "error":
         await ctx.reject_move(res)
@@ -930,16 +916,19 @@ async def _within_rate_limit(user_id: int, action_name: str) -> bool:
     return await try_consume(f"ws:{group}", f"user:{user_id}", limit, window_s)
 
 
-async def _reject_rate_limited(user: User, action_name: str, data: dict) -> None:
-    """The rate_limited refusal to the player; for a move - together with the current position so that the client returns it to
-    the board."""
-    payload: dict[str, Any] = {"event": "error", "action": action_name, **error_payload("rate_limited")}
-    if action_name == "make_move" and data.get("game_id"):
+async def _reject(user: User, action_name: str, data: dict, code: str, **params: Any) -> None:
+    """
+    A refusal of a whole message before its handler (rate_limited, unknown_action, invalid_message); for a move -
+    together with the current position so that the client returns it to the board. data is the raw message, so its
+    game id is used only if it is a plain integer.
+    """
+    payload: dict[str, Any] = {
+        "event": "error", "action": action_name[:MAX_ECHOED_ACTION_CHARS], **error_payload(code, **params),
+    }
+    game_id = data.get("game_id")
+    if action_name == "make_move" and type(game_id) is int and game_id > 0:
         # The client has already shown the move on the board - we return the current position to it.
-        try:
-            state = await state_manager.get_game_state(int(data["game_id"]))
-        except (TypeError, ValueError):
-            state = None
+        state = await state_manager.get_game_state(game_id)
         if state:
             payload.update(
                 fen=state.get("board_fen"), pgn=state.get("pgn", ""),
@@ -964,17 +953,21 @@ async def _handle_message(
     if not isinstance(data, dict):
         return False
 
-    action_name = str(data.get("action") or "")
-    handler = ACTION_HANDLERS.get(action_name)
-    if handler is None:
-        return True  # an unknown action (for example, from a newer client version) - we skip it
+    try:
+        parsed = parse_action(data, allow_legacy=feature_flags.enabled("ws_protocol_v1_clients"))
+    except ProtocolError as refused:
+        # A malformed move comes back with the current position: the client has already shown it on the board.
+        await _reject(user, str(data.get("action") or ""), data, refused.code, **refused.params)
+        return False
+    action_name = parsed.name
+    handler = ACTION_HANDLERS[action_name]
 
     if not await _within_rate_limit(user.id, action_name):
         obs.WS_ACTIONS.labels(action_name, obs.OUTCOME_RATE_LIMITED).inc()
-        await _reject_rate_limited(user, action_name, data)
+        await _reject(user, action_name, data, "rate_limited")
         return False
 
-    await _dispatch_action(session_factory, user, action_name, handler, data)
+    await _dispatch_action(session_factory, user, action_name, handler, parsed.fields)
     return True
 
 
@@ -1006,10 +999,16 @@ async def matchmaking_endpoint(
     strikes = _StrikeCounter()
     try:
         await manager.send_personal_message(
-            {"event": "connected", "message": f"Welcome, {current_user.username}!"}, current_user.id,
+            # protocol_version: the client sends it back in every message ("v", task 35.9).
+            {"event": "connected", "message": f"Welcome, {current_user.username}!", "protocol_version": PROTOCOL_VERSION},
+            current_user.id,
         )
         async with session_factory() as db:
             await _send_active_game_snapshot_if_exists(db, current_user)
+        # A restart is coming (task 35.10): a player who connects during the drain sees the warning too.
+        current_drain = await drain.status()
+        if current_drain:
+            await manager.send_personal_message(drain.draining_event(current_drain), current_user.id)
 
         while True:
             raw = await websocket.receive_text()

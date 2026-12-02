@@ -34,7 +34,7 @@ from src.db import redis as redis_module
 from src.services.bots.base import resolve_stockfish_path
 from src.services.coach import HINT_STEPS, advice_for_position, comment_for_move, hint_for_position
 from src.services.engine_pool import EngineUnavailableError, get_engine_pool
-from src.services.game_engine import board_from_start_fen
+from src.services.game_engine import board_from_start_fen, legal_move
 
 logger = logging.getLogger(__name__)
 
@@ -147,11 +147,8 @@ async def check_move(fen: str, move_uci: str) -> dict:
     from src.services.analysis_service import classify_move_by_cp_loss  # without an import cycle
 
     board = _parse_position(fen)
-    try:
-        move = chess.Move.from_uci(move_uci)
-    except ValueError:
-        raise DomainValueError("illegal_move", move=move_uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, move_uci)
+    if move is None:
         raise DomainValueError("illegal_move", move=move_uci)
 
     before = await evaluate_cached(board)
@@ -234,11 +231,8 @@ async def record_dispute(fen: str, move_uci: str, cp_loss: int | None, user_id: 
     without a refusal.
     """
     board = _parse_position(fen)
-    try:
-        move = chess.Move.from_uci(move_uci)
-    except ValueError:
-        raise DomainValueError("illegal_move", move=move_uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, move_uci)
+    if move is None:
         raise DomainValueError("illegal_move", move=move_uci)
     entry = {"fen": board.fen(), "move": move.uci(), "cp_loss": cp_loss, "user_id": user_id, "at": int(time.time())}
     try:

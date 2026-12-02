@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import chess
 
 from src.core.errors import DomainValueError
-from src.services.game_engine import flag_outcome, terminal_outcome
+from src.services.game_engine import flag_outcome, legal_move, terminal_outcome
 
 # Days a player has for each move (the choice of the challenge), as on Lichess and Chess.com.
 DAYS_PER_MOVE = (1, 2, 3, 5, 7, 14)
@@ -51,11 +51,8 @@ def play(moves: str, uci: str) -> tuple[chess.Board, str, tuple[str, str] | None
     An unreadable or illegal move is the refusal illegal_move.
     """
     board = board_of(moves)
-    try:
-        move = chess.Move.from_uci(uci)
-    except ValueError:
-        raise DomainValueError("illegal_move", move=uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, uci)
+    if move is None:
         raise DomainValueError("illegal_move", move=uci)
     board.push(move)
     line = f"{moves} {uci}".strip()
