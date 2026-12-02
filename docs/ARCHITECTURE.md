@@ -472,6 +472,10 @@ For each section: what it does → files → where the data comes from → how i
   strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
   staff word as a word of the name ("Admin_Bob") makes it reserved. Edgy and self-ironic names stay free; the dictionary
   is `username_lexicon.txt`. Applies to registration, Google sign-up and workshop opponent names.
+- **Look-alike names** (`src/core/name_skeleton.py`, 35.13): a name is NFKC-normalised; its skeleton (case folded,
+  Cyrillic letters that look Latin replaced with them) is stored in `users.username_skeleton` by the model, and
+  registration refuses a name whose skeleton another row already has (`username_confusable`) or a reserved word
+  has (`username_reserved`) - so a wholly Cyrillic "Coco" cannot pose as the Latin one.
 - **Who may reach whom** (`contact_rules.py`, 02.12): one rule set for invitations - a block either way closes
   direct and correspondence challenges, simuls and clubs (`challenge_closed`); a personal invitation to or from a child
   in kid mode needs the child to follow the other player. Direct challenges (`direct_challenge.py`) have their own limits

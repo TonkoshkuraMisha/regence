@@ -1370,6 +1370,7 @@ export const en = {
         too_many_password_attempts: 'Too many failed attempts — please try again in {retry_after} s',
         username_reserved: 'This name is reserved for a historical bot or a service page',
         username_taken: 'This username is already taken',
+        username_confusable: 'This username looks just like one that is already taken — choose another',
         login_failed: 'Wrong username or password',
         wrong_current_password: 'The current password is incorrect',
         username_invalid_chars: 'A name may contain only letters (Latin or Cyrillic), digits, “_” and “-”',
