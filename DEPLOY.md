@@ -494,7 +494,7 @@ push works only in the site installed to the home screen (iOS 16.4+).
 ## 8h. Sign-in with Google
 
 The "Continue with Google" button appears when both `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are in
-`.env` (how to get them - `docs/owner-decisions/04-oauth-google-apple-instructions.md`, part A). The redirect URI listed
+`.env` (how to get them - `docs/owner-decisions/README.md#113-вхід-через-google-та-apple-що-робите-ви-і-що-роблю-я`, part A). The redirect URI listed
 in the Google client must match `GOOGLE_OAUTH_REDIRECT_URI` exactly; empty means
 `PUBLIC_BASE_URL/api/v1/auth/oauth/google/callback`, which is right behind nginx (`https://regence.club/api/v1/auth/oauth/google/callback`).
 In development the API runs on its own port, so set

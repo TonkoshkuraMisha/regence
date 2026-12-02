@@ -1,6 +1,6 @@
 """
 Sign-in with Google (task 23.4, owner decision 28.11.2026; the plan - part A.6 of
-docs/owner-decisions/04-oauth-google-apple-instructions.md). OpenID Connect authorization code flow with PKCE.
+docs/owner-decisions/README.md (section 1.13, Google sign-in)). OpenID Connect authorization code flow with PKCE.
 
 Flow.
 1. start: a random state, nonce and PKCE verifier are kept in Redis for PENDING_TTL_S under the state; the state is

@@ -11,7 +11,7 @@ yet written to the DB games:pending_finish, the games whose DB copy lags behind 
 timeout loop leader timeouts:leader. Into the games table the state is copied after every move
 (sync_authoritative_state_to_db); if the hash is lost it is restored from it (_recover_state_from_db).
 
-Durability of a move (task 35.1, docs/engineering-standard.md): a move is acknowledged after the Redis transaction, and
+Durability of a move (task 35.1, docs/STANDARD.md): a move is acknowledged after the Redis transaction, and
 in production Redis writes every change to disk before answering (AOF with appendfsync always, checked at startup by
 check_redis_durability). The games-table copy is a projection: if writing it fails right after a move, the game goes
 into games:db_sync_pending and the timeout loop leader catches it up (sync_pending_games) - the copy is never older
@@ -100,7 +100,7 @@ _INT_STATE_KEYS = (
     "state_version", "white_lag_ms", "black_lag_ms",
 )
 
-# Lag quota (task 33.3, docs/research/arenas.md): time lost on sending a move over the network is returned to the player --
+# Lag quota (task 33.3, docs/RESEARCH.md): time lost on sending a move over the network is returned to the player --
 # no more than LAG_PER_MOVE_MS per move and LAG_PER_GAME_MS per game. Move lag = server clock time minus the
 # thinking time stated by the client; the client is trusted only within the quota, so one cannot gain more than it.
 LAG_PER_MOVE_MS = 300
@@ -157,7 +157,7 @@ class SystemClock:
     """
     Wall-clock milliseconds. Not monotonic on purpose: deadlines are shared by several processes through Redis, so all
     of them must read the same time line; the permitted skew between processes and the handling of jumps
-    (compensate_outage catches a forward jump as an outage) are in docs/engineering-standard.md.
+    (compensate_outage catches a forward jump as an outage) are in docs/STANDARD.md.
     """
 
     def now_ms(self) -> int:

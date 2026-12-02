@@ -98,9 +98,8 @@ Manual start and the checks are in `WORKFLOW.md`, section 4.
 | [DEPLOY.md](DEPLOY.md) | Production: Docker Compose, settings, backups, monitoring, service scripts |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Licences and sources of data and assets, open questions |
 | [CLAUDE.md](CLAUDE.md) | Short rules and a module map for the AI assistant |
-| `docs/research/` | Designs and the owner's decisions: arenas, the Big course, the library, annotations |
-| `docs/training/tactical-themes.md` | The catalogue of tactical themes and how to add one |
-| `docs/db-audit-2026-11-17.md` | A database review and decisions waiting for the owner |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | The studies behind the sections: arenas, the Big course, the library and annotations, tactical themes, the data model and the database audit |
+| [docs/STANDARD.md](docs/STANDARD.md) | The engineering standard every change follows, Regence's profile against it and the audit |
 | `ToDo.md`, `TodoMe.md`, `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
 
 A status summary (git, plan, migrations, bot calibration): `uv run python project_status.py`.

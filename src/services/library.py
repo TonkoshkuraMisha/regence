@@ -3,7 +3,7 @@ Game library (tasks 27.1-27.2): parsing PGN into library records, merging identi
 visibility and PGN assembly for viewing.
 
 On import only the headers and the main line are taken: comments, variations and evaluations from the files are discarded
-(rule 5, `docs/research/books-library-review.md`). An illegal move cuts the game off at that move, not the import.
+(rule 5, `docs/RESEARCH.md`). An illegal move cuts the game off at that move, not the import.
 
 Data: the tables library_games, library_collections, library_game_collections (src/models/library.py); PGN files are read
 by the scripts scripts/import_library.py and scripts/build_master_books.py and the initial load src/db/seed.py.

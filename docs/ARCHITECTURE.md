@@ -83,8 +83,8 @@ before the response is sent to the network (`ActionContext.release_db`).
 
 The schema is changed only by migrations (`migrations/versions/`); CI applies them to an empty database and checks them
 against the models with the `alembic check` command. The report on the state of the schema and the open decisions about
-it — `docs/db-audit-2026-11-17.md`. How games, positions and players are stored, the growth plan and the restore
-drill — `docs/research/chess-data-model.md`: a game of any table is read as one `GameRecord`
+it — `docs/RESEARCH.md#database-audit-task-291-2026-11-17`. How games, positions and players are stored, the growth plan and the restore
+drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-stored-task-292`: a game of any table is read as one `GameRecord`
 (`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
 `src/services/player_kinds.py` (the `is_bot` and `is_archive` flags).
 
@@ -298,7 +298,7 @@ For each section: what it does → files → where the data comes from → how i
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
   the fields and the real results are checked against open sources by the scripts in `scripts/dev/time_machine/` (the
-  procedure for adding a tournament — `scripts/dev/time_machine/README.md`). **Legends of the week**
+  procedure for adding a tournament — `WORKFLOW.md#time-machine-content-how-a-tournament-is-added`). **Legends of the week**
   (`legends_week.py`, task 26.1) — one Time Machine event per ISO week by a fixed rotation over the registry; each player
   plays their own run, the weekly table ranks the best finished run by tournament place (derived from `tournaments`,
   no table of its own); `GET /tournaments/legends-week`, client `components/tournaments/LegendsWeek.tsx`. **Legends
@@ -346,7 +346,7 @@ For each section: what it does → files → where the data comes from → how i
   win 1, a draw ½ (`match_view`). Matches are created 8 days ahead (`ensure_schedule`), the list is on `/conferences`,
   the match page is `/arenas/{id}`. There are no trophies for a match.
 - **Tests.** `arena`, `arena_swiss`, `arena_fair_end`, `arena_groups`, `arena_berserk_lag`, `arena_schedule`,
-  `conferences`, `arena_league`, `conference_matches`. The concept and the owner's decisions — `docs/research/arenas.md`.
+  `conferences`, `arena_league`, `conference_matches`. The concept and the owner's decisions — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
 
 ### 4.8a. Correspondence games
 
@@ -378,7 +378,7 @@ For each section: what it does → files → where the data comes from → how i
 - **Puzzles** (`src/services/puzzles.py`, `src/api/puzzles.py`). The solution is not sent to the client: the server
   stores which move the solver is on, checks every move and replies with the opponent's move. The solver's rating is
   Elo against the puzzle's rating. The source is the open lichess database (CC0), themes are labelled according to the
-  `themes.py` registry (127 themes in 12 sections, description — `docs/training/tactical-themes.md`). A guest (task
+  `themes.py` registry (127 themes in 12 sections, description — `docs/RESEARCH.md#catalog-of-tactical-techniques-and-exercise-themes`). A guest (task
   23.7) solves by rating, the daily puzzle and theme training without an account: the browser sends a random id
   (`X-Guest-Id`, `frontend/src/services/guestId.ts`; `get_user_or_guest_id` in `src/api/deps.py`), the active puzzle
   lives in Redis under it, and nothing of a guest is written to the database (no rating, attempts or progress).
@@ -407,7 +407,7 @@ For each section: what it does → files → where the data comes from → how i
   `validate.ts`, the course list — `courses.json`), components — `components/learn/`. The server stores only progress
   (`lesson_progress`). The legality of the lessons' moves is checked by a client test, the answers are checked against
   the engine by `scripts/verify_lessons.py`.
-- **The Grand Course** (`content/supercourse.ts`, concept — `docs/research/supercourse.md`): levels 0–5 by rank and
+- **The Grand Course** (`content/supercourse.ts`, concept — `docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026`): levels 0–5 by rank and
   branch; a course step leads into an already existing section. A "game with stops" step opens one master game of the
   classics collection (`{kind: 'classics', id}` → `/learn/classics/<id>`) and is credited by its `classics-<id>`
   progress record once the game is played to the end. A "demo" step (`{kind: 'classics', id, demo: true}` →
@@ -450,8 +450,8 @@ For each section: what it does → files → where the data comes from → how i
 - **The game library** (`library.py`): a tree of collections, visibility (public, owner's, service). On import only the
   headers and the main line are taken — comments and variations from editions are not. Pawn structure markup —
   `pawn_structures.py`; theme marks (tactics that won material, from the mentor's static motif detector, no engine) —
-  `game_themes.py`, column `library_games.themes`, filter `theme` of `GET /library/games`. The rules for working with materials — `docs/research/books-library-review.md`, annotations —
-  `docs/research/library-annotations.md`.
+  `game_themes.py`, column `library_games.themes`, filter `theme` of `GET /library/games`. The rules for working with materials — `docs/RESEARCH.md#review-of-the-owners-study-library-15112026`, annotations —
+  `docs/RESEARCH.md#library-game-annotations---design-task-274`.
 - **Import of one's own games** from lichess and chess.com (`game_import.py`): by nickname through open APIs or by
   pasting PGN; the opt-in daily import (`game_import_schedule.py`, table `import_subscriptions`, the hourly beat task
   `import_subscriptions`) fetches the player's new games once a day. Ordinary chess and Chess960 are imported: a
@@ -624,7 +624,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `a11y.*`). In blindfold play hidden pieces are not named.
 - `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window) and the colour glyphs of
   site functions (`ui/glyphs/`: `glyphArt.tsx` holds the drawings and style rules, `Glyph.tsx` draws one); rules —
-  `docs/design-system.md`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
+  `docs/ARCHITECTURE.md#regence-shared-design-components`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
 - `components/<section>/` — section pages; `services/<section>.ts` — calls to that section's API, all through
   `services/http.ts` (profile — `profile.ts`, account — `account.ts`, game viewing and review — `analysis.ts`, ladder —
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live
@@ -659,3 +659,54 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 To trace a section from the button to the database: open its page in `frontend/src/components/`, find the call in
 `frontend/src/services/`, by the address find the route in `src/api/`, by the route find the service in
 `src/services/`. At the top of each service it is written by which rules it works and where it takes its data from.
+
+---
+
+<!-- Was docs/design-system.md until 03.12.2026 -->
+## Regence shared design components
+
+Owner decision of 2026-11-18: the pages looked "disjointed and unprofessional" — each one assembled cards, buttons and
+headings from its own classes (the primary button was repeated 126 times, the dark panel 120, the card 58). Now the look
+is defined by the shared components in `frontend/src/components/ui`, and pages only compose them. The showcase of all
+components is the `/design` page (it is not in the menu).
+
+### Components
+
+| Component | When |
+|---|---|
+| `Page` + `PageHeader` | Every page. Width: `narrow` — reading and lists (school, rules), `default` — pages with panels (puzzles, tournaments), `wide` — a board with panels (game hall, review). |
+| `Section` | A page section with a second-level heading and a slot on the right ("All", a counter). |
+| `Card`, `CardGrid` | Sections, modes, tournaments, courses. The `hero` variant is the one main card on a page, `muted` is closed or "coming soon". A card with `to` is a link as a whole. |
+| `Button`, `ButtonLink` | Actions. `primary` — **one** main action per screen; `secondary` — ordinary ones; `ghost` — secondary ones; `danger` — irreversible ones. |
+| `SegmentedControl` | Modes and filters in a single row instead of a scatter of identical buttons. |
+| `Badge` | State: `success` — completed, `accent` — current/new, `danger` — closed/error, `neutral` — reference. |
+| `ProgressBar` | Progress such as "3 / 10", readable by screen readers. |
+| `EmptyState` | An empty list: what will appear here and one action. |
+| `Modal` | A window over the page: a heading with an icon; the close button, Esc and a click outside close it. |
+| `Glyph` | A colour picture of a site function (`ui/glyphs`, 30.11): menu entries, puzzle modes, School cards. One metaphor per function, no letters; the style rules are at the top of `glyphArt.tsx`. A new function gets a new entry in `GLYPH_ART`. Small monochrome action icons (close, settings, arrows) stay lucide. |
+
+### Rules
+
+1. **One primary button per screen.** The rest are `secondary` or `ghost`.
+2. **Spacing rhythm:** 16 px between page blocks (`gap-4`), 8 px inside a section (`gap-2`), 12 px inside a card.
+3. **Fonts:** page heading `text-2xl`, section heading `text-lg`, card heading plain bold, explanations `text-sm` with
+   a muted color. No more than one line of explanation under the page heading. The font is Inter (bundled), body text
+   16 px at weight 450; the text steps are 12 / 14 / 16 / 18 / 20 / 24 px (`index.css`, 30.11), nothing below 11 px.
+4. **A grid instead of a long list:** sections and courses use `CardGrid` (1 / 2 / 3 columns), not a column of wide cards.
+5. **Colors only through components.** New shades are not introduced on a page; if a new variant is needed, it is added
+   to the component and changes everywhere.
+6. **Texts come from the catalogs of the two languages (en, uk)**, as everywhere (CLAUDE.md, rule 1).
+
+### Order of migrating the pages (owner's plan of 18.11)
+
+1. Shared components and the showcase — this step.
+2. Puzzles (done): before the start — cards of all modes in the groups "Solve / Train / Your own games" with a
+   description, the selected one is `hero` with a "Start" button; with a puzzle open — the same groups as
+   `SegmentedControl` tabs; the rating chart has labeled axes. Groups and icons — `components/puzzles/puzzleModes.ts`.
+3. School and tournaments (done): school — the "Big course" `hero`, courses and trainers — `CardGrid` (the
+   `SCHOOL_CARDS` list in `LearnPage.tsx`), a lesson course has a `ProgressBar`; tournaments — `PageHeader`, the
+   "Arenas" and "Time machine" cards, "My tournaments" with a `Badge` of place or status and an `EmptyState`.
+4. Game hall: on the right, the tabs "Moves / Chat / Coach / X-ray" (done: a coach warning opens its tab by itself, the
+   chat shows the unread count); the board grows back together with the window (#191); "New game" is a step-by-step
+   window "Opponent → Time → Start" (`chessboard/NewGameDialog.tsx`, on the shared `Modal`), the choice of opponent is
+   remembered, the column holds the lobby, the game in progress and the bot opponent.

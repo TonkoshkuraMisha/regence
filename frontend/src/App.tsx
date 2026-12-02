@@ -610,7 +610,7 @@ export default function App() {
                         <Route path="/rules" element={<CommunityRulesPage/>}/>
                         <Route path="/privacy" element={<PrivacyPage/>}/>
                         <Route path="/terms" element={<TermsPage/>}/>
-                        {/* Showcase of shared design components: not in the menu (docs/design-system.md). */}
+                        {/* Showcase of shared design components: not in the menu (docs/ARCHITECTURE.md#regence-shared-design-components). */}
                         <Route path="/design" element={<DesignGallery/>}/>
                         <Route path="/train" element={<TrainersPage/>}/>
                         <Route path="/train/games" element={<MiniGamesPage/>}/>

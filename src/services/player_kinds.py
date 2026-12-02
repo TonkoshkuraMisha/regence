@@ -10,7 +10,7 @@ password hash they carry a marker that is not a bcrypt hash.
 
 Before, the archive was recognised by comparing the password field with its marker, and that string was copied into
 three modules. Now the marker is only written (by the seed) and the flag is read. The archive stays in users rather than
-in a separate table (the choice of task 29.2, reasons in docs/research/chess-data-model.md): archive games are ordinary
+in a separate table (the choice of task 29.2, reasons in docs/RESEARCH.md): archive games are ordinary
 games rows with two player references, and the viewer, the opening explorer and the "Watch" page read them like any
 other game.
 """

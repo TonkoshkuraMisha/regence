@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/Page.tsx ---
-// Page frame (shared design components, owner plan of 18.11; docs/design-system.md): identical width, margins and
+// Page frame (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): identical width, margins and
 // heading across all sections. Widths: narrow - reading and lists (school, rules), default - pages with panels
 // (puzzles, tournaments), wide - board with panels (game hall, analysis). Heading: icon, title, a single line
 // of explanation and a place for actions on the right (below the title on a phone).

@@ -1,7 +1,7 @@
 // --- FILE: frontend/src/components/DesignGallery.tsx ---
 // Showcase of shared design components (/design, not in the menu): the owner and developers see all components at once, on
 // the same texts as in the sections, to agree on the look before porting the pages. Components are components/ui, rules are
-// docs/design-system.md. Showcase labels are the design.* catalog, card examples are texts of the real sections.
+// docs/ARCHITECTURE.md#regence-shared-design-components. Showcase labels are the design.* catalog, card examples are texts of the real sections.
 // The colour glyphs (ui/glyphs) are shown as the header menu draws them: every group with its pages (nav/navGroups.ts).
 // There is no server data: numbers in the examples (progress, counters) are made up for display. Route is App.tsx.
 

@@ -9,7 +9,7 @@
   answer in, translate into or store Russian in the project. Chat replies to the owner stay in Russian (that is
   the conversation, not the project).
 - **English everywhere in the repository:** code, identifiers, comments, docstrings, commit messages, PR texts,
-  test names, technical docs (`docs/ARCHITECTURE.md`, `DEPLOY.md`, `WORKFLOW.md`, `ATTRIBUTION.md`, `docs/research`,
+  test names, technical docs (`docs/ARCHITECTURE.md`, `DEPLOY.md`, `WORKFLOW.md`, `ATTRIBUTION.md`, `docs/RESEARCH.md`, `docs/STANDARD.md`,
   this file).
 - **Everything the outside world sees is English (owner decision 29.11.2026):** `README.md` (the page GitHub shows),
   the repository description, PR and release texts, anything published on external resources. Keep `master` (the
@@ -80,10 +80,10 @@ that were read, intermediate diffs, rejected options.
   - Playwright locally only on explicit request (in CI it runs on the built images).
 
 ## 2. Hard project invariants (the rules of Part II of ToDo.md)
-**Engineering standard (owner decision of 01.12.2026):** every change also follows `CHESS_PORTAL_SYSTEM_PROMPT.md`
+**Engineering standard (owner decision of 01.12.2026):** every change also follows `docs/STANDARD.md#system-prompt-principal-architect-staff-engineer-devops-and-tech-lead-for-an-online-chess-portal`
 (server authority, rules proved by tests, an honest clock, rating applied once, no lost moves, CI gates, boards that fit
-the window, no flicker); Regence's profile and decisions — `docs/engineering-standard.md`. The gaps
-against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `docs/owner-decisions/07-*`.
+the window, no flicker); Regence's profile and decisions — `docs/STANDARD.md#regence-project-profile-for-the-engineering-standard`. The gaps
+against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `docs/owner-decisions/README.md` (section 07).
 
 1. **Two languages (en / uk):** NOT ONE player-facing string in server or JSX code. The server returns codes
    (`src/core/errors.py`, `coach.*`, `botComments.*` keys, theme codes); the client builds the text from
@@ -128,7 +128,7 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
 - **Arenas and conferences:** `src/services/arena.py` (rules, points, berserk, reminders), `arena_schedule.py`
   (schedule by conference), `conferences.py` (countries, standings, Cup), `src/api/arenas.py`,
   `src/api/conferences.py`; frontend `components/arena/`, `services/arenas.ts`, `services/conferences.ts`. The
-  design — `docs/research/arenas.md`.
+  design — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
 - **Communication:** `src/services/notifications.py`, `direct_messages.py`, `feed.py`, `attachments.py`,
   `civility.py`, `moderation.py`, `league.py` (teams), `study_room.py`; frontend `components/social/`.
 - **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation`, beat
