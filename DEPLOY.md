@@ -399,6 +399,9 @@ webhook with the address `https://regence.club/api/v1/support/patreon` and the t
 `members:update`, `members:pledge:create`, `members:pledge:update`; copy the webhook's secret into `.env` as
 `PATREON_WEBHOOK_SECRET`. An active patron whose Patreon e-mail equals a player's confirmed e-mail gets the badge at
 once; others send a claim as before. The badge stays when a pledge ends. Without the secret the address answers 404.
+Every applied delivery is written to the `patreon_events` ledger (member id, status, amount, last charge, result; no
+e-mail); the same delivery sent again answers `duplicate` and changes nothing; at most 60 deliveries a minute per
+address (task 36.12).
 
 ## 8g. System notifications (Web Push)
 

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.core.errors import DomainError
 from src.db.session import get_db
 from src.models.user import User
@@ -50,10 +50,13 @@ async def claim(payload: ClaimRequest, user: User = Depends(get_current_user), d
 async def patreon_webhook(request: Request, db: AsyncSession = Depends(get_db)):
     """
     Patreon's member events (task 25.4): 404 while PATREON_WEBHOOK_SECRET is empty, 403 for a body not signed with it,
-    400 for a body that is not JSON; otherwise 200 with what happened (Patreon retries anything else).
+    400 for a body that is not JSON, 429 too_many_webhooks above the per-address limit; otherwise 200 with what happened
+    (a body applied before - "duplicate", task 36.12; Patreon retries anything other than 200).
     """
     if not patreon.enabled():
         raise DomainError("patreon_off").to_http(status.HTTP_404_NOT_FOUND)
+    await enforce_rate_limit("patreon", f"ip:{client_ip(request)}", patreon.WEBHOOKS_PER_WINDOW,
+                             patreon.WEBHOOK_WINDOW_S, "too_many_webhooks")
     body = await request.body()
     if not patreon.signature_ok(body, request.headers.get(patreon.SIGNATURE_HEADER)):
         raise DomainError("patreon_signature_invalid").to_http(status.HTTP_403_FORBIDDEN)
@@ -63,4 +66,4 @@ async def patreon_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         raise DomainError("patreon_body_invalid").to_http(status.HTTP_400_BAD_REQUEST) from None
     if not isinstance(payload, dict):
         raise DomainError("patreon_body_invalid").to_http(status.HTTP_400_BAD_REQUEST)
-    return {"result": await patreon.handle(db, request.headers.get(patreon.EVENT_HEADER, ""), payload)}
+    return {"result": await patreon.handle(db, request.headers.get(patreon.EVENT_HEADER, ""), payload, body)}

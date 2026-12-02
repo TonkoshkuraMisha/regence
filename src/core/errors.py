@@ -96,6 +96,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "feedback_not_found": "Message not found",
     "feedback_invalid": "Invalid message",
     "too_many_feedback": "Too many messages, please try again in {retry_after} s",
+    "too_many_webhooks": "Too many webhook deliveries, please try again in {retry_after} s",
     "too_many_invite_checks": "Too many attempts, please try again in {retry_after} s",
     "translation_helper_off": "Turn on translation helper mode in your profile first",
     "blindfold_not_allowed": "Blindfold play is only for unrated games",
