@@ -188,7 +188,8 @@ async def test_a_child_is_not_exposed_by_the_open_api(client, games, test_user_2
     test_user_2.kid_mode = True
     test_user_2.blitz_rating = 3000
     await db_session.commit()
-    for path in ("/players/player2", "/players/player2/games", "/players/player2/games.pgn", "/players/player2/rating-history"):
+    for path in ("/players/player2", "/players/player2/games", "/players/player2/games.pgn",
+                 "/players/player2/rating-history"):
         hidden = client.get(PUBLIC + path)
         assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "user_not_found", path
     listed = client.get(f"{PUBLIC}/players/player1/games").json()["games"]
