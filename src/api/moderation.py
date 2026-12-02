@@ -2,7 +2,9 @@
 """
 Moderation (task 17.4): reports, appeal against the unfair-play flag, the queue and the moderator's decisions (with the
 moderator's note, required for mark_cheater) and the audit log of those decisions (task 35.5, GET /log); for the
-moderators also the product metrics (task 23.5, GET /metrics).
+moderators also the product metrics (task 23.5, GET /metrics). For everyone, without sign-in, the anonymous
+transparency report (task 36.5, GET /transparency). Reports have their own limit per player (task 36.5,
+moderation.REPORTS_PER_WINDOW).
 """
 
 from datetime import timedelta
@@ -13,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import enforce_rate_limit, rate_limit
 from src.core.errors import ApiError, DomainError
 from src.db.session import get_db
 from src.models.moderation import Report
@@ -85,9 +87,28 @@ async def my_status(db: AsyncSession = Depends(get_db), user: User = Depends(get
             "chat_banned_until": until.isoformat() if until and moderation.chat_banned(user) else None}
 
 
+async def _report_limit(user: User) -> None:
+    """429 too_many_reports above moderation.REPORTS_PER_WINDOW reports of one player per window."""
+    await enforce_rate_limit("report", f"user:{user.id}", moderation.REPORTS_PER_WINDOW, moderation.REPORT_WINDOW_S,
+                             "too_many_reports")
+
+
+@router.get("/transparency")
+async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_PERIODS[0]),
+                              db: AsyncSession = Depends(get_db)):
+    """
+    The anonymous moderation report (DSA arts. 15, 24) for one of moderation_report.TRANSPARENCY_PERIODS (30 or 365
+    days, otherwise 422 transparency_period_invalid); open without sign-in.
+    """
+    if days not in moderation_report.TRANSPARENCY_PERIODS:
+        raise ApiError(422, "transparency_period_invalid", periods=", ".join(map(str, moderation_report.TRANSPARENCY_PERIODS)))
+    return await moderation_report.transparency(db, days)
+
+
 @router.post("/reports", status_code=status.HTTP_201_CREATED)
 async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """A report about a player or about a message in a game chat."""
+    await _report_limit(user)
     target = (await db.execute(select(User).where(func.lower(User.username) == payload.target.lower()))).scalar_one_or_none()
     if target is None:
         raise ApiError(404, "user_not_found", username=payload.target)
@@ -101,6 +122,8 @@ async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db), u
 
 @router.post("/reports/text", status_code=status.HTTP_201_CREATED)
 async def report_text(payload: TextReportIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """A report about a direct message, a post or a comment."""
+    await _report_limit(user)
     try:
         item = await moderation.report_text(db, user, payload.subject, payload.reason)
     except DomainError as exc:
