@@ -7,6 +7,7 @@
 // — there a hint is shown: "Share → Add to Home Screen".
 
 import {useSyncExternalStore} from 'react';
+import {quietFailure} from './failures';
 
 /** The Chrome and Edge "app can be installed" event; it is absent from the standard DOM types. */
 interface BeforeInstallPromptEvent extends Event {
@@ -78,7 +79,7 @@ export function initPwa(win: Window = window, production: boolean = import.meta.
     const serviceWorker = win.navigator.serviceWorker;
     if (production && serviceWorker) {
         const register = () => {
-            serviceWorker.register('/sw.js').catch(() => undefined);
+            serviceWorker.register('/sw.js').catch(quietFailure('service worker'));
         };
         if (win.document.readyState === 'complete') register();
         else win.addEventListener('load', register, {once: true});

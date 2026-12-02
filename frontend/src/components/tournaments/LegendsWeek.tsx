@@ -10,6 +10,7 @@ import {Link} from 'react-router-dom';
 import {useI18n} from '../../i18n';
 import {eventTitle, getLegendsSeason, getLegendsWeek} from '../../services/timeMachine';
 import type {LegendsRow, LegendsSeason as Season, LegendsSeasonRow, LegendsWeek as Week} from '../../services/timeMachine';
+import {quietFailure} from '../../services/failures';
 
 /** The week loaded once; a failure leaves the card out (the announcement is a convenience, not a requirement). */
 function useLegendsWeek(): Week | null {
@@ -17,7 +18,7 @@ function useLegendsWeek(): Week | null {
     useEffect(() => {
         let alive = true;
         // A reply of another shape (an old server) is treated like a failure: no card.
-        getLegendsWeek().then((w) => alive && Array.isArray(w?.rows) && setWeek(w)).catch(() => undefined);
+        getLegendsWeek().then((w) => alive && Array.isArray(w?.rows) && setWeek(w)).catch(quietFailure('legends week card'));
         return () => {
             alive = false;
         };
@@ -71,7 +72,7 @@ export function LegendsSeason() {
     const [season, setSeason] = useState<Season | null>(null);
     useEffect(() => {
         let alive = true;
-        getLegendsSeason().then((s) => alive && Array.isArray(s?.rows) && setSeason(s)).catch(() => undefined);
+        getLegendsSeason().then((s) => alive && Array.isArray(s?.rows) && setSeason(s)).catch(quietFailure('legends season card'));
         return () => {
             alive = false;
         };

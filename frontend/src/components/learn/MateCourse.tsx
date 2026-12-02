@@ -30,6 +30,7 @@ import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplo
 import {SolutionReplay} from '../puzzles/SolutionReplay';
 import type {ReplayView} from '../puzzles/SolutionReplay';
 import {sanMoves} from '../puzzles/puzzleNotation';
+import {showFailure} from '../../services/failures';
 
 /** Lesson identifier with the final check result; a new attempt updates the record on the server. */
 export const EXAM_PROGRESS_ID = 'mates-exam';
@@ -48,7 +49,7 @@ function useLessonProgress(): Record<string, LessonProgress> {
         let alive = true;
         fetchLessonProgress(token)
             .then((items) => alive && setProgress(Object.fromEntries(items.map((p) => [p.lesson_id, p]))))
-            .catch(() => undefined);
+            .catch(showFailure('learn.progressNotLoaded'));
         return () => {
             alive = false;
         };
@@ -59,7 +60,7 @@ function useLessonProgress(): Record<string, LessonProgress> {
 /** Saves progress for a signed-in user; a write failure is tolerated: the next save will overwrite. */
 function saveProgress(id: string, update: Parameters<typeof saveLessonProgress>[2]) {
     const token = getToken();
-    if (token) saveLessonProgress(token, id, update).catch(() => undefined);
+    if (token) saveLessonProgress(token, id, update).catch(showFailure('learn.progressNotSaved'));
 }
 
 /** Hint for a guest: the mates course is available only to signed-in users (the endpoints are closed by authorization). */

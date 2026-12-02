@@ -19,6 +19,7 @@ import {probeTablebase, trainerVerdict} from '../../services/tablebase';
 import exercisesData from '../../content/endgames.json';
 import {MUST_KNOW} from '../../content/mustKnow';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {showFailure} from '../../services/failures';
 
 /**
  * Exercise goal: mate means deliver mate; promote means advance a pawn to promotion; convert means convert an advantage (the opponent is left with only a
@@ -60,7 +61,7 @@ export function EndgamesPage() {
         if (!token) return;
         fetchLessonProgress(token)
             .then((items) => setDone(new Set(items.filter((p) => p.completed).map((p) => p.lesson_id))))
-            .catch(() => undefined);
+            .catch(showFailure('learn.progressNotLoaded'));
     }, []);
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="endgames-page">
@@ -147,7 +148,7 @@ export function EndgameTrainerPage() {
         setStatus(ok ? 'success' : 'failed');
         setResult(key);
         const token = getToken();
-        if (ok && token) saveLessonProgress(token, progressId(exercise.id), {step: 0, steps_total: 1, completed: true}).catch(() => undefined);
+        if (ok && token) saveLessonProgress(token, progressId(exercise.id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
     };
 
     const onMove = async (uci: string) => {

@@ -7,6 +7,7 @@ import {useEffect, useState} from 'react';
 import {Copy, Check} from 'lucide-react';
 import {useI18n} from '../i18n';
 import {betaApi} from '../services/beta';
+import {quietFailure} from '../services/failures';
 
 export function InviteFriend() {
     const {t} = useI18n();
@@ -15,7 +16,7 @@ export function InviteFriend() {
 
     useEffect(() => {
         let cancelled = false;
-        betaApi.myInvite().then((r) => { if (!cancelled) setInvite(r); }).catch(() => undefined);
+        betaApi.myInvite().then((r) => { if (!cancelled) setInvite(r); }).catch(quietFailure('invite card'));
         return () => { cancelled = true; };
     }, []);
 

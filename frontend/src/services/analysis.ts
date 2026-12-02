@@ -8,6 +8,7 @@
 import type {FullGameAnalysisReport} from '../components/gameViewer/viewerModel';
 import type {MessageKey} from '../i18n';
 import {apiFetch, apiRequest, apiUrl} from './http';
+import {quietFailure} from './failures';
 
 /** Where the game comes from: played on the site (and the masters archive), the book library, or a player's import. */
 export type GameSource = 'played' | 'library' | 'imported';
@@ -30,7 +31,7 @@ export const analysisApi = {
     pgn: async (source: GameSource, id: number | string) => (await apiFetch(pgnPath(source, id), {}, 'viewer.loadFailed')).text(),
     /** Ready analysis from the cache; none or a failure — null (the analysis can be started with a button). */
     cached: (source: GameSource, id: number | string) =>
-        apiRequest<FullGameAnalysisReport>(analysisPath(source, id)).catch(() => null),
+        apiRequest<FullGameAnalysisReport>(analysisPath(source, id)).catch(quietFailure('analysis report')),
     /**
      * Start the analysis; a refusal (engine busy, limit, own game in progress) — UiError with text by the server code.
      * T — which part of the report the caller reads (the game summary describes it with its own type); fallback — refusal text without a code.

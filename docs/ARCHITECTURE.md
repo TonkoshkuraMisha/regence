@@ -32,6 +32,10 @@ a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery sc
    the shared `services/http.ts` — `apiRequest` (JSON response) or `apiFetch` (the whole response: PGN text, headers),
    `apiUrl` — the address for links. It adds the sign-in token and Content-Type, and turns a failure into a `UiError`
    with text chosen by the server's code (`services/apiErrors.ts`); if the network is unavailable — "no connection".
+   A caught failure is never silent (task 36.8, `services/failures.ts`): what the player asked for ends in
+   `showFailure` — a short notice at the bottom of the screen (`components/ui/FailureToasts.tsx`) — and an optional
+   extra (a badge, a card, a poll) in `quietFailure(context)`, which logs it; `src/__tests__/noSilentCatch.test.ts`
+   fails on a catch handler that does neither.
    The game hooks (`useBotGame`, `useGameSocket`, `useCoachMode`) and `App.tsx` call `apiResponse`: the same token and
    request number, but the status is read by the caller (401 — refresh the session, 5xx — retry the bot move). The only
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the

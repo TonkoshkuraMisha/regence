@@ -20,6 +20,7 @@ import {activityLink, PROGRAMS, programById, SESSIONS_PER_PROGRAM} from '../cont
 import type {Activity} from '../content/programs';
 import {lessonById, localized} from '../content/lessons';
 import {classicIdTitle} from '../content/classics';
+import {quietFailure, showFailure} from '../services/failures';
 
 /** Lesson record code that stores programme progress (the lesson progress table, services/lessonProgress.ts). */
 export const progressId = (programId: string) => `program-${programId}`;
@@ -68,7 +69,7 @@ function useProgramProgress(): [Record<string, number>, (programId: string, done
             }
             setDone(map);
             setLoaded(true);
-        }).catch(() => undefined);
+        }).catch(showFailure('learn.progressNotLoaded'));
     }, []);
     const mark = async (programId: string, count: number) => {
         const token = getToken();
@@ -123,7 +124,7 @@ export function ProgramPage() {
     const logged = Boolean(getToken());
 
     useEffect(() => {
-        if (logged) fetchCourseFacts().then(setFacts).catch(() => undefined);
+        if (logged) fetchCourseFacts().then(setFacts).catch(quietFailure('course facts'));
     }, [logged]);
     // Auto-credit: consecutive sessions closed by themselves, once both the saved progress and the facts are known.
     useEffect(() => {

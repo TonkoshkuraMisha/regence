@@ -9,6 +9,7 @@ import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {moderationApi} from '../../services/moderation';
 import type {ProductMetrics} from '../../services/moderation';
+import {showFailure} from '../../services/failures';
 
 /** The periods the panel offers, in days. */
 export const METRICS_PERIODS = [7, 30, 90] as const;
@@ -23,7 +24,7 @@ export function ProductMetricsPanel() {
     useEffect(() => {
         let cancelled = false;
         // A response without totals (a server of another version) leaves the panel hidden.
-        moderationApi.metrics(days).then((r) => { if (!cancelled && r?.totals) setData(r); }).catch(() => undefined);
+        moderationApi.metrics(days).then((r) => { if (!cancelled && r?.totals) setData(r); }).catch(showFailure('common.networkError'));
         return () => { cancelled = true; };
     }, [days]);
 

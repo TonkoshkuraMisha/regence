@@ -6,6 +6,7 @@
 
 import {PUSH_TEXTS, fillLink} from './pushTexts';
 import {apiRequest} from './http';
+import {quietFailure} from './failures';
 
 /** A player in search results and in the follow list. */
 export interface PlayerCard {
@@ -79,7 +80,7 @@ export interface AchievementsData {
  * Any failure (server, network, wrong response shape) — null: the profile block is simply not rendered.
  */
 export async function fetchAchievements(username: string): Promise<AchievementsData | null> {
-    const data = await apiRequest<AchievementsData>(`/profile/${encodeURIComponent(username)}/achievements`).catch(() => null);
+    const data = await apiRequest<AchievementsData>(`/profile/${encodeURIComponent(username)}/achievements`).catch(quietFailure('achievements'));
     return data && Array.isArray(data.achievements) ? data : null;
 }
 

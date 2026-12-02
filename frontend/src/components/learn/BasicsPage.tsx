@@ -20,6 +20,7 @@ import {BASICS, progressId, sectionById} from '../../content/basics/levels';
 import {boardState, goalMove, rating, starsMove, starsPar} from '../../content/basics/rules';
 import type {BoardState, Level} from '../../content/basics/rules';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
+import {showFailure} from '../../services/failures';
 
 /** localStorage: best rating (1-3 stars) by the key "section:level number"; only in this browser, the server knows nothing of ratings. */
 const RATINGS_KEY = 'regence.basics.ratings';
@@ -57,7 +58,7 @@ function useBasicsProgress(): Record<string, LessonProgress> {
         let alive = true;
         fetchLessonProgress(token)
             .then((items) => alive && setProgress(Object.fromEntries(items.map((p) => [p.lesson_id, p]))))
-            .catch(() => undefined);
+            .catch(showFailure('learn.progressNotLoaded'));
         return () => {
             alive = false;
         };
@@ -256,7 +257,7 @@ export function BasicsSectionPage() {
         const token = getToken();
         if (token) {
             saveLessonProgress(token, progressId(section.id), {step: last ? total - 1 : index + 1, steps_total: total, completed: last})
-                .catch(() => undefined);
+                .catch(showFailure('learn.progressNotSaved'));
         }
     };
 
