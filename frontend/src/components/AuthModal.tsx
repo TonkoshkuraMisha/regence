@@ -23,6 +23,7 @@ import {betaApi} from '../services/beta';
 import {googleStartUrl} from '../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
 import type {ConsentState} from './auth/ConsentFields';
+import {quietFailure} from '../services/failures';
 
 /** Message under the heading: an error (a server response by code or its own) or registration success. */
 type Feedback = { tone: 'error' | 'success'; message: UiMessage };
@@ -64,7 +65,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
         let cancelled = false;
         betaApi.checkInvite(inviteCode).then((valid) => {
             if (!cancelled) setInviteValid(valid);
-        }).catch(() => undefined);
+        }).catch(quietFailure('invite code check'));
         return () => {
             cancelled = true;
         };

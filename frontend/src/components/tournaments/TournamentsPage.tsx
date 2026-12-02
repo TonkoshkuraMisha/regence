@@ -40,6 +40,7 @@ import {tournamentTitle} from './TournamentGameBar';
 import {Career} from './Career';
 import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
+import {quietFailure, showFailure} from '../../services/failures';
 
 // Tournament page refresh period (ms) while the server plays bot games.
 const POLL_MS = 3000;
@@ -69,13 +70,13 @@ function CreateTournament() {
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
-        getFormatSizes().then(setFormatSizes).catch(() => undefined);
+        getFormatSizes().then(setFormatSizes).catch(quietFailure('format sizes'));
         fetchBotCatalog().then((c) => {
             setArchetypes(c.archetypes);
             setHistorical(Object.fromEntries(c.historical.map((h) => [h.id, h])));
-        }).catch(() => undefined);
+        }).catch(quietFailure('bot catalog'));
         const token = getToken();
-        if (token) listPersonalities(token).then(setPersonalities).catch(() => undefined);
+        if (token) listPersonalities(token).then(setPersonalities).catch(quietFailure('own personalities'));
     }, []);
 
     const needed = size - 1;
@@ -186,7 +187,7 @@ export function TournamentsPage() {
     const {t} = useI18n();
     const [items, setItems] = useState<TournamentSummary[]>([]);
     useEffect(() => {
-        listTournaments().then(setItems).catch(() => undefined);
+        listTournaments().then(setItems).catch(showFailure('common.networkError'));
     }, []);
     return (
         <Page testId="tournaments-page">
@@ -283,7 +284,7 @@ export function TournamentView() {
     useEffect(() => {
         const token = getToken();
         if (!token) return;
-        accountApi.me().then((me) => me.username && setMyName(me.username)).catch(() => undefined);
+        accountApi.me().then((me) => me.username && setMyName(me.username)).catch(quietFailure('own profile'));
     }, []);
 
     if (error) return <p role="alert" className="p-6 text-center text-rose-300">{renderUiMessage(error, t)}</p>;

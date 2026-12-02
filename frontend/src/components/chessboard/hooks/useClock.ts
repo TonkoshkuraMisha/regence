@@ -7,6 +7,14 @@
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 
+/** Low time: the audible warning sounds and the clock turns red with an alarm sign (task 36.9). */
+export const LOW_TIME_MS = 10_000;
+
+/** Whether a clock shows low time (an empty clock is a finished game, not a warning). */
+export function isLowTime(ms: number): boolean {
+    return ms > 0 && ms <= LOW_TIME_MS;
+}
+
 export type ClockColor = 'white' | 'black';
 
 export interface UseClockOptions {
@@ -103,11 +111,11 @@ export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowT
         return () => clearInterval(interval);
     }, [isTicking, currentTurn, tickWhite, tickBlack, hourglass]);
 
-    // Audible low-time warning (< 10 seconds on the player's clock)
+    // Audible low-time warning (at most LOW_TIME_MS on the player's clock)
     useEffect(() => {
         if (!isParticipant || lowTimeWarnedRef.current) return;
         const myRemainingMs = myColor === 'white' ? whiteTimeMs : blackTimeMs;
-        if (myRemainingMs > 0 && myRemainingMs <= 10000) {
+        if (isLowTime(myRemainingMs)) {
             lowTimeWarnedRef.current = true;
             onLowTime();
         }

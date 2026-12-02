@@ -22,6 +22,7 @@ import type {Tournament, TournamentSummary} from '../../services/tournaments';
 import {eventTitle} from '../../services/timeMachine';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
+import {quietFailure} from '../../services/failures';
 
 // Server polling period (ms) while after the game we wait for the result to be recorded and the bots to finish the round.
 export const BAR_POLL_MS = 3000;
@@ -78,7 +79,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
     const [showTable, setShowTable] = useState(false);
     const [notice, setNotice] = useState<UiMessage | null>(null);
 
-    const load = useCallback(() => getTournament(tournamentId).then(setTournament).catch(() => undefined), [tournamentId]);
+    const load = useCallback(() => getTournament(tournamentId).then(setTournament).catch(quietFailure('tournament bar poll')), [tournamentId]);
     useEffect(() => {
         void load();
     }, [load, gameOver]);
@@ -186,7 +187,7 @@ export function ContinueTournaments() {
     useEffect(() => {
         if (!getToken()) return;
         listTournaments().then((list) => setReady(list.filter((s) => s.status === 'active' && s.my_game_ready)))
-            .catch(() => undefined);
+            .catch(quietFailure('ready tournament games'));
     }, []);
     if (ready.length === 0) return null;
     return (

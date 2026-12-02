@@ -115,6 +115,7 @@ import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
+import {quietFailure, showFailure} from '../services/failures';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
@@ -220,7 +221,7 @@ export default function Chessboard() {
                 setLiveBotStrength(Object.fromEntries(catalog.historical.flatMap((h) => (h.live && h.live.games > 0
                     ? [[h.id, {rating: h.live.rating, games: h.live.games}]] : []))));
             })
-            .catch(() => undefined);
+            .catch(quietFailure('bot strengths'));
     }, []);
 
     const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
@@ -422,7 +423,7 @@ export default function Chessboard() {
         const token = getToken();
         if (!token) return;
         fetchRivalry(token).then((list) => setBotRivals(Object.fromEntries(list.map((r) => [r.bot_id, r]))))
-            .catch(() => undefined);
+            .catch(quietFailure('bot rivalry'));
     }, [savedBotGameId]);
     // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
     // help as a loss anyway or would not count the game.
@@ -638,8 +639,7 @@ export default function Chessboard() {
                     if (data.blitz_rating) setCurrentUserRating(data.blitz_rating);
                 }
             })
-            .catch(() => {
-            });
+            .catch(quietFailure('own profile for the player card'));
     }, []);
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
@@ -1203,7 +1203,7 @@ export default function Chessboard() {
         if (!gameId || !gameOverResult || activeBot || isRatedGame || blind.level === 0 || blindMarkedRef.current === gameId) return;
         blindMarkedRef.current = gameId;
         if (!getToken()) return;
-        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(() => undefined);
+        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(quietFailure('blindfold mark'));
     }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
 
     // Opponent move animation (task 18.4): only a new opponent move in a live game against a bot or a human.
@@ -1423,7 +1423,7 @@ export default function Chessboard() {
                     'white', null,
                 );
             })
-            .catch(() => undefined);
+            .catch(showFailure());
     }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
@@ -1459,7 +1459,7 @@ export default function Chessboard() {
         const target = pendingChallenge.current;
         if (!target || !createdInviteCode) return;
         pendingChallenge.current = null;
-        socialApi.challenge(target, createdInviteCode).then(() => setChallengeSent(target)).catch(() => undefined);
+        socialApi.challenge(target, createdInviteCode).then(() => setChallengeSent(target)).catch(showFailure());
     }, [createdInviteCode]);
 
     // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
@@ -1603,6 +1603,7 @@ export default function Chessboard() {
 
     // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
     const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
+    const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     const topBar = (
         <PlayerInfoBar
@@ -1619,6 +1620,7 @@ export default function Chessboard() {
             capturedSymbols={topCaptured}
             advantage={topAdvantage}
             timeMs={topPlayerTime}
+            running={clockRunning && (game.turn() === 'w') === topIsWhite}
         />
     );
     const bottomBar = (
@@ -1636,6 +1638,7 @@ export default function Chessboard() {
             capturedSymbols={bottomCaptured}
             advantage={bottomAdvantage}
             timeMs={bottomPlayerTime}
+            running={clockRunning && (game.turn() === 'w') !== topIsWhite}
         />
     );
 
@@ -2153,28 +2156,32 @@ export default function Chessboard() {
                         </div>
                     )}
 
-                    {drawOfferStatus && (
-                        <div
-                            className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                            <span>{renderStatus(drawOfferStatus, t)}</span>
-                            {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
-                                <div className="flex justify-center gap-2">
-                                    <button
-                                        onClick={acceptDraw}
-                                        className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                    >
-                                        {t('common.accept')}
-                                    </button>
-                                    <button
-                                        onClick={declineDraw}
-                                        className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                    >
-                                        {t('common.decline')}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    )}
+                    {/* The game's end and a draw offer are spoken at once (task 36.9): an always-mounted live region
+                        around the banner; empty, it cancels its own gap so nothing moves. */}
+                    <div aria-live="assertive" aria-atomic="true" data-testid="board-status-live" className="shrink-0 empty:-mt-2">
+                        {drawOfferStatus && (
+                            <div
+                                className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
+                                <span>{renderStatus(drawOfferStatus, t)}</span>
+                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
+                                    <div className="flex justify-center gap-2">
+                                        <button
+                                            onClick={acceptDraw}
+                                            className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
+                                        >
+                                            {t('common.accept')}
+                                        </button>
+                                        <button
+                                            onClick={declineDraw}
+                                            className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
+                                        >
+                                            {t('common.decline')}
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
 
                     <div {...tabPanel('moves')}>
                     {!spectatingGameId && (

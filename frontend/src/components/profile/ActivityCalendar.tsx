@@ -12,6 +12,7 @@ import {profileApi} from '../../services/profile';
 import type {ActivityCalendarData} from '../../services/profile';
 import {buildActivityWeeks, monthStarts} from './activityGrid';
 import type {ActivityLevel} from './activityGrid';
+import {quietFailure} from '../../services/failures';
 
 /** Shades of the levels: an empty day, a visit without a game, then more and more games (greens of the logo's laurel). */
 const LEVEL_COLORS: Record<ActivityLevel, string> = {
@@ -41,7 +42,7 @@ export function ActivityCalendar({username}: { username: string }) {
         let alive = true;
         profileApi.activity(username).then((value) => {
             if (alive) setData(value);
-        }).catch(() => undefined);
+        }).catch(quietFailure('activity calendar'));
         return () => {
             alive = false;
         };

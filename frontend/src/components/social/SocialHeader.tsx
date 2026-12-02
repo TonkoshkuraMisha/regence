@@ -21,6 +21,7 @@ import {eventTitle} from '../../services/timeMachine';
 import {useKidMode} from '../../services/kidMode';
 import type {AppNotification, Inbox, PlayerCard} from '../../services/social';
 import {PLAYER_SEARCH_MAX} from '../../config/textLimits';
+import {quietFailure} from '../../services/failures';
 
 // Notification polling period (ms) in case no socket event arrives.
 export const POLL_MS = 30_000;
@@ -53,10 +54,17 @@ export function notificationText(n: AppNotification, t: ReturnType<typeof useI18
     if (n.kind === 'moderation_action') {
         // The statement of reasons (DSA): the decision, what it was about and the reason; the link leads to "I disagree".
         const reason = p.reason === 'auto' ? t('moderation.decision.filter') : t(`moderation.reasons.${String(p.reason)}` as MessageKey);
-        return t('social.notify.moderationAction', {
+        const text = t('social.notify.moderationAction', {
             action: t(`moderation.actions.${String(p.action)}` as MessageKey),
             about: t(`moderation.decision.about.${String(p.about)}` as MessageKey), reason,
         });
+        // The moderator's own explanation (task 36.5, DSA art. 17(3)): the facts behind the decision.
+        return p.note ? `${text} ${t('social.notify.moderatorNote', {note: String(p.note)})}` : text;
+    }
+    if (n.kind === 'fair_play_flag') {
+        // The fair-play flag set or removed (task 36.5), with the moderator's reason.
+        if (p.action === 'clear_cheater') return t('social.notify.fairPlayCleared');
+        return t('social.notify.fairPlayFlagged', {note: String(p.note ?? '')});
     }
     return t('social.notify.reportAnswer');
 }
@@ -129,9 +137,9 @@ export function NotificationBell() {
     const kidMode = useKidMode();
 
     const refresh = useCallback(() => {
-        socialApi.notifications().then((r) => alive.current && setInbox(r)).catch(() => undefined);
+        socialApi.notifications().then((r) => alive.current && setInbox(r)).catch(quietFailure('notifications poll'));
         if (kidMode) setDmUnread(0);
-        else messagesApi.unread().then((r) => alive.current && setDmUnread(r.unread)).catch(() => undefined);
+        else messagesApi.unread().then((r) => alive.current && setDmUnread(r.unread)).catch(quietFailure('unread messages poll'));
     }, [kidMode]);
 
     useEffect(() => {
@@ -155,7 +163,7 @@ export function NotificationBell() {
         const next = !open;
         setOpen(next);
         if (next && inbox.unread > 0) {
-            socialApi.markRead().then((r) => alive.current && setInbox(r)).catch(() => undefined);
+            socialApi.markRead().then((r) => alive.current && setInbox(r)).catch(quietFailure('mark notifications read'));
         }
     };
 

@@ -26,6 +26,7 @@ import {fetchExamSummary} from '../ExamPage';
 import {puzzlesApi} from '../../services/puzzles';
 import {activityLink} from '../../content/programs';
 import {activityLabel} from '../ProgramsPage';
+import {showFailure} from '../../services/failures';
 
 /**
  * Great Course: level tabs, modules by branch. The done set is composed of four sources: lesson records, auto-credit
@@ -55,20 +56,20 @@ export function SupercoursePage() {
         fetchLessonProgress(token).then((rows) => {
             const ids = new Set(rows.filter((r) => r.completed).map((r) => r.lesson_id));
             setDone((prev) => new Set([...prev, ...COURSE.filter((m) => ids.has(courseProgressId(m.code))).map((m) => m.code)]));
-        }).catch(() => undefined);
+        }).catch(showFailure('learn.progressNotLoaded'));
         puzzlesApi.training().then((overview) => {
             setEmptyThemes(new Set(overview.themes.filter((th) => th.available.every((n) => n === 0)).map((th) => th.code)));
-        }).catch(() => undefined);
+        }).catch(showFailure('learn.progressNotLoaded'));
         fetchCourseFacts().then((next) => {
             if (!next) return;
             setFacts(next);
             setDone((prev) => new Set([...prev, ...COURSE.filter((m) => moduleAutoDone(m, next)).map((m) => m.code)]));
-        }).catch(() => undefined);
+        }).catch(showFailure('learn.progressNotLoaded'));
         fetchExamSummary().then((summary) => {
             const passed = Array.from({length: LEVEL_COUNT}, (_, n) => n).filter((n) => levelExamPassed(n, summary.results));
             setExamPassed(new Set(passed));
             setDone((prev) => new Set([...prev, ...passed.map((n) => `X${n}`)]));
-        }).catch(() => undefined);
+        }).catch(showFailure('learn.progressNotLoaded'));
     }, []);
 
     // The module from the link goes into the visible part of the page (scrollIntoView is not available everywhere, for example in test jsdom).

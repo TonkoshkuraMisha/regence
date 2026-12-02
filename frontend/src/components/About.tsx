@@ -17,6 +17,7 @@ import {useSiteConfig} from '../services/beta';
 import {fetchEngineInfo} from '../services/transparency';
 import type {EngineInfo} from '../services/transparency';
 import type {MessageKey} from '../i18n';
+import {quietFailure} from '../services/failures';
 
 interface PortraitCredit {
     file: string;
@@ -64,7 +65,7 @@ export default function About() {
     useEffect(() => {
         fetchEngineInfo()
             .then(setEngine)
-            .catch(() => undefined);
+            .catch(quietFailure('engine info'));
     }, []);
     const {communityUrl} = useSiteConfig();
     return (

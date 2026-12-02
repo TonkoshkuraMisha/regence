@@ -6,6 +6,8 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        actionFailed: 'That did not work — please try again',
+        copyFailed: 'Could not copy — select the text and copy it by hand',
         pageError: 'Something went wrong on this page',
         pageErrorHint: 'The rest of the site works: reload the page or go to the main page. If it happens again, tell us what you did.',
         pageReload: 'Reload',
@@ -188,6 +190,14 @@ export const en = {
         s5Body: 'In Settings → My data you can download everything we hold about you and delete your account. The account closes at once and can be restored by logging in for 10 days; then personal data, messages and posts are erased, and games stay in your opponents’ history under an anonymous name.',
         s6Title: 'Sign-in with Google',
         s6Body: 'If you sign in with Google, Google tells us your account id, e-mail, whether Google has confirmed it, and your name. We keep only the account id (to recognise you next time) and, for a new account, the confirmed e-mail; the name is only a suggestion for your username, and we do not take your photo or contacts. You can unlink Google in Settings; deleting the account erases the link.',
+        s7Title: 'Messages, posts and clubs',
+        s7Body: 'Private messages, posts, comments and likes, who you follow and block, your notifications, club membership and homework, and the reports you file. They stay until you delete them or the account; reports and moderators’ decisions are kept so a decision can be appealed.',
+        s8Title: 'Network addresses, logs and devices',
+        s8Body: 'Your network address is used to limit repeated requests (the counters vanish within a day at most) and, during a game against a person, is held in memory for 12 hours to catch one person playing both sides. Server logs (address, time, page) rotate by size and are overwritten. Traffic passes through Cloudflare, which protects the site and also sees addresses. The address only suggests your country and is not stored with it. If you allow notifications, we keep your browser’s push address and keys until you turn them off; the push itself is delivered by your browser maker’s service.',
+        s9Title: 'Mail, sponsors and imports',
+        s9Body: 'E-mail goes out from our mail server only to confirm your address and to reset your password. If you support us on Patreon, Patreon sends us the patron’s e-mail and status; we compare it with your confirmed e-mail and keep only the badge and its date. A claim you file by hand keeps the way and the reference you gave. To import your games from lichess or chess.com we send them only your username there; the imported games stay in your account.',
+        s10Title: 'Children',
+        s10Body: 'A player under 16 joins only in kid mode, with a guardian’s consent. A child has no free chat, messages or posts, is hidden from strangers in search and from the open API (in other players’ games the name is hidden), and is challenged only by players the child follows. The guardian code is stored only as a hash; turning kid mode off needs it.',
     },
     terms: {
         title: 'Terms of use',
@@ -206,6 +216,12 @@ export const en = {
         s6Body: 'You can delete your account at any time in Settings → My data. It closes at once; for 10 days you can restore it by logging in, then it is erased. We may suspend or close an account that breaks these terms. Games already played stay in your opponents’ history under an anonymous name.',
         s7Title: 'Questions and changes',
         s7Body: 'When these terms change in meaning we publish the new edition here and ask you to accept it. Questions and complaints go through the “Report a problem” button. The privacy summary describes how we handle your data.',
+        updateTitle: 'A new edition of our terms',
+        updateBody: 'We updated the terms of use, the community rules and the privacy summary (edition {version}). The privacy summary now describes everything the site keeps: notifications on your device, network addresses, logs, mail, imports, sponsor matching, clubs and children. Please read them and accept to go on.',
+        updateAccept: 'I have read and accept',
+        updateDecline: 'If you do not agree, you can download your data and delete your account in',
+        updateSettingsLink: 'Settings → My data',
+        updateFailed: 'Could not save your answer — try again',
     },
     auth: {
         google: {
@@ -1142,6 +1158,7 @@ export const en = {
         premovePromotion: '={piece}',
     },
     board: {
+        lowTime: 'Low time',
         connection: {
             reconnecting: 'Connection lost — reconnecting…',
             offline: 'No network — your moves will be sent when it is back',
@@ -1373,6 +1390,8 @@ export const en = {
         feedback_not_found: 'Message not found',
         feedback_invalid: 'Please describe the problem in a few words',
         too_many_feedback: 'Too many messages — please try again in {retry_after} s',
+        too_many_reports: 'Too many reports today — please try again in {retry_after} s',
+        transparency_period_invalid: 'The report covers {periods} days',
         too_many_invite_checks: 'Too many attempts — please try again in {retry_after} s',
         translation_helper_off: 'Turn on translation helper mode in your profile first',
         blindfold_not_allowed: 'Blindfold play is only for unrated games',
@@ -2664,6 +2683,9 @@ export const en = {
             clubJoined: '{username} joined your club “{club}”',
             clubAssignment: 'New homework in “{club}”: {title}',
             moderationAction: 'A moderator’s decision about your {about}: {action}. Reason: {reason}. Open it to disagree.',
+            moderatorNote: 'The moderator wrote: “{note}”.',
+            fairPlayFlagged: 'A moderator marked your account for unfair play: “{note}”. Rated play, arenas and leaderboards are closed. Open it to appeal.',
+            fairPlayCleared: 'The unfair-play mark on your account has been removed. Everything is open again.',
             reportAnswer: 'An answer to your report',
             postComment: 'New comment from {from} on your post',
         },
@@ -3724,7 +3746,23 @@ export const en = {
         queue: 'Queue: {n}',
         queueEmpty: 'The queue is empty.',
         flagged: 'After a review, a moderator has flagged your account for unfair play: rated games are unavailable to you. If this is a mistake, file an appeal and a moderator will review it again.',
-        note: 'Reason for the decision (goes to the log)',
+        note: 'Reason for the decision (the player sees it; it goes to the log)',
+        transparency: {
+            title: 'Moderation report',
+            intro: 'What moderators and the automatic checks did, in numbers. No player is named. Reports and objections are explained in the community rules.',
+            period: 'Period',
+            days30: 'Last 30 days',
+            days365: 'Last year',
+            notices: 'Reports from players: {count}',
+            median: 'Half of the reports were decided within {hours} h.',
+            noDecisions: 'No report was decided in this period.',
+            decisions: 'Decisions: {count}',
+            automated: 'Raised automatically',
+            automatedKinds: {held: 'Texts held by the filter', cheat_review: 'Fair-play checks'},
+            appeals: 'Objections',
+            appealsLine: 'Filed: {filed}. Upheld (decision reversed or mark removed): {upheld}.',
+            actions: {dismiss: 'Dismissed', warn: 'Warnings', chat_ban: 'Chat disabled for a day', mark_cheater: 'Unfair-play marks', clear_cheater: 'Marks removed', hide: 'Texts removed', release: 'Held texts released', overturn: 'Decisions reversed', accept: 'Accepted', grant_sponsor: 'Sponsor badges'},
+        },
         log: {
             title: 'Moderation log',
             empty: 'No decisions yet.',
@@ -3783,6 +3821,8 @@ export const en = {
         fromLearn: 'Test yourself on positions from champions\' games.',
     },
     learn: {
+        progressNotSaved: 'Your progress was not saved — check the connection',
+        progressNotLoaded: 'Your progress did not load — check the connection',
         title: 'School',
         intro: 'Short lessons: an explanation, a demonstration on the board and questions. Each lesson ends with a short exam.',
         trainers: 'Courses and trainers',

@@ -18,6 +18,7 @@ import type {Repertoire, RepertoireColor, RepertoireSummary, Starter} from '../.
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {ReservedSlot} from '../ReservedSlot';
+import {showFailure} from '../../services/failures';
 
 // Style of the editor panel's secondary button (extracted so as not to repeat a long class string).
 const BUTTON = 'px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40';
@@ -55,7 +56,7 @@ export function RepertoireListPage() {
 
     useEffect(() => {
         let alive = true;
-        repertoireApi.starters().then((r) => alive && setStarters(r.starters)).catch(() => undefined);
+        repertoireApi.starters().then((r) => alive && setStarters(r.starters)).catch(showFailure('common.networkError'));
         if (logged) {
             repertoireApi.list().then((r) => alive && setList(r.repertoires))
                 .catch((err) => alive && setError(errorMessage(err, 'common.networkError')));

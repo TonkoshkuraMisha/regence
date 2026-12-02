@@ -25,6 +25,7 @@ import {AttachmentPicker} from './AttachmentPicker';
 import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits';
+import {quietFailure, showFailure} from '../../services/failures';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -75,7 +76,7 @@ function DmSettingsPanel() {
             <label className="flex flex-col gap-1">
                 <span className="text-boxwood/80">{t('dm.settings')}</span>
                 <select value={settings.dm_policy} data-testid="dm-policy" className="bg-black/40 rounded px-2 py-1"
-                        onChange={(e) => messagesApi.setPolicy(e.target.value as DmPolicy).then(setSettings).catch(() => undefined)}>
+                        onChange={(e) => messagesApi.setPolicy(e.target.value as DmPolicy).then(setSettings).catch(showFailure())}>
                     {POLICIES.map((p) => <option key={p} value={p}>{t(`dm.policy.${p}`)}</option>)}
                 </select>
             </label>
@@ -87,7 +88,7 @@ function DmSettingsPanel() {
                         <li key={name} className="flex items-center justify-between gap-2">
                             <span className="truncate">{name}</span>
                             <button type="button" className="text-xs text-amber-300 hover:underline shrink-0"
-                                    onClick={() => messagesApi.unblock(name).then(setSettings).catch(() => undefined)}>
+                                    onClick={() => messagesApi.unblock(name).then(setSettings).catch(showFailure())}>
                                 {t('dm.unblock')}
                             </button>
                         </li>
@@ -132,7 +133,7 @@ function ThreadView({username, initialAttach, onChanged}: {
             });
             setError(null);
             if (next.messages.some((m) => !m.mine && !m.read)) {
-                messagesApi.markRead(username).then(notifyChanged).catch(() => undefined);
+                messagesApi.markRead(username).then(notifyChanged).catch(quietFailure('mark messages read'));
             }
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, [username, notifyChanged]);
@@ -163,7 +164,7 @@ function ThreadView({username, initialAttach, onChanged}: {
         messagesApi.thread(username, first.id).then((page) => {
             setHasEarlier(page.messages.length >= DIRECT_MESSAGES_PAGE);
             setThread((prev) => prev && {...prev, messages: [...page.messages, ...prev.messages]});
-        }).catch(() => undefined);
+        }).catch(showFailure('common.networkError'));
     };
 
     const submit = (e?: FormEvent, sendAnyway = false) => {
@@ -188,7 +189,7 @@ function ThreadView({username, initialAttach, onChanged}: {
     const hideConversation = () => messagesApi.hide(username).then(() => {
         notifyChanged();
         navigate('/messages');
-    }).catch(() => undefined);
+    }).catch(showFailure());
 
     const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit();
@@ -200,12 +201,12 @@ function ThreadView({username, initialAttach, onChanged}: {
             messagesApi.unblock(username).then(() => {
                 load();
                 notifyChanged();
-            }).catch(() => undefined);
+            }).catch(showFailure());
         } else if (window.confirm(t('dm.blockConfirm', {name: thread.username}))) {
             messagesApi.block(username).then(() => {
                 load();
                 notifyChanged();
-            }).catch(() => undefined);
+            }).catch(showFailure());
         }
     };
 
@@ -295,7 +296,7 @@ export function MessagesPage() {
     const initialAttach = (location.state as { attach?: AttachmentDraft } | null)?.attach ?? null;
 
     const refresh = useCallback(() => {
-        messagesApi.conversations().then((r) => setItems(r.conversations)).catch(() => undefined);
+        messagesApi.conversations().then((r) => setItems(r.conversations)).catch(showFailure('common.networkError'));
         window.dispatchEvent(new Event('regence:dm-changed'));
     }, []);
 

@@ -1,14 +1,14 @@
 // --- FILE: frontend/src/components/chessboard/PlayerInfoBar.tsx ---
 // Player bar above and below the board (narrow screen, as wide as the board) or at the top and the bottom of the right column
 // beside it (wide screen, as wide as the column; owner decision 29.11): avatar, name, rating (with the change after a game), berserk mark, captured pieces,
-// material advantage and clock. Markup only, all numbers come from Chessboard: name and rating from the match_found event
+// material advantage and clock (low time - red, an alarm sign, a pulse while it runs; task 36.9). Markup only, all numbers come from Chessboard: name and rating from the match_found event
 // (in a bot game, from the bot profile), rating change from game_over, time from the useClock hook, captured pieces
 // and advantage are computed from the position (calculateMaterialBalance).
 
 import type {GamePlayer} from './types';
 import {PlayerMarks} from '../PlayerMarks';
-import {Zap} from 'lucide-react';
-import {formatTime} from './hooks/useClock';
+import {AlarmClock, Zap} from 'lucide-react';
+import {formatTime, isLowTime} from './hooks/useClock';
 import {useI18n} from '../../i18n';
 import type {HistoricalBotProfile} from '../../config/champions';
 
@@ -34,6 +34,8 @@ export interface PlayerInfoBarProps {
     /** This side's material advantage in pawns; 0 means no advantage, the badge is not shown. */
     advantage: number;
     timeMs: number;
+    /** This side's clock is running now (task 36.9): low time then pulses, unless the player asked for less motion. */
+    running?: boolean;
 }
 
 /**
@@ -42,9 +44,10 @@ export interface PlayerInfoBarProps {
  */
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
-    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, berserk = false,
+    hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
+    const low = showGameInfo && isLowTime(timeMs);
     return (
         <div
             style={boardWidthPx === undefined ? undefined : {width: `${boardWidthPx}px`}}
@@ -111,8 +114,12 @@ export function PlayerInfoBar({
             {/* The clock belongs to a game: on the free board a "03:00" meant nothing (29.11). The bar keeps its height
                 without it: the avatar is as tall as the clock. */}
             {showGameInfo && (
-                <div data-testid="player-clock"
-                    className="bg-[#1A120B]/80 px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider text-amber-400 min-w-[116px] sm:min-w-[124px] text-center">
+                <div data-testid="player-clock" data-low-time={low || undefined}
+                    className={`px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider min-w-[116px] sm:min-w-[124px] text-center flex items-center justify-center gap-1.5 ${low
+                        ? `bg-rose-950/90 text-rose-300 ring-2 ring-rose-500 ${running ? 'motion-safe:animate-pulse' : ''}`
+                        : 'bg-[#1A120B]/80 text-amber-400'}`}>
+                    {/* Low time is not told by colour alone (WCAG 1.4.1): an alarm sign and its name for screen readers. */}
+                    {low && <AlarmClock size={18} aria-label={t('board.lowTime')}/>}
                     {formatTime(timeMs)}
                 </div>
             )}

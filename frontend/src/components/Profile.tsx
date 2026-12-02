@@ -38,6 +38,7 @@ import {PlayerAvatar} from './PlayerAvatar';
 import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
 import {SkillMap} from './SkillMap';
+import {quietFailure} from '../services/failures';
 
 // Mapping of a profile field to a time control category, in display order.
 const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_rating' | 'classical_rating'; category: RatingCategory }> = [
@@ -180,7 +181,7 @@ export default function Profile() {
                 setProfile(profileData);
 
                 // Results are computed on the server over all games, not over the loaded page; the page works without them.
-                const statsData = await profileApi.stats(targetUsername).catch(() => null);
+                const statsData = await profileApi.stats(targetUsername).catch(quietFailure('profile stats'));
                 if (cancelled) return;
                 if (statsData && typeof statsData.total === 'number') {
                     setStats(statsData);
