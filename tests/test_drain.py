@@ -149,3 +149,11 @@ def test_feature_flag_default_and_overrides(monkeypatch):
     monkeypatch.setattr(settings, "FEATURES_OFF", "")
     monkeypatch.setattr(settings, "FEATURES_ON", "ws_protocol_v1_clients")
     assert feature_flags.enabled("ws_protocol_v1_clients") is True
+
+
+async def test_switching_off_old_clients_refuses_messages_without_a_version(monkeypatch):
+    """The flag in use (task 35.9 + 35.10): FEATURES_OFF=ws_protocol_v1_clients refuses a tab from before protocol v2."""
+    monkeypatch.setattr(settings, "FEATURES_OFF", "ws_protocol_v1_clients")
+    socket = await _run(_user(956), [{"action": "leave_queue"}, {"action": "leave_queue", "v": 2}])
+    assert [e["params"]["field"] for e in socket.events("error")] == ["v"]
+    assert len(socket.events("queue_left")) == 1
