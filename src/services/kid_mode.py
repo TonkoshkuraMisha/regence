@@ -19,6 +19,11 @@ What the mode changes (each check sits where the action is; the codes are in src
 - the shared study room chat (src/api/study.py): refused (chat_kid_mode);
 - the public profile (src/api/profile.py): the country is not shown, and the profile carries kid_mode so the client
   hides the "Message" button.
+- strangers (owner decision 9.1 of 02.12.2026, tasks 36.1 and 36.2): a personal invitation - a direct or a correspondence
+  challenge - to or from a child needs the child to follow the other player (src/services/contact_rules.py); the player
+  search finds a child only for the players the child follows (src/api/social.py); the open API (src/api/public.py) has
+  no profile, games or history of a child, leaves the child out of its leaderboard and hides the child's name in the
+  games of others.
 Playing, puzzles, lessons, tournaments and arenas are unchanged: the openness rule (CLAUDE.md, invariant 7) holds.
 """
 

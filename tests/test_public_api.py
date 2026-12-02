@@ -180,3 +180,23 @@ async def test_deleting_the_account_removes_imported_games(client, db_session, t
     db_session.expire_all()
     assert await db_session.scalar(select(func.count()).select_from(ImportedGame)) == 0
     assert await db_session.scalar(select(func.count()).select_from(PersonalPuzzle)) == 0
+
+
+async def test_a_child_is_not_exposed_by_the_open_api(client, games, test_user_2, db_session):
+    """Task 36.2, decision 9.1: no public profile, games or history for a child; the child's name is hidden in the games
+    of others (null in JSON, "?" in PGN) and the child is left out of the leaderboard."""
+    test_user_2.kid_mode = True
+    test_user_2.blitz_rating = 3000
+    await db_session.commit()
+    for path in ("/players/player2", "/players/player2/games", "/players/player2/games.pgn", "/players/player2/rating-history"):
+        hidden = client.get(PUBLIC + path)
+        assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "user_not_found", path
+    listed = client.get(f"{PUBLIC}/players/player1/games").json()["games"]
+    assert {(g["white"], g["black"]) for g in listed} == {("player1", None), (None, "player1")}
+    pgn = client.get(f"{PUBLIC}/players/player1/games.pgn").text
+    assert '[Black "?"]' in pgn and "player2" not in pgn
+    single = client.get(f"{PUBLIC}/games/{games[0].id}").json()
+    assert (single["white"], single["black"]) == ("player1", None)
+    assert "player2" not in client.get(f"{PUBLIC}/games/{games[0].id}.pgn").text
+    board = client.get(f"{PUBLIC}/leaderboard", params={"category": "blitz"}).json()["players"]
+    assert "player2" not in [p["username"] for p in board]

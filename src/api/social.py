@@ -9,7 +9,7 @@ turns into a notification for the opponent - who accepts it by the link /challen
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
@@ -47,10 +47,15 @@ async def _card(user: User, marks: dict) -> dict:
 @router.get("/search")
 async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSession = Depends(get_db),
                  user: User = Depends(get_current_user)):
-    """Players whose name starts with q (case-insensitively); an exact match first."""
+    """
+    Players whose name starts with q (case-insensitively); an exact match first. A child in kid mode is found only by
+    the players the child follows (owner decision 9.1, task 36.2): a stranger cannot look a child up.
+    """
     prefix = q.strip().lower()
+    chosen_by_kid = select(Follow.follower_id).where(Follow.followee_id == user.id)
     rows = (await db.execute(
-        select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players())
+        select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players(),
+                           or_(User.kid_mode.is_(False), User.id.in_(chosen_by_kid)))
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()
     marks = await player_marks.of_users(db, rows)
