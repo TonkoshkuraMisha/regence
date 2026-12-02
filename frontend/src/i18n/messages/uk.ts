@@ -1448,6 +1448,7 @@ export const uk: Messages = {
         tablebase_too_many_pieces: 'Таблиці охоплюють не більше {max} фігур',
         cannot_follow_self: 'Не можна підписатися на себе',
         cannot_challenge_self: 'Не можна викликати самого себе',
+        too_many_challenges: 'Забагато викликів, спробуйте через {retry_after} с',
         cannot_message_self: 'Не можна писати самому собі',
         cannot_block_self: 'Не можна заблокувати себе',
         dm_closed: 'Цей гравець не приймає від вас повідомлень',

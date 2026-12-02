@@ -1,5 +1,6 @@
 # --- FILE: tests/test_social.py ---
-"""Players and notifications (task 17.1): search, follows and "friends", invitation challenge, notification centre."""
+"""Players and notifications (task 17.1): search, follows and "friends", invitation challenge (guards of task 36.1: blocks,
+kid mode, limits), notification centre."""
 
 from sqlalchemy import select
 
@@ -86,3 +87,44 @@ async def test_new_tournament_round_notifies_the_player(client, token_user_1, te
     await play(db_session, t["id"], lambda g: "1/2-1/2")
     rows = (await db_session.execute(select(Notification).where(Notification.user_id == test_user_1.id))).scalars().all()
     assert [n.payload["round"] for n in rows] == [2, 3]
+
+
+async def _invite(user):
+    return (await matchmaker.create_private_invite(user.id, user.username, 1200, 300_000, 2_000, "random", True))["code"]
+
+
+async def test_a_block_either_way_closes_challenges_without_telling_which(client, token_user_1, token_user_2, test_user_1,
+                                                                          test_user_2, db_session):
+    """Task 36.1: a blocked player cannot reach the blocker with invitations, nor the blocker the blocked one."""
+    from src.models.social import Block
+
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+    refused = client.post(f"{API}/challenge/player2", json={"code": await _invite(test_user_1)}, headers=auth(token_user_1))
+    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "challenge_closed"
+    reverse = client.post(f"{API}/challenge/player1", json={"code": await _invite(test_user_2)},
+                          headers=auth(token_user_2))
+    assert reverse.json()["detail"]["code"] == "challenge_closed"
+
+
+async def test_a_child_is_challenged_only_by_players_the_child_follows(client, token_user_1, token_user_2, test_user_1,
+                                                                       test_user_2, db_session):
+    """Task 36.1, decision 9.1: a stranger cannot reach a child (kid mode) through invitations."""
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    stranger = client.post(f"{API}/challenge/player2", json={"code": await _invite(test_user_1)}, headers=auth(token_user_1))
+    assert stranger.status_code == 403 and stranger.json()["detail"]["code"] == "challenge_closed"
+    client.post(f"{API}/follow/player1", headers=auth(token_user_2))   # the child follows player1 (a friend, a coach)
+    friend = client.post(f"{API}/challenge/player2", json={"code": await _invite(test_user_1)}, headers=auth(token_user_1))
+    assert friend.status_code == 200
+
+
+async def test_challenges_to_one_player_are_limited(client, token_user_1, test_user_1, test_user_2):
+    """Task 36.1: invitation spam to one player stops after CHALLENGES_PER_TARGET in its window."""
+    from src.services.direct_challenge import CHALLENGES_PER_TARGET
+
+    code = await _invite(test_user_1)
+    for _ in range(CHALLENGES_PER_TARGET):
+        assert client.post(f"{API}/challenge/player2", json={"code": code}, headers=auth(token_user_1)).status_code == 200
+    spam = client.post(f"{API}/challenge/player2", json={"code": code}, headers=auth(token_user_1))
+    assert spam.status_code == 429 and spam.json()["detail"]["code"] == "too_many_challenges"

@@ -153,3 +153,18 @@ async def test_a_bot_or_archive_row_cannot_be_challenged(client, token_user_1, d
     await db_session.commit()
     response = client.post(f"{API}/challenges", json={"opponent": "morphy_bot", "days": 3}, headers=_auth(token_user_1))
     assert response.status_code == 404
+
+
+async def test_a_stranger_cannot_send_a_child_a_personal_challenge(client, token_user_1, token_user_2, test_user_2,
+                                                                  db_session):
+    """Task 36.1 (contact_rules.may_invite): a challenge by name to a child in kid mode needs the child to follow the
+    sender; an open challenge stays open to everyone."""
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    personal = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
+                           headers=_auth(token_user_1))
+    assert personal.status_code == 403 and personal.json()["detail"]["code"] == "challenge_closed"
+    client.post("/api/v1/social/follow/player1", headers=_auth(token_user_2))
+    allowed = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
+                          headers=_auth(token_user_1))
+    assert allowed.status_code == 200
