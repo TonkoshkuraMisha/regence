@@ -1,0 +1,85 @@
+"""
+Least privilege in the database (task 35.13, standard section 10: "separate database roles for the app, migrations and
+read-only analytics").
+
+Three roles:
+- the owner (POSTGRES_USER): owns the schema; only migrations and service scripts connect as it (the migrate and
+  backup services);
+- the application role (POSTGRES_APP_USER): reads and changes rows - SELECT, INSERT, UPDATE, DELETE on every table and
+  the sequences - and nothing else: it cannot create, alter or drop a table, so a flaw in the API cannot change the
+  schema or drop data wholesale;
+- the read-only role (POSTGRES_READONLY_USER): SELECT only, for analytics and support queries.
+
+Pure rules: role_statements builds the SQL (idempotent - a rerun updates the password and the grants), the script
+scripts/db_roles.py runs it as the owner after the migrations. Default privileges make the tables a future migration
+creates reachable at once. Role names are plain identifiers, passwords become string literals with the quotes doubled
+(standard_conforming_strings, on by default since PostgreSQL 9.1).
+"""
+
+import re
+from dataclasses import dataclass
+
+# A role or database name the statements accept: a lower-case SQL identifier (no quoting needed, nothing to escape).
+_IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+# What each kind of role may do with the tables and the sequences of the public schema.
+APP_TABLE_RIGHTS = "SELECT, INSERT, UPDATE, DELETE"
+APP_SEQUENCE_RIGHTS = "USAGE, SELECT, UPDATE"
+READONLY_TABLE_RIGHTS = "SELECT"
+READONLY_SEQUENCE_RIGHTS = "SELECT"
+
+
+@dataclass(frozen=True)
+class Role:
+    """A login role and the rights it gets on the public schema."""
+    name: str
+    password: str
+    table_rights: str
+    sequence_rights: str
+
+
+def _identifier(name: str) -> str:
+    if not _IDENTIFIER.match(name):
+        raise ValueError(f"not a plain SQL identifier: {name!r}")
+    return name
+
+
+def _literal(text: str) -> str:
+    if "\x00" in text:
+        raise ValueError("a password cannot contain a NUL character")
+    return "'" + text.replace("'", "''") + "'"
+
+
+def role_statements(owner: str, database: str, roles: list[Role]) -> list[str]:
+    """The SQL that creates or updates the roles and grants them their rights; run by the owner."""
+    owner, database = _identifier(owner), _identifier(database)
+    statements = [
+        # Nobody but the owner creates objects in the schema (PostgreSQL before 15 let every role do it).
+        "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+    ]
+    for role in roles:
+        name = _identifier(role.name)
+        if name == owner:
+            raise ValueError("the application and read-only roles must differ from the owner")
+        statements += [
+            f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{name}') "
+            f"THEN CREATE ROLE {name}; END IF; END $$",
+            f"ALTER ROLE {name} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD {_literal(role.password)}",
+            f"GRANT CONNECT ON DATABASE {database} TO {name}",
+            f"GRANT USAGE ON SCHEMA public TO {name}",
+            f"GRANT {role.table_rights} ON ALL TABLES IN SCHEMA public TO {name}",
+            f"GRANT {role.sequence_rights} ON ALL SEQUENCES IN SCHEMA public TO {name}",
+            f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT {role.table_rights} ON TABLES TO {name}",
+            f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT {role.sequence_rights} ON SEQUENCES TO {name}",
+        ]
+    return statements
+
+
+def configured_roles(app_user: str, app_password: str, readonly_user: str, readonly_password: str) -> list[Role]:
+    """The roles the settings ask for: a role with an empty name or password is not created."""
+    roles = []
+    if app_user and app_password:
+        roles.append(Role(app_user, app_password, APP_TABLE_RIGHTS, APP_SEQUENCE_RIGHTS))
+    if readonly_user and readonly_password:
+        roles.append(Role(readonly_user, readonly_password, READONLY_TABLE_RIGHTS, READONLY_SEQUENCE_RIGHTS))
+    return roles

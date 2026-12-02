@@ -29,6 +29,12 @@ You must change in `.env`:
       python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 - `POSTGRES_PASSWORD` — your own DB password.
+- `POSTGRES_APP_USER` / `POSTGRES_APP_PASSWORD` and `POSTGRES_READONLY_USER` / `POSTGRES_READONLY_PASSWORD` — the
+  database roles (task 35.13, least privilege): the API and the workers then connect as the application role, which
+  reads and changes rows but cannot create, alter or drop a table; the read-only role is for analytics and support
+  queries. `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
+  deploy; migrations and backups stay the owner (`POSTGRES_USER`). Left empty, everything connects as the owner, as
+  before. To switch an existing server: set the four values, `docker compose -f docker-compose.prod.yml up -d`.
 
 `ENVIRONMENT=production` and the DB and Redis addresses are set by `docker-compose.prod.yml` itself.
 
