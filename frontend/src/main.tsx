@@ -19,7 +19,7 @@ import { installClientErrorReporting } from './services/clientErrors'
 
 // Page background (task 18.1) — before the first paint so it does not flicker.
 applyPageBackground()
-// Sentry (project regence-web) — only when VITE_SENTRY_DSN is set; before the first paint so it catches its failures.
+// Sentry (project regence-web) — only when VITE_SENTRY_DSN is set; its library loads in the background (task 36.6).
 initSentry()
 // Page error reports and the event trail for diagnosing «the page suddenly refreshed» (clientErrors.ts).
 installClientErrorReporting()

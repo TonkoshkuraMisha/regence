@@ -17,7 +17,7 @@
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
 import type {OddsChoice} from './chessboard/odds';
-import {useState, useEffect, useRef, useCallback} from 'react';
+import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
@@ -88,7 +88,6 @@ import {GameHallHeader} from './chessboard/GameHallHeader';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
-import {PersonalityWorkshop} from './chessboard/PersonalityWorkshop';
 import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
@@ -116,6 +115,9 @@ import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
+
+// The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
+const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
 export {MIN_BOARD_SIZE, MAX_BOARD_SIZE, getMaxViewportBoardSize, getDefaultBoardSize, TIME_CONTROLS};
@@ -1793,6 +1795,7 @@ export default function Chessboard() {
                                         lastOutcome={ladderOutcome}
                                     />
                                 ) : (
+                                    <Suspense fallback={null}>
                                     <PersonalityWorkshop
                                         token={getToken()}
                                         playDisabled={!!gameId && !gameOverResult}
@@ -1801,6 +1804,7 @@ export default function Chessboard() {
                                         startFromPosition={startFromPosition}
                                         onStartFromPositionChange={setStartFromPosition}
                                     />
+                                    </Suspense>
                                 )}
                             </div>
                         ) : (

@@ -56,7 +56,8 @@ describe('all routes open', () => {
         expect(ROUTES.length).toBeGreaterThan(40);
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: false, status: 404, json: async () => ({})}) as Response));
         const view = await act(async () => render(<MemoryRouter initialEntries={['/learn/course']}><App/></MemoryRouter>));
-        expect(view.getByTestId('supercourse-page')).toBeInTheDocument();
+        // Pages are lazy chunks (task 36.6): the page appears once its chunk has loaded.
+        expect(await view.findByTestId('supercourse-page')).toBeInTheDocument();
         view.unmount();
     });
 
