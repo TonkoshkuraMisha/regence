@@ -58,7 +58,7 @@ export function TranslationHelper() {
     }, [picking, language]);
 
     if (!on) return null;
-    const current = key ? lookup(CATALOGS[language], key) : null;
+    const current = key ? lookup(CATALOGS[language] ?? CATALOGS.en, key) : null;
     return (
         <div data-translation-helper className="fixed bottom-3 right-3 z-50 flex flex-col items-end gap-2 text-sm">
             {picked && (

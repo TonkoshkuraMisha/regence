@@ -27,7 +27,7 @@ export function catalogEntries(language: Language): CatalogEntry[] {
     let entries = cache.get(language);
     if (!entries) {
         entries = [];
-        walk(CATALOGS[language], '', entries);
+        walk(CATALOGS[language] ?? {}, '', entries);
         cache.set(language, entries);
     }
     return entries;
