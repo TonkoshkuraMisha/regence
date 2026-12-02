@@ -11,6 +11,10 @@ import {soundEngine} from '../../services/soundEngine';
 import {getToken, setToken} from '../../services/authToken';
 import {setEarnedForTests} from '../../config/unlocks';
 
+// The signed-in devices section has its own test (settings/__tests__/DevicesSection.test.tsx); here it would add a request
+// that the call-order checks below do not expect.
+vi.mock('../settings/DevicesSection', () => ({DevicesSection: () => null}));
+
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
