@@ -43,6 +43,7 @@ from src.api.fair_play import remember_player_ip
 from src.api.rate_limit import try_consume
 from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
 from src.api.ws_protocol import PROTOCOL_VERSION, ProtocolError, parse_action
+from src.core import feature_flags
 from src.core import observability as obs
 from src.core.errors import DomainError, error_payload
 from src.core.logging_setup import (
@@ -55,7 +56,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import kid_mode, moderation, notifications, player_marks
+from src.services import drain, kid_mode, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -953,7 +954,7 @@ async def _handle_message(
         return False
 
     try:
-        parsed = parse_action(data)
+        parsed = parse_action(data, allow_legacy=feature_flags.enabled("ws_protocol_v1_clients"))
     except ProtocolError as refused:
         # A malformed move comes back with the current position: the client has already shown it on the board.
         await _reject(user, str(data.get("action") or ""), data, refused.code, **refused.params)
@@ -1004,6 +1005,10 @@ async def matchmaking_endpoint(
         )
         async with session_factory() as db:
             await _send_active_game_snapshot_if_exists(db, current_user)
+        # A restart is coming (task 35.10): a player who connects during the drain sees the warning too.
+        current_drain = await drain.status()
+        if current_drain:
+            await manager.send_personal_message(drain.draining_event(current_drain), current_user.id)
 
         while True:
             raw = await websocket.receive_text()

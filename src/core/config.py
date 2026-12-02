@@ -260,6 +260,13 @@ class Settings(BaseSettings):
     WS_MAX_CONNECTIONS_PER_USER: int = 8
     WS_MAX_CONNECTIONS_PER_IP: int = 40
     WS_SEND_TIMEOUT_S: float = 2.0
+    # Deploy without losing games (task 35.10): the longest drain - no new games while the running ones finish; the
+    # drain mark expires by itself after this, so a forgotten "drain stop" cannot keep the site closed to new games.
+    DRAIN_MAX_S: int = 900
+    # Feature flags for risky changes (src/core/feature_flags.py): comma-separated names switched off or on against
+    # their registry default, e.g. FEATURES_OFF=ws_protocol_v1_clients.
+    FEATURES_OFF: str = ""
+    FEATURES_ON: str = ""
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

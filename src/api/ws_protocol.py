@@ -163,10 +163,11 @@ class ParsedAction:
     version: int
 
 
-def parse_action(data: dict) -> ParsedAction:
+def parse_action(data: dict, *, allow_legacy: bool = True) -> ParsedAction:
     """
     Checks one decoded message against the schema of its action. Raises ProtocolError: unknown_action for an action
     the server does not know, invalid_message (with the action and the first offending field) for anything else.
+    allow_legacy=False (the feature flag ws_protocol_v1_clients switched off) refuses a message without a version.
     """
     name = data.get("action")
     schema = ACTION_SCHEMAS.get(name) if isinstance(name, str) else None
@@ -177,6 +178,8 @@ def parse_action(data: dict) -> ParsedAction:
         message = schema.model_validate(payload)
     except ValidationError as err:
         raise ProtocolError("invalid_message", {"action": name, "field": _first_field(err)}) from None
+    if message.version < PROTOCOL_VERSION and not allow_legacy:
+        raise ProtocolError("invalid_message", {"action": name, "field": "v"})
     return ParsedAction(name, message.model_dump(exclude_none=True, exclude={"v"}), message.version)
 
 

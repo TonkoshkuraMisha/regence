@@ -9,8 +9,14 @@ The API entry point: assembles the FastAPI application and connects all routes.
 * lifespan - at startup runs the game clock check loop (flags, no-shows, abandoned games -
   game_state.check_timeouts_loop; of several processes one leader runs it), at shutdown closes the Stockfish engines
   and the Redis connection.
-* /health - whether PostgreSQL and Redis respond (503 if not): Docker and the balancer use it to decide whether
-  the instance can be loaded. /metrics - Prometheus metrics, not published outside through nginx.
+* /health/live - the process answers (no dependencies): a restart is needed only when this fails.
+* /health/ready (and its old name /health) - whether PostgreSQL and Redis respond (503 if not): Docker and the
+  balancer use it to decide whether the instance can be loaded. It also reports the engine binary and the drain
+  (task 35.10) without failing on them: a drain keeps serving the running games, and the engine is needed only by
+  bots and analysis. /metrics - Prometheus metrics, not published outside through nginx.
+* Shutdown (SIGTERM): uvicorn stops taking connections and waits up to --timeout-graceful-shutdown (Dockerfile); the
+  WebSockets are closed with 1012 "service restart" so the clients reconnect to the new process at once. The deploy
+  steps with the drain - DEPLOY.md.
 """
 
 import asyncio
@@ -79,6 +85,8 @@ from src.core.observability import (
 )
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
+from src.services import drain
+from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
 from src.services.engine_pool import close_all_engine_pools
 from src.services.game_state import state_manager
@@ -110,6 +118,8 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
+    await manager.close_all_local()
     timeout_task.cancel()
     try:
         await asyncio.gather(timeout_task, return_exceptions=True)
@@ -214,11 +224,28 @@ async def _check_redis() -> None:
     await redis_module.redis_client.ping()
 
 
+async def _drain_state() -> str:
+    """The drain for the readiness report: "draining", "off" or "unknown" (Redis did not answer)."""
+    try:
+        return "draining" if await asyncio.wait_for(drain.is_draining(), timeout=HEALTH_CHECK_TIMEOUT_S) else "off"
+    except Exception as exc:
+        logger.warning("Drain state unavailable for the health report: %s", exc)
+        return "unknown"
+
+
+@app.get("/health/live")
+async def health_live():
+    """Liveness: the process and its event loop answer. No dependencies - a database outage must not restart the API."""
+    return {"status": "alive", "version": settings.VERSION}
+
+
 @app.get("/health")
+@app.get("/health/ready")
 async def health_check():
     """
-    Service readiness: whether PostgreSQL and Redis respond. 503 if anything is unavailable -
-    by this code Docker and the balancer understand that the instance must not be loaded.
+    Readiness: whether PostgreSQL and Redis respond. 503 if anything is unavailable - by this code Docker and the
+    balancer understand that the instance must not be loaded. The engine binary and the drain are reported for the
+    operator but do not fail readiness (the module description says why).
     """
     checks: dict[str, str] = {}
     for name, check in (("database", _check_database), ("redis", _check_redis)):
@@ -230,9 +257,11 @@ async def health_check():
             checks[name] = "unavailable"
 
     healthy = all(status == "ok" for status in checks.values())
+    info = {"engine": "ok" if resolve_stockfish_path() else "missing", "drain": await _drain_state()}
     return JSONResponse(
         status_code=200 if healthy else 503,
-        content={"status": "healthy" if healthy else "degraded", "version": settings.VERSION, "checks": checks},
+        content={"status": "healthy" if healthy else "degraded", "version": settings.VERSION, "checks": checks,
+                 "info": info},
     )
 
 @app.get("/metrics", include_in_schema=False)
