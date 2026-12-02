@@ -183,7 +183,7 @@ export const en = {
         s3Title: 'Fair-play data',
         s3Body: 'Raw move timing (move time, window focus, premoves, network delay) is kept for 90 days after a game ends so a fair-play decision can be appealed; afterwards only a summary remains.',
         s4Title: 'Sign-in and analytics',
-        s4Body: 'Staying signed in uses one HttpOnly cookie. Product analytics are our own: only the kind of event, the player and the day. Technical details of a failure (error text, page address, request numbers — no personal data and no screen recording) go to our error-tracking service Sentry (EU).',
+        s4Body: 'Staying signed in uses one HttpOnly cookie; the list of your signed-in devices keeps only the browser and system name and the dates. Product analytics are our own: only the kind of event, the player and the day. Technical details of a failure (error text, page address, request numbers — no personal data and no screen recording) go to our error-tracking service Sentry (EU).',
         s5Title: 'Your control',
         s5Body: 'In Settings → My data you can download everything we hold about you and delete your account. The account closes at once and can be restored by logging in for 10 days; then personal data, messages and posts are erased, and games stay in your opponents’ history under an anonymous name.',
         s6Title: 'Sign-in with Google',
@@ -305,6 +305,17 @@ export const en = {
         toHome: 'To the main page',
     },
     settings: {
+        devices: {
+            title: 'Signed-in devices',
+            intro: 'Where your account is signed in. Sign out a device you do not recognise; a copied sign-in is closed automatically.',
+            name: '{browser} on {system}',
+            thisDevice: 'this device',
+            dates: 'Signed in {signedIn} · last used {lastUsed}',
+            signOut: 'Sign out',
+            signOutFailed: 'Could not sign the device out — try again',
+            browsers: {chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', safari: 'Safari', opera: 'Opera', other: 'A browser'},
+            systems: {windows: 'Windows', macos: 'macOS', ios: 'iOS', android: 'Android', linux: 'Linux', other: 'another system'},
+        },
         push: {
             title: 'Notifications on this device',
             intro: 'A system notification when the site is closed: a correspondence move or challenge, the end of a correspondence game, a simul start, a club’s homework, a comment on your post.',
