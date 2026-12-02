@@ -5,7 +5,7 @@
 
 [project]
 name = "regence"
-version = "0.6.0"
+version = "0.7.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "alembic==1.19.0",
