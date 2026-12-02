@@ -42,9 +42,14 @@ def test_castling_moves_king_and_rook(fen, uci, san, king, rook):
     assert board.piece_at(chess.parse_square(rook)).piece_type == chess.ROOK
 
 
-@pytest.mark.parametrize("notation", ["O-O", "0-0", "e1g1"])
-def test_castling_accepts_san_and_uci(notation):
-    assert _play(CASTLING, notation)["uci"] == "e1g1"
+def test_castling_is_played_in_uci():
+    assert _play(CASTLING, "e1g1")["uci"] == "e1g1"
+
+
+@pytest.mark.parametrize("notation", ["O-O", "0-0", "e1h1"])
+def test_castling_in_san_or_king_takes_rook_is_refused(notation):
+    """UCI only (task 35.9), and only the canonical form: ordinary castling is e1g1 (task 35.12)."""
+    assert _play(CASTLING, notation) is None
 
 
 def test_castling_loses_rights_for_both_sides_of_the_king():
@@ -74,9 +79,9 @@ def test_every_promotion_piece_with_and_without_capture(uci, piece, san):
     assert _board(data).piece_at(chess.parse_square(uci[2:4])).piece_type == piece
 
 
-def test_san_input_is_accepted():
-    data = _play(START, "Nf3")
-    assert data["uci"] == "g1f3" and data["san"] == "Nf3"
+def test_san_input_is_refused():
+    """The server takes UCI only (task 35.9); SAN is what it writes, not what it reads."""
+    assert _play(START, "Nf3") is None
 
 
 def test_check_is_marked_in_san():

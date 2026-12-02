@@ -34,6 +34,7 @@ from src.core.errors import DomainValueError
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.models.trainer import ExamResult
 from src.services import level_exam
+from src.services.game_engine import legal_move
 from src.services.themes import THEMES
 
 # Theme catalogue sections (src/services/themes.py) that have a diagnostic test.
@@ -130,11 +131,8 @@ def play(start: chess.Board, line: list[str], played: list[str]) -> Progress:
     total = (len(line) + 1) // 2
     correct = 0
     for index, uci in enumerate(played[:total]):
-        try:
-            move = chess.Move.from_uci(uci)
-        except ValueError:
-            return Progress(correct, total, False, True)
-        if move not in board.legal_moves:
+        move = legal_move(board, uci)
+        if move is None:
             return Progress(correct, total, False, True)
         board.push(move)
         if uci != line[2 * index]:

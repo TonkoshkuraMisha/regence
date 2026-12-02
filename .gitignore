@@ -68,3 +68,6 @@ logs/
 
 # Origin certificate and Cloudflare IP list for nginx - on the server only (DEPLOY.md, section 4).
 /deploy/
+
+# Hypothesis example database (tests/test_properties.py)
+.hypothesis/

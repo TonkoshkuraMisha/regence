@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
 from src.models.repertoire import Repertoire, RepertoireMove
+from src.services.game_engine import legal_move
 from src.services.repertoire_starters import Starter
 
 MAX_REPERTOIRES = 20  # repertoires per player (checked by the creation route)
@@ -59,12 +60,9 @@ def parse_line(moves_uci: list[str]) -> list[tuple[str, str]]:
     board = chess.Board()
     pairs = []
     for uci in moves_uci[:MAX_LINE_PLIES]:
-        try:
-            move = chess.Move.from_uci(uci)
-        except ValueError:
-            raise DomainValueError("illegal_move", move=uci[:10]) from None
-        if move not in board.legal_moves:
-            raise DomainValueError("illegal_move", move=uci)
+        move = legal_move(board, uci)
+        if move is None:
+            raise DomainValueError("illegal_move", move=uci[:10])
         pairs.append((position_key(board), move.uci()))
         board.push(move)
     return pairs
