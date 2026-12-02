@@ -27,7 +27,7 @@ def _load_script(name: str):
 
 piece_script = _load_script("setup_piece_sets")
 portrait_script = _load_script("download_champions")
-LICENSED_SETS = {**piece_script.PIECE_SETS, **piece_script.DERIVED_SETS, **piece_script.OWN_SETS}
+LICENSED_SETS = {**piece_script.PIECE_SETS, **piece_script.OWN_SETS}
 
 
 def test_only_licensed_piece_sets_are_shipped():
@@ -47,6 +47,12 @@ def test_piece_set_is_complete_and_documented(set_name):
 def test_no_non_commercial_piece_licenses():
     for set_name, (_author, license_id) in LICENSED_SETS.items():
         assert "NC" not in license_id.upper().split("-"), f"{set_name}: {license_id}"
+
+
+def test_no_copyleft_piece_sets_are_served():
+    """Task 36.3, owner decision 7.9: sets under GPL or AGPL are not served to browsers until a lawyer decides."""
+    for set_name, (_author, license_id) in LICENSED_SETS.items():
+        assert "GPL" not in license_id.upper(), f"{set_name}: {license_id}"
 
 
 def test_interface_offers_exactly_the_licensed_sets():

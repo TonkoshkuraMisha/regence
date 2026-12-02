@@ -31,7 +31,7 @@ import chess
 import chess.pgn
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +43,9 @@ from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError, DomainValueError, validation_error
 from src.db import session as db_session
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import InvalidOutcome, Termination
+from src.models.game_outcome import normalize as normalize_termination
+from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
 from src.services import engine_info, move_check, openings, pgn_export, product_metrics
 from src.services import ladder as ladder_service
@@ -215,6 +218,10 @@ class CustomBotMoveRequest(BaseModel):
         return self
 
 
+# The reasons a client may claim for a bot game that did not end on the board (the board decides every other reason).
+CLIENT_TERMINATIONS = (Termination.RESIGNATION, Termination.TIMEOUT, Termination.DRAW_AGREEMENT)
+
+
 class BotGameSaveRequest(BaseModel):
     """
     A played game with a bot to be saved: the opponent, the player's colour, moves, the claimed result, time control and flags
@@ -238,8 +245,23 @@ class BotGameSaveRequest(BaseModel):
     termination: str | None = Field(
         default=None,
         description="For a position not finished on the board: 'resignation' (the player resigned), 'timeout' (flag fell) or "
-                    "'agreement' (the bot accepted a draw, task 21.4; not for ladder and tournament)",
+                    "'draw_agreement' (the bot accepted a draw, task 21.4; not for ladder and tournament; the older "
+                    "spelling 'agreement' is accepted)",
     )
+
+    @field_validator("termination")
+    @classmethod
+    def _registry_termination(cls, value: str | None) -> str | None:
+        """Only the reasons a client may claim, as registry codes (task 35.3); a legacy spelling is translated."""
+        if value is None:
+            return None
+        try:
+            reason = normalize_termination(value)
+        except InvalidOutcome as exc:
+            raise PydanticCustomError("termination", "unknown termination") from exc
+        if reason not in CLIENT_TERMINATIONS:
+            raise PydanticCustomError("termination", "termination not claimable by a client")
+        return reason.value
     moves_uci: list[str] = Field(default_factory=list, max_length=1000, description="List of moves made in UCI format")
     start_fen: str | None = Field(
         default=None, max_length=120,
@@ -340,8 +362,8 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     - the flag fell - a win for the side whose flag did not fall, but a draw if it has no material
       to mate (FIDE rule 6.9). The clocks of a game with a bot live on the client, so the side
       with the fallen flag is taken by the server from the submitted result;
-    - the bot agreed to a draw (termination='agreement') - a draw. The server does not remember the agreement and cannot verify
-      it, so in ladder and tournament games such a result is not accepted (the check is in save_bot_game).
+    - the bot agreed to a draw (termination='draw_agreement') - a draw. The server does not remember the agreement and
+      cannot verify it, so in ladder and tournament games such a result is not accepted (the check is in save_bot_game).
     Otherwise the game is not finished, and a "win" cannot be saved.
     Returns (result, termination reason).
     """
@@ -349,13 +371,13 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     if outcome is not None:
         return outcome
 
-    if payload.termination == "resignation":
-        return ("0-1" if payload.player_color == "white" else "1-0"), "resignation"
+    if payload.termination == Termination.RESIGNATION:
+        return ("0-1" if payload.player_color == "white" else "1-0"), Termination.RESIGNATION
 
-    if payload.termination == "agreement":
-        return "1/2-1/2", "agreement"
+    if payload.termination == Termination.DRAW_AGREEMENT:
+        return "1/2-1/2", Termination.DRAW_AGREEMENT
 
-    if payload.termination == "timeout":
+    if payload.termination == Termination.TIMEOUT:
         if payload.result == "1-0":
             return flag_outcome(board.fen(), "black")
         if payload.result == "0-1":
@@ -418,7 +440,8 @@ def _prepare_game_kwargs(
         "pgn": pgn_text,
         "board_fen": final_fen,
         "result": payload.result,
-        "termination": payload.termination or "normal",
+        # Resolved by resolve_bot_game_outcome before; checked against the outcome registry (task 35.3).
+        "termination": validate_outcome(payload.result, payload.termination or "").value,
         "is_rated": False,
         "base_time_ms": payload.base_time_ms,
         "increment_ms": payload.increment_ms,
@@ -866,10 +889,10 @@ async def save_bot_game(
     # A game without moves is not written to the archive - except counted ones (ladder, tournament) resigned or lost on
     # time before the first move: otherwise the tournament game would stay open, and the round unclosed.
     counted = ladder_game is not None or tournament_game is not None
-    if counted and payload.termination == "agreement":
+    if counted and payload.termination == Termination.DRAW_AGREEMENT:
         # The server does not remember the bot's agreement to a draw - in a counted game it cannot be forged.
         raise ApiError(400, "termination_required")
-    if not payload.moves_uci and not (counted and payload.termination in ("resignation", "timeout")):
+    if not payload.moves_uci and not (counted and payload.termination in (Termination.RESIGNATION, Termination.TIMEOUT)):
         raise ApiError(400, "empty_moves")
 
     try:

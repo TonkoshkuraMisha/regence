@@ -7,7 +7,7 @@
 // (coachText, coachArrows); progress is lessonProgress: the lesson "classics-<id>" is marked when the player reaches the end of the game.
 // The pages are wired in App.tsx.
 
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams, useSearchParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {ArrowLeft, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Check} from 'lucide-react';
@@ -20,6 +20,7 @@ import {classicLink, loadAllClassics, loadClassic, progressId, scoreStop, starts
 import type {ClassicGame} from '../../content/classics';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
+import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 
 /** Coach arrow colour by its kind: best move, threat, idea. */
 const ARROW_COLORS: Record<string, BoardArrow['color']> = {best: 'green', threat: 'red', idea: 'blue'};
@@ -84,6 +85,7 @@ export function ClassicGamePage() {
     const {gameId = ''} = useParams<{ gameId: string }>();
     const [game, setGame] = useState<ClassicGame | null | undefined>(undefined);
     const [ply, setPly] = useState(0);
+    const navigation = useRef<{ goTo: (target: number) => void; ply: number; total: number } | null>(null);
     const [searchParams] = useSearchParams();
     const [withStops, setWithStops] = useState(() => startsWithStops(searchParams));
     const [stop, setStop] = useState<StopState | null>(null);
@@ -109,6 +111,15 @@ export function ClassicGamePage() {
         return list;
     }, [game]);
 
+    // The shared move keys (← → ↑ ↓ Home End, useMoveNavigationKeys) page through the game like the buttons below. The
+    // hook must run before the early returns, so it reaches goTo through a ref filled once the game is loaded.
+    useMoveNavigationKeys({
+        first: () => navigation.current?.goTo(0),
+        prev: () => navigation.current && navigation.current.goTo(navigation.current.ply - 1),
+        next: () => navigation.current && navigation.current.goTo(navigation.current.ply + 1),
+        last: () => navigation.current && navigation.current.goTo(navigation.current.total),
+    });
+
     if (game === undefined) return null;
     if (game === null) return <p className="p-4 text-rose-300">{t('learn.notFound')}</p>;
 
@@ -130,6 +141,7 @@ export function ClassicGamePage() {
             if (token) saveLessonProgress(token, progressId(game.id), {step: 0, steps_total: 1, completed: true}).catch(() => undefined);
         }
     };
+    navigation.current = {goTo, ply, total};
 
     const answer = (uci: string) => {
         if (!stop || stop.answer) return;

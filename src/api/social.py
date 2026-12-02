@@ -13,14 +13,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import enforce_rate_limit, rate_limit
 from src.core.errors import ApiError
 from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
-from src.services import notifications, player_kinds, sponsors
+from src.services import direct_challenge, notifications, player_kinds, player_marks
 from src.services.connection_manager import manager
-from src.services.matchmaker import matchmaker
 
 router = APIRouter(dependencies=[Depends(rate_limit("social", "RATE_LIMIT_PUZZLES"))])
 
@@ -40,10 +39,9 @@ async def _player(db: AsyncSession, username: str) -> User:
     return user
 
 
-async def _card(user: User) -> dict:
+async def _card(user: User, marks: dict) -> dict:
     return {"username": user.username, "online": await manager.is_user_online(user.id),
-            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar,
-            "sponsor": sponsors.badge(user)}
+            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar, **marks}
 
 
 @router.get("/search")
@@ -55,7 +53,8 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
         select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players())
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()
-    return {"players": [await _card(u) for u in rows]}
+    marks = await player_marks.of_users(db, rows)
+    return {"players": [await _card(u, marks[u.id]) for u in rows]}
 
 
 @router.post("/follow/{username}")
@@ -103,7 +102,8 @@ async def following_list(db: AsyncSession = Depends(get_db), user: User = Depend
     mutual = set((await db.execute(
         select(Follow.follower_id).where(Follow.followee_id == user.id)
     )).scalars().all())
-    players = [{**await _card(u), "friend": u.id in mutual} for u in rows]
+    marks = await player_marks.of_users(db, rows)
+    players = [{**await _card(u, marks[u.id]), "friend": u.id in mutual} for u in rows]
     players.sort(key=lambda p: (not p["online"], p["username"].lower()))
     return {"players": players}
 
@@ -115,17 +115,16 @@ class ChallengeIn(BaseModel):
 @router.post("/challenge/{username}")
 async def challenge(username: str, payload: ChallengeIn, db: AsyncSession = Depends(get_db),
                     user: User = Depends(get_current_user)):
-    """A direct challenge: one's own private invitation (code) goes to the opponent as a notification."""
+    """
+    A direct challenge: one's own private invitation (code) goes to the opponent as a notification. Who may challenge
+    whom - src/services/direct_challenge.py (blocks, kid mode); its own limits per sender and per target.
+    """
     target = await _player(db, username)
-    if target.id == user.id:
-        raise ApiError(400, "cannot_challenge_self")
-    invite = await matchmaker.get_private_invite(payload.code)
-    if not invite or int(invite.get("creator_id", 0)) != user.id:
-        raise ApiError(404, "invite_invalid")
-    await notifications.push(db, target.id, "challenge", {
-        "from": user.username, "code": payload.code, "base_time_ms": invite.get("base_time_ms"),
-        "increment_ms": invite.get("increment_ms"), "rated": bool(invite.get("rated")),
-    })
+    await enforce_rate_limit("challenge", f"user:{user.id}", direct_challenge.CHALLENGES_PER_SENDER,
+                             direct_challenge.CHALLENGE_WINDOW_S, "too_many_challenges")
+    await enforce_rate_limit("challenge_to", f"user:{user.id}:{target.id}", direct_challenge.CHALLENGES_PER_TARGET,
+                             direct_challenge.TARGET_WINDOW_S, "too_many_challenges")
+    await direct_challenge.send(db, user, target, payload.code)
     return {"sent": True, "online": await manager.is_user_online(target.id)}
 
 

@@ -70,7 +70,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
 | Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries` | `library.py`, `collection.py` |
-| Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
+| Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `moderation_actions`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
 | Beta | `invites`, `feedback`, `users.invite_id` (partner links: who came and started to play) | `beta.py` |
 
 The schema is changed only by migrations (`migrations/versions/`); CI applies them to an empty database and checks them
@@ -172,10 +172,10 @@ For each section: what it does → files → where the data comes from → how i
   difference from the server's time (network delay) is returned to the player by the server — no more than 300 ms per
   move and 2 s per game (`LAG_PER_MOVE_MS`, `LAG_PER_GAME_MS`), and the flag falls with a delay equal to the remainder
   of the quota.
-- **End of the game.** Checkmate, stalemate and draws by the rules are determined by `game_engine.py`; the flag, a
+- **End of the game.** Every finished game carries a (result, termination) pair from one registry, `src/models/game_outcome.py` (task 35.3): services validate it before writing and a CHECK on `games` and `correspondence_games` refuses any other pair; fivefold repetition and the 75-move rule have their own reasons, and repetitions are found from the UCI move list kept in the Redis state (`moves_uci`). Checkmate, stalemate and draws by the rules are determined by `game_engine.py`; the flag, a
   no-show for the first move (30 s) and an abandoned game (the player disconnected for 3 minutes) are handled by the
   `check_timeouts_loop` cycle, run by a single leader process. Only one of the claimants can finish the game
-  (`claim_game_end`). The result is written by `finish_game`: rating, archive, anti-cheat telemetry, arena points,
+  (`claim_game_end`). The result is written by `finish_game`: rating (with its `rating_history` ledger rows in the same transaction — task 35.4; a moderator's cheater mark compensates the victims, `rating_ledger.py`), archive, anti-cheat telemetry, arena points,
   position index and review — in the background.
 - **Rating.** Separate for bullet, blitz, rapid and classical; the rating category is determined by the estimated
   duration "base + 40 × increment" (boundaries 3, 8 and 25 minutes). The Elo formula, K = 40 for the first 30 games in
@@ -193,8 +193,10 @@ For each section: what it does → files → where the data comes from → how i
   is also refused.
 - **Anti-cheat** (`src/services/anticheat.py`). After the game, a penalty to the player's trust factor
   (`users.trust_factor`, starting at 100) is computed from the move telemetry: an even "machine" rhythm of moves by the
-  server's clock is the main signal, window focus loss only strengthens it. Below 30 — the `is_cheater` flag and a
-  review request to the moderator; a human decides (`src/services/moderation.py`), and the player may file an appeal.
+  server's clock is the main signal, window focus loss only strengthens it. Below 30 — only a review request to the
+  moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
+  `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
+  audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
   `games.telemetry_summary`, and the raw rows are deleted by the scheduled task `archive_move_telemetry` 90 days after
   the game (the appeal period, `src/services/telemetry_retention.py`).
@@ -433,8 +435,12 @@ For each section: what it does → files → where the data comes from → how i
   strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
   staff word as a word of the name ("Admin_Bob") makes it reserved. Edgy and self-ironic names stay free; the dictionary
   is `username_lexicon.txt`. Applies to registration, Google sign-up and workshop opponent names.
+- **Who may reach whom** (`contact_rules.py`, 02.12): one rule set for invitations - a block either way closes
+  direct and correspondence challenges, simuls and clubs (`challenge_closed`); a personal invitation to or from a child
+  in kid mode needs the child to follow the other player. Direct challenges (`direct_challenge.py`) have their own limits
+  per sender and per target (`too_many_challenges`).
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
-  offenders. The automation only flags — the moderator decides (`moderation.py`, the `/moderation` page). A
+  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
@@ -463,10 +469,18 @@ For each section: what it does → files → where the data comes from → how i
 - **Supporting the project** (`sponsors.py`, routes `src/api/support.py`, page `/support`; task 25.4): no paid plans —
   the ways to support (platform links, crypto wallets) come from the `SUPPORT_METHODS` setting; a player's claim (the
   way and a transaction id or platform name) goes to the moderators' queue as `reports.kind = sponsor_claim`, and the
-  decision `grant_sponsor` sets `users.sponsor_since`. The badge (`sponsor` in player cards; `SponsorBadge`, the ring of
-  `PlayerAvatar`) shows in the profile, the leaderboard, the search, messages, the feed and the game's player bar
-  (`white_sponsor` / `black_sponsor` in `match_found`, spectating and `my-active`, `sponsors.pair`) and gives nothing in play.
+  decision `grant_sponsor` sets `users.sponsor_since`. The badge - the patron's gold wreath with the monogram R
+  (`SponsorBadge`, the ring of `PlayerAvatar`) - gives nothing in play.
+- **Marks after a name** (`player_marks.py`, 01.12): `sponsor` and `podium` - the best prize place (1-3) of the last 24
+  hours in an arena, a Swiss or a tournament against the masters (`arena_awards`, `tournament_players.place`), drawn as a
+  gold, silver or bronze cup in a green wreath (`PodiumCup`). One batch of queries per list (`of_users`); the game
+  payloads carry `white_/black_sponsor` and `white_/black_podium` (`pair`: `match_found`, spectating, `my-active`).
+  `PlayerMarks.tsx` draws the row (cup first, then the wreath) in the profile, the leaderboard, the search, messages,
+  the feed and the game's player bars.
   Claims and the badge are in the export and are erased with the account.
+- **Activity calendar** (`activity.py`, 01.12): a profile's year of days - finished games by UTC day for everyone, the
+  days the player was on the site (`product_events`) only for the player; `GET /profile/{username}/activity`, client
+  `components/profile/ActivityCalendar.tsx` with the pure layout of `activityGrid.ts`.
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`, `clubs`, `club_rules`.
 

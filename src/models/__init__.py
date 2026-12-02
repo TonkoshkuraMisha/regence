@@ -11,6 +11,7 @@ docs/ARCHITECTURE.md, section 3.
 """
 
 from src.models.achievement import UserAchievement
+from src.models.active_game import ActiveGamePlayer
 from src.models.arena import Arena, ArenaAward, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.base import Base
 from src.models.beta import Feedback, Invite
@@ -25,7 +26,7 @@ from src.models.imported_game import ImportedGame, ImportSubscription
 from src.models.ladder import LadderBeaten
 from src.models.lesson import LessonProgress
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
-from src.models.moderation import Report
+from src.models.moderation import ModerationLogEntry, Report
 from src.models.move import Move
 from src.models.oauth import OAuthIdentity
 from src.models.personality import BotPersonality
@@ -42,6 +43,7 @@ from src.models.puzzle import (
     PuzzleTimedScore,
     ThemeProgress,
 )
+from src.models.rating_history import RatingHistory
 from src.models.repertoire import Repertoire, RepertoireCard, RepertoireMove
 from src.models.social import (
     Block,
@@ -102,6 +104,7 @@ __all__ = [
     "LessonProgress",
     "Move",
     "Report",
+    "ModerationLogEntry",
     "LadderBeaten",
     "PersonalPuzzle",
     "ProductEvent",
@@ -129,6 +132,8 @@ __all__ = [
     "TournamentGame",
     "TournamentPlayer",
     "User",
+    "RatingHistory",
+    "ActiveGamePlayer",
     "UserAchievement",
 ]
 

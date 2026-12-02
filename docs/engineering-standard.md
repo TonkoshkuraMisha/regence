@@ -39,4 +39,4 @@ in `ToDo.md`.
 | Branch protection | on `dev` and `master`: the three CI jobs are required (enabled 01.12.2026) |
 | Clock source | wall-clock ms through the injected `Clock` (`game_state.SystemClock`): deadlines are shared by processes through Redis, so they read one time line; processes of one host share its clock (skew 0), a multi-host setup needs NTP with skew < 50 ms; a forward jump or outage of ≥ 5 s is compensated (task 35.2) |
 | Openness | no strength segregation (`CLAUDE.md` rule 7); the only restriction is fair play |
-| `LICENSE` holder | open — waits for the owner |
+| `LICENSE` holder | Tonkoshkura Mykhailo (owner, 02.12.2026): all rights reserved |

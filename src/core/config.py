@@ -30,8 +30,10 @@ class Settings(BaseSettings):
     environment or .env the process does not start. Environment variable names match the field names (case-sensitively).
     """
     PROJECT_NAME: str = "Regence API"
-    # The application version: served by /health and /beta/config, and it is also the release tag in Sentry.
-    VERSION: str = "1.2.2"
+    # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
+    # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
+    # in pyproject.toml and frontend/package.json (tests/test_version.py).
+    VERSION: str = "0.7.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -252,6 +254,12 @@ class Settings(BaseSettings):
     # in seconds and how many tickets a player can get per minute (the 60 s window is set in src/api/auth.py).
     WS_TICKET_TTL_S: int = 30
     RATE_LIMIT_WS_TICKETS: int = 30
+    # WebSocket hardening (task 35.8): open connections allowed per player and per address on one API process (tabs,
+    # devices; a household or a club shares an address), and how long one send may take before the socket is dropped as
+    # too slow (it reconnects and gets a snapshot) - a slow client must not delay the moves of everybody else.
+    WS_MAX_CONNECTIONS_PER_USER: int = 8
+    WS_MAX_CONNECTIONS_PER_IP: int = 40
+    WS_SEND_TIMEOUT_S: float = 2.0
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -278,6 +286,15 @@ class Settings(BaseSettings):
                     "in production (e.g. `python -c \"import secrets; print(secrets.token_urlsafe(48))\"`)"
                 )
         return self
+
+    @property
+    def ws_allowed_origins(self) -> set[str]:
+        """
+        Browser origins allowed to open the game WebSocket (task 35.8, protection against cross-site WebSocket hijacking):
+        the site itself (PUBLIC_BASE_URL) and the development origins of CORS_ORIGINS.
+        """
+        site = self.PUBLIC_BASE_URL.rstrip("/")
+        return {origin.rstrip("/") for origin in self.CORS_ORIGINS} | {site}
 
     @property
     def is_production(self) -> bool:

@@ -1,6 +1,7 @@
 # --- FILE: src/api/moderation.py ---
 """
-Moderation (task 17.4): reports, appeal against the unfair-play flag, the queue and the moderator's decisions; for the
+Moderation (task 17.4): reports, appeal against the unfair-play flag, the queue and the moderator's decisions (with the
+moderator's note, required for mark_cheater) and the audit log of those decisions (task 35.5, GET /log); for the
 moderators also the product metrics (task 23.5, GET /metrics).
 """
 
@@ -59,6 +60,8 @@ class DecisionAppealIn(BaseModel):
 class ResolveIn(BaseModel):
     # The decisions are the registry of the service (moderation.ACTIONS), not a copy of it.
     action: str = Field(..., pattern=f"^({'|'.join(moderation.ACTIONS)})$")
+    # The moderator's reason for the audit log (moderation.NOTE_REQUIRED decisions are refused without it).
+    note: str | None = Field(None, max_length=moderation.NOTE_MAX)
 
 
 class TextReportIn(BaseModel):
@@ -142,6 +145,15 @@ async def review_queue(db: AsyncSession = Depends(get_db), user: User = Depends(
     return {"reports": await moderation.queue(db)}
 
 
+@router.get("/log")
+async def audit_log(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """The latest moderator decisions with their reasons (task 35.5, src/services/moderation.log) - moderators only."""
+    try:
+        return {"entries": await moderation.log(db, user)}
+    except DomainError as exc:
+        raise _http(exc) from None
+
+
 @router.get("/summary")
 async def violations_summary(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """A summary of violations over 30 days (src/services/moderation_report.py) - for the moderator only."""
@@ -167,7 +179,7 @@ async def product_report(days: int = Query(30, ge=1, le=METRICS_MAX_DAYS), db: A
 async def resolve_report(report_id: int, payload: ResolveIn, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_user)):
     try:
-        item = await moderation.resolve(db, user, report_id, payload.action)
+        item = await moderation.resolve(db, user, report_id, payload.action, payload.note)
     except DomainError as exc:
         raise _http(exc) from None
     return {"id": item.id, "action": item.action}

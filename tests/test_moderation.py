@@ -6,10 +6,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from src.models.moderation import Report
+from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation
+from src.services.anticheat import CHEATER_TRUST_THRESHOLD
 
 API = "/api/v1/moderation"
 
@@ -86,8 +87,8 @@ async def test_auto_flag_review_and_appeal(client, db_session, test_user_1, toke
     assert again.json()["detail"]["code"] == "appeal_not_flagged"
 
 
-async def test_anticheat_flag_creates_review(db_session):
-    """The real path: game telemetry -> automation flag -> a request in the moderator queue."""
+async def test_anticheat_files_review_but_never_flags(db_session):
+    """The real path: game telemetry -> low trust -> a request in the moderator queue, no flag (task 35.5)."""
     from src.models.game import Game, GameStatus
     from src.services.game_state import state_manager
 
@@ -109,11 +110,13 @@ async def test_anticheat_flag_creates_review(db_session):
     await state_manager.finish_game(db_session, game.id, "1-0", termination="checkmate")
     await db_session.refresh(cheater)
     await db_session.refresh(other)
-    assert cheater.is_cheater is True
-    # One request per player flagged by the automation, with the game it flagged by.
-    flagged = {u.id for u in (cheater, other) if u.is_cheater}
+    # Task 35.5: the automation never marks anyone; it files one review request per player whose trust fell below
+    # the threshold, with the game it was seen in.
+    assert cheater.is_cheater is False and other.is_cheater is False
+    suspected = {u.id for u in (cheater, other) if u.trust_factor < CHEATER_TRUST_THRESHOLD}
+    assert cheater.id in suspected
     reviews = (await db_session.execute(select(Report).where(Report.kind == "cheat_review"))).scalars().all()
-    assert {r.target_id for r in reviews} == flagged and len(reviews) == len(flagged)
+    assert {r.target_id for r in reviews} == suspected and len(reviews) == len(suspected)
     assert {r.game_id for r in reviews} == {game.id}
 
 
@@ -208,3 +211,43 @@ async def test_violations_summary_counts_and_is_moderator_only(
     assert body["by_action"] == {"warn": 1, "dismiss": 1}
     assert body["cheaters"] == 1 and body["oldest_open_hours"] >= 39 * 24
     assert body["top_targets"] == [{"username": test_user_2.username, "reports": 2}]
+
+
+async def test_mark_cheater_needs_a_reason_and_every_decision_is_logged(
+        client, db_session, test_user_1, test_user_2, token_user_1, moderator):
+    """
+    Task 35.5, the client's path: the flag is set only by a moderator's decision with a written reason; the decision
+    lands in the audit log (who, what, about whom, when, why) that only moderators read.
+    """
+    mod, mod_token = moderator
+    await moderation.flag_for_review(db_session, test_user_2, None)
+    await db_session.commit()
+    review_id = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"][0]["id"]
+
+    for note in (None, "   "):
+        refused = client.post(f"{API}/reports/{review_id}/resolve", json={"action": "mark_cheater", "note": note},
+                              headers=auth(mod_token))
+        assert refused.status_code == 400 and refused.json()["detail"]["code"] == "moderation_note_required"
+    await db_session.refresh(test_user_2)
+    assert test_user_2.is_cheater is False
+
+    done = client.post(f"{API}/reports/{review_id}/resolve",
+                       json={"action": "mark_cheater", "note": "  engine   rhythm in 5 games "}, headers=auth(mod_token))
+    assert done.status_code == 200
+    await db_session.refresh(test_user_2)
+    assert test_user_2.is_cheater is True
+
+    assert client.get(f"{API}/log", headers=auth(token_user_1)).status_code == 403
+    entries = client.get(f"{API}/log", headers=auth(mod_token)).json()["entries"]
+    assert [(e["moderator"], e["action"], e["target"], e["report_id"], e["note"]) for e in entries] == [
+        ("mod", "mark_cheater", "player2", review_id, "engine rhythm in 5 games")]
+    assert entries[0]["created_at"]
+
+    # A decision without a required reason is logged too, with an empty note; newest first.
+    client.post(f"{API}/reports", json={"target": "player2", "kind": "player", "reason": "spam"}, headers=auth(token_user_1))
+    report_id = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"][0]["id"]
+    client.post(f"{API}/reports/{report_id}/resolve", json={"action": "dismiss"}, headers=auth(mod_token))
+    entries = client.get(f"{API}/log", headers=auth(mod_token)).json()["entries"]
+    assert [(e["action"], e["note"]) for e in entries] == [("dismiss", None), ("mark_cheater", "engine rhythm in 5 games")]
+    rows = (await db_session.execute(select(ModerationLogEntry))).scalars().all()
+    assert {r.moderator_id for r in rows} == {mod.id}

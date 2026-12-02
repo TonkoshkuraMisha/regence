@@ -15,10 +15,11 @@ once, and the deadline of the side to move is checked by a scheduled task (src/s
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import check_sql
 
 CORRESPONDENCE_STATUSES = ("active", "finished")
 CHALLENGE_COLORS = ("white", "black", "random")
@@ -78,6 +79,8 @@ class CorrespondenceGame(Base):
     __table_args__ = (
         one_of("correspondence_games", "status", CORRESPONDENCE_STATUSES),
         one_of("correspondence_games", "result", CORRESPONDENCE_RESULTS),
+        # The (result, termination) pair from the outcome registry (task 35.3).
+        CheckConstraint(check_sql(), name="ck_correspondence_games_result_termination"),
         one_of("correspondence_games", "draw_offer", COLORS),
     )
 

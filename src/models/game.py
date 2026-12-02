@@ -16,10 +16,11 @@ the position index.
 import enum
 from datetime import datetime
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import check_sql
 
 # The game result (CHECK ck_games_result; the same set - game_engine.GAME_RESULTS, checked by tests/test_db_integrity.py).
 # NULL - the game has not finished yet.
@@ -43,7 +44,11 @@ class GameStatus(str, enum.Enum):
 class Game(Base):
     """One game of any kind. What is in which fields and who writes them - in the module description above."""
     __tablename__ = "games"
-    __table_args__ = (one_of("games", "result", GAME_RESULTS),)
+    # The (result, termination) pair must be one the outcome registry allows (task 35.3, src/models/game_outcome.py).
+    __table_args__ = (
+        one_of("games", "result", GAME_RESULTS),
+        CheckConstraint(check_sql(), name="ck_games_result_termination"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # RESTRICT is a deliberate decision (database audit 29.1, finding 5): a player with games is not deleted, the account

@@ -32,10 +32,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.api.deps import get_current_user_ws
+from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
 from src.api.rate_limit import try_consume
 from src.core import observability as obs
@@ -48,8 +48,9 @@ from src.core.logging_setup import (
     unbind_log_context,
 )
 from src.db.session import get_session_factory
+from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import kid_mode, moderation, notifications, sponsors
+from src.services import kid_mode, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -110,7 +111,7 @@ async def _send_active_game_snapshot_if_exists(db: AsyncSession, user: User):
         "white_rating": white_user.rating_for(category) if white_user else 1200,
         "black_username": black_user.username if black_user else "",
         "black_rating": black_user.rating_for(category) if black_user else 1200,
-        **sponsors.pair(white_user, black_user),
+        **await player_marks.pair(db, white_user, black_user),
         "is_rated": is_rated_state(state),
         "base_time_ms": int(state.get("base_time_ms", 180000)),
         "increment_ms": int(state.get("increment_ms", 0)),
@@ -418,7 +419,7 @@ async def _spectate_game(ctx: ActionContext, data: dict) -> None:
         "white_rating": white_user.rating_for(category) if white_user else 1200,
         "black_username": black_user.username if black_user else "",
         "black_rating": black_user.rating_for(category) if black_user else 1200,
-        **sponsors.pair(white_user, black_user),
+        **await player_marks.pair(ctx.db, white_user, black_user),
         "is_rated": is_rated_state(game.state),
         "base_time_ms": int(game.state.get("base_time_ms", 180000)),
         "increment_ms": int(game.state.get("increment_ms", 0)),
@@ -557,14 +558,14 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
     """
     game = await _participant_game(ctx, data, in_progress=True)
     game_result = "0-1" if ctx.user.id == game.white_id else "1-0"
-    if not await state_manager.claim_game_end(game.game_id, game_result, "resignation"):
+    if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
         return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination="resignation")
+    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
     await game.broadcast({
         "event": "game_over",
         "game_id": game.game_id,
-        "reason": "resignation",
+        "reason": Termination.RESIGNATION,
         "winner_id": game.opponent_of(ctx.user.id),
         "result": game_result,
         **rating_updates,
@@ -612,14 +613,15 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
         return offer.isdigit() and int(offer) != acceptor_id
 
     game_result = "1/2-1/2"
-    if not await state_manager.claim_game_end(game.game_id, game_result, "agreement", guard=_draw_offer_still_valid):
+    if not await state_manager.claim_game_end(
+            game.game_id, game_result, Termination.DRAW_AGREEMENT, guard=_draw_offer_still_valid):
         return
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination="agreement")
+    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
     await game.broadcast({
         "event": "game_over",
         "game_id": game.game_id,
-        "reason": "draw_agreement",
+        "reason": Termination.DRAW_AGREEMENT,
         "result": game_result,
         **rating_updates,
     })
@@ -976,7 +978,7 @@ async def _handle_message(
     return True
 
 
-@router.websocket("/matchmaking")
+@router.websocket("/matchmaking", dependencies=[Depends(check_ws_origin)])
 async def matchmaking_endpoint(
         websocket: WebSocket,
         current_user: User = Depends(get_current_user_ws),
@@ -989,11 +991,16 @@ async def matchmaking_endpoint(
     is closed.
     """
     log_token = start_log_context(user_id=current_user.id, channel="ws", ws_id=new_request_id())
+    ws_client = getattr(websocket, "client", None)
+    # Too many open connections of this player or address on this process (task 35.8): refused before accepting.
+    if not manager.has_room_for(current_user.id, ws_client.host if ws_client else None):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        end_log_context(log_token)
+        return
     await manager.connect(websocket, current_user.id)
     logger.info("ws_connected")
     # The player's address is needed by the fair-play rule: an engine request without a token from the same address
     # during their game is rejected.
-    ws_client = getattr(websocket, "client", None)
     await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
     obs.WS_CONNECTIONS.inc()
     strikes = _StrikeCounter()

@@ -13,6 +13,8 @@ export interface Post {
     avatar: string | null;
     /** The sponsor badge (task 25.4, components/SponsorBadge.tsx). */
     sponsor?: boolean;
+    /** Today's best tournament place, 1-3 (components/PodiumCup.tsx, src/services/player_marks.py). */
+    podium?: number | null;
     body: string;
     /** Attachment card (game, position, puzzle…): a data snapshot saved by the server at publication. */
     attachment: Attachment | null;

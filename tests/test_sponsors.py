@@ -89,11 +89,3 @@ async def test_claims_and_badge_are_exported_and_erased(ways, test_user_1, db_se
     await account.anonymise(db_session, test_user_1)
     assert (await db_session.execute(select(Report).where(Report.kind == "sponsor_claim"))).scalars().all() == []
     assert test_user_1.sponsor_since is None
-
-
-def test_both_players_badges_for_the_game_payloads(test_user_1, test_user_2):
-    import datetime as dt
-
-    test_user_1.sponsor_since = dt.datetime.now(dt.UTC)
-    assert sponsors.pair(test_user_1, test_user_2) == {"white_sponsor": True, "black_sponsor": False}
-    assert sponsors.pair(None, test_user_1) == {"white_sponsor": False, "black_sponsor": True}

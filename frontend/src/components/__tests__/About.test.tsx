@@ -80,9 +80,11 @@ describe('piece sets', () => {
 
     it.each([
         ['maestro', 'fantasy'],
-        ['alpha', 'merida'],
-        ['cardinal', 'outline'],
-        ['unknown-set', 'merida'],
+        ['alpha', 'chessnut'],
+        ['merida', 'chessnut'],
+        ['pixel', 'shapes'],
+        ['cardinal', 'chessnut'],
+        ['unknown-set', 'chessnut'],
     ])('the saved set %s is replaced by %s', (saved, expected) => {
         localStorage.setItem('regence_piece_set', saved);
         expect(getSavedPieceSetKey()).toBe(expected);

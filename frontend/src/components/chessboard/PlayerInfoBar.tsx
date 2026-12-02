@@ -6,7 +6,7 @@
 // and advantage are computed from the position (calculateMaterialBalance).
 
 import type {GamePlayer} from './types';
-import {SponsorBadge} from '../SponsorBadge';
+import {PlayerMarks} from '../PlayerMarks';
 import {Zap} from 'lucide-react';
 import {formatTime} from './hooks/useClock';
 import {useI18n} from '../../i18n';
@@ -79,7 +79,7 @@ export function PlayerInfoBar({
                             {showGameInfo ? playerInfo.username : idleLabel}
                         </span>
                         {/* Not a link during a game: a click must not take the player away from the board. */}
-                        {showGameInfo && <SponsorBadge sponsor={playerInfo.sponsor} link={false}/>}
+                        {showGameInfo && <PlayerMarks sponsor={playerInfo.sponsor} podium={playerInfo.podium} link={false}/>}
                         {showGameInfo && (
                             <span
                                 className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono">

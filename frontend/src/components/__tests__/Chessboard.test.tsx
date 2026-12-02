@@ -545,6 +545,34 @@ describe('club ladder', () => {
 });
 
 describe('keyboard', () => {
+    it('after moving with the mouse the arrows page the moves, not a cursor over the board (owner remark 01.12.2026)', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+        }));
+        renderChessboard();
+        await screen.findByTestId('new-game-open');
+
+        // The real path: a pointer press and a click on each square; the last clicked square keeps the focus.
+        for (const square of ['e2', 'e4']) {
+            fireEvent.pointerDown(squareEl(square));
+            clickSquare(square);
+            squareEl(square).focus();
+        }
+        fireEvent.keyDown(document.activeElement as HTMLElement, {key: 'ArrowUp'});
+        await waitFor(() => expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('wp'));
+        fireEvent.keyDown(document.activeElement as HTMLElement, {key: 'ArrowRight'});
+        await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp'));
+        // A keyboard player who came with Tab still moves across the board with the arrows.
+        fireEvent.keyDown(document, {key: 'Tab'});
+        const focused = document.activeElement as HTMLElement;
+        fireEvent.keyDown(focused, {key: 'ArrowLeft'});
+        expect(document.activeElement).not.toBe(focused);
+        expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp');
+    });
+
     it('arrows page through the moves, the handler is registered once', async () => {
         const addListener = vi.spyOn(window, 'addEventListener');
         vi.stubGlobal('fetch', mockFetchRouter({
@@ -566,7 +594,8 @@ describe('keyboard', () => {
         fireEvent.keyDown(window, {key: 'ArrowDown'});
         await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp'));
 
-        expect(addListener.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(1);
+        // Two window listeners, each registered once and never again: Escape and the shared move keys.
+        expect(addListener.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(2);
         addListener.mockRestore();
     });
 });
@@ -971,7 +1000,7 @@ describe('draw with a bot (task 21.4)', () => {
         const offer = JSON.parse(String(call(fetchMock, '/bots/draw-offer')![1].body));
         expect(offer).toMatchObject({bot_id: 'philidor', bot_color: 'black'});
         await waitFor(() => expect(call(fetchMock, '/bots/save-game')).toBeTruthy());
-        expect(JSON.parse(String(call(fetchMock, '/bots/save-game')![1].body))).toMatchObject({termination: 'agreement', result: '1/2-1/2'});
+        expect(JSON.parse(String(call(fetchMock, '/bots/save-game')![1].body))).toMatchObject({termination: 'draw_agreement', result: '1/2-1/2'});
     });
 
     it('the bot declined — the game goes on', async () => {
@@ -988,6 +1017,7 @@ describe('board accessibility (task 26.3)', () => {
         expect(start).toHaveAttribute('tabindex', '0');           // one square enters the Tab order
         expect(squareEl('e2')).toHaveAttribute('tabindex', '-1');
         expect(squareEl('e2')).toHaveAttribute('aria-label', 'e2, white pawn');
+        fireEvent.keyDown(document, {key: 'Tab'});  // a keyboard player comes with Tab (focusSource.ts)
         start.focus();
         const press = (key: string) => fireEvent.keyDown(document.activeElement as HTMLElement, {key});
         for (let i = 0; i < 6; i++) press('ArrowDown');

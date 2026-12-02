@@ -303,10 +303,10 @@ export function useGameSocket({
         setBlackTimeMs(initialBlackTime);
 
         if (data.white_username) {
-            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor)});
+            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null});
         }
         if (data.black_username) {
-            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor)});
+            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null});
         }
 
         const restoredGame = new Chess();
@@ -510,8 +510,8 @@ export function useGameSocket({
             setSelectedSquare(null);
             setPendingPromotion(null);
             clearPremove();
-            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor)});
-            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor)});
+            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null});
+            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null});
             setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
             setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
 

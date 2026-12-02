@@ -54,7 +54,7 @@ from typing import Protocol
 import chess
 import chess.pgn
 from redis.exceptions import WatchError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.sql import func
 
 from src.core.config import settings
@@ -68,10 +68,13 @@ from src.core.observability import (
 )
 from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
+from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import Termination
+from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
-from src.services import openings, product_metrics
+from src.services import openings, product_metrics, rating_ledger
 from src.services.anticheat import evaluate_game_telemetry
 from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-exported for tests)
     FLAG_DRAW_TERMINATION,
@@ -107,7 +110,7 @@ FINISHED_STATE_TTL_S = 6 * 60 * 60
 # How long a disconnected player may be absent before losing for an abandoned game (3 minutes).
 ABANDON_TIMEOUT_MS = 3 * 60 * 1000
 # The result code when a game is abandoned but the remaining player has no material to mate: a draw instead of a win.
-ABANDON_DRAW_TERMINATION = "abandoned_vs_insufficient_material"
+ABANDON_DRAW_TERMINATION = Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL
 
 # The key of the timeout loop leader and its lifetime: the leader renews the key on every pass (every 0.5 s), so
 # a crashed leader loses the role in no more than TIMEOUTS_LEADER_TTL_MS.
@@ -309,8 +312,8 @@ def evaluate_clock_expiry(state: dict, now_ms: int) -> tuple[str, int | None, st
             if not side_has_mating_material(state.get("board_fen"), stayed):
                 return "1/2-1/2", None, ABANDON_DRAW_TERMINATION
             if color == "white":
-                return "0-1", black_id, "abandoned"
-            return "1-0", white_id, "abandoned"
+                return "0-1", black_id, Termination.ABANDONED
+            return "1-0", white_id, Termination.ABANDONED
     return None
 
 
@@ -341,6 +344,11 @@ def next_timeout_deadline_ms(state: dict) -> int:
                 deadlines.append(started_at + ABANDON_TIMEOUT_MS)
 
     return min(deadlines)
+
+
+async def release_live_slots(db, game_id: int) -> None:
+    """The game is over: its players' active_game_players rows go in the same transaction (task 35.6)."""
+    await db.execute(delete(ActiveGamePlayer).where(ActiveGamePlayer.game_id == game_id))
 
 
 class GameStateManager:
@@ -379,6 +387,8 @@ class GameStateManager:
             "board_fen": start_fen or STARTING_FEN,
             # A game from a position (odds): the PGN starts with the SetUp/FEN headers.
             "pgn": pgn_header(start_fen) if start_fen else "",
+            # The game's moves in UCI, the history for repetitions (task 35.3); grows with every move.
+            "moves_uci": "",
             "state_version": "0",
             "white_time_ms": str(white_time_ms if white_time_ms is not None else base_time_ms),
             "black_time_ms": str(black_time_ms if black_time_ms is not None else base_time_ms),
@@ -702,7 +712,12 @@ class GameStateManager:
                     current_fen = state.get("board_fen") or STARTING_FEN
                     current_pgn = state.get("pgn") or ""
 
-                    is_valid, move_data = engine.process_move(current_fen, move_str, current_pgn)
+                    # The UCI move list (task 35.3) is the history for repetitions; a state from before it has none.
+                    moves_uci = state.get("moves_uci")
+                    is_valid, move_data = engine.process_move(
+                        current_fen, move_str, current_pgn, moves_uci=None if moves_uci is None else str(moves_uci))
+                    new_history = None if move_data is None else move_data["new_moves_uci"]
+                    history = {} if new_history is None else {"moves_uci": new_history}
                     if not is_valid or not move_data:
                         await pipe.unwatch()
                         return _move_rejection("illegal_move", state)
@@ -720,6 +735,7 @@ class GameStateManager:
                             "state_version": str(new_version),
                             "board_fen": move_data["new_fen"],
                             "pgn": move_data["new_pgn"],
+                            **history,
                             "last_move_at": str(now_ms),
                             "white_time_ms": str(new_white_time),
                             "black_time_ms": str(new_black_time),
@@ -750,6 +766,7 @@ class GameStateManager:
                         "turn": new_turn,
                         "board_fen": move_data["new_fen"],
                         "pgn": move_data["new_pgn"],
+                        **history,
                         "last_move_at": str(now_ms),
                         "white_time_ms": str(new_white_time),
                         "black_time_ms": str(new_black_time),
@@ -1015,7 +1032,7 @@ class GameStateManager:
             return False
         return True
 
-    async def finish_game(self, db, game_id: int, result: str, termination: str = "unknown",
+    async def finish_game(self, db, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> dict:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
@@ -1028,7 +1045,12 @@ class GameStateManager:
         processes or loss of the Redis state, the game and player rows are locked
         (SELECT ... FOR UPDATE) and re-read from the DB bypassing the session's identity map, so
         a repeated call will not credit the rating a second time.
+
+        The (result, termination) pair is checked against the outcome registry first (task 35.3): a pair it does not
+        allow is a programming error and raises InvalidOutcome before anything is written (the database CHECK is the
+        second line). A legacy code such as "agreement" left in a Redis state is written as its registry code.
         """
+        reason = validate_outcome(result, termination)
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         if not db_game:
             return {}
@@ -1076,9 +1098,13 @@ class GameStateManager:
             setattr(black_user, f"{category}_rating", new_b)
             setattr(white_user, f"{category}_games_played", white_games_count + 1)
             setattr(black_user, f"{category}_games_played", black_games_count + 1)
+            # The ledger rows commit with the result: a second application of this game is refused by the database
+            # (task 35.4, UNIQUE(game_id, user_id, kind)).
+            rating_ledger.record_game(db, db_game, category, white_initial, delta_w, black_initial, delta_b)
 
         db_game.result = result
-        db_game.termination = termination
+        db_game.termination = reason.value
+        await release_live_slots(db, game_id)
 
         if result == "1-0":
             db_game.winner_id = white_user.id
@@ -1129,7 +1155,7 @@ class GameStateManager:
             pgn_game.headers["Result"] = result
             pgn_game.headers["ECO"] = eco_code
             pgn_game.headers["TimeControl"] = f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}"
-            pgn_game.headers["Termination"] = termination
+            pgn_game.headers["Termination"] = reason.value
 
             node: chess.pgn.GameNode = pgn_game
             if db_game.initial_fen:
@@ -1162,11 +1188,11 @@ class GameStateManager:
                 await product_metrics.record_event(db, player.id, product_metrics.GAME_FINISHED)
         # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result.
         from src.services import arena as arena_service
-        await arena_service.on_game_finished(db, game_id, result, termination=termination,
+        await arena_service.on_game_finished(db, game_id, result, termination=reason.value,
                                              plies=len(moves_telemetry) if moves_telemetry else 0)
         await db.commit()
         await self._mark_finished_in_db(game_id)
-        GAMES_FINISHED.labels(bounded_label(termination)).inc()
+        GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
 
         if db_game.is_rated:
             try:
@@ -1466,7 +1492,7 @@ class GameStateManager:
             return guard(fresh) if guard is not None else True
 
         claimed = await self.claim_game_end(
-            game_id, "*", "aborted", status="aborted", guard=_abort_allowed,
+            game_id, "*", Termination.ABORTED, status="aborted", guard=_abort_allowed,
         )
         if not claimed:
             return {"status": "error", "reason": "Game is not in progress", "code": "game_not_in_progress"}
@@ -1484,7 +1510,7 @@ class GameStateManager:
         return {
             "status": "aborted",
             "result": "*",
-            "termination": "aborted",
+            "termination": Termination.ABORTED,
             "white_id": white_id,
             "black_id": black_id,
             "white_delta": 0,
@@ -1512,8 +1538,9 @@ class GameStateManager:
 
         if db_game and db_game.status not in (GameStatus.COMPLETED, GameStatus.ABORTED):
             db_game.status = GameStatus.ABORTED
+            await release_live_slots(db, game_id)
             db_game.result = "*"
-            db_game.termination = "aborted"
+            db_game.termination = Termination.ABORTED
             db_game.white_rating_delta = 0
             db_game.black_rating_delta = 0
             is_tz = getattr(Game.__table__.c.finished_at.type, "timezone", False)

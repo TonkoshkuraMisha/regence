@@ -76,7 +76,7 @@ describe('a 960 game with a person', () => {
         await act(async () => handlers.get('draw_offered')!({game_id: 42}));
         fireEvent.click(screen.getByText('Accept'));
         expect(gameSocket.send).toHaveBeenCalledWith('accept_draw', {game_id: 42});
-        await act(async () => handlers.get('game_over')!({game_id: 42, result: '1/2-1/2', reason: 'agreement'}));
+        await act(async () => handlers.get('game_over')!({game_id: 42, result: '1/2-1/2', reason: 'draw_agreement'}));
         expect(screen.getByTestId('c960-live-again')).toBeInTheDocument();
         expect(screen.queryByTestId('c960-live-resign')).toBeNull();
     });

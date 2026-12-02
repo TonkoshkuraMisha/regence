@@ -109,12 +109,12 @@ describe('useGameSocket: connection', () => {
 });
 
 describe('useGameSocket: game events', () => {
-    it('match_found carries the sponsor badges of the players (task 25.4)', async () => {
+    it('match_found carries the marks of the players: sponsor badges (task 25.4) and the cups of the day', async () => {
         const {opts} = mount();
         await flush();
-        await emit('match_found', {...MATCH, white_sponsor: true});
-        expect(opts.setWhitePlayer).toHaveBeenCalledWith({username: 'A', rating: '1500', sponsor: true});
-        expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: 'B', rating: '1400', sponsor: false});
+        await emit('match_found', {...MATCH, white_sponsor: true, black_podium: 2});
+        expect(opts.setWhitePlayer).toHaveBeenCalledWith({username: 'A', rating: '1500', sponsor: true, podium: null});
+        expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: 'B', rating: '1400', sponsor: false, podium: 2});
     });
 
     it('match_found puts the game on the board: colour, clocks, players, position, draw offer', async () => {
@@ -124,8 +124,8 @@ describe('useGameSocket: game events', () => {
         expect(opts.setGameId).toHaveBeenCalledWith(5);
         expect(opts.setMyColor).toHaveBeenCalledWith('black');
         expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(100000);
-        expect(opts.setWhitePlayer).toHaveBeenCalledWith({username: 'A', rating: '1500', sponsor: false});
-        expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: 'B', rating: '1400', sponsor: false});
+        expect(opts.setWhitePlayer).toHaveBeenCalledWith({username: 'A', rating: '1500', sponsor: false, podium: null});
+        expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: 'B', rating: '1400', sponsor: false, podium: null});
         expect(opts.setIsRatedGame).toHaveBeenCalledWith(false);
         expect(opts.setHourglass).toHaveBeenCalledWith(true);
         expect(opts.playAudio).toHaveBeenCalledWith('start');
@@ -283,7 +283,7 @@ describe('useGameSocket: game events', () => {
         await emit('spectate_started', {game_id: 8, white_username: 'W', black_username: '', pgn: '1. e4 e5', is_rated: false});
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(8);
         expect(opts.setMyColor).toHaveBeenCalledWith('white');
-        expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: '', rating: '1200', sponsor: false});
+        expect(opts.setBlackPlayer).toHaveBeenCalledWith({username: '', rating: '1200', sponsor: false, podium: null});
         await emit('spectate_started', {game_id: 9, pgn: '1. zz9', fen: START_FEN});
         await emit('spectate_started', {game_id: 9, fen: START_FEN});
         expect(opts.playAudio).toHaveBeenCalledWith('start');

@@ -64,6 +64,31 @@ describe('moderation', () => {
         expect(posts(fetchMock)[0][0]).toContain('/reports/5/resolve');
     });
 
+    it('the cheating flag is a decision with a reason; the log shows it and reloads after the decision (task 35.5)', async () => {
+        const review = {id: 8, kind: 'cheat_review', reason: 'auto', comment: null, message_text: null, game_id: 31, created_at: null,
+            reporter: null, target: 'suspect', target_is_cheater: false, target_trust: 12, reports_on_target: 0};
+        const entry = {id: 1, report_id: 8, action: 'mark_cheater', note: 'engine rhythm in 5 games', moderator: 'mod',
+            target: 'suspect', created_at: '2026-12-01T19:00:00+00:00'};
+        let decided = false;
+        const fetchMock = stub((url, init) => {
+            if (init?.method === 'POST') { decided = true; return {id: 8, action: 'mark_cheater'}; }
+            if (url.endsWith('/me')) return {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null};
+            if (url.endsWith('/queue')) return {reports: decided ? [] : [review]};
+            if (url.endsWith('/log')) return {entries: decided ? [entry] : []};
+            return SUMMARY;
+        });
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        expect(await screen.findByTestId('moderation-log')).toHaveTextContent('No decisions yet.');
+        fireEvent.change(screen.getByTestId('mod-note-8'), {target: {value: 'engine rhythm in 5 games'}});
+        await act(async () => fireEvent.click(screen.getByTestId('act-8-mark_cheater')));
+        const [url, init] = posts(fetchMock)[0];
+        expect(url).toContain('/reports/8/resolve');
+        expect(JSON.parse(String(init.body))).toEqual({action: 'mark_cheater', note: 'engine rhythm in 5 games'});
+        expect(await screen.findByTestId('log-note-1')).toHaveTextContent('engine rhythm in 5 games');
+        expect(screen.getByTestId('log-1')).toHaveTextContent('suspect');
+        expect(screen.getByTestId('log-1')).toHaveTextContent('by mod');
+    });
+
     it('violations summary: totals, breakdown by kind and decision, the most frequent reports', async () => {
         stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
             : url.endsWith('/queue') ? {reports: []} : SUMMARY));

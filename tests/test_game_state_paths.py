@@ -364,7 +364,7 @@ async def test_recover_finished_game_gets_ttl_and_db_failure_returns_none(db_ses
 
 async def test_finish_game_missing_game_and_bad_moves_and_failures(db_session, monkeypatch):
     white, black = await _db_users(db_session)
-    assert await state_manager.finish_game(db_session, 404, "1-0") == {}
+    assert await state_manager.finish_game(db_session, 404, "1-0", "resignation") == {}
 
     game = Game(id=8040, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
                 base_time_ms=180000, increment_ms=0, is_rated=True)

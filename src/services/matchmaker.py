@@ -36,14 +36,16 @@ import uuid
 from contextlib import asynccontextmanager
 
 import chess
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.db.session import AsyncSessionLocal
+from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import sponsors
+from src.services import player_marks
 from src.services.game_engine import game_variant
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control
@@ -194,6 +196,22 @@ class Matchmaker:
             if is_self:
                 raise MatchmakingError("self_in_game")
             raise MatchmakingError("opponent_in_game")
+
+    @staticmethod
+    async def _claim_live_slots(session: AsyncSession, game_id: int, *user_ids: int) -> None:
+        """
+        Adds the active_game_players rows of a new game. A row left by a game that is no longer in progress (a crash between
+        the game's end and the row's removal) is removed first, so a stale row never locks a player out; a row of a game
+        still in progress stays and the commit fails with the primary key - the player is busy.
+        """
+        for user_id in user_ids:
+            existing = await session.get(ActiveGamePlayer, user_id)
+            if existing is not None:
+                live = await session.get(Game, existing.game_id)
+                if live is None or live.status != GameStatus.IN_PROGRESS:
+                    await session.delete(existing)
+                    await session.flush()
+            session.add(ActiveGamePlayer(user_id=user_id, game_id=game_id))
 
     async def _reserve_players(self, *user_ids: int) -> str:
         """
@@ -400,7 +418,16 @@ class Matchmaker:
             black_initial_rating=black_rating,
         )
         session.add(new_game)
-        await session.commit()
+        await session.flush()
+        # The database's own guard against two live games per player (task 35.6): the primary key of
+        # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
+        try:
+            with session.no_autoflush:
+                await self._claim_live_slots(session, new_game.id, white_user.id, black_user.id)
+            await session.commit()
+        except IntegrityError as exc:
+            await session.rollback()
+            raise MatchmakingError("players_busy") from exc
         await session.refresh(new_game)
 
         return {
@@ -411,7 +438,7 @@ class Matchmaker:
             "white_rating": white_rating,
             "black_username": black_user.username,
             "black_rating": black_rating,
-            **sponsors.pair(white_user, black_user),
+            **await player_marks.pair(session, white_user, black_user),
             "is_rated": is_rated,
             "start_fen": start_fen,
             "white_time_ms": white_ms,
@@ -450,6 +477,8 @@ class Matchmaker:
             "black_rating": created["black_rating"],
             "white_sponsor": created.get("white_sponsor", False),
             "black_sponsor": created.get("black_sponsor", False),
+            "white_podium": created.get("white_podium"),
+            "black_podium": created.get("black_podium"),
             "is_rated": created.get("is_rated", True),
             "base_time_ms": base_time,
             "increment_ms": inc_time,

@@ -11,7 +11,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {FormEvent, KeyboardEvent} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
-import {SponsorBadge} from '../SponsorBadge';
+import {PlayerMarks} from '../PlayerMarks';
 import {ArrowLeft, Ban, EyeOff, MessageSquare, Paperclip, Send} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -43,7 +43,7 @@ function ConversationList({items, active}: { items: Conversation[]; active?: str
                           className={`flex flex-col px-2 py-1.5 rounded text-sm hover:bg-black/40 ${active?.toLowerCase() === c.username.toLowerCase() ? 'bg-black/40' : ''}`}>
                         <span className="flex items-center justify-between gap-2">
                             <span className={`font-bold truncate ${c.blocked ? 'line-through text-boxwood/60' : ''}`}>{c.username}</span>
-                            <SponsorBadge sponsor={c.sponsor} link={false}/>
+                            <PlayerMarks sponsor={c.sponsor} podium={c.podium} link={false}/>
                             {c.unread > 0 && (
                                 <span className="text-[11px] px-1.5 rounded-full bg-rose-600 text-white shrink-0">
                                     {t('dm.newCount', {count: c.unread})}

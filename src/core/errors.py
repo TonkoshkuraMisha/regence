@@ -60,6 +60,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "trainer_not_found": "Unknown trainer",
     "cannot_follow_self": "You cannot follow yourself",
     "cannot_challenge_self": "You cannot challenge yourself",
+    "too_many_challenges": "Too many challenges, please try again in {retry_after} s",
     "cannot_message_self": "You cannot write to yourself",
     "cannot_block_self": "You cannot block yourself",
     "dm_closed": "This player does not accept messages from you",
@@ -231,6 +232,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # --- statement of reasons and appeal (DSA) -------------------------------------------------------------
     "decision_appeal_invalid": "This decision cannot be appealed: it is not about you, or the time to appeal has passed",
     "appeal_same_moderator": "Another moderator must review an appeal against your own decision",
+    "moderation_note_required": "Write the reason for this decision: it goes to the moderation log",
     # --- sign-in with Google (task 23.4) ------------------------------------------------------------------
     "oauth_off": "Sign-in with Google is not set up on this site",
     "oauth_cancelled": "Sign-in with Google was cancelled",

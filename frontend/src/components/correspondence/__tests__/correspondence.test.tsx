@@ -125,7 +125,7 @@ describe('CorrespondenceGamePage', () => {
 
     it('answers the opponent\'s draw offer and links to the archive at the end', async () => {
         const offered = {...GAME, draw_offer: 'black' as const};
-        const drawn = {...GAME, status: 'finished' as const, result: '1/2-1/2' as const, termination: 'agreement',
+        const drawn = {...GAME, status: 'finished' as const, result: '1/2-1/2' as const, termination: 'draw_agreement',
             turn_deadline: null, draw_offer: null, my_turn: false, game_id: 77};
         const calls = stub((_url, method) => (method === 'POST' ? drawn : offered));
         renderGame();

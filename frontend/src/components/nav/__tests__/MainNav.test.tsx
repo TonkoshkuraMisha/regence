@@ -3,9 +3,9 @@
 // Escape and a click outside close it, an item leads to its page (with the puzzle mode in the route state), the mobile
 // panel lists every group, and every entry carries its colour glyph.
 
-import {fireEvent, render, screen, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {MainNav} from '../MainNav';
 import {isGroupActive, NAV_GROUPS, visibleItems} from '../navGroups';
 
@@ -74,6 +74,24 @@ describe('MainNav', () => {
             expect(glyph.getAttribute('class') ?? '').not.toContain('hidden');
         }
         expect(within(screen.getByTestId('nav-group-play')).getByText('Play').className).toBe('hidden min-[1360px]:inline');
+    });
+
+    it('a group has a tooltip only where its label is hidden: no box repeating the visible word', () => {
+        const wide = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+            matches: query === '(min-width: 1360px)', media: query, onchange: null, addEventListener: () => undefined,
+            removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined,
+            dispatchEvent: () => false,
+        }) as MediaQueryList);
+        try {
+            renderNav();
+            expect(screen.getByTestId('nav-group-play')).not.toHaveAttribute('title');
+            expect(screen.getByTestId('nav-group-play')).toHaveAttribute('aria-label', 'Play');
+        } finally {
+            wide.mockRestore();
+        }
+        cleanup();
+        renderNav();
+        expect(screen.getByTestId('nav-group-play')).toHaveAttribute('title', 'Play');
     });
 
     it('every entry of a dropdown shows its colour glyph next to the label', () => {

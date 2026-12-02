@@ -364,6 +364,8 @@ describe('board from the keyboard (task 26.3)', () => {
         expect(document.querySelectorAll('[data-square][tabindex="0"]')).toHaveLength(1);
         expect(cell('a8')).toHaveAttribute('tabindex', '0');
 
+        fireEvent.keyDown(document, {key: 'Tab'});  // a keyboard player comes with Tab (focusSource.ts)
+
         act(() => cell('e3').focus());
         fireEvent.keyDown(cell('e3'), {key: 'ArrowDown'});
         expect(document.activeElement).toBe(cell('e2'));
@@ -378,6 +380,7 @@ describe('board from the keyboard (task 26.3)', () => {
     it('for Black: Tab enters the top-left square of the screen, arrows follow the screen', () => {
         setup({fen: BLACK_TO_MOVE, orientation: 'black'});
         expect(cell('h1')).toHaveAttribute('tabindex', '0');  // top left for a flipped board
+        fireEvent.keyDown(document, {key: 'Tab'});  // a keyboard player comes with Tab (focusSource.ts)
         act(() => cell('e7').focus());
         fireEvent.keyDown(cell('e7'), {key: 'ArrowDown'});  // down the screen — towards the eighth rank
         expect(document.activeElement).toBe(cell('e8'));

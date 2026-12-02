@@ -30,6 +30,7 @@ import {
 } from './Chessboard';
 import {fittedBoardSize, savedBoardSize, saveBoardSize} from './chessboard/boardUtils';
 import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
+import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
 import {positionWords, squareLabel} from '../services/a11y/speech';
@@ -297,43 +298,29 @@ export default function GameViewer({library = false, imported = false}: { librar
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                clearNotes();
-                setShowAppearancePanel(false);
-                return;
-            }
-            // setViewIndex takes a ready value, not an updater function: React StrictMode
-            // in development calls such a function twice, and the sound from a side effect inside it
-            // would play twice in a row (out of sync, on different Audio ticks).
-            const {history: moves, viewIndex: current} = navigationRef.current;
-            if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                const nextIdx = Math.max(-1, current - 1);
-                if (nextIdx === current) return;
-                setViewIndex(nextIdx);
-                playAudio(nextIdx >= 0 ? resolveMoveSound(moves[nextIdx].san) : 'move');
-            } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                const nextIdx = Math.min(moves.length - 1, current + 1);
-                if (nextIdx === current) return;
-                setViewIndex(nextIdx);
-                playAudio(resolveMoveSound(moves[nextIdx].san));
-            } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (current === -1) return;
-                setViewIndex(-1);
-                playAudio('move');
-            } else if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                const lastIdx = moves.length - 1;
-                if (current === lastIdx) return;
-                setViewIndex(lastIdx);
-                if (lastIdx >= 0) playAudio(resolveMoveSound(moves[lastIdx].san));
-            }
+            if (e.key !== 'Escape') return;
+            clearNotes();
+            setShowAppearancePanel(false);
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [playAudio, clearNotes]);
+    }, [clearNotes]);
+
+    // Paging from the keyboard: the shared keys (useMoveNavigationKeys). setViewIndex takes a ready value, not an
+    // updater function: React StrictMode calls such a function twice, and its sound would play twice.
+    const goToMove = (nextIdx: number) => {
+        const {history: moves, viewIndex: current} = navigationRef.current;
+        const target = Math.max(-1, Math.min(moves.length - 1, nextIdx));
+        if (target === current) return;
+        setViewIndex(target);
+        playAudio(target >= 0 ? resolveMoveSound(moves[target].san) : 'move');
+    };
+    useMoveNavigationKeys({
+        prev: () => goToMove(navigationRef.current.viewIndex - 1),
+        next: () => goToMove(navigationRef.current.viewIndex + 1),
+        first: () => goToMove(-1),
+        last: () => goToMove(navigationRef.current.history.length - 1),
+    });
 
     useEffect(() => {
         // Only the move list window scrolls: the page and the board stay in place (scrollMove.ts).

@@ -38,7 +38,7 @@ from src.core.errors import DomainError
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game, GameStatus
 from src.models.user import User
-from src.services import account_state, club_rules, course_progress, direct_messages, notifications
+from src.services import account_state, club_rules, contact_rules, course_progress, notifications
 
 # The progress table counts the games a student finished in the last ACTIVE_DAYS days.
 ACTIVE_DAYS = 30
@@ -234,8 +234,7 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
         return await view(db, club.id, user)
     if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
-    if await direct_messages.is_blocked(db, club.coach_id, user.id) or \
-            await direct_messages.is_blocked(db, user.id, club.coach_id):
+    if await contact_rules.blocked_either_way(db, club.coach_id, user.id):
         raise DomainError("challenge_closed")
     db.add(ClubMember(club_id=club.id, user_id=user.id))
     try:

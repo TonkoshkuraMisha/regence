@@ -11,6 +11,7 @@ import {ChevronLeft, ChevronRight, GraduationCap} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import type {BoardArrow} from './PuzzleBoard';
 import {toMove} from './puzzleNotation';
+import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 
 /** A single line for step-by-step display (refutation, correct move, solution). */
 export interface ReplayLine {
@@ -68,11 +69,14 @@ export function SolutionReplay({startFen, lines, onShow, onAnalyze}: Props) {
         onShow(next && nextLine ? replayView(startFen, nextLine, next.ply) : null);
     };
 
-    if (lines.length === 0 && !onAnalyze) return null;
     const step = (delta: number) => {
         if (!line || !selected) return;
         show({id: line.id, ply: Math.max(0, Math.min(line.moves.length, selected.ply + delta))});
     };
+    // While a line is shown, ← and → step through it like the buttons (the shared keys, useMoveNavigationKeys).
+    useMoveNavigationKeys({prev: () => step(-1), next: () => step(1)}, Boolean(line && selected));
+
+    if (lines.length === 0 && !onAnalyze) return null;
 
     return (
         <div className="flex flex-col gap-1.5" data-testid="solution-replay">

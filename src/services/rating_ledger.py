@@ -1,0 +1,69 @@
+"""
+The rating ledger service (task 35.4): records every rating change as a row of rating_history and compensates the
+victims of a cheater.
+
+- record_game: the two rows of a finished rated game, added to the session of finish_game (src/services/game_state.py)
+  so they commit in the same transaction as the result and the new ratings; UNIQUE(game_id, user_id, kind) refuses a
+  second application.
+- compensate_cheater_victims: when a moderator marks a player as a cheater (src/services/moderation.py), every opponent
+  who lost rating to that player in a rated game gets the lost points back - a "compensation" row and the same change of
+  the current rating. Idempotent: a game already compensated for that opponent is skipped (and the unique key refuses a
+  duplicate anyway). History is never rewritten; a later appeal that clears the player does not take compensations back
+  (owner decision 7.5: a false ban must not harm the victims twice).
+Pure arithmetic only; the caller commits.
+"""
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.models.game import Game, GameStatus
+from src.models.rating_history import RatingHistory
+from src.models.user import RatingCategory, User
+from src.services.rating import classify_time_control
+
+
+def record_game(db: AsyncSession, game: Game, category: RatingCategory,
+                white_before: int, white_delta: int, black_before: int, black_delta: int) -> None:
+    """Adds the ledger rows of a finished rated game to the session (finish_game commits them with the result)."""
+    for user_id, before, delta in ((game.white_player_id, white_before, white_delta),
+                                   (game.black_player_id, black_before, black_delta)):
+        db.add(RatingHistory(game_id=game.id, user_id=user_id, kind="game", category=category,
+                             rating_before=before, rating_after=before + delta, delta=delta))
+
+
+async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
+    """
+    Gives back the rating every opponent lost in rated games against cheater_id (see the module description).
+    Returns how many compensations were added; the caller commits.
+    """
+    games = (await db.execute(select(Game).where(
+        Game.status == GameStatus.COMPLETED,
+        Game.is_rated.is_(True),
+        or_(
+            and_(Game.white_player_id == cheater_id, Game.black_rating_delta < 0),
+            and_(Game.black_player_id == cheater_id, Game.white_rating_delta < 0),
+        ),
+    ).order_by(Game.id))).scalars().all()
+    if not games:
+        return 0
+    done = set((await db.execute(select(RatingHistory.game_id, RatingHistory.user_id).where(
+        RatingHistory.kind == "compensation", RatingHistory.game_id.in_([g.id for g in games]),
+    ))).all())
+
+    added = 0
+    for game in games:
+        victim_id = game.black_player_id if game.white_player_id == cheater_id else game.white_player_id
+        lost = game.black_rating_delta if game.white_player_id == cheater_id else game.white_rating_delta
+        if (game.id, victim_id) in done or not lost:
+            continue
+        victim = await db.get(User, victim_id, with_for_update=True, populate_existing=True)
+        if victim is None:
+            continue
+        category = classify_time_control(game.base_time_ms, game.increment_ms)
+        before = victim.rating_for(category)
+        refund = -lost
+        setattr(victim, f"{category}_rating", before + refund)
+        db.add(RatingHistory(game_id=game.id, user_id=victim_id, kind="compensation", category=category,
+                             rating_before=before, rating_after=before + refund, delta=refund))
+        added += 1
+    return added

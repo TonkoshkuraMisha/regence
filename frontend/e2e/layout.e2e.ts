@@ -1,7 +1,9 @@
 /// <reference lib="dom" />
 // Layout on a phone and on a wide screen, in both languages (tasks 17.6 and 17.7): the page does not scroll sideways, text
 // does not overflow the screen and is not clipped in buttons, links and blocks with hidden overflow. An intentional ellipsis
-// (`text-overflow: ellipsis`) and blocks with their own horizontal scroll (tables) are not errors. From the tablet width
+// (`text-overflow: ellipsis`) and blocks with their own horizontal scroll (tables) are not errors. A native tooltip (`title`)
+// that only repeats the text already on screen is an error too: it pops up as a stray box (owner remark 01.12.2026, the
+// header menu). From the tablet width
 // up, a board for playing or analysis (its `data-square` cells) must be wholly inside the window without scrolling
 // (owner rule: board screens never scroll; the analysis page once cut the board at the window bottom). On failure a page
 // screenshot is attached to the report; E2E_LAYOUT_SHOTS=1 — screenshots of all pages (for the eyes).
@@ -24,6 +26,9 @@ const VIEWPORTS = [
     // ended up wider than the screen at 768–1366 px. One language: the layout matters here, not the text length.
     {name: 'tablet', width: 768, height: 1024, languages: ['uk'] as const},
     {name: 'laptop', width: 1366, height: 768, languages: ['uk'] as const},
+    // A full-HD laptop with Windows scaling at 125% (the owner's screen, 01.12.2026): the page sees 1536 px, and the browser
+    // bars leave about 730 px of height - the shortest window a board must fit, and the 2xl column-width edge.
+    {name: 'laptop-125%', width: 1536, height: 730, languages: ['en'] as const},
 ];
 // Pages without parameters and the sections that have their own first page.
 const ROUTES = [
@@ -37,7 +42,7 @@ const ROUTES = [
 const BOARD_FIT_MIN_WIDTH = 768;
 
 interface Problem {
-    kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut';
+    kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut' | 'title-dup';
     text: string;
     detail: string;
 }
@@ -45,7 +50,7 @@ interface Problem {
 /** Layout problems on the open page (runs in the browser). */
 async function findProblems(page: Page): Promise<Problem[]> {
     return page.evaluate((boardFitMinWidth) => {
-        const problems: { kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut'; text: string; detail: string }[] = [];
+        const problems: { kind: 'page-scroll' | 'off-screen' | 'clipped' | 'board-cut' | 'title-dup'; text: string; detail: string }[] = [];
         const doc = document.documentElement;
         if (window.innerWidth >= boardFitMinWidth) {
             const cells = Array.from(document.querySelectorAll('[data-square]'))
@@ -53,6 +58,14 @@ async function findProblems(page: Page): Promise<Problem[]> {
             const bottom = Math.max(...cells.map((r) => r.bottom));
             if (cells.length > 0 && (bottom > window.innerHeight + 1 || Math.min(...cells.map((r) => r.top)) < -1)) {
                 problems.push({kind: 'board-cut', text: '', detail: `board bottom ${Math.round(bottom)} > ${window.innerHeight}`});
+            }
+        }
+        for (const el of Array.from(document.querySelectorAll<HTMLElement>('[title]'))) {
+            const title = (el.getAttribute('title') ?? '').trim();
+            const shown = el.innerText.trim().replace(/\s+/g, ' ');
+            const rect = el.getBoundingClientRect();
+            if (title && shown === title && rect.width > 0 && el.scrollWidth <= el.clientWidth) {
+                problems.push({kind: 'title-dup', text: title.slice(0, 60), detail: el.tagName.toLowerCase()});
             }
         }
         if (doc.scrollWidth > doc.clientWidth + 1) {

@@ -18,7 +18,7 @@ import chess.engine
 from src.core.errors import DomainValueError
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, get_engine_pool
-from src.services.game_engine import CHESS960_VARIANT, is_chess960_fen, read_pgn_game
+from src.services.game_engine import CHESS960_VARIANT, is_chess960_fen, read_pgn_game, terminal_outcome
 
 # Number of the ordinary starting setup in Fischer chess numbering (0-959).
 STANDARD_POSITION = 518
@@ -86,19 +86,15 @@ def push(board: chess.Board, uci: str) -> str:
 
 def outcome(board: chess.Board) -> tuple[str | None, str | None]:
     """
-    Result and reason: mate, stalemate, insufficient material; threefold repetition and 50 moves — when they have already
-    happened
-    (claim_draw in python-chess would count a draw a move earlier: "the next move can repeat"). Returns
-    (result "1-0" | "0-1" | "1/2-1/2", reason) or (None, None) while the game is in progress.
+    Result and reason of a Fischer game by the board, with the same rules and registry codes as a standard game
+    (game_engine.terminal_outcome, task 35.3): mate, stalemate, insufficient material, the 75-move rule and fivefold
+    repetition; threefold repetition and 50 moves once they have happened. (None, None) while the game is in progress.
     """
-    result = board.outcome()
-    if result is not None:
-        return result.result(), result.termination.name.lower()
-    if board.is_repetition(3):
-        return "1/2-1/2", "threefold_repetition"
-    if board.is_fifty_moves():
-        return "1/2-1/2", "fifty_moves"
-    return None, None
+    finished = terminal_outcome(board)
+    if finished is None:
+        return None, None
+    result, reason = finished
+    return result, reason.value
 
 
 def bot_move(board: chess.Board, level: int) -> chess.Move:

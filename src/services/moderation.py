@@ -4,11 +4,15 @@ Moderation (task 17.4).
 
 * Report: against a player (reason: unfair play, abuse, spam, other) or against a chat message (a copy of the text).
   One open report from one player against another; against oneself - not allowed.
-* The unfair-play flag is still set by the automation (src/services/anticheat.py), but now with a request in the queue for
-  review (cheat_review); a flagged player can file an appeal (one open at a time).
+* The unfair-play flag is set ONLY by a moderator (task 35.5, owner decision 7.5: a false ban is worse than a missed
+  cheater). The automation (src/services/anticheat.py) only files a review request (cheat_review) into the queue; a
+  flagged player can file an appeal (one open at a time).
 * Moderator decisions: dismiss - reject; warn - a warning; chat_ban - disable chat for CHAT_BAN_HOURS;
-  mark_cheater - confirm the flag; clear_cheater - remove the flag (and restore trust). The author of the report or appeal
-  receives a "report answer" notification (notification centre, 17.1).
+  mark_cheater - set the flag (a reason is required, NOTE_REQUIRED); clear_cheater - remove the flag (and restore
+  trust). The author of the report or appeal receives a "report answer" notification (notification centre, 17.1).
+* Audit log (task 35.5): every decision adds a row to moderation_actions (src/models/moderation.ModerationLogEntry) -
+  who, what, on which request and player, when, and why (the moderator's note, up to NOTE_MAX characters) - in the
+  same transaction as the decision. Rows are never changed; moderators read the latest LOG_LIMIT of them (log()).
 * Task 30.3: a report about a specific text - a direct message, a post, a comment (kind="content", subject
   "dm:id" / "post:id" / "comment:id", a copy of the text) in one step;
   something held back by the filter is a request kind="held".
@@ -42,10 +46,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
-from src.models.moderation import Report
+from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import notifications, sponsors
+from src.services import notifications, rating_ledger, sponsors
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -67,6 +71,11 @@ CHAT_BAN_HOURS = 24  # for how many hours a chat_ban decision disables communica
 FLAG_REVIEW_AFTER_DAYS = 60
 PERIODIC_CONTEXT = "periodic"
 RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the starting value of users.trust_factor
+# Decisions that need the moderator's reason in the audit log: the unfair-play flag closes arenas and leaderboards and
+# takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
+NOTE_REQUIRED = ("mark_cheater",)
+NOTE_MAX = 300  # the longest moderator note (moderation_actions.note)
+LOG_LIMIT = 100  # how many latest audit log rows GET /moderation/log returns at most
 
 
 def _now() -> datetime:
@@ -139,8 +148,9 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
 
 async def flag_for_review(db: AsyncSession, user: User, game_id: int | None) -> None:
     """
-    The automation (src/services/anticheat.py) flagged a player - a review request without an author, with reason auto (if
-    there is no open one yet). Without commit: the calling code saves the record together with the trust penalty and the flag.
+    The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto (if
+    there is no open one yet). The flag itself is not set: only a moderator's mark_cheater sets it (task 35.5). Without
+    commit: the calling code saves the request together with the trust penalty.
     """
     exists = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "cheat_review", Report.status == "open"))
@@ -270,10 +280,14 @@ async def queue(db: AsyncSession) -> list[dict]:
     return result
 
 
-async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str) -> Report:
+async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str, note: str | None = None) -> Report:
     """
-    A moderator's decision on a request (values - ACTIONS): reject, warn, disable chat, confirm or remove the
+    A moderator's decision on a request (values - ACTIONS): reject, warn, disable chat, set or remove the
     unfair-play flag, release or hide a held text. The author of the request receives a notification.
+
+    note is the moderator's reason (whitespace collapsed, up to NOTE_MAX characters); for NOTE_REQUIRED decisions an
+    empty note is refused with moderation_note_required. The decision is written to the audit log (moderation_actions)
+    in the same transaction.
 
     Along with the request, the same decision closes: for a text - all open requests about the same text; for
     mark_cheater and clear_cheater - the open reviews and appeals of that player. The report_answer notification is received
@@ -284,6 +298,9 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         raise DomainError("moderator_only")
     if action not in ACTIONS:
         raise DomainError("report_invalid")
+    note = " ".join((note or "").split())[:NOTE_MAX] or None
+    if action in NOTE_REQUIRED and note is None:
+        raise DomainError("moderation_note_required")
     item = await db.get(Report, report_id)
     if item is None or item.status != "open":
         raise DomainError("report_not_found")
@@ -304,6 +321,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
             target.is_cheater = True
+            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows).
+            await rating_ledger.compensate_cheater_victims(db, target.id)
         elif action == "clear_cheater":
             target.is_cheater = False
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)
@@ -320,6 +339,8 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
                 Report.target_id == item.target_id, Report.kind.in_(("cheat_review", "appeal")),
                 Report.status == "open", Report.id != item.id))).scalars():
             other.status, other.action, other.moderator_id, other.resolved_at = "resolved", action, moderator.id, _now()
+    db.add(ModerationLogEntry(moderator_id=moderator.id, report_id=item.id, target_id=item.target_id, action=action,
+                              note=note, created_at=item.resolved_at))
     await db.commit()
     if item.reporter_id is not None:
         await notifications.push(db, item.reporter_id, "report_answer", {"report_id": item.id, "action": action})
@@ -329,6 +350,26 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         await notifications.push(db, target.id, "moderation_action",
                                  {"report_id": item.id, "action": action, "reason": item.reason, "about": kind})
     return item
+
+
+async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list[dict]:
+    """
+    The latest rows of the audit log, newest first (at most LOG_LIMIT): who decided, what, on which request and
+    player, when, and the moderator's note. Moderators only (moderator_only); names of deleted accounts are None.
+    """
+    if not moderator.is_moderator:
+        raise DomainError("moderator_only")
+    rows = (await db.execute(select(ModerationLogEntry).order_by(
+        ModerationLogEntry.created_at.desc(), ModerationLogEntry.id.desc()).limit(min(limit, LOG_LIMIT)))).scalars().all()
+    ids = {r.moderator_id for r in rows} | {r.target_id for r in rows}
+    names = {u.id: u.username for u in (await db.execute(select(User).where(User.id.in_(ids - {None})))).scalars()}
+    return [{
+        "id": r.id, "report_id": r.report_id, "action": r.action, "note": r.note,
+        "moderator": names.get(r.moderator_id) if r.moderator_id else None,
+        "target": names.get(r.target_id) if r.target_id else None,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in rows]
+
 
 def _parse_subject(subject: str) -> tuple[str, int]:
     """Reference to a text "kind:id" (kind - from SUBJECT_KINDS) -> (kind, id); any other format - refusal report_invalid."""

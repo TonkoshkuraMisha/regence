@@ -10,7 +10,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
-import {SponsorBadge} from '../SponsorBadge';
+import {PlayerMarks} from '../PlayerMarks';
 import {ArrowLeft, Heart, MessageCircle, Newspaper, Paperclip, Send, Trash2} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -101,7 +101,7 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
                 {post.author ? (
                     <span className="flex items-center gap-1 min-w-0">
                         <Link to={`/profile/${encodeURIComponent(post.author)}`} className="font-bold hover:underline truncate">{post.author}</Link>
-                        <SponsorBadge sponsor={post.sponsor}/>
+                        <PlayerMarks sponsor={post.sponsor} podium={post.podium}/>
                     </span>
                 ) : <span/>}
                 <span className="text-xs text-boxwood/60 shrink-0">{when(post.created_at, dateLocale.code)}</span>
