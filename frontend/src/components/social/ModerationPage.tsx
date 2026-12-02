@@ -162,6 +162,12 @@ export function ModerationPage() {
                     )}
                 </section>
             )}
+            {me?.moderator_needs_two_factor && (
+                <p role="status" className="rounded border border-amber-600/60 bg-amber-950/40 p-3 text-sm text-amber-100" data-testid="mod-needs-two-step">
+                    {t('moderation.needsTwoStep')}{' '}
+                    <Link to="/settings#two-step" className="underline text-amber-300">{t('settings.twoStep.title')}</Link>
+                </p>
+            )}
             {me?.is_moderator && (
                 <section className="flex flex-col gap-2" data-testid="mod-queue">
                     <h2 className="font-bold text-amber-200">{t('moderation.queue', {n: queue.length})}</h2>

@@ -1,0 +1,151 @@
+"""
+Two-step sign-in (task 35.13, standard section 10: "2FA mandatory for moderators and administrators").
+
+Any player may turn it on; a moderator must: without it the moderator role gives no powers (acts_as_moderator, used by
+every moderator check). The second step is a code from an authenticator app (TOTP, src/core/totp.py) or one of the
+recovery codes shown once when it is turned on.
+
+Rules:
+- Setup is two steps: begin_setup stores a new secret (encrypted, src/core/secret_box.py) and returns it with the
+  otpauth:// link; confirm_setup turns it on only after a correct code, so a mistyped secret never locks the player out.
+- A code is accepted once: the last accepted time step is kept (users.totp_last_step) and an older or equal one is refused.
+- RECOVERY_CODES codes of RECOVERY_CODE_LENGTH characters; only their SHA-256 hashes are stored (users.totp_recovery,
+  a JSON list); a used one is removed.
+- Turning it off needs the password and a code (the route checks the password).
+- Password sign-in asks for the code (src/api/auth.py); Google sign-in is refused for such an account
+  (two_factor_use_password), because it would skip the second step.
+Data: the users columns totp_secret_enc, totp_enabled_at, totp_last_step, totp_recovery. Refusals are codes of
+src/core/errors.py.
+"""
+
+import hashlib
+import json
+import secrets
+from datetime import UTC, datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core import secret_box, totp
+from src.core.errors import DomainError
+from src.models.user import User
+
+# How many recovery codes are issued when two-step sign-in is turned on, and their length (letters and digits without
+# the look-alikes 0/o, 1/l/i).
+RECOVERY_CODES = 8
+RECOVERY_CODE_LENGTH = 10
+_RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def is_on(user: User) -> bool:
+    """Whether the player's sign-in asks for a second step."""
+    return user.totp_enabled_at is not None
+
+
+def acts_as_moderator(user: User | None) -> bool:
+    """The moderator role counts only with two-step sign-in on (an account taken over by password alone has no powers)."""
+    return user is not None and bool(user.is_moderator) and is_on(user)
+
+
+def require_moderator(user: User) -> None:
+    """The moderator check of every moderator action: moderator_only for a player without the role,
+    moderator_two_factor_required for a moderator who has not turned two-step sign-in on yet."""
+    if not user.is_moderator:
+        raise DomainError("moderator_only")
+    if not is_on(user):
+        raise DomainError("moderator_two_factor_required")
+
+
+def status(user: User) -> dict:
+    """What the settings page shows: on or off, whether the role requires it, recovery codes left."""
+    return {
+        "enabled": is_on(user),
+        "required": bool(user.is_moderator),
+        "recovery_left": len(_recovery_hashes(user)),
+    }
+
+
+def _hash(code: str) -> str:
+    return hashlib.sha256(_normalize(code).encode()).hexdigest()
+
+
+def _normalize(code: str) -> str:
+    return code.strip().lower().replace("-", "").replace(" ", "")
+
+
+def _recovery_hashes(user: User) -> list[str]:
+    return json.loads(user.totp_recovery) if user.totp_recovery else []
+
+
+def _new_recovery_codes() -> list[str]:
+    codes = []
+    for _ in range(RECOVERY_CODES):
+        raw = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(RECOVERY_CODE_LENGTH))
+        codes.append(f"{raw[:5]}-{raw[5:]}")
+    return codes
+
+
+async def begin_setup(db: AsyncSession, user: User) -> dict:
+    """A new secret for the authenticator app: the secret itself (to type in) and the otpauth:// link (to open or scan)."""
+    if is_on(user):
+        raise DomainError("two_factor_already_on")
+    secret = totp.new_secret()
+    user.totp_secret_enc = secret_box.seal(secret)
+    await db.commit()
+    return {"secret": secret, "otpauth_uri": totp.otpauth_uri(secret, user.username)}
+
+
+async def confirm_setup(db: AsyncSession, user: User, code: str, now: datetime | None = None) -> list[str]:
+    """Turns two-step sign-in on after a correct code and returns the recovery codes (shown once, only hashes kept)."""
+    if is_on(user):
+        raise DomainError("two_factor_already_on")
+    secret = secret_box.open_sealed(user.totp_secret_enc) if user.totp_secret_enc else None
+    if secret is None:
+        raise DomainError("two_factor_not_set_up")
+    moment = now or datetime.now(UTC)
+    step = totp.matching_step(secret, code, moment.timestamp())
+    if step is None:
+        raise DomainError("two_factor_invalid")
+    codes = _new_recovery_codes()
+    user.totp_enabled_at = moment
+    user.totp_last_step = step
+    user.totp_recovery = json.dumps([_hash(c) for c in codes])
+    await db.commit()
+    return codes
+
+
+def check_code(user: User, code: str, now: datetime | None = None) -> bool:
+    """
+    Whether the second step passes: an authenticator code of a step later than the last accepted one, or an unused
+    recovery code (then spent). Changes the user row; the caller commits.
+    """
+    secret = secret_box.open_sealed(user.totp_secret_enc) if user.totp_secret_enc else None
+    if secret is not None:
+        step = totp.matching_step(secret, code, (now or datetime.now(UTC)).timestamp())
+        if step is not None and (user.totp_last_step is None or step > user.totp_last_step):
+            user.totp_last_step = step
+            return True
+    hashes = _recovery_hashes(user)
+    digest = _hash(code)
+    if digest in hashes:
+        hashes.remove(digest)
+        user.totp_recovery = json.dumps(hashes)
+        return True
+    return False
+
+
+async def disable(db: AsyncSession, user: User, code: str, now: datetime | None = None) -> None:
+    """Turns two-step sign-in off after a correct code (the password is checked by the route)."""
+    if not is_on(user):
+        raise DomainError("two_factor_not_set_up")
+    if not check_code(user, code, now):
+        raise DomainError("two_factor_invalid")
+    clear(user)
+    await db.commit()
+
+
+def clear(user: User) -> None:
+    """Forgets the secret, the recovery codes and the state (turning it off, deleting the account)."""
+    user.totp_secret_enc = None
+    user.totp_enabled_at = None
+    user.totp_last_step = None
+    user.totp_recovery = None

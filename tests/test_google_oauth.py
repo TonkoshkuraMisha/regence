@@ -183,3 +183,16 @@ async def test_unlink_with_a_confirmed_email(client, google, db_session, test_us
     assert client.delete(f"{API}/identities/google", headers=headers).status_code == 204
     db_session.expire_all()
     assert (await db_session.execute(select(OAuthIdentity))).scalars().all() == []
+
+
+async def test_an_account_with_two_step_sign_in_is_refused_by_google(client, google, db_session, test_user_1):
+    # Google would skip the second step (task 35.13): the player is sent back with a code and no session.
+    test_user_1.totp_enabled_at = datetime.now(UTC)
+    db_session.add(OAuthIdentity(provider="google", subject="g-2fa", user_id=test_user_1.id))
+    await db_session.commit()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce, sub="g-2fa")
+    response = _callback(client, state)
+    assert response.status_code == 303
+    assert "oauth_error=two_factor_use_password" in response.headers["location"]
+    assert auth_sessions.REFRESH_COOKIE not in response.cookies

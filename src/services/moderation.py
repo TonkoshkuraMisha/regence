@@ -54,7 +54,7 @@ from src.core.errors import DomainError
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import notifications, rating_ledger, sponsors
+from src.services import notifications, rating_ledger, sponsors, two_factor
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -305,8 +305,7 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     only by the author of the request on which the decision was made (automation requests have no author). A decision on a text
     that is not in ``_apply_to_text`` (for example, dismiss) does not change the text itself.
     """
-    if not moderator.is_moderator:
-        raise DomainError("moderator_only")
+    two_factor.require_moderator(moderator)
     if action not in ACTIONS:
         raise DomainError("report_invalid")
     note = " ".join((note or "").split())[:NOTE_MAX] or None
@@ -372,8 +371,7 @@ async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list
     The latest rows of the audit log, newest first (at most LOG_LIMIT): who decided, what, on which request and
     player, when, and the moderator's note. Moderators only (moderator_only); names of deleted accounts are None.
     """
-    if not moderator.is_moderator:
-        raise DomainError("moderator_only")
+    two_factor.require_moderator(moderator)
     rows = (await db.execute(select(ModerationLogEntry).order_by(
         ModerationLogEntry.created_at.desc(), ModerationLogEntry.id.desc()).limit(min(limit, LOG_LIMIT)))).scalars().all()
     ids = {r.moderator_id for r in rows} | {r.target_id for r in rows}

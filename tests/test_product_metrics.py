@@ -11,6 +11,9 @@ from src.main import app
 from src.models.product_event import ProductEvent
 from src.services import product_metrics as pm
 
+# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
+TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
+
 DAY0 = date(2026, 11, 1)
 
 
@@ -90,6 +93,7 @@ async def test_moderators_see_the_metrics(client, db_session, test_user_1, token
     headers = {"Authorization": f"Bearer {token_user_1}"}
     assert client.get("/api/v1/moderation/metrics", headers=headers).status_code == 403
     test_user_1.is_moderator = True
+    test_user_1.totp_enabled_at = TWO_STEP_ON  # moderators act only with two-step sign-in (35.13)
     await pm.record_event(db_session, test_user_1.id, pm.REGISTERED)
     await db_session.commit()
     body = client.get("/api/v1/moderation/metrics?days=7", headers=headers).json()

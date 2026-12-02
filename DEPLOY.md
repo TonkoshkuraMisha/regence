@@ -23,7 +23,8 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 You must change in `.env`:
 
 - `SECRET_KEY` — a random string of at least 32 characters. With a weak key the API in production
-  **does not start** (the tokens of all users are signed with it):
+  **does not start** (the tokens of all users are signed with it). The two-step sign-in secrets are encrypted with a key
+  derived from it, so rotating `SECRET_KEY` also makes the players who use two-step sign-in set it up again (task 35.13):
 
       python -c "import secrets; print(secrets.token_urlsafe(48))"
 

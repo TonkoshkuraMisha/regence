@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.models.social import Block, Follow, Post, PostComment, PostLike
 from src.models.user import User
-from src.services import account_state, civility, kid_mode, moderation, notifications, player_marks
+from src.services import account_state, civility, kid_mode, moderation, notifications, player_marks, two_factor
 from src.services.attachments import POST_KINDS, build_attachment, clean_text
 
 # Maximum length of a post and comment text in characters (the excess is truncated).
@@ -149,7 +149,7 @@ async def get(db: AsyncSession, post_id: int, viewer: User | None) -> dict:
 async def remove(db: AsyncSession, post_id: int, viewer: User) -> None:
     """Deleting a post by its author or a moderator; for everyone else -- the same refusal post_not_found."""
     post = await _post(db, post_id, viewer)
-    if post.author_id != viewer.id and not viewer.is_moderator:
+    if post.author_id != viewer.id and not two_factor.acts_as_moderator(viewer):
         raise DomainError("post_not_found")
     await db.delete(post)
     await db.commit()
@@ -169,7 +169,8 @@ async def set_like(db: AsyncSession, post_id: int, viewer: User, liked: bool) ->
 
 
 def _comment_view(c: PostComment, author: User | None, viewer: User | None, post: Post) -> dict:
-    can_delete = viewer is not None and (c.author_id == viewer.id or post.author_id == viewer.id or viewer.is_moderator)
+    can_delete = viewer is not None and (
+        c.author_id == viewer.id or post.author_id == viewer.id or two_factor.acts_as_moderator(viewer))
     return {"id": c.id, "author": author.username if author else None, "body": c.body,
             "created_at": _iso(c.created_at), "mine": viewer is not None and c.author_id == viewer.id,
             "can_delete": can_delete, "held": c.held}
@@ -230,7 +231,7 @@ async def remove_comment(db: AsyncSession, comment_id: int, viewer: User) -> Non
     if row is None:
         raise DomainError("comment_not_found")
     comment, post = row
-    if viewer.id not in (comment.author_id, post.author_id) and not viewer.is_moderator:
+    if viewer.id not in (comment.author_id, post.author_id) and not two_factor.acts_as_moderator(viewer):
         raise DomainError("comment_not_found")
     await db.delete(comment)
     await db.commit()

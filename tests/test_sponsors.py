@@ -5,12 +5,17 @@ which then shows in the profile, the leaderboard and the player search; grant_sp
 claims and the badge are in the export and are erased with the account.
 """
 
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import select
 
 from src.core.config import settings
 from src.models.moderation import Report
 from src.services import account, sponsors
+
+# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
+TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
 
 API = "/api/v1/support"
 METHODS = [
@@ -54,6 +59,8 @@ async def test_a_claim_granted_by_a_moderator_gives_the_badge(client, ways, toke
     assert mine["claims"][0]["reference"] == "tx 123" and mine["claims"][0]["status"] == "open" and not mine["sponsor"]
 
     test_user_2.is_moderator = True
+
+    test_user_2.totp_enabled_at = TWO_STEP_ON  # moderators act only with two-step sign-in (35.13)
     await db_session.commit()
     queue = client.get("/api/v1/moderation/queue", headers=_auth(token_user_2)).json()["reports"]
     claim = next(item for item in queue if item["kind"] == "sponsor_claim")
@@ -73,6 +80,7 @@ async def test_a_claim_granted_by_a_moderator_gives_the_badge(client, ways, toke
 
 async def test_grant_sponsor_is_only_for_sponsor_claims(client, token_user_1, token_user_2, test_user_2, db_session):
     test_user_2.is_moderator = True
+    test_user_2.totp_enabled_at = TWO_STEP_ON  # moderators act only with two-step sign-in (35.13)
     await db_session.commit()
     report = client.post("/api/v1/moderation/reports", json={"target": "player2", "reason": "spam"},
                          headers=_auth(token_user_1))

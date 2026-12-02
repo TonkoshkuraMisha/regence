@@ -66,6 +66,7 @@ from src.api import (
     themes,
     tournaments,
     trainers,
+    two_factor,
     watch,
     workout,
 )
@@ -168,6 +169,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=422, content={"detail": validation_error_items(exc.errors())})
 
     app.include_router(auth_router, prefix=settings.API_V1_STR)
+    app.include_router(two_factor.router, prefix=settings.API_V1_STR)
     app.include_router(ws_router, prefix=settings.API_V1_STR)
     app.include_router(profile_router, prefix=settings.API_V1_STR)
     app.include_router(analysis_router, prefix=settings.API_V1_STR)

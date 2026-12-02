@@ -25,7 +25,7 @@ from src.core.security import create_user_token, get_password_hash
 from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import AccountFields
-from src.services import auth_sessions, google_oauth, registration
+from src.services import auth_sessions, google_oauth, registration, two_factor
 
 router = APIRouter(prefix="/auth/oauth", tags=["Authentication"],
                    dependencies=[Depends(rate_limit("oauth", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
@@ -72,6 +72,9 @@ async def google_callback(request: Request, code: str | None = Query(None, max_l
             # The player pressed "Cancel" on Google's page, or Google refused.
             raise DomainError("oauth_cancelled")
         outcome = await google_oauth.callback(db, code=code, state=state, cookie_state=cookie_state)
+        if outcome.user is not None and two_factor.is_on(outcome.user):
+            # Google would skip the second step (task 35.13): such an account signs in by password and code.
+            raise DomainError("two_factor_use_password")
     except DomainError as exc:
         response = RedirectResponse(google_oauth.site_url("/", oauth_error=exc.code),
                                     status_code=status.HTTP_303_SEE_OTHER)

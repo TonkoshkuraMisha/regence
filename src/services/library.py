@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.user import User
-from src.services import openings, pawn_structures, position_index
+from src.services import openings, pawn_structures, position_index, two_factor
 from src.services.beauty import is_beautiful
 from src.services.game_engine import normalize_result
 from src.services.game_themes import encode as encode_themes
@@ -305,7 +305,7 @@ def visible_clause(user: User | None) -> ColumnElement[bool]:
     conditions: list[ColumnElement[bool]] = [LibraryCollection.visibility == "public"]
     if user is not None:
         conditions.append((LibraryCollection.visibility == "owner") & (LibraryCollection.owner_id == user.id))
-        if user.is_moderator:
+        if two_factor.acts_as_moderator(user):
             conditions.append(LibraryCollection.visibility == "staff")
     return or_(*conditions)
 
@@ -320,7 +320,7 @@ def annotation_view(annotation, user: User | None) -> dict | None:
     """An annotation for viewing a game -- if it can be shown to this user."""
     if annotation is None:
         return None
-    if annotation.status not in PUBLIC_ANNOTATION and not (user is not None and user.is_moderator):
+    if annotation.status not in PUBLIC_ANNOTATION and not two_factor.acts_as_moderator(user):
         return None
     body = annotation.body or {}
     return {"status": annotation.status, "version": annotation.version, "comments": body.get("comments", {}),

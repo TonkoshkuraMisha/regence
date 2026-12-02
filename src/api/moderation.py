@@ -20,11 +20,12 @@ from src.core.errors import ApiError, DomainError
 from src.db.session import get_db
 from src.models.moderation import Report
 from src.models.user import User
-from src.services import moderation, moderation_report, product_metrics
+from src.services import moderation, moderation_report, product_metrics, two_factor
 
 router = APIRouter(dependencies=[Depends(rate_limit("moderation", "RATE_LIMIT_PUZZLES"))])
 
 _CODES = {"report_not_found": status.HTTP_404_NOT_FOUND, "moderator_only": status.HTTP_403_FORBIDDEN,
+          "moderator_two_factor_required": status.HTTP_403_FORBIDDEN,
           "translation_helper_off": status.HTTP_403_FORBIDDEN,
           "report_duplicate": status.HTTP_409_CONFLICT, "appeal_same_moderator": status.HTTP_409_CONFLICT}
 
@@ -73,8 +74,11 @@ class TextReportIn(BaseModel):
 
 
 def _moderator(user: User) -> None:
-    if not user.is_moderator:
-        raise ApiError(status.HTTP_403_FORBIDDEN, "moderator_only")
+    """403 unless the player acts as a moderator: the role and two-step sign-in (task 35.13)."""
+    try:
+        two_factor.require_moderator(user)
+    except DomainError as exc:
+        raise exc.to_http(status.HTTP_403_FORBIDDEN) from None
 
 
 @router.get("/me")
@@ -83,7 +87,10 @@ async def my_status(db: AsyncSession = Depends(get_db), user: User = Depends(get
     open_appeal = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "appeal", Report.status == "open")) is not None
     until = user.chat_banned_until
-    return {"is_moderator": user.is_moderator, "is_cheater": user.is_cheater, "open_appeal": open_appeal,
+    # is_moderator - the role acts (two-step sign-in on); moderator_needs_two_factor - the role waits for it.
+    return {"is_moderator": two_factor.acts_as_moderator(user),
+            "moderator_needs_two_factor": bool(user.is_moderator) and not two_factor.is_on(user),
+            "is_cheater": user.is_cheater, "open_appeal": open_appeal,
             "chat_banned_until": until.isoformat() if until and moderation.chat_banned(user) else None}
 
 
