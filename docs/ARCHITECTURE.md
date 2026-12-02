@@ -474,6 +474,9 @@ For each section: what it does → files → where the data comes from → how i
   `PlayerMarks.tsx` draws the row (cup first, then the wreath) in the profile, the leaderboard, the search, messages,
   the feed and the game's player bars.
   Claims and the badge are in the export and are erased with the account.
+- **Activity calendar** (`activity.py`, 01.12): a profile's year of days - finished games by UTC day for everyone, the
+  days the player was on the site (`product_events`) only for the player; `GET /profile/{username}/activity`, client
+  `components/profile/ActivityCalendar.tsx` with the pure layout of `activityGrid.ts`.
 - **Tests.** `social`, `direct_messages`, `feed`, `civility`, `moderation`, `study_room`, `league`, `achievements`,
   `sponsors`, `clubs`, `club_rules`.
 
