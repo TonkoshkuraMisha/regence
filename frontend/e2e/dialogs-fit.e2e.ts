@@ -19,7 +19,7 @@ async function expectFits(page: Page, dialog: Locator): Promise<void> {
     expect(box && viewport).toBeTruthy();
     expect(box!.y).toBeGreaterThanOrEqual(0);
     expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
-    const scrolling = await dialog.evaluate((root) => [root, ...root.querySelectorAll('*')]
+    const scrolling = await dialog.evaluate((root) => [root, ...Array.from(root.querySelectorAll('*'))]
         .filter((node) => node.scrollHeight > node.clientHeight + 1 && getComputedStyle(node).overflowY !== 'visible')
         .map((node) => node.getAttribute('data-testid') ?? node.tagName));
     expect(scrolling).toEqual([]);
