@@ -2,12 +2,13 @@
 Creating an account (tasks 17.8, 23.1, 24.4; shared by the password registration and the Google sign-up of task 23.4):
 the same rules whichever way a player signs up.
 
-Order of checks: consent to the terms (terms_not_accepted, 400) and the guardian's consent for a player under 16 ->
-the invite code when registration is closed (REGISTRATION_INVITE_ONLY, registration_invite_*, 403) -> a reserved name
-(username_reserved) -> a name already taken case-insensitively (username_taken). Answers to two optional questions give
-the starting rating (src/services/onboarding.py); a player under 16 starts in kid mode with the guardian code
-(src/services/kid_mode.py). The invite code is consumed in the same transaction as the account. The registration limit
-per address is the routes' job (src/api/auth.py, src/api/oauth.py).
+Order of checks: consent to the terms (terms_not_accepted, 400) and the guardian's consent for a player under 16 -> the
+invite code when registration is closed (REGISTRATION_INVITE_ONLY, registration_invite_*, 403) -> a reserved name
+(username_reserved) -> a name already taken case-insensitively (username_taken) -> a name that looks like a taken one
+(the same skeleton, src/core/name_skeleton.py: Cyrillic look-alike letters; username_confusable, task 35.13). Answers to
+two optional questions give the starting rating (src/services/onboarding.py); a player under 16 starts in kid mode with
+the guardian code (src/services/kid_mode.py). The invite code is consumed in the same transaction as the account. The
+registration limit per address is the routes' job (src/api/auth.py, src/api/oauth.py).
 
 Reserved names: routes and service words (RESERVED_USERNAMES), bot and archetype ids, champion names of the archive and
 names that pose as the site's staff (a staff word such as "admin" as a word of the name, src/services/username_policy.py) -
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.name_skeleton import name_skeleton
 from src.models.user import RATING_CATEGORIES, User
 from src.schemas.user import AccountFields, username_key
 from src.services import beta, kid_mode, legal, product_metrics
@@ -40,16 +42,16 @@ RESERVED_USERNAMES = frozenset({
 
 def is_reserved(username: str) -> bool:
     """
-    The name cannot be taken: it coincides (case-insensitively) with a route or a service word, with a bot or archetype id
-    or with a champion name from the archive, or a word of it is a staff word ("Admin_Bob").
+    The name cannot be taken: it coincides or only looks alike (the same skeleton - case and Cyrillic look-alike letters,
+    src/core/name_skeleton.py) with a route or a service word or with a bot or archetype id, it is a champion name from
+    the archive, or a word of it is a staff word ("Admin_Bob").
     """
     from src.api.bots import reserved_bot_usernames
     from src.db.seed import get_champion_meta
 
-    key = username_key(username)
+    skeleton = name_skeleton(username)
     return (
-        key in RESERVED_USERNAMES
-        or key in reserved_bot_usernames()
+        skeleton in {name_skeleton(name) for name in (*RESERVED_USERNAMES, *reserved_bot_usernames())}
         or get_champion_meta(username) is not None  # a champion profile would shadow the account
         or poses_as_staff(username)
     )
@@ -64,6 +66,12 @@ async def name_taken(db: AsyncSession, username: str) -> bool:
         User.username_key == username_key(username),
         func.lower(User.username) == username.lower(),
     )))
+    return result.first() is not None
+
+
+async def looks_like_taken(db: AsyncSession, username: str) -> bool:
+    """Whether another row (a player, a bot or an archive master) has a name that looks the same - the same skeleton."""
+    result = await db.execute(select(User.id).where(User.username_skeleton == name_skeleton(username)).limit(1))
     return result.first() is not None
 
 
@@ -88,6 +96,8 @@ async def create_account(db: AsyncSession, fields: AccountFields, hashed_passwor
         raise ApiError(status.HTTP_400_BAD_REQUEST, "username_reserved")
     if await name_taken(db, fields.username):
         raise ApiError(status.HTTP_400_BAD_REQUEST, "username_taken")
+    if await looks_like_taken(db, fields.username):
+        raise ApiError(status.HTTP_400_BAD_REQUEST, "username_confusable")
 
     # Starting rating from the answers (task 17.8) - in all game categories and in puzzles. Without answers - the model
     # defaults (game 1200, puzzles 1500).

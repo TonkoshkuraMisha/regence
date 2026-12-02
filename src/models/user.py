@@ -14,9 +14,10 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 from sqlalchemy.sql import func
 
+from src.core.name_skeleton import name_skeleton
 from src.models.base import Base, one_of
 
 # Who can write direct messages to the player (src/services/direct_messages.py, POLICIES).
@@ -45,6 +46,9 @@ class User(Base):
     # from PGN and bots it is NULL: their names from game headers can differ only by case,
     # and a unique index does not restrict NULL.
     username_key: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True)
+    # What the name looks like (src/core/name_skeleton.py, task 35.13): set from username by _set_skeleton for every
+    # row, so a new name that only looks like a taken one (Cyrillic look-alike letters) is refused at registration.
+    username_skeleton: Mapped[str | None] = mapped_column(String(50), index=True, nullable=True)
     # A password hash: Argon2id, or bcrypt from before task 35.13 (src/core/security.py).
     # For bots and archived players - a marker that is not a hash
     # ("!historical_bot_no_login!" - src/api/bots.py, player_kinds.ARCHIVE_PASSWORD_MARKER - src/db/seed.py): one cannot
@@ -147,6 +151,12 @@ class User(Base):
     sponsor_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    @validates("username")
+    def _set_skeleton(self, _key: str, value: str) -> str:
+        """Keeps username_skeleton in step with the name, whoever sets it (registration, bots, archive, deletion)."""
+        self.username_skeleton = name_skeleton(value)[:50] if value else None
+        return value
 
     def rating_for(self, category: RatingCategory) -> int:
         """The player's rating in a time-control category (the column <category>_rating)."""
