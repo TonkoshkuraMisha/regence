@@ -164,3 +164,24 @@ html {
         scroll-behavior: auto !important;
     }
 }
+
+/* The safe area (task 36.9): with viewport-fit=cover (index.html) the page reaches the screen's edges on phones with a
+   notch or rounded corners; the body keeps its content out of them. Fixed overlays add their own inset where they touch
+   an edge (ui/FailureToasts.tsx). */
+body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* Touch targets (task 36.9, WCAG 2.5.5): on a touch screen every control is at least 44 px tall, and an icon-only button
+   is also 44 px wide. Only for a coarse pointer, so the dense desktop layout stays as it is. Board squares
+   ([data-square], e.g. the coordinate trainer's buttons) are left alone: they are sized by the board, which fits the
+   screen. */
+@media (pointer: coarse) {
+    :is(button, select, summary, [role="button"], [role="tab"], [role="menuitem"], [role="switch"]):not([data-square]) {
+        min-height: 44px;
+    }
+    button:not([data-square]):has(> svg:only-child) {
+        min-width: 44px;
+    }
+}
+

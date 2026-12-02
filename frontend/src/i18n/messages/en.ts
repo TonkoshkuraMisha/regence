@@ -307,6 +307,7 @@ export const en = {
         toHome: 'To the main page',
     },
     settings: {
+        notation: {title: 'Moves in the move list', letters: 'Letters: {sample}', figurines: 'Figurines: {sample}'},
         push: {
             title: 'Notifications on this device',
             intro: 'A system notification when the site is closed: a correspondence move or challenge, the end of a correspondence game, a simul start, a club’s homework, a comment on your post.',
