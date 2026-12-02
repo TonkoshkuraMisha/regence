@@ -137,12 +137,15 @@ For each section: what it does → files → where the data comes from → how i
   one's own data, kid mode, account deletion with a grace period (the account closes at once, can be restored by
   logging in for `ACCOUNT_DELETION_GRACE_DAYS` = 10 days, then it is anonymised: personal and social data erased, the
   games stay with the opponents without a name).
-- **Files.** `src/api/auth.py` (`/login`, `/restore`), `src/api/account.py` (`/delete`, `/kid-mode`),
+- **Files.** `src/api/auth.py` (`/login`, `/restore`), `src/api/account.py` (`/export`, `/delete`, `/kid-mode`,
+  `/accept-terms`),
   `src/api/deps.py` (`refuse_kid_mode`), `src/core/security.py` (password hash, JWT), `src/services/auth_sessions.py`,
-  `email_links.py`, `mailer.py`, `account.py` (request, restore, daily purge `purge_deleted_accounts`),
+  `email_links.py`, `mailer.py`, `account.py` (export of everything the deletion erases — a test keeps the two lists
+  in step; request, restore, daily purge `purge_deleted_accounts`),
   `account_state.py` (one rule "the account is open" for profiles, search, leaderboards, feeds and messages),
   `kid_mode.py` (what kid mode closes: free-text game chat, messages, the feed, the study room chat), `onboarding.py`,
-  `legal.py` (consent and the age rule at registration, `/privacy`, `/terms`); client — `services/authToken.ts`,
+  `legal.py` (consent and the age rule at registration, re-acceptance of a new edition via `consent_outdated` in
+  `/profile/me`, `/privacy`, `/terms`); client — `services/authToken.ts`, `components/auth/TermsUpdateModal.tsx`,
   `services/account.ts` (sign-in, restore, registration, e-mail, password, export, deletion, kid mode),
   `services/kidMode.ts` (the shared flag that hides social UI), `components/AuthModal.tsx`, `components/Settings.tsx`,
   `components/settings/KidModeSection.tsx`, `components/EmailLinkPages.tsx`.

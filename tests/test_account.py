@@ -38,10 +38,41 @@ def test_export_contains_profile_games_and_personalities(client, token_user_1):
     assert response.status_code == 200
     assert "attachment" in response.headers["content-disposition"]
     data = response.json()
-    assert data["format"] == 1 and data["profile"]["username"] == me(client, token_user_1)["username"]
+    assert data["format"] == account.EXPORT_FORMAT and data["profile"]["username"] == me(client, token_user_1)["username"]
     assert [p["name"] for p in data["personalities"]] == ["Gambit"]
     for key in ("games", "lessons", "puzzle_themes", "puzzle_attempts", "personal_puzzles", "tournaments"):
         assert isinstance(data[key], list)
+
+
+def test_every_table_the_deletion_erases_is_exported():
+    """Task 36.4: the export (GDPR access) returns everything anonymise erases; a new personal table must join the export
+    or NOT_EXPORTED with a reason, otherwise this test fails."""
+    erased = {model for model, _ in account.PERSONAL_TABLES} | {model for model, _ in account.SOCIAL_TABLES}
+    exported = {model for model, _ in account.GENERIC_SECTIONS.values()} | set(account.HAND_EXPORTED)
+    missing = {model.__name__ for model in erased - exported - set(account.NOT_EXPORTED)}
+    assert missing == set()
+
+
+async def test_export_has_messages_posts_follows_settings_consent_and_no_secrets(client, token_user_1, test_user_1,
+                                                                                 test_user_2, db_session):
+    """Task 36.4: the real path - GET /account/export - returns the social rows both ways, the settings and the consent
+    record; secrets (password and guardian hashes, the session generation, the trust score) never appear."""
+    db_session.add_all([DirectMessage(pair_key=dm.pair_key(test_user_1.id, test_user_2.id), sender_id=test_user_2.id,
+                                      recipient_id=test_user_1.id, body="hi"),
+                        Follow(follower_id=test_user_1.id, followee_id=test_user_2.id),
+                        Post(author_id=test_user_1.id, body="my post")])
+    test_user_1.terms_version = "2026-11"
+    test_user_1.terms_accepted_at = datetime(2026, 11, 20, tzinfo=UTC)
+    await db_session.commit()
+    data = client.get(f"{API}/export", headers=auth(token_user_1)).json()
+    assert [m["body"] for m in data["direct_messages"]] == ["hi"]
+    assert [p["body"] for p in data["posts"]] == ["my post"]
+    assert data["follows"][0]["followee_id"] == test_user_2.id
+    assert data["consent"]["terms_version"] == "2026-11"
+    assert set(data["settings"]) >= {"language", "dm_policy", "theme_preset"}
+    text = str(data)
+    for secret in account.SECRET_COLUMNS:
+        assert f"'{secret}'" not in text
 
 
 def test_export_requires_login(client):

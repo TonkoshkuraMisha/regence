@@ -27,7 +27,7 @@ from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import email_links, kid_mode
+from src.services import email_links, kid_mode, legal
 
 router = APIRouter(prefix="/account", tags=["Account"])
 
@@ -136,6 +136,18 @@ async def delete_my_account(
     await _check_password(user, payload.password)
     when = await service.request_deletion(db, user)
     return {"delete_after": when.isoformat()}
+
+
+@router.post("/accept-terms")
+async def accept_terms(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """
+    The player accepts the current edition of the terms, community rules and privacy summary (re-acceptance, task 36.4,
+    src/services/legal.py). Returns the recorded version and time.
+    """
+    legal.accept_current(user)
+    await db.commit()
+    return {"terms_version": user.terms_version,
+            "terms_accepted_at": user.terms_accepted_at.isoformat() if user.terms_accepted_at else None}
 
 
 @router.post("/kid-mode")
