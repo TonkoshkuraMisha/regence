@@ -1398,6 +1398,7 @@ export const en = {
         beta_invite_not_found: 'Invite not found',
         feedback_not_found: 'Message not found',
         feedback_invalid: 'Please describe the problem in a few words',
+        session_not_found: 'This device is not signed in',
         too_many_feedback: 'Too many messages — please try again in {retry_after} s',
         too_many_invite_checks: 'Too many attempts — please try again in {retry_after} s',
         translation_helper_off: 'Turn on translation helper mode in your profile first',

@@ -1412,6 +1412,7 @@ export const uk: Messages = {
         beta_invite_not_found: 'Запрошення не знайдено',
         feedback_not_found: 'Повідомлення не знайдено',
         feedback_invalid: 'Опишіть проблему хоча б кількома словами',
+        session_not_found: 'Цей пристрій не має входу в акаунт',
         too_many_feedback: 'Забагато повідомлень — спробуйте через {retry_after} с',
         too_many_invite_checks: 'Забагато спроб — спробуйте через {retry_after} с',
         translation_helper_off: 'Спершу увімкніть у профілі режим «помічник перекладу»',
