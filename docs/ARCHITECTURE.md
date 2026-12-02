@@ -435,6 +435,10 @@ For each section: what it does → files → where the data comes from → how i
   strong root (slurs, obscenities, hate symbols); harmless carriers (Scunthorpe, Therapist, Nigeria) are allowed words. A
   staff word as a word of the name ("Admin_Bob") makes it reserved. Edgy and self-ironic names stay free; the dictionary
   is `username_lexicon.txt`. Applies to registration, Google sign-up and workshop opponent names.
+- **Who may reach whom** (`contact_rules.py`, 02.12): one rule set for invitations - a block either way closes
+  direct and correspondence challenges, simuls and clubs (`challenge_closed`); a personal invitation to or from a child
+  in kid mode needs the child to follow the other player. Direct challenges (`direct_challenge.py`) have their own limits
+  per sender and per target (`too_many_challenges`).
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
   offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about

@@ -35,7 +35,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
-from src.services import account_state, direct_messages, notifications, openings, player_kinds
+from src.services import account_state, contact_rules, notifications, openings, player_kinds
 from src.services import correspondence_rules as rules
 from src.services.pgn_export import build_pgn
 
@@ -91,7 +91,7 @@ async def _ensure_room(db: AsyncSession, user: User) -> None:
 
 async def _ensure_not_blocked(db: AsyncSession, a: int, b: int) -> None:
     """A block in either direction closes challenges between the two (the blocked one does not learn which side)."""
-    if await direct_messages.is_blocked(db, a, b) or await direct_messages.is_blocked(db, b, a):
+    if await contact_rules.blocked_either_way(db, a, b):
         raise DomainError("challenge_closed")
 
 
@@ -117,7 +117,9 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
         target = await _real_player(db, opponent)
         if target.id == author.id:
             raise DomainError("self_play")
-        await _ensure_not_blocked(db, author.id, target.id)
+        # A challenge addressed to one player is a personal invitation: blocks and kid mode (contact_rules.may_invite).
+        if not await contact_rules.may_invite(db, author, target):
+            raise DomainError("challenge_closed")
     challenge = CorrespondenceChallenge(from_id=author.id, to_id=target.id if target else None, days_per_move=days,
                                         color=color)
     db.add(challenge)

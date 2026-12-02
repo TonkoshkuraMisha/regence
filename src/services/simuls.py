@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
 from src.models.user import User
-from src.services import correspondence_rules, direct_messages, notifications
+from src.services import contact_rules, correspondence_rules, notifications
 
 # How many boards a host may play at once (chosen when the simul is opened).
 MIN_BOARDS = 2
@@ -135,8 +135,7 @@ async def join(db: AsyncSession, user: User, simul_id: int) -> dict:
         return await view(db, simul, user)
     if len(entries) >= simul.max_boards:
         raise DomainError("simul_full", max=simul.max_boards)
-    if await direct_messages.is_blocked(db, simul.host_id, user.id) or \
-            await direct_messages.is_blocked(db, user.id, simul.host_id):
+    if await contact_rules.blocked_either_way(db, simul.host_id, user.id):
         raise DomainError("challenge_closed")
     db.add(SimulEntry(simul_id=simul.id, user_id=user.id))
     await db.commit()

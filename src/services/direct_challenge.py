@@ -1,0 +1,45 @@
+"""
+A direct challenge: one player's private invitation sent to another as a notification (task 17.1; guards of task 36.1,
+02.12.2026).
+
+Who may challenge whom is the shared rule of personal invitations (src/services/contact_rules.py may_invite): no block
+in either direction, and a child in kid mode is challenged only by players the child follows. A refusal is the code
+challenge_closed in every case, so a blocked player does not learn they were blocked.
+
+Limits against invitation spam (one notification per challenge): CHALLENGES_PER_SENDER per CHALLENGE_WINDOW_S for a
+sender, and CHALLENGES_PER_TARGET per TARGET_WINDOW_S for one sender-target pair (code too_many_challenges with the wait
+in seconds). The numbers live here; the route applies them with src/api/rate_limit.py (limits are the route's job).
+
+Called by src/api/social.py (POST /social/challenge/{username}).
+"""
+
+from __future__ import annotations
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.errors import ApiError
+from src.models.user import User
+from src.services import contact_rules, notifications
+from src.services.matchmaker import matchmaker
+
+# A sender may send this many challenges per window...
+CHALLENGES_PER_SENDER = 10
+CHALLENGE_WINDOW_S = 60
+# ...and this many to one player per its own, longer window.
+CHALLENGES_PER_TARGET = 3
+TARGET_WINDOW_S = 600
+
+
+async def send(db: AsyncSession, sender: User, target: User, code: str) -> None:
+    """Checks the rules, then turns the sender's private invitation into a notification for the target."""
+    if target.id == sender.id:
+        raise ApiError(400, "cannot_challenge_self")
+    if not await contact_rules.may_invite(db, sender, target):
+        raise ApiError(403, "challenge_closed")
+    invite = await matchmaker.get_private_invite(code)
+    if not invite or int(invite.get("creator_id", 0)) != sender.id:
+        raise ApiError(404, "invite_invalid")
+    await notifications.push(db, target.id, "challenge", {
+        "from": sender.username, "code": code, "base_time_ms": invite.get("base_time_ms"),
+        "increment_ms": invite.get("increment_ms"), "rated": bool(invite.get("rated")),
+    })

@@ -60,6 +60,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "trainer_not_found": "Unknown trainer",
     "cannot_follow_self": "You cannot follow yourself",
     "cannot_challenge_self": "You cannot challenge yourself",
+    "too_many_challenges": "Too many challenges, please try again in {retry_after} s",
     "cannot_message_self": "You cannot write to yourself",
     "cannot_block_self": "You cannot block yourself",
     "dm_closed": "This player does not accept messages from you",
