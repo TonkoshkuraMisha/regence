@@ -4,6 +4,8 @@
 // search and friend challenge, bot catalog, workshop, ladder) are passed by the game hall; their rules have not changed.
 // The "who with" choice is stored in localStorage (regence_new_game_who): on reopening the window goes straight to the "Start" step,
 // and a new game starts in two clicks. The game hall closes the window once the game has started.
+// Every step fits the window without a scroll (owner's remark of 02.12): the time step is a grid of all controls,
+// and the bot step widens the window so the catalog and the chosen master stand side by side.
 
 import {useEffect, useState} from 'react';
 import type {ReactNode} from 'react';
@@ -64,7 +66,7 @@ export function NewGameDialog({open, onClose, timeControl, human, bots, options}
     const reachable = (target: Step) => target === 'who' || opponent !== null;
 
     return (
-        <Modal open={open} onClose={onClose} size="lg" testId="new-game" icon={<Swords size={20}/>} title={t('newGame.title')}>
+        <Modal open={open} onClose={onClose} size={step === 'start' && opponent === 'bot' ? 'xl' : 'lg'} testId="new-game" icon={<Swords size={20}/>} title={t('newGame.title')}>
             <ol className="grid grid-cols-3 gap-1 text-xs font-bold" data-testid="new-game-steps">
                 {STEPS.map((id, index) => (
                     <li key={id}>

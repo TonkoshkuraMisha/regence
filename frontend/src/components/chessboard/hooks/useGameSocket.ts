@@ -102,7 +102,6 @@ export interface UseGameSocketOptions {
     setWhiteTimeMs: (ms: number) => void;
     setBlackTimeMs: (ms: number) => void;
     setLobbyTab: (t: 'lobby' | 'live') => void;
-    setIsTimeDropdownOpen: (v: boolean) => void;
     setShowInvitePanel: (v: boolean) => void;
     moveStartTime: React.MutableRefObject<number>;
     resetLowTimeWarning: () => void;
@@ -177,7 +176,7 @@ export function useGameSocket({
     setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
     setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
     setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
-    setLobbyTab, setIsTimeDropdownOpen, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
+    setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
     exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
 }: UseGameSocketOptions): UseGameSocketResult {
     const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
@@ -738,7 +737,6 @@ export function useGameSocket({
         isSearchingRef.current = true;
         setIsSearching(true);
         setLobbyTab('lobby');
-        setIsTimeDropdownOpen(false);
         setDrawOfferStatus(status(ratedChoice ? 'status.challengePublishedRated' : 'status.challengePublishedCasual', {
             timeControl: effectiveIncSeconds > 0
                 ? messageParam('timeControl.minutesIncrement', {base: effectiveWhiteBaseMinutes, inc: effectiveIncSeconds})
@@ -779,7 +777,7 @@ export function useGameSocket({
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
-        setIsTimeDropdownOpen, setDrawOfferStatus, effectiveWhiteBaseMinutes,
+        setDrawOfferStatus, effectiveWhiteBaseMinutes,
         effectiveIncSeconds, applyMatchFoundSnapshot, gameOverResultRef, setSpectatingGameId, setGame,
         setHistory, setViewIndex, ratedChoice,
     ]);

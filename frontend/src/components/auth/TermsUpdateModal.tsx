@@ -38,9 +38,9 @@ export function TermsUpdateModal({version, onAccepted}: Props) {
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="terms-update">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 p-3 sm:p-4 overflow-y-auto" data-testid="terms-update">
             <div role="dialog" aria-modal="true" aria-labelledby="terms-update-title"
-                 className="w-full max-w-md rounded-lg border border-amber-900/60 bg-room-dark p-5 flex flex-col gap-3 shadow-heavy">
+                 className="w-full max-w-md my-auto rounded-lg border border-amber-900/60 bg-room-dark p-5 flex flex-col gap-3 shadow-heavy">
                 <h2 id="terms-update-title" className="text-lg font-bold text-amber-200 flex items-center gap-2">
                     <ScrollText size={20} aria-hidden/> {t('terms.updateTitle')}
                 </h2>

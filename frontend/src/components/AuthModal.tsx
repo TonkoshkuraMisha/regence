@@ -179,7 +179,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
 
     return (
         <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-start sm:items-center justify-center z-50 p-3 sm:p-4 overflow-y-auto"
             onMouseDown={(e) => {
                 // Only a click on the backdrop itself: a text selection in a field that ended
                 // outside the window must not close it.
@@ -190,7 +190,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="auth-modal-title"
-                className="relative bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-6 w-full max-w-md shadow-heavy text-boxwood-light font-serif">
+                className="relative bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-5 w-full max-w-md shadow-heavy text-boxwood-light font-serif my-auto">
 
                 {onClose && (
                     <button
@@ -204,9 +204,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     </button>
                 )}
 
-                <div className="flex justify-center mb-4">
+                <div className="flex justify-center mb-2">
                     <div
-                        className="w-12 h-12 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-2xl shadow-inner border border-amber-600/40">
+                        className="w-10 h-10 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-2xl shadow-inner border border-amber-600/40">
                         ♞
                     </div>
                 </div>
@@ -216,7 +216,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
                 </h2>
                 {!welcome && (
-                    <p className="text-xs text-center text-boxwood/70 mb-6">
+                    <p className="text-xs text-center text-boxwood/70 mb-4">
                         {t(forgot ? 'auth.forgotNote' : isLogin ? 'auth.loginSubtitle' : 'auth.registerSubtitle')}
                     </p>
                 )}
@@ -281,7 +281,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         </button>
                     </form>
                 ) : (
-                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                <form onSubmit={handleSubmit} className="flex flex-col gap-3">
                     <div>
                         <label htmlFor="auth-username" className="block text-xs text-boxwood/80 mb-1">{t('auth.username')}</label>
                         <input
@@ -331,6 +331,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
 
                     {!isLogin && (
                         <>
+                            {/* The two optional questions side by side: the registration window fits a 600 px high screen
+                                without a scroll (owner's remark of 02.12). */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label htmlFor="auth-experience" className="block text-xs text-boxwood/80 mb-1">{t('auth.experienceLabel')}</label>
                                 <select id="auth-experience" value={experience}
@@ -351,6 +354,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                     </select>
                                 </div>
                             )}
+                            </div>
                             <ConsentFields value={consent} onChange={setConsent}/>
                         </>
                     )}
