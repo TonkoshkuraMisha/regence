@@ -91,7 +91,9 @@ export function HistoricalBotsPanel({
                                 <div className="text-xs font-bold truncate leading-tight">
                                     {botItem.shortName}
                                 </div>
-                                <div className="text-[12px] font-mono text-amber-300/90">
+                                {/* One line in a proportional font: a monospaced "Elo 1937 meas." wrapped to two lines on
+                                    Linux and made every card taller (the catalog then needed a scroll). */}
+                                <div className="text-[12px] text-amber-300/90 whitespace-nowrap truncate">
                                     {t('bots.eloShort', {rating: measured[botItem.id] ?? botItem.rating})}{measured[botItem.id] ? t('bots.measuredMark') : ''}
                                 </div>
                             </div>
