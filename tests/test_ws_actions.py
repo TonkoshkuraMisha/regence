@@ -108,10 +108,11 @@ async def test_connection_survives_unexpected_error_in_receive(duo):
     assert socket.events("connected")
 
 
-async def test_unknown_action_and_non_dict_are_not_errors(duo):
+async def test_unknown_action_gets_a_code_not_an_internal_error(duo):
+    """Protocol v2 (35.9): an unknown action is answered with unknown_action instead of silence."""
     white, _, _ = duo
     socket = await _run(white, [{"action": "from_the_future"}])
-    assert not socket.events("error")
+    assert socket.codes() == ["unknown_action"]
 
 
 async def test_handler_crash_becomes_internal_error(duo, monkeypatch):
@@ -133,13 +134,11 @@ async def test_rate_limited_non_move_gets_plain_error(duo, monkeypatch):
     assert socket.events("error")[0].get("pgn") is None
 
 
-async def test_rate_limited_move_with_bad_game_id_has_no_position(duo, monkeypatch):
+async def test_refused_move_with_bad_game_id_has_no_position(duo):
+    """A malformed game id is refused by the schema; with no valid game there is no position to send back."""
     white, _, _ = duo
-    monkeypatch.setitem(ws_module.WS_RATE_LIMITS, "moves", (1, 60))
-    first = {"action": "make_move", "game_id": GID, "move": "e2e4"}
-    bad = {"action": "make_move", "game_id": "abc", "move": "e2e4"}
-    socket = await _run(white, [first, bad])
-    assert socket.codes() == ["rate_limited"]
+    socket = await _run(white, [{"action": "make_move", "game_id": "abc", "move": "e2e4"}])
+    assert socket.codes() == ["invalid_message"]
     assert "fen" not in socket.events("error")[0]
 
 
@@ -148,11 +147,11 @@ async def test_rate_limited_move_with_bad_game_id_has_no_position(duo, monkeypat
 async def test_accept_challenge_requires_target_and_reports_matchmaker_error(duo):
     white, black, _ = duo
     socket = await _run(white, [
-        {"action": "accept_challenge"},  # without target_user_id - ignored
-        {"action": "accept_challenge", "target_user_id": "x"},  # garbage - ignored
+        {"action": "accept_challenge"},  # without target_user_id - refused by the schema
+        {"action": "accept_challenge", "target_user_id": "x"},  # garbage - refused by the schema
         {"action": "accept_challenge", "target_user_id": white.id},  # oneself
     ])
-    assert socket.codes() == ["own_challenge"]
+    assert socket.codes() == ["invalid_message", "invalid_message", "own_challenge"]
 
 
 async def test_invite_creation_and_acceptance_errors(duo):
@@ -373,19 +372,24 @@ async def test_create_rematch_for_chess960_and_hourglass(duo, monkeypatch):
 async def test_move_input_validation_and_error_replies(duo):
     white, black, _ = duo
     socket = await _run(white, [
-        {"action": "make_move", "game_id": GID},  # no move - ignored
-        {"action": "make_move", "game_id": GID, "move": "e2e4e4e4e4e4"},  # too long - ignored
-        {"action": "make_move", "game_id": GID, "move": 5},  # not a string - ignored
-        {"action": "make_move", "game_id": True, "move": "e2e4"},  # bool bool instead of an id - ignored
+        {"action": "make_move", "game_id": GID},  # no move
+        {"action": "make_move", "game_id": GID, "move": "e2e4e4e4e4e4"},  # too long
+        {"action": "make_move", "game_id": GID, "move": 5},  # not a string
+        {"action": "make_move", "game_id": True, "move": "e2e4"},  # a bool instead of an id
         {"action": "make_move", "game_id": GID, "move": "e2e5", "state_version": True, "time_taken_ms": -5},
+        {"action": "make_move", "game_id": GID, "move": "e2e5"},  # well-formed but illegal
     ])
-    errors = socket.events("error")
-    assert len(errors) == 1 and "fen" in errors[0]  # illegal_move illegal_move returns the position
+    # Protocol v2 (35.9): every malformed move is refused by the schema with the field; an illegal one by the rules.
+    assert [e.get("code") or e.get("reason") for e in socket.events("error")] == ["invalid_message"] * 5 + [
+        "illegal_move"]
+    assert [e["params"]["field"] for e in socket.events("error")[:5]] == [
+        "move", "move", "move", "game_id", "state_version"]
+    assert all("fen" in e for e in socket.events("error")[:3])  # a refused move gets the position back
 
-    # repeating a command with the same command_id - silence
+    # repeating a command with the same command_id - applied once, acknowledged
     move = {"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "c1", "time_taken_ms": 12.5}
     socket = await _run(white, [move, move])
-    assert len(socket.events("move_made")) == 1
+    assert len(socket.events("move_made")) == 1 and len(socket.events("move_ack")) == 1
 
 
 async def test_move_survives_telemetry_and_sync_failures(duo, monkeypatch):

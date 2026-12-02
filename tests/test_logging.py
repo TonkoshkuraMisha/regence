@@ -170,12 +170,12 @@ async def test_websocket_leaves_a_trail(client, captured, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, get_current_user_ws, _user)
     monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: _NoDbSession)
     with client.websocket_connect("/api/v1/ws/matchmaking?ticket=unused") as tab:
-        tab.send_json({"action": "leave_queue", "game_id": 5})
-        assert any(tab.receive_json()["event"] == "queue_left" for _ in range(5))
+        tab.send_json({"action": "leave_spectate", "v": 2, "game_id": 5})
+        assert any(tab.receive_json()["event"] == "spectate_left" for _ in range(5))
     connected = captured.named("ws_connected")[0]
     assert connected["user_id"] == 601 and connected["channel"] == "ws" and connected["ws_id"]
     action = captured.named("ws_action")[0]
-    assert action["action"] == "leave_queue" and action["game_id"] == 5 and action["outcome"] == "ok"
+    assert action["action"] == "leave_spectate" and action["game_id"] == 5 and action["outcome"] == "ok"
     assert captured.named("ws_disconnected")
     # game_id does not "stick" to the connection's following lines
     assert "game_id" not in captured.named("ws_disconnected")[0]

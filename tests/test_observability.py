@@ -98,7 +98,7 @@ async def test_rate_limited_ws_action_is_counted(silent_send, monkeypatch):
     before = _sample("regence_ws_actions_total", action="chat_message", outcome=obs.OUTCOME_RATE_LIMITED)
 
     accepted = await ws_module._handle_message(
-        lambda: _NoDbSession(), User(id=902, username="spammer"), '{"action": "chat_message", "message": "hi"}',
+        lambda: _NoDbSession(), User(id=902, username="spammer"), '{"action": "chat_message", "game_id": 5, "text": "hi"}',
     )
 
     assert accepted is False

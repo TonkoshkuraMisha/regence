@@ -1344,6 +1344,8 @@ export const en = {
         not_authenticated: 'Your session has expired — please log in again',
         rate_limited: 'Too many actions in a row — please wait a moment',
         message_too_large: 'The message is too long',
+        unknown_action: 'Unknown action {action} — please reload the page',
+        invalid_message: 'Invalid {field} in the {action} message — please reload the page',
         engine_busy: 'The engine is busy — please try again in a few seconds',
         engine_rate_limited: 'Too many engine requests — please try again in {retry_after} s',
         daily_limit_reached: 'The free daily limit ({limit}) is used up — it renews in {hours} h',

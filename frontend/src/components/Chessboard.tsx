@@ -27,6 +27,7 @@ import {NewGameDialog} from './chessboard/NewGameDialog';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
+import {fenPly} from '../services/wsProtocol';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
@@ -738,6 +739,7 @@ export default function Chessboard() {
                         move: uciMove,
                         command_id: commandId,
                         state_version: stateVersionRef.current,
+                        ply: fenPly(game.fen()),
                         time_taken_ms: timeTaken,
                         window_blurred: document.hidden,
                         is_premove: isPremoveMove

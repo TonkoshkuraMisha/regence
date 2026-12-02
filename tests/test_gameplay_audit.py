@@ -98,9 +98,13 @@ async def test_malformed_fields_are_ignored_not_internal_errors(game, message):
     assert not [e for e in socket.events("error") if "Internal" in e.get("message", "")]
 
 
-async def test_garbage_state_version_is_treated_as_missing(game):
+async def test_garbage_state_version_is_refused_with_the_position(game):
+    """Protocol v2 (35.9): a malformed field is refused by the schema, and the board gets the position back."""
     socket = await _run(_user(911), [{"action": "make_move", "game_id": game, "move": "e2e4", "state_version": "x"}])
-    assert len(socket.events("move_made")) == 1
+    assert not socket.events("move_made")
+    refusal = socket.events("error")[0]
+    assert refusal["code"] == "invalid_message" and refusal["params"]["field"] == "state_version"
+    assert refusal["fen"]
 
 
 # --- draw offer -------------------------------------------------------------------

@@ -8,6 +8,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket} from '../gameSocket';
 import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
+import {PROTOCOL_VERSION} from '../wsProtocol';
 
 class FakeWebSocket {
     static OPEN = 1;
@@ -120,7 +121,8 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         const ws = FakeWebSocket.instances[0];
         expect(ws.sent).toEqual([]);
         ws.open();
-        expect(ws.sent).toEqual([JSON.stringify({action: 'join_queue', base: 3})]);
+        // Every message carries the protocol version (task 35.9).
+        expect(ws.sent).toEqual([JSON.stringify({action: 'join_queue', v: PROTOCOL_VERSION, base: 3})]);
         gameSocket.send('leave_queue');
         expect(ws.sent).toHaveLength(2);
     });

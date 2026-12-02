@@ -27,6 +27,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "not_authenticated": "Could not validate credentials",
     "rate_limited": "Too many actions in a row, please wait a moment",
     "message_too_large": "The message is too long",
+    # A game WebSocket message refused by its schema (src/api/ws_protocol.py, task 35.9).
+    "unknown_action": "Unknown action {action} - please reload the page",
+    "invalid_message": "Invalid {field} in the {action} message - please reload the page",
     "engine_busy": "The engine is busy, please retry in a few seconds",
     "engine_rate_limited": "Too many engine requests, please try again in {retry_after} s",
     "daily_limit_reached": "The free daily limit of {limit} is used up, it renews in {hours} h",
