@@ -1161,6 +1161,7 @@ export const uk: Messages = {
         premovePromotion: '={piece}',
     },
     board: {
+        lowTime: 'Мало часу',
         connection: {
             reconnecting: 'Зв’язок перервано — відновлюємо…',
             offline: 'Немає мережі — ходи надійдуть, щойно вона з’явиться',
