@@ -29,6 +29,7 @@ from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollec
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.move import Move
 from src.models.oauth import OAuthIdentity
+from src.models.patreon import PatreonEvent
 from src.models.personality import BotPersonality
 from src.models.position import PositionGame, PositionLibraryGame, PositionStat
 from src.models.product_event import ProductEvent
@@ -62,6 +63,7 @@ from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
 
 __all__ = [
+    "PatreonEvent",
     "CorrespondenceChallenge",
     "CorrespondenceGame",
     "Simul",

@@ -1406,6 +1406,8 @@ export const uk: Messages = {
         too_many_feedback: 'Забагато повідомлень — спробуйте через {retry_after} с',
         too_many_reports: 'Забагато скарг за сьогодні — спробуйте через {retry_after} с',
         transparency_period_invalid: 'Звіт охоплює {periods} днів',
+
+        too_many_webhooks: 'Забагато доставок вебхука — спробуйте через {retry_after} с',
         too_many_invite_checks: 'Забагато спроб — спробуйте через {retry_after} с',
         translation_helper_off: 'Спершу увімкніть у профілі режим «помічник перекладу»',
         blindfold_not_allowed: 'Наосліп можна грати лише без рейтингу',

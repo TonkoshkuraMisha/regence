@@ -17,6 +17,12 @@ Rules:
   send a claim from /support for the moderators.
 The member's e-mail is never logged.
 
+The ledger and replays (task 36.12, E2): every applied delivery is a patreon_events row (src/models/patreon.py) keyed by
+the SHA-256 of the trigger and the signed body (delivery_key); a delivery seen before - Patreon retrying, or a captured
+request sent again - answers "duplicate" and changes nothing. The row keeps the membership facts of the event (member
+id, status, amount, last charge) and the result, never the e-mail. The route also limits deliveries per address
+(WEBHOOKS_PER_WINDOW per WEBHOOK_WINDOW_S).
+
 Setting PATREON_WEBHOOK_SECRET (empty - the webhook is off and answers 404); how to make the webhook - DEPLOY.md 8f.
 Route - src/api/support.py.
 """
@@ -28,9 +34,11 @@ import hmac
 import logging
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.models.patreon import PatreonEvent
 from src.models.user import User
 from src.services import account_state, sponsors
 
@@ -41,6 +49,10 @@ SIGNATURE_HEADER = "X-Patreon-Signature"
 # The triggers after which a member may be an active patron (a new member, a changed membership or pledge).
 GRANT_EVENTS = ("members:create", "members:update", "members:pledge:create", "members:pledge:update")
 ACTIVE_PATRON = "active_patron"
+DUPLICATE = "duplicate"
+# Deliveries per address and window (task 36.12): Patreon sends a few per membership change; far more is not Patreon.
+WEBHOOKS_PER_WINDOW = 60
+WEBHOOK_WINDOW_S = 60
 
 
 def enabled() -> bool:
@@ -67,20 +79,65 @@ def active_email(event: str, payload: dict) -> str | None:
     return email.strip().lower() if isinstance(email, str) and email.strip() else None
 
 
-async def handle(db: AsyncSession, event: str, payload: dict) -> str:
+def _attributes(payload: dict) -> dict:
+    data = payload.get("data")
+    attributes = data.get("attributes") if isinstance(data, dict) else None
+    return attributes if isinstance(attributes, dict) else {}
+
+
+def _text(value: object, limit: int) -> str | None:
+    return value[:limit] if isinstance(value, str) and value else None
+
+
+def ledger_row(digest: str, event: str, payload: dict, result: str, user_id: int | None) -> PatreonEvent:
+    """The ledger row of a delivery: the membership facts of the event and what was done - no e-mail."""
+    data = payload.get("data")
+    attributes = _attributes(payload)
+    amount = attributes.get("currently_entitled_amount_cents")
+    return PatreonEvent(
+        body_sha256=digest, event=event[:40] or "?", result=result, user_id=user_id,
+        member_id=_text(data.get("id") if isinstance(data, dict) else None, 64),
+        patron_status=_text(attributes.get("patron_status"), 32),
+        amount_cents=amount if isinstance(amount, int) else None,
+        last_charge_status=_text(attributes.get("last_charge_status"), 32),
+        last_charge_date=_text(attributes.get("last_charge_date"), 40),
+    )
+
+
+def delivery_key(event: str, body: bytes) -> str:
+    """The replay key: the SHA-256 of the trigger and the signed body (one member object may come with two triggers)."""
+    return hashlib.sha256(event.encode() + b"\n" + body).hexdigest()
+
+
+async def handle(db: AsyncSession, event: str, payload: dict, body: bytes) -> str:
     """
-    Apply one verified event; returns what happened: granted, already (the player has the badge), no_player (no open
-    account with this confirmed e-mail) or ignored (not an active patron of a granting event).
+    Apply one verified delivery once; returns what happened: granted, already (the player has the badge), no_player (no
+    open account with this confirmed e-mail), ignored (not an active patron of a granting event) or duplicate (this very
+    body was applied before). Every applied delivery is written to the ledger in the same transaction as its effect.
     """
+    digest = delivery_key(event, body)
+    if await db.scalar(select(PatreonEvent.id).where(PatreonEvent.body_sha256 == digest)) is not None:
+        return DUPLICATE
+    result, user = await _apply(db, event, payload)
+    db.add(ledger_row(digest, event, payload, result, user.id if user is not None else None))
+    try:
+        await db.commit()
+    except IntegrityError:
+        # The same body arrived twice at once: the other request applied it.
+        await db.rollback()
+        return DUPLICATE
+    if result == "granted" and user is not None:
+        logger.info("Patreon %s: sponsor badge granted to user %s", event, user.id)
+    return result
+
+
+async def _apply(db: AsyncSession, event: str, payload: dict) -> tuple[str, User | None]:
+    """The effect of an event (not committed): the result and the matched player."""
     email = active_email(event, payload)
     if email is None:
-        return "ignored"
+        return "ignored", None
     user = await db.scalar(select(User).where(User.email == email))
     if user is None or account_state.is_closed(user):
         logger.info("Patreon %s: an active patron without a matching open account", event)
-        return "no_player"
-    if not sponsors.grant(user):
-        return "already"
-    await db.commit()
-    logger.info("Patreon %s: sponsor badge granted to user %s", event, user.id)
-    return "granted"
+        return "no_player", None
+    return ("granted" if sponsors.grant(user) else "already"), user

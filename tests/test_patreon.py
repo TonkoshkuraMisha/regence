@@ -2,6 +2,8 @@
 Patreon webhooks (task 25.4, src/services/patreon.py): off without the secret, a body not signed with it is refused, an
 active patron of a granting event whose e-mail is a player's confirmed e-mail gets the sponsor badge once (the first
 date stays), and nothing changes for a declined patron, an ending pledge, an unknown e-mail or a closed account.
+Task 36.12: every applied delivery is in the ledger without the e-mail; the same delivery again changes nothing; the
+webhook has its own limit per address.
 """
 
 import hashlib
@@ -10,8 +12,11 @@ import json
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from src.core.config import settings
+from src.models.patreon import PatreonEvent
+from src.services import patreon
 
 URL = "/api/v1/support/patreon"
 SECRET = "webhook-secret"
@@ -79,4 +84,27 @@ async def test_no_matching_open_account(client, webhook, db_session, test_user_1
     test_user_1.email = "ann@example.org"
     test_user_1.deletion_requested_at = datetime.now(UTC)
     await db_session.commit()
-    assert _post(client, _member()).json() == {"result": "no_player"}
+    assert _post(client, _member(), event="members:update").json() == {"result": "no_player"}
+
+
+async def test_a_delivery_is_ledgered_once_and_a_replay_changes_nothing(client, webhook, db_session, test_user_1):
+    test_user_1.email = "ann@example.org"
+    await db_session.commit()
+    member = _member()
+    member["data"]["attributes"].update({"currently_entitled_amount_cents": 500, "last_charge_status": "Paid",
+                                         "last_charge_date": "2026-12-01T10:00:00.000+00:00"})
+    assert _post(client, member).json() == {"result": "granted"}
+    assert _post(client, member).json() == {"result": "duplicate"}
+    rows = (await db_session.execute(select(PatreonEvent))).scalars().all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row.event, row.result, row.user_id, row.amount_cents, row.last_charge_status, row.patron_status) == (
+        "members:pledge:create", "granted", test_user_1.id, 500, "Paid", "active_patron")
+    assert row.member_id == "03ca69c3-ebea-4b9a-8fac-e4a837873254"
+    assert "example.org" not in str(vars(row)).lower()  # the e-mail is never stored
+
+
+async def test_the_webhook_has_its_own_limit(client, webhook, monkeypatch):
+    monkeypatch.setattr(patreon, "WEBHOOKS_PER_WINDOW", 2)
+    codes = [_post(client, _member(status="declined_patron"), event=f"members:update:{i}").status_code for i in range(3)]
+    assert codes == [200, 200, 429]
