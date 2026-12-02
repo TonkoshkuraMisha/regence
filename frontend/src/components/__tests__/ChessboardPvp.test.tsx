@@ -528,7 +528,12 @@ describe('a direct challenge from the profile (17.1)', () => {
         await act(async () => undefined);
         expect(sendMock).toHaveBeenCalledWith('create_invite', expect.objectContaining({color_pref: expect.any(String)}));
         await emitAct('invite_created', {code: 'abc12345'});
-        expect(await screen.findByTestId('challenge-sent')).toHaveTextContent('magnus');
+        // "Your challenge": who challenges whom and on what terms (the default control, rated).
+        const card = await screen.findByTestId('own-challenge');
+        expect(card).toHaveTextContent('TestPlayer');
+        expect(card).toHaveTextContent('magnus');
+        expect(screen.getByTestId('own-challenge-terms')).toHaveTextContent('3 min + 2 sec/move · Blitz · Rated');
+        expect(screen.queryByTestId('own-challenge-cancel')).toBeNull();
         const call = (fetchMock as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls
             .find(([url]) => String(url).includes('/social/challenge/magnus'))!;
         expect(JSON.parse(String(call[1].body))).toEqual({code: 'abc12345'});

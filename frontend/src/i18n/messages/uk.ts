@@ -2697,7 +2697,6 @@ export const uk: Messages = {
         unfollow: 'Відписатися',
         friends: 'Ви друзі',
         challenge: 'Викликати',
-        challengeSent: 'Виклик надіслано: {name}. Чекаємо на відповідь…',
         notifications: 'Сповіщення',
         noNotifications: 'Сповіщень поки немає',
         notify: {
@@ -5054,7 +5053,9 @@ export const uk: Messages = {
         botText: 'Історичні майстри, суперники з вашої майстерні або наступна сходинка драбини.',
         timeText: 'Контроль часу партії.',
         next: 'Далі',
-        searching: 'Шукаємо суперника…',
+        ownChallenge: 'Ваш виклик',
+        ownChallengeLobby: 'у лобі — його бачать усі гравці',
+        ownChallengeTo: 'викликає {name}',
     },
     summary: {
         title: 'Підсумок партії',
