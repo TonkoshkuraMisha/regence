@@ -392,3 +392,17 @@ class GameEngine:
 
 
 engine = GameEngine()
+
+
+def fen_ply(fen: str) -> int:
+    """
+    The half-move number of a position by its FEN: 0 before White's first move, 1 before Black's reply, and so on.
+    A game from a set position starts from that position's own move number - the client counts it the same way.
+    """
+    parts = fen.split()
+    try:
+        fullmove = int(parts[5])
+    except (IndexError, ValueError):
+        fullmove = 1
+    black_to_move = len(parts) > 1 and parts[1] == "b"
+    return max(0, (fullmove - 1) * 2 + (1 if black_to_move else 0))

@@ -53,7 +53,10 @@ The list of all routes is assembled by `src/main.py` (`create_app`); in developm
 
 **WebSocket** (`src/api/websockets.py`, address `/api/v1/ws/matchmaking`). Sign-in is by a one-time ticket
 (`POST /auth/ws-ticket`), not by a token in the address. Every client message is an action (`join_queue`, `make_move`,
-`resign`, `offer_draw`, `berserk`, `chat_message` and others): each has its own handler function in `ACTION_HANDLERS`,
+`resign`, `offer_draw`, `berserk`, `chat_message` and others) checked first against its schema (`src/api/ws_protocol.py`:
+no unknown fields, strict types, limits; an unknown action gets `unknown_action`, a malformed one `invalid_message`). The
+protocol has a version (`v` in every message, `protocol_version` in `connected`; version 2 requires the half-move number
+`ply` of a move; a message without `v` is an old tab, still served). Each action has its own handler function in `ACTION_HANDLERS`,
 a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action — the database connection is released
 before the response is sent to the network (`ActionContext.release_db`).
 
@@ -175,8 +178,9 @@ For each section: what it does → files → where the data comes from → how i
   offer) sits in an assertive live region, so the end of a game is spoken at once; moves are spoken by `BoardSpeech.tsx`.
   "Reduce motion" in the system stops all animations and transitions (`index.css`).
 - **How a move goes.** `make_move` → `GameStateManager.process_atomic_move`: in a single Redis transaction
-  (WATCH/MULTI) the turn order, the state version and legality are checked, time is deducted and the new position is
-  recorded. The same move sent twice is applied once (`command_id`). Then the move is broadcast to both players and the
+  (WATCH/MULTI) the turn order, the state version, the half-move number and legality (UCI only) are checked, time is
+  deducted and the new position is recorded. The same move sent twice is applied once (`command_id`) and the resend
+  gets `move_ack` with the current position. Then the move is broadcast to both players and the
   spectators.
 - **Clocks.** Time runs only for the side to move and is computed by the server from the moment of the previous move; a
   lost connection does not stop the clock. **Lag quota:** the client reports how long it thought over the move; the
