@@ -93,3 +93,23 @@ def test_production_hides_api_docs(monkeypatch):
 
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     assert main_module.create_app().docs_url == "/docs"
+
+
+# --- Dockerfile ----------------------------------------------------------------------------------
+
+
+def test_dockerfile_cmd_is_valid_json_with_graceful_shutdown():
+    """The API command must parse: a broken continuation (a literal backslash-n) once kept the API from starting."""
+    import json
+    from pathlib import Path
+
+    lines = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("CMD "))
+    command = ""
+    for line in lines[start:]:
+        command += line.rstrip().removesuffix("\\")
+        if not line.rstrip().endswith("\\"):
+            break
+    args = json.loads(command.removeprefix("CMD "))
+    assert args[0] == "uvicorn"
+    assert args[args.index("--timeout-graceful-shutdown") + 1] == "10"

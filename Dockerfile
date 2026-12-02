@@ -51,4 +51,5 @@ EXPOSE 8000
 #   clients reconnect to the new process (task 35.10). The compose stop_grace_period is longer than this.
 # The number of processes is set by WEB_CONCURRENCY (uvicorn reads it itself).
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--ws-max-size", "16384", "--ws-ping-interval", "15", "--ws-ping-timeout", "20", \n     "--timeout-graceful-shutdown", "10"]
+     "--proxy-headers", "--ws-max-size", "16384", "--ws-ping-interval", "15", "--ws-ping-timeout", "20", \
+     "--timeout-graceful-shutdown", "10"]
