@@ -6,7 +6,7 @@ A guide for the project owner and for developers: for each section of the site, 
 where its data comes from and which test checks it. The detailed rules of each section are written at the top of its
 module (the docstring); this document is the map that leads to them. State as of 17.11.2026 (sprint 33).
 
-Related documents: launch — `QUICKSTART.md`, deployment — `DEPLOY.md`, working with branches — `WORKFLOW.md`, plan and
+Related documents: launch — `WORKFLOW.md` (section 4), deployment — `DEPLOY.md`, working with branches — `WORKFLOW.md`, plan and
 task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rules for the AI assistant — `CLAUDE.md`.
 
 ## 1. What the system consists of

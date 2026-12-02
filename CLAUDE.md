@@ -16,7 +16,7 @@
   default branch on GitHub) released from `dev` so it does not show stale content.
 - **Ukrainian for the files the owner reads fast while developing:** `README.uk.md` (a Ukrainian copy of the README:
   update both together), `ToDo.md`, `TodoMe.md`,
-  `docs/owner-decisions/` (the owner's decision papers). When you add a line to them, write it in Ukrainian
+  `docs/owner-decisions/` (the owner's decision papers), `docs/history/todo-done.md` (the archive of done tasks). When you add a line to them, write it in Ukrainian
   (keep the English primary names of code, files and commands as they are).
 - **Player-facing text:** lessons, explanations, UI strings — `en` is the source, `uk` the translation, both always
   complete. No other language keys in lesson/content JSON.
@@ -42,7 +42,8 @@
 
 **Finishing a task (mandatory before /clear):**
 1. Rewrite the "▶ Now" block at the start of `ToDo.md` (≤ 15 lines, Ukrainian).
-2. Move the task result as one entry into the "Done" part of the matching `ToDo.md` section.
+2. Mark the task `[x]` in `ToDo.md` (keep its header and any "Залишилось" line there) and write the task result as one
+   entry into its section of the done-tasks archive `docs/history/todo-done.md`.
 3. Update descriptions: the docstring of the changed module, and, if the behaviour of a section, a setting or the set
    of modules changed, `docs/ARCHITECTURE.md`, `DEPLOY.md` / `.env.example` and the module map below (rule 6).
 4. Commit with a clear message; then a pull request into `dev`, green CI, merge (`WORKFLOW.md`, step 5).
