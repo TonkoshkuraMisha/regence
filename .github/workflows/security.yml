@@ -1,0 +1,72 @@
+# --- FILE: .github/workflows/security.yml ---
+# Security scanning (task 35.7; the engineering standard, sections 10.1 and 8): secrets in the history (gitleaks),
+# known vulnerabilities in the locked Python and npm dependencies (pip-audit, npm audit) and static analysis (CodeQL).
+# Runs on pushes and pull requests to dev and master and weekly (new advisories appear without code changes). These jobs
+# are reported on every pull request but are not yet required for merging: a fresh advisory in a dependency must not
+# block an unrelated fix; a red job is fixed in its own pull request (often a Dependabot one, .github/dependabot.yml).
+name: Security
+
+on:
+  push:
+    branches: [ "master", "dev" ]
+  pull_request:
+    branches: [ "master", "dev" ]
+  schedule:
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  python-deps:
+    name: Python dependencies (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Audit the locked packages
+        run: |
+          uv export --frozen --format requirements-txt --no-emit-project --no-hashes > requirements-audit.txt
+          uvx pip-audit --requirement requirements-audit.txt --progress-spinner off
+
+  npm-deps:
+    name: npm dependencies (npm audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Audit the production dependencies (high and critical)
+        run: npm audit --omit=dev --audit-level=high
+
+  codeql:
+    name: Static analysis (CodeQL)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ "python", "javascript-typescript" ]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+      - uses: github/codeql-action/analyze@v4
