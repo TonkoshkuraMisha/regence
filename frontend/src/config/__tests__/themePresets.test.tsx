@@ -27,7 +27,7 @@ describe('theme sets', () => {
     it('applying sets the board, pieces, background, sounds and remembers the set', () => {
         applyPreset(findPreset('study')!);
         expect(getSavedBoardThemeKey()).toBe('leather');
-        expect(getSavedPieceSetKey()).toBe('mpchess');
+        expect(getSavedPieceSetKey()).toBe('fantasy');
         expect(getSavedPagePattern()).toBe('manuscript');
         expect(getSavedPagePalette()).toBe('parchment');
         expect(soundEngine.getSoundSet()).toBe('wood');

@@ -380,56 +380,6 @@ export const BOARD_THEMES: Record<string, BoardTheme> = {
 // Only sets with a free licence permitting any use. The list must match
 // scripts/setup_piece_sets.py and ATTRIBUTION.md - this is checked by tests/test_assets_licensing.py.
 export const PIECE_SETS: Record<string, PieceSetConfig> = {
-    merida: {
-        id: 'merida',
-        get name() {
-            return t('appearance.pieceSets.merida.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.merida.shortName');
-        },
-        folder: 'merida',
-        scalePercent: 93,
-        get description() {
-            return t('appearance.pieceSets.merida.description');
-        },
-        author: 'Armando Hernandez Marroquin',
-        license: 'GPL-2.0-or-later'
-    },
-    outline: {
-        id: 'outline',
-        get name() {
-            return t('appearance.pieceSets.outline.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.outline.shortName');
-        },
-        folder: 'outline',
-        scalePercent: 94,
-        get description() {
-            return t('appearance.pieceSets.outline.description');
-        },
-        get author() {
-            return t('appearance.outlineAuthor');
-        },
-        license: 'GPL-2.0-or-later'
-    },
-    cburnett: {
-        id: 'cburnett',
-        get name() {
-            return t('appearance.pieceSets.cburnett.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.cburnett.shortName');
-        },
-        folder: 'cburnett',
-        scalePercent: 92,
-        get description() {
-            return t('appearance.pieceSets.cburnett.description');
-        },
-        author: 'Colin M.L. Burnett',
-        license: 'GPL-2.0-or-later'
-    },
     chessnut: {
         id: 'chessnut',
         get name() {
@@ -477,22 +427,6 @@ export const PIECE_SETS: Record<string, PieceSetConfig> = {
         },
         author: 'RhosGFX',
         license: 'CC0-1.0'
-    },
-    mpchess: {
-        id: 'mpchess',
-        get name() {
-            return t('appearance.pieceSets.mpchess.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.mpchess.shortName');
-        },
-        folder: 'mpchess',
-        scalePercent: 92,
-        get description() {
-            return t('appearance.pieceSets.mpchess.description');
-        },
-        author: 'Maxime Chupin',
-        license: 'GPL-3.0-or-later'
     },
     celtic: {
         id: 'celtic',
@@ -558,38 +492,6 @@ export const PIECE_SETS: Record<string, PieceSetConfig> = {
         author: 'Kosal Sen',
         license: 'CC-BY-4.0'
     },
-    pirouetti: {
-        id: 'pirouetti',
-        get name() {
-            return t('appearance.pieceSets.pirouetti.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.pirouetti.shortName');
-        },
-        folder: 'pirouetti',
-        scalePercent: 92,
-        get description() {
-            return t('appearance.pieceSets.pirouetti.description');
-        },
-        author: 'pirouetti',
-        license: 'AGPL-3.0-or-later'
-    },
-    pixel: {
-        id: 'pixel',
-        get name() {
-            return t('appearance.pieceSets.pixel.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.pixel.shortName');
-        },
-        folder: 'pixel',
-        scalePercent: 90,
-        get description() {
-            return t('appearance.pieceSets.pixel.description');
-        },
-        author: 'therealqtpi',
-        license: 'AGPL-3.0-or-later'
-    },
     firi: {
         id: 'firi',
         get name() {
@@ -622,22 +524,6 @@ export const PIECE_SETS: Record<string, PieceSetConfig> = {
         author: 'flugsio',
         license: 'CC-BY-SA-4.0'
     },
-    letter: {
-        id: 'letter',
-        get name() {
-            return t('appearance.pieceSets.letter.name');
-        },
-        get shortName() {
-            return t('appearance.pieceSets.letter.shortName');
-        },
-        folder: 'letter',
-        scalePercent: 88,
-        get description() {
-            return t('appearance.pieceSets.letter.description');
-        },
-        author: 'usolando',
-        license: 'AGPL-3.0-or-later'
-    },
     // The project's own set (task 18.2): inspired by the 12th-century Lewis chessmen, scripts/build_lewis_pieces.py.
     lewis: {
         id: 'lewis',
@@ -657,12 +543,26 @@ export const PIECE_SETS: Record<string, PieceSetConfig> = {
     }
 };
 
-/** Sets removed because of licensing - a player's saved choice is switched to a similar free one. */
+/**
+ * Sets removed because of licensing - a player's saved choice is switched to a similar free one. Owner decision 7.9 of
+ * 01.12.2026 (task 36.3): the GPL/AGPL sets are out until a lawyer decides; the classic Staunton look is now chessnut
+ * (Apache-2.0).
+ */
 const RETIRED_PIECE_SETS: Record<string, string> = {
-    cardinal: 'outline',
+    cardinal: 'chessnut',
     maestro: 'fantasy',
-    alpha: 'merida'
+    alpha: 'chessnut',
+    merida: 'chessnut',
+    outline: 'chessnut',
+    cburnett: 'chessnut',
+    mpchess: 'chessnut',
+    pirouetti: 'fantasy',
+    pixel: 'shapes',
+    letter: 'shapes'
 };
+
+/** The set every new player starts with (free licence, classic look). */
+export const DEFAULT_PIECE_SET = 'chessnut';
 
 export function getSavedBoardThemeKey(): string {
     if (typeof window !== 'undefined') {
@@ -678,7 +578,7 @@ export function getSavedPieceSetKey(): string {
         if (saved && PIECE_SETS[saved]) return saved;
         if (saved && RETIRED_PIECE_SETS[saved]) return RETIRED_PIECE_SETS[saved];
     }
-    return 'merida';
+    return DEFAULT_PIECE_SET;
 }
 
 // A separate theme for game review (task 18.3): its own board and pieces in the game viewer; unset - as in the game.
@@ -724,7 +624,7 @@ export function setAnalysisAppearance(board: string | null, pieces: string | nul
 }
 
 export function getPieceSvgUrl(pieceSetKey: string, color: string, type: string): string {
-    const setConfig = PIECE_SETS[pieceSetKey] || PIECE_SETS.merida;
+    const setConfig = PIECE_SETS[pieceSetKey] || PIECE_SETS[DEFAULT_PIECE_SET];
     return `/assets/pieces/${setConfig.folder}/${color}${type.toUpperCase()}.svg`;
 }
 
@@ -733,7 +633,7 @@ export function getHarmoniousPieceStyle(
     boardThemeKey: string,
     pieceColor: string
 ): { width: string; height: string; filter: string } {
-    const setConfig = PIECE_SETS[pieceSetKey] || PIECE_SETS.merida;
+    const setConfig = PIECE_SETS[pieceSetKey] || PIECE_SETS[DEFAULT_PIECE_SET];
     const theme = BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut;
     const isWhite = pieceColor === 'w';
     const size = `${setConfig.scalePercent}%`;

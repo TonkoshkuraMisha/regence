@@ -79,10 +79,10 @@ describe('Settings: appearance and sound', () => {
         renderSettings();
 
         fireEvent.click(screen.getByRole('button', {name: 'Graphite'}));
-        fireEvent.click(screen.getByRole('button', {name: 'Staunton (Tournament)'}));
+        fireEvent.click(screen.getByRole('button', {name: 'Chessnut (Flat)'}));
 
         expect(localStorage.getItem('regence_board_theme')).toBe('slate');
-        expect(localStorage.getItem('regence_piece_set')).toBe('cburnett');
+        expect(localStorage.getItem('regence_piece_set')).toBe('chessnut');
         expect(screen.getByRole('button', {name: 'Graphite'})).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -121,7 +121,7 @@ describe('Settings: appearance and sound', () => {
         renderSettings();
         fireEvent.change(screen.getByTestId('analysis-theme'), {target: {value: 'study'}});
         expect(localStorage.getItem('regence_analysis_board_theme')).toBe('leather');
-        expect(localStorage.getItem('regence_analysis_piece_set')).toBe('mpchess');
+        expect(localStorage.getItem('regence_analysis_piece_set')).toBe('fantasy');
         expect(localStorage.getItem('regence_board_theme')).toBeNull();
         fireEvent.change(screen.getByTestId('analysis-theme'), {target: {value: 'same'}});
         expect(localStorage.getItem('regence_analysis_board_theme')).toBeNull();
