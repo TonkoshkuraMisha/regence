@@ -29,12 +29,30 @@ x-backend: &backend
 services:
   db:
     image: postgres:16-alpine
+    # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
+    # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
+    # so the archive never holds half a file. The wrapper gives the archive folder to the postgres user first.
+    entrypoint: ["sh", "-c", "mkdir -p /wal && chown postgres:postgres /wal && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}
+      - -c
+      - archive_command=test ! -f /wal/%f && cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ${BACKUP_DIR:-./backups}/wal:/wal
+      - ./scripts/backup/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -144,8 +162,9 @@ services:
       redis:
         condition: service_healthy
 
-  # Database backups: pg_dump right at start and then every BACKUP_INTERVAL_HOURS hours
-  # into the host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted (DEPLOY.md, section 5).
+  # Database backups: pg_dump and a base backup right at start and then every BACKUP_INTERVAL_HOURS hours into the
+  # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
+  # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
     image: postgres:16-alpine
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
@@ -158,10 +177,12 @@ services:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
       BACKUP_VERIFY_EVERY_DAYS: ${BACKUP_VERIFY_EVERY_DAYS:-7}
+      BACKUP_DRILL_EVERY_DAYS: ${BACKUP_DRILL_EVERY_DAYS:-30}
       BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
     volumes:
       - ./scripts/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
+      - postgres_data:/pgdata
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -170,7 +191,9 @@ services:
   # Off-server copy of snapshots (rclone: S3, Backblaze B2, Google Drive, SFTP, etc.). Enabled by a profile:
   #   docker compose -f docker-compose.prod.yml --profile offsite up -d
   # The `offsite` remote is described by RCLONE_CONFIG_OFFSITE_* variables in .env (DEPLOY, section 5); until they exist,
-  # the service is not needed. Only finished regence_*.dump files are copied: `.partial` and service files are skipped.
+  # the service is not needed. Snapshots, base backups and archived WAL are copied every BACKUP_OFFSITE_INTERVAL_MIN
+  # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
+  # `.partial`/`.tmp` and service files are skipped.
   backup-offsite:
     image: rclone/rclone:1.68.2
     profiles: ["offsite"]
@@ -178,8 +201,8 @@ services:
     command:
       - |
         while true; do
-          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --include 'regence_*.dump' --exclude '*'             || echo "backup-offsite: ERROR: rclone copy failed"
-          sleep "$$(( $${BACKUP_OFFSITE_INTERVAL_HOURS:-24} * 3600 ))"
+          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --filter '- *.partial/**' --filter '- *.tmp' --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *'             || echo "backup-offsite: ERROR: rclone copy failed"
+          sleep "$$(( $${BACKUP_OFFSITE_INTERVAL_MIN:-5} * 60 ))"
         done
     env_file: .env
     volumes:
