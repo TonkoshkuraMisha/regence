@@ -48,6 +48,7 @@ import {requestSignIn} from '../../services/signInRequest';
 import {GuestNotice} from '../GuestNotice';
 import type {Mode} from './puzzleModes';
 import {Card, CardGrid, Glyph, Section} from '../ui';
+import {quietFailure} from '../../services/failures';
 
 // The save mode is "Save the game" (27.9): a mixed set of puzzles with the goal "draw" (perpetual check, stalemate, fortress, equality).
 /** Goal of the "Save the game" training: a set of puzzles with the "draw" goal without hiding the theme name. */
@@ -165,12 +166,12 @@ export default function PuzzlesPage() {
 
     // A guest has no solver profile (rating, history): nothing to ask for.
     const refreshProfile = useCallback(() => {
-        if (getToken()) puzzlesApi.me().then(setProfile).catch(() => undefined);
+        if (getToken()) puzzlesApi.me().then(setProfile).catch(quietFailure('puzzle profile'));
     }, []);
 
     useEffect(() => {
         refreshProfile();
-        fetchThemeRegistry().then(setRegistry).catch(() => undefined);
+        fetchThemeRegistry().then(setRegistry).catch(quietFailure('theme registry'));
     }, [refreshProfile]);
 
     const apply = (uci: string) => {

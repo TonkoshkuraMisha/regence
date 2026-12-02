@@ -38,6 +38,8 @@ import {titleWhenTruncated} from './components/ui/truncation';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
+import {showFailure} from './services/failures';
+import {FailureToasts} from './components/ui/FailureToasts';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -170,7 +172,7 @@ export default function App() {
         }
         if (userProfile.language !== language) {
             setUserProfile((p) => (p ? {...p, language} : p));
-            saveProfileSettings({language}).catch(() => undefined);
+            saveProfileSettings({language}).catch(showFailure());
         }
     }, [token, userProfile, language, setLanguage]);
     // The theme set from the profile (task 18.3) is applied on sign-in if another one is chosen in the browser.
@@ -656,6 +658,7 @@ export default function App() {
             </main>
             <TranslationHelper/>
             {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
+            <FailureToasts/>
 
             {showAuthModal && (
                 <AuthModal

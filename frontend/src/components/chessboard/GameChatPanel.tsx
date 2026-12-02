@@ -13,6 +13,7 @@ import {QUICK_CHAT_PRESETS} from './types';
 import {useKidMode} from '../../services/kidMode';
 import {CHAT_TEXT_MAX} from './gameChat';
 import type {ChatMessageItem, ChatPresetId} from './types';
+import {showFailure} from '../../services/failures';
 
 export interface GameChatPanelProps {
     messages: ChatMessageItem[];
@@ -40,7 +41,7 @@ export function GameChatPanel({
     const [reported, setReported] = useState<Set<number>>(new Set());
     const report = (index: number, sender: string, text: string) => {
         moderationApi.report({target: sender, kind: 'message', reason: 'abuse', message_text: text, game_id: gameId ?? null})
-            .catch(() => undefined)
+            .catch(showFailure())
             .finally(() => setReported((s) => new Set(s).add(index)));
     };
     return (

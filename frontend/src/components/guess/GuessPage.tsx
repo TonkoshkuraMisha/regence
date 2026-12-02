@@ -27,6 +27,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {ReservedSlot} from '../ReservedSlot';
+import {showFailure} from '../../services/failures';
 
 /** single: individual positions; series: a series of moves of one game. */
 type Mode = 'single' | 'series';
@@ -107,7 +108,7 @@ export function GuessPage() {
             setPlan({gameId, ids: r.positions.map((p) => p.id)});
             setGameScores([]);
             setGameDone(false);
-        }).catch(() => undefined);
+        }).catch(showFailure());
     }, [whole, position, plan?.gameId]);
 
     const submit = async (uci: string) => {

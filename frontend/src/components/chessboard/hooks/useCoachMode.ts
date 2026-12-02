@@ -18,6 +18,7 @@ import {apiResponse} from '../../../services/http';
 import {readApiError} from '../../../services/apiErrors';
 import type {CoachComment} from '../../../services/coach';
 import type {UiMessage} from '../../../i18n';
+import {quietFailure} from '../../../services/failures';
 
 export type CoachLevel = 'novice' | 'amateur' | 'strong';
 export const COACH_LEVELS: readonly CoachLevel[] = ['novice', 'amateur', 'strong'];
@@ -275,7 +276,7 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         // Sent without waiting: the player continues the game, and a queue failure does not concern them.
         void apiResponse(`/analysis/dispute`, {
             method: 'POST', body: JSON.stringify(body),
-        }).catch(() => undefined);
+        }).catch(quietFailure('coach dispute'));
     }, [updatePending]);
 
     // The client picks the step (1-3), but which step is shown and whether it is the last one comes from the server response

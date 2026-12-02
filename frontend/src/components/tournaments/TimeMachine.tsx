@@ -20,6 +20,7 @@ import {
 } from '../../services/timeMachine';
 import type {FieldEntry, HistoricEvent} from '../../services/timeMachine';
 import {LegendsSeason, LegendsWeek} from './LegendsWeek';
+import {showFailure} from '../../services/failures';
 
 // Shared look of a page section card.
 const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark';
@@ -69,7 +70,7 @@ export function RealResult({eventKey, finished, myPlace}: { eventKey: string; fi
     const [event, setEvent] = useState<HistoricEvent | null>(null);
     useEffect(() => {
         let alive = true;
-        getTimeMachine().then((events) => alive && setEvent(events.find((e) => e.key === eventKey) ?? null)).catch(() => undefined);
+        getTimeMachine().then((events) => alive && setEvent(events.find((e) => e.key === eventKey) ?? null)).catch(showFailure('common.networkError'));
         return () => {
             alive = false;
         };

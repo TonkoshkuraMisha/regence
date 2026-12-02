@@ -15,6 +15,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {COLLECTIONS, PAGE_SIZE, watchApi} from '../../services/watch';
 import type {ArchiveFilters, ArchiveGame, CollectionKey} from '../../services/watch';
 import type {LiveGameItem} from '../chessboard/types';
+import {quietFailure} from '../../services/failures';
 
 /** Page tabs: games in progress, masters' archive, collections. */
 type Tab = 'live' | 'archive' | 'collections';
@@ -151,7 +152,7 @@ export function WatchPage() {
     const [tab, setTab] = useState<Tab>('live');
     const [daily, setDaily] = useState<ArchiveGame | null>(null);
     useEffect(() => {
-        watchApi.gameOfTheDay().then((r) => setDaily(r.game)).catch(() => undefined);
+        watchApi.gameOfTheDay().then((r) => setDaily(r.game)).catch(quietFailure('game of the day'));
     }, []);
 
     return (

@@ -19,6 +19,7 @@ import {errorMessage} from '../services/apiErrors';
 import {guessApi} from '../services/guess';
 import {renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
+import {quietFailure} from '../services/failures';
 
 /**
  * Whether the champion plays this side: the surname matches one of the words of the name, case-insensitive
@@ -59,7 +60,7 @@ export default function ChampionGames() {
                 const ids = (data.items || []).map((g) => g.game_id);
                 setGuessStarts({});
                 if (ids.length) {
-                    guessApi.ofGames(ids).then((r) => setGuessStarts(r?.games ?? {})).catch(() => undefined);  // the buttons are not the main thing
+                    guessApi.ofGames(ids).then((r) => setGuessStarts(r?.games ?? {})).catch(quietFailure('guess-the-move starts'));  // the buttons are not the main thing
                 }
 
             } catch (err) {
