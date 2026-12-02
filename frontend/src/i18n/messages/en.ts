@@ -508,6 +508,7 @@ export const en = {
         manual: 'Manual setup ({category})',
         manualSummary: ' ({base}m + {inc}s)',
         manualTitle: 'Manual time setup',
+        custom: 'Custom',
         baseMinutes: 'Time (min):',
         increment: 'Increment (sec):',
         details: {

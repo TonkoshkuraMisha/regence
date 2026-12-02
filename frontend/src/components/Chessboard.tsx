@@ -228,8 +228,6 @@ export default function Chessboard() {
     const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
     const [manualBaseMinutes, setManualBaseMinutes] = useState<number>(5);
     const [manualIncSeconds, setManualIncSeconds] = useState<number>(3);
-    const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
-    const timeDropdownRef = useRef<HTMLDivElement>(null);
     const boardContainerRef = useRef<HTMLDivElement>(null);
     const [heightFitPx, measureBoardRef] = useBoardHeightFit();
     // The board element is both the container ref (resize, drag) and the measured board.
@@ -451,7 +449,7 @@ export default function Chessboard() {
         setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
         setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
         setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
-        setLobbyTab, setIsTimeDropdownOpen, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
+        setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
         exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
     });
 
@@ -603,22 +601,19 @@ export default function Chessboard() {
         }
     }, [history.length, viewIndex]);
 
-    // A click outside the dropdowns (time control, appearance) closes them.
+    // A click outside the appearance dropdown closes it.
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
-            if (timeDropdownRef.current && !timeDropdownRef.current.contains(event.target as Node)) {
-                setIsTimeDropdownOpen(false);
-            }
             if (appearanceDropdownRef.current && !appearanceDropdownRef.current.contains(event.target as Node)) {
                 setShowAppearanceDropdown(false);
             }
         };
 
-        if (isTimeDropdownOpen || showAppearanceDropdown) {
+        if (showAppearanceDropdown) {
             document.addEventListener('mousedown', handleClickOutside);
         }
         return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [isTimeDropdownOpen, showAppearanceDropdown]);
+    }, [showAppearanceDropdown]);
 
     // The player's own profile (GET /profile/me): id, to remove one's own challenge from the lobby, name for the card and chat, blitz
     // rating for the card in a bot game and the coach level.
@@ -1739,18 +1734,14 @@ export default function Chessboard() {
                             manualIncSeconds={manualIncSeconds}
                             onManualBaseMinutesChange={setManualBaseMinutes}
                             onManualIncSecondsChange={setManualIncSeconds}
-                            isOpen={isTimeDropdownOpen}
-                            onToggleOpen={() => setIsTimeDropdownOpen(!isTimeDropdownOpen)}
                             onSelect={(opt) => {
                                 setSelectedTimeControl(opt);
                                 if (opt.isManual) {
                                     setManualBaseMinutes(Math.max(1, Math.round(opt.base)));
                                     setManualIncSeconds(opt.inc);
                                 }
-                                setIsTimeDropdownOpen(false);
                             }}
                             disabled={isSearching || !!gameId || (!!activeBot && !gameOverResult)}
-                            dropdownRef={timeDropdownRef}
                         />
                     )}
                     human={guest ? <GuestNotice text="hall.guestHuman"/> : (

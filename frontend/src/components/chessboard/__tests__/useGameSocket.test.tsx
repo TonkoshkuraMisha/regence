@@ -40,7 +40,7 @@ function makeOptions(over: Partial<UseGameSocketOptions> = {}) {
         setActiveBot: fn(), setStateVersion: fn(), setWhitePlayer: fn(), setBlackPlayer: fn(), setRatingInfo: fn(),
         setGameOverResult: fn(), setDrawOfferStatus: fn(), setRematchStatus: fn(), isSearching: false,
         setIsSearching: fn(), setIsManualFlip: fn(), setSelectedSquare: fn(), setPendingPromotion: fn(), clearPremove: fn(),
-        setWhiteTimeMs: fn(), setBlackTimeMs: fn(), setLobbyTab: fn(), setIsTimeDropdownOpen: fn(), setShowInvitePanel: fn(),
+        setWhiteTimeMs: fn(), setBlackTimeMs: fn(), setLobbyTab: fn(), setShowInvitePanel: fn(),
         moveStartTime: {current: 0}, resetLowTimeWarning: fn(), exitBotGame: fn(), playAudio: fn(), playOutcomeSound: fn(),
         updateSessionStats: fn(), ...over,
     };

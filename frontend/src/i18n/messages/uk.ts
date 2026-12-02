@@ -512,6 +512,7 @@ export const uk: Messages = {
         manual: 'Ручне налаштування ({category})',
         manualSummary: ' ({base} хв + {inc} с)',
         manualTitle: 'Ручне налаштування часу',
+        custom: 'Своя',
         baseMinutes: 'Час (хв):',
         increment: 'Додавання (с):',
         details: {

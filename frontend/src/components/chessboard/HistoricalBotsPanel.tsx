@@ -57,8 +57,10 @@ export function HistoricalBotsPanel({
     const {t} = useI18n();
     return (
         <div
-            className="flex-1 min-h-0 bg-acacia-dark p-2.5 rounded-md border border-amber-700/40 flex flex-col justify-between gap-2 shadow-inner overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
-            <div className="grid grid-cols-2 gap-1.5">
+            className="flex-1 min-h-0 bg-acacia-dark p-2.5 rounded-md border border-amber-700/40 flex flex-col lg:flex-row lg:items-start justify-between gap-2 shadow-inner overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
+            {/* Four columns from the sm width up, and on a wide screen the chosen master beside the catalog: the whole
+                catalog and the start buttons fit the "New game" window without a scroll (owner's remark of 02.12). */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 lg:flex-1" data-testid="historical-bots-grid">
                 {HISTORICAL_BOTS_LIST.map((botItem) => {
                     const isSelected = selectedBotId === botItem.id;
                     return (
@@ -98,6 +100,7 @@ export function HistoricalBotsPanel({
                 })}
             </div>
 
+            <div className="flex flex-col gap-2 lg:w-80 lg:shrink-0">
             <div className="p-2.5 rounded-md bg-black/40 border border-amber-800/50 flex flex-col gap-2">
                 <div className="flex items-center gap-2.5">
                     <img
@@ -237,6 +240,7 @@ export function HistoricalBotsPanel({
                     </div>
                 </div>
             )}
+            </div>
         </div>
     );
 }

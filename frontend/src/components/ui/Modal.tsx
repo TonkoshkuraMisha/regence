@@ -9,8 +9,9 @@ import type {ReactNode} from 'react';
 import {X} from 'lucide-react';
 import {useI18n} from '../../i18n';
 
-/** Window width: md - a form, lg - a catalog pick (cards in two or three columns). */
-const SIZES = {md: 'max-w-md', lg: 'max-w-3xl'} as const;
+/** Window width: md - a form, lg - a catalog pick (cards in two or three columns), xl - a catalog with a side panel
+ * (the bot catalog of "New game": all masters and the chosen one side by side, no scroll). */
+const SIZES = {md: 'max-w-md', lg: 'max-w-3xl', xl: 'max-w-5xl'} as const;
 
 // open - whether the window is shown (a closed one is not rendered and does not listen to Esc); testId gives the window and the cross (testId-close) test labels.
 interface ModalProps {
