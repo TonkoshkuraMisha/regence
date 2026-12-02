@@ -13,8 +13,8 @@ const read = (file: string) => readFileSync(join(PUBLIC, file), 'utf8').replace(
 const EMBLEM = read(EMBLEM_SRC.slice(1));
 /** The emblem's vertical axis on its 48x48 grid. */
 const AXIS_X = 24;
-/** The knight's plinth centre in the knight's own coordinates (x 8, width 16.5). */
-const PLINTH_CENTRE_X = 16.25;
+/** The knight's plinth centre on its own 100 x 100 grid (scripts/dev/build_emblem.mjs KNIGHT.plinthCentreX). */
+const PLINTH_CENTRE_X = 50;
 
 describe('the regence emblem', () => {
     it('the favicon is the emblem itself', () => {

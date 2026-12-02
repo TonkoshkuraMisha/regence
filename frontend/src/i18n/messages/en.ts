@@ -1141,6 +1141,10 @@ export const en = {
         premovePromotion: '={piece}',
     },
     board: {
+        connection: {
+            reconnecting: 'Connection lost — reconnecting…',
+            offline: 'No network — your moves will be sent when it is back',
+        },
         tools: 'Position tools: FEN, reset, position in words',
         moveNumber: 'No.',
         toStart: 'To the start of the game (Up arrow)',

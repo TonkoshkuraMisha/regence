@@ -7,6 +7,10 @@ under
 /api/v1/public do not change without a version change. Nothing personal: no e-mail, no settings, no unfinished games;
 deleted accounts have no profile. The limit is RATE_LIMIT_PUBLIC_API requests per window per address (or per player if
 the request has a token); there are no engine evaluations or moves here, so the API does not interfere with fair play.
+
+Children are not exposed (owner decision 9.1 of 02.12.2026, task 36.2): a player in kid mode has no public profile,
+games or rating history here (the same user_not_found as an unknown name), is left out of the leaderboard, and in the
+games of others the child's name is hidden - null in JSON and "?" in PGN headers (the PGN convention for unknown).
 """
 
 from fastapi import APIRouter, Depends, Query
@@ -47,16 +51,28 @@ ENDPOINTS = (
 
 async def _player(db: AsyncSession, username: str) -> User:
     user = await profile._resolve_user(db, username)
-    if user is None:
+    if user is None or user.kid_mode:
         raise ApiError(404, "user_not_found", username=username)
     return user
+
+
+def _public_name(username: str | None, kid: bool) -> str | None:
+    """A player's name as the open API shows it: hidden (None) for a child in kid mode."""
+    return None if kid else username
+
+
+def _hide_in_pgn(pgn: str, hidden: list[str]) -> str:
+    """The PGN with the names of hidden players replaced by "?" in the White and Black headers."""
+    for name in hidden:
+        pgn = pgn.replace(f'[White "{name}"]', '[White "?"]').replace(f'[Black "{name}"]', '[Black "?"]')
+    return pgn
 
 
 def _iso(value) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _game_view(game: Game, white: str, black: str) -> dict:
+def _game_view(game: Game, white: str | None, black: str | None) -> dict:
     return {
         "id": game.id, "white": white, "black": black, "result": game.result, "termination": game.termination,
         "rated": game.is_rated, "speed": classify_time_control(game.base_time_ms, game.increment_ms),
@@ -92,7 +108,7 @@ async def _games(db: AsyncSession, user: User, limit: int, offset: int, rated: b
         conditions.append(Game.is_rated.is_(rated))
     total = await db.scalar(select(func.count(Game.id)).where(*conditions)) or 0
     rows = (await db.execute(
-        select(Game, white.username, black.username)
+        select(Game, white.username, white.kid_mode, black.username, black.kid_mode)
         .join(white, Game.white_player_id == white.id).join(black, Game.black_player_id == black.id)
         .where(*conditions).order_by(desc(Game.finished_at), desc(Game.id)).limit(limit).offset(offset)
     )).all()
@@ -106,7 +122,9 @@ async def player_games(username: str, limit: int = Query(20, ge=1, le=MAX_GAMES)
     """The player's finished games, from newest to oldest."""
     user = await _player(db, username)
     total, rows = await _games(db, user, limit, offset, rated)
-    return {"total": total, "offset": offset, "games": [_game_view(game, white, black) for game, white, black in rows]}
+    return {"total": total, "offset": offset, "games": [
+        _game_view(game, _public_name(white, white_kid), _public_name(black, black_kid))
+        for game, white, white_kid, black, black_kid in rows]}
 
 
 @router.get("/players/{username}/games.pgn", response_class=PlainTextResponse)
@@ -115,7 +133,9 @@ async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PG
     """The same games as a single PGN file."""
     user = await _player(db, username)
     total, rows = await _games(db, user, limit, offset, rated)
-    text = "\n\n".join((game.pgn or "").strip() for game, _, _ in rows)
+    text = "\n\n".join(
+        _hide_in_pgn((game.pgn or "").strip(), [name for name, kid in ((white, white_kid), (black, black_kid)) if kid])
+        for game, white, white_kid, black, black_kid in rows)
     return PlainTextResponse(text + ("\n" if text else ""), media_type="application/x-chess-pgn",
                              headers={"X-Total-Count": str(total)})
 
@@ -123,6 +143,7 @@ async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PG
 @router.get("/players/{username}/rating-history")
 async def player_rating_history(username: str, category: RatingCategory = Query("blitz"),
                                 limit: int = Query(200, ge=1, le=1000), db: AsyncSession = Depends(get_db)):
+    await _player(db, username)
     return await profile.get_rating_history(username, category, limit, db)
 
 
@@ -136,7 +157,9 @@ async def _finished_game(db: AsyncSession, game_id: int) -> Game:
 @router.get("/games/{game_id}.pgn", response_class=PlainTextResponse)
 async def game_pgn(game_id: int, db: AsyncSession = Depends(get_db)):
     game = await _finished_game(db, game_id)
-    return PlainTextResponse(game.pgn, media_type="application/x-chess-pgn")
+    players = [await db.get(User, game.white_player_id), await db.get(User, game.black_player_id)]
+    hidden = [user.username for user in players if user is not None and user.kid_mode]
+    return PlainTextResponse(_hide_in_pgn(game.pgn or "", hidden), media_type="application/x-chess-pgn")
 
 
 @router.get("/games/{game_id}")
@@ -145,15 +168,18 @@ async def game(game_id: int, db: AsyncSession = Depends(get_db)):
     record = await _finished_game(db, game_id)
     white = await db.get(User, record.white_player_id)
     black = await db.get(User, record.black_player_id)
-    return _game_view(record, white.username if white else "?", black.username if black else "?")
+    return _game_view(record, _public_name(white.username, white.kid_mode) if white else "?",
+                      _public_name(black.username, black.kid_mode) if black else "?")
 
 
 @router.get("/leaderboard")
 async def leaderboard(category: RatingCategory = Query("blitz"), limit: int = Query(50, ge=1, le=100),
                       db: AsyncSession = Depends(get_db)):
     rows = await profile.get_leaderboard(category, limit, db)
+    kids = set((await db.execute(select(User.username).where(
+        User.username.in_([r["username"] for r in rows]), User.kid_mode.is_(True)))).scalars().all())
     return {"category": category, "players": [{"rank": r["rank"], "username": r["username"], "rating": r["rating"]}
-                                              for r in rows]}
+                                              for r in rows if r["username"] not in kids]}
 
 
 @router.get("/bots")
