@@ -93,7 +93,27 @@ export interface ProductMetrics {
     total_users: number;
 }
 
+/** The periods of the public moderation report, days (src/services/moderation_report.TRANSPARENCY_PERIODS). */
+export const TRANSPARENCY_PERIODS = [30, 365] as const;
+export type TransparencyPeriod = typeof TRANSPARENCY_PERIODS[number];
+
+/** The public moderation report (task 36.5, DSA): counts only, no names (GET /moderation/transparency). */
+export interface ModerationTransparencyReport {
+    days: number;
+    notices: number;
+    notices_by_reason: Record<string, number>;
+    /** Requests raised by automation: held (the civility filter) and cheat_review (the fair-play check). */
+    automated: Record<string, number>;
+    decisions: number;
+    decisions_by_action: Record<string, number>;
+    appeals_filed: number;
+    appeals_upheld: number;
+    median_hours_to_decision: number | null;
+}
+
 export const moderationApi = {
+    /** The public moderation report for 30 or 365 days; open without sign-in. */
+    transparency: (days: TransparencyPeriod) => call<ModerationTransparencyReport>(`/transparency?days=${days}`),
     me: () => call<ModerationMe>('/me'),
     /** Report on a player or on a game chat message (message_text — a copy of the message). */
     report: (body: { target: string; kind: 'player' | 'message'; reason: ReportReason; comment?: string; message_text?: string; game_id?: number | null }) =>

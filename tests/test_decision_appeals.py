@@ -40,7 +40,8 @@ async def test_a_chat_ban_is_explained_appealed_and_overturned(db_session, test_
     await moderation.resolve(db_session, first, decision.id, "chat_ban")
     note = (await db_session.execute(select(Notification).where(
         Notification.user_id == test_user_2.id, Notification.kind == "moderation_action"))).scalar_one()
-    assert note.payload == {"report_id": decision.id, "action": "chat_ban", "reason": "abuse", "about": "player"}
+    assert note.payload == {"report_id": decision.id, "action": "chat_ban", "reason": "abuse", "about": "player",
+                            "note": None}  # no explanation was written (task 36.5 carries it when there is one)
     assert moderation.chat_banned(test_user_2)
 
     appeal = await moderation.decision_appeal(db_session, test_user_2, decision.id, "  I was quoting  ")

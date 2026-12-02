@@ -29,6 +29,11 @@ Moderation (task 17.4).
   moderator other than the one who decided reviews it: overturn reverses the decision (the chat ban is lifted, a hidden
   post comes back - a deleted message or comment cannot - and the decision's action becomes overturn, so it no longer
   makes the player a violator) or dismiss keeps it.
+  Since task 36.5 the statement also carries the moderator's note (the facts and grounds, DSA art. 17(3)): the
+  moderator writes it knowing the player reads it. Setting or removing the fair-play flag (FLAG_ACTIONS) sends the
+  player a fair_play_flag notice with the note; the flagged player appeals from the moderation page (appeal()).
+* Report limit (task 36.5): a player files at most REPORTS_PER_WINDOW reports per REPORT_WINDOW_S (the routes apply
+  it, src/api/moderation.py) - a flood of reports must not bury the queue or harass a player.
 
 Data: all requests are the reports table (src/models/moderation.py), kinds: player, message, cheat_review, appeal,
 translation, content, held, sponsor_claim, decision_appeal. The decision is written into the request itself (status, action,
@@ -75,6 +80,12 @@ RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the star
 # takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
 NOTE_REQUIRED = ("mark_cheater",)
 NOTE_MAX = 300  # the longest moderator note (moderation_actions.note)
+# Decisions on the fair-play flag: the player is told either way, with the moderator's note (task 36.5).
+FLAG_ACTIONS = ("mark_cheater", "clear_cheater")
+FAIR_PLAY_NOTICE = "fair_play_flag"
+# How many reports (about players and about texts together) one player may file per window (task 36.5).
+REPORTS_PER_WINDOW = 20
+REPORT_WINDOW_S = 24 * 60 * 60
 LOG_LIMIT = 100  # how many latest audit log rows GET /moderation/log returns at most
 
 
@@ -348,7 +359,11 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         # The statement of reasons (DSA art. 17): what was done and why, with the way to disagree.
         kind = (item.subject or "").partition(":")[0] if item.kind in TEXT_KINDS else item.kind
         await notifications.push(db, target.id, "moderation_action",
-                                 {"report_id": item.id, "action": action, "reason": item.reason, "about": kind})
+                                 {"report_id": item.id, "action": action, "reason": item.reason, "about": kind,
+                                  "note": note})
+    if action in FLAG_ACTIONS and target is not None and target.id != item.reporter_id:
+        # The flag closes arenas and leaderboards: the player learns of it at once, with the reason (DSA art. 17).
+        await notifications.push(db, target.id, FAIR_PLAY_NOTICE, {"action": action, "note": note})
     return item
 
 
