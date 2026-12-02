@@ -17,7 +17,7 @@ from src.core.errors import DomainError
 from src.db.session import get_db
 from src.models.user import User
 from src.services import direct_messages as dm
-from src.services import sponsors
+from src.services import player_marks
 
 router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES")),
                                  Depends(refuse_kid_mode("dm_kid_mode"))])
@@ -64,7 +64,7 @@ async def conversation(username: str, before_id: int | None = Query(None, ge=1),
     """A conversation (older messages first) and whether one can write now (otherwise - the reason code)."""
     other = await _player(db, username)
     reason = await dm.write_refusal(db, user, other)
-    return {"username": other.username, "avatar": other.avatar, "sponsor": sponsors.badge(other),
+    return {"username": other.username, "avatar": other.avatar, **await player_marks.of_user(db, other),
             "messages": await dm.thread(db, user, other, before_id),
             "can_write": reason is None, "reason": reason,
             "blocked": await dm.is_blocked(db, user.id, other.id)}

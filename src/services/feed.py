@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.models.social import Block, Follow, Post, PostComment, PostLike
 from src.models.user import User
-from src.services import account_state, civility, kid_mode, moderation, notifications, sponsors
+from src.services import account_state, civility, kid_mode, moderation, notifications, player_marks
 from src.services.attachments import POST_KINDS, build_attachment, clean_text
 
 # Maximum length of a post and comment text in characters (the excess is truncated).
@@ -57,11 +57,13 @@ async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -
             PostLike.post_id.in_(ids), PostLike.user_id == viewer.id))).scalars().all())
     authors = {u.id: u for u in (await db.execute(
         select(User).where(User.id.in_({p.author_id for p in posts})))).scalars().all()}
+    marks = await player_marks.of_users(db, authors.values())
     out = []
     for p in posts:
         author = authors.get(p.author_id)
         out.append({"id": p.id, "author": author.username if author else None,
-                    "avatar": author.avatar if author else None, "sponsor": sponsors.badge(author),
+                    "avatar": author.avatar if author else None,
+                    **(marks[author.id] if author else {"sponsor": False, "podium": None}),
                     "body": p.body, "attachment": p.attachment,
                     "created_at": _iso(p.created_at), "likes": likes.get(p.id, 0), "liked": p.id in liked,
                     "comments": comments.get(p.id, 0), "mine": viewer is not None and p.author_id == viewer.id,

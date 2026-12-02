@@ -85,4 +85,6 @@ export interface GamePlayer {
     username: string;
     rating: string;
     sponsor?: boolean;
+    /** Today's best tournament place, 1-3 (src/services/player_marks.py). */
+    podium?: number | null;
 }

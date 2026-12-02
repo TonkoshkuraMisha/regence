@@ -32,7 +32,7 @@ import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {ProfileSocial} from './social/ProfileSocial';
 import {ProfilePosts} from './social/FeedPage';
-import {SponsorBadge} from './SponsorBadge';
+import {PlayerMarks} from './PlayerMarks';
 import {PlayerAvatar} from './PlayerAvatar';
 import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
@@ -274,7 +274,7 @@ export default function Profile() {
                     {/* A long name (up to 30 characters, without spaces) wraps inside the card: on a tablet the column is narrow,
                         and the name on one line stuck out past its edges. */}
                     <h1 className="text-3xl font-bold text-amber-200 z-10 max-w-full break-all">
-                        {displayPlayerName(profile.username, t)} <SponsorBadge sponsor={profile.sponsor} size={20}/>
+                        {displayPlayerName(profile.username, t)} <PlayerMarks sponsor={profile.sponsor} podium={profile.podium} size={26}/>
                     </h1>
                     <ProfileSocial username={profile.username} kidMode={profile.kid_mode}/>
 

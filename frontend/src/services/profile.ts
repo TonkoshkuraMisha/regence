@@ -23,6 +23,8 @@ export interface UserProfile {
     avatar?: string | null;
     /** The sponsor badge (task 25.4, components/SponsorBadge.tsx). */
     sponsor?: boolean;
+    /** Today's best tournament place, 1-3 (components/PodiumCup.tsx, src/services/player_marks.py). */
+    podium?: number | null;
     /** Kid mode (task 23.1): messages to this player are closed, so "Message" is hidden. */
     kid_mode?: boolean;
     bullet_rating: number;
@@ -86,6 +88,8 @@ export interface LeaderboardEntry {
     avatar?: string | null;
     /** The sponsor badge (task 25.4, components/SponsorBadge.tsx). */
     sponsor?: boolean;
+    /** Today's best tournament place, 1-3 (components/PodiumCup.tsx, src/services/player_marks.py). */
+    podium?: number | null;
     username: string;
     rating: number;
 }
