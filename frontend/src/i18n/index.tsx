@@ -19,13 +19,39 @@ import {
     type TextKey,
 } from './core';
 import {en, type Messages} from './messages/en';
-import {uk} from './messages/uk';
 
 export * from './core';
 export {LANGUAGE_NATIVE_NAMES, LANGUAGE_SHORT_LABELS} from './messages/languageNames';
 export type {Messages};
 
-export const CATALOGS: Record<Language, Messages> = {en, uk};
+/**
+ * The loaded catalogs (task 36.13). English is in the first bundle - the default language and the fallback for a missing
+ * key; every other catalog is a separate chunk, loaded when that language is chosen (setLanguage) or, for the stored
+ * language, before the first paint (main.tsx awaits loadCatalog), so the page never flashes English first.
+ */
+export const CATALOGS: Partial<Record<Language, Messages>> & { en: Messages } = {en};
+
+/** How each non-English catalog is fetched: a dynamic import, i.e. its own chunk. */
+const CATALOG_LOADERS: Partial<Record<Language, () => Promise<Messages>>> = {
+    uk: () => import('./messages/uk').then((module) => module.uk),
+};
+
+/** Whether a language's catalog is here already. */
+export function catalogLoaded(language: Language): boolean {
+    return CATALOGS[language] !== undefined;
+}
+
+/** Fetch a language's catalog once (a no-op for English or one already loaded). */
+export async function loadCatalog(language: Language): Promise<void> {
+    if (catalogLoaded(language)) return;
+    const loader = CATALOG_LOADERS[language];
+    if (loader) CATALOGS[language] = await loader();
+}
+
+/** Every catalog (tests and tools that walk all languages). */
+export async function loadAllCatalogs(): Promise<void> {
+    await Promise.all((Object.keys(CATALOG_LOADERS) as Language[]).map(loadCatalog));
+}
 
 export type MessageKey = TextKey<Messages>;
 export type MessagePluralKey = PluralKey<Messages>;
@@ -57,6 +83,16 @@ export function getLanguage(): Language {
     return currentLanguage;
 }
 
+/** The language asked for last: a catalog that arrives after the player chose another language does not switch. */
+let requestedLanguage: Language = currentLanguage;
+
+function switchTo(language: Language): void {
+    if (currentLanguage === language) return;
+    currentLanguage = language;
+    applyDocumentLanguage(language);
+    listeners.forEach((listener) => listener());
+}
+
 export function setLanguage(language: Language, {persist = true}: { persist?: boolean } = {}): void {
     if (persist) {
         try {
@@ -65,10 +101,15 @@ export function setLanguage(language: Language, {persist = true}: { persist?: bo
             // private mode or storage blocked - the language just will not be remembered
         }
     }
-    if (language === currentLanguage) return;
-    currentLanguage = language;
-    applyDocumentLanguage(language);
-    listeners.forEach((listener) => listener());
+    requestedLanguage = language;
+    if (catalogLoaded(language)) {
+        switchTo(language);
+        return;
+    }
+    // The catalog is fetched first; the page keeps its language until it is here (no half-translated screen).
+    loadCatalog(language).then(() => {
+        if (requestedLanguage === language) switchTo(language);
+    }, (err: unknown) => console.warn(`Language catalog ${language} did not load:`, err));
 }
 
 export function subscribeLanguage(listener: () => void): () => void {
@@ -81,7 +122,9 @@ function reportMissing(language: Language, key: string) {
 }
 
 export function translate(language: Language, key: MessageKey, params?: Params): string {
-    const value = lookup(CATALOGS[language], key);
+    const catalog = CATALOGS[language];
+    if (!catalog) return translate('en', key, params);  // not loaded yet: English, not a "missing" report
+    const value = lookup(catalog, key);
     if (typeof value === 'string') return interpolate(value, params);
     reportMissing(language, key);
     const fallback = lookup(CATALOGS.en, key);
@@ -89,7 +132,7 @@ export function translate(language: Language, key: MessageKey, params?: Params):
 }
 
 export function translatePlural(language: Language, key: MessagePluralKey, count: number, params?: Params): string {
-    const value = lookup(CATALOGS[language], key);
+    const value = lookup(CATALOGS[language] ?? CATALOGS.en, key);
     const message = isPlural(value) ? value : lookup(CATALOGS.en, key);
     if (!isPlural(message)) {
         reportMissing(language, key);
