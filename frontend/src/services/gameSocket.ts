@@ -5,11 +5,16 @@
 // once connected. Components subscribe to events by name (on / off) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
 // as messages {event: name, ...data}; a subscription to '*' receives all events.
+// The connection state (task 36.7: online / reconnecting / offline) is a local event connection_state that the client
+// raises itself whenever it changes - the game shows it (chessboard/ConnectionBadge.tsx), so a dropped connection is
+// never silent. The browser's offline/online events are listened to: back online, the reconnect starts at once.
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
 import {clearToken, getToken} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
+import {CONNECTION_STATE_EVENT} from './connectionState';
+import type {ConnectionState} from './connectionState';
 
 type EventCallback = (data: any) => void;
 
@@ -49,6 +54,38 @@ class GameWebSocketService {
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
     private attempt = 0;
+    private state: ConnectionState = 'reconnecting';
+
+    constructor() {
+        if (typeof window === 'undefined') return;
+        window.addEventListener('offline', () => this.setState('offline'));
+        window.addEventListener('online', () => {
+            if (!this.currentToken) return;
+            // A short loss may leave the socket open: then the connection is simply back.
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.setState('online');
+                return;
+            }
+            this.setState('reconnecting');
+            if (this.reconnectTimer) {
+                clearTimeout(this.reconnectTimer);
+                this.reconnectTimer = null;
+            }
+            this.connect(this.currentToken);
+        });
+    }
+
+    /** Changes the state and tells the subscribers of CONNECTION_STATE_EVENT; an unchanged state is not repeated. */
+    private setState(next: ConnectionState) {
+        if (this.state === next) return;
+        this.state = next;
+        (this.listeners[CONNECTION_STATE_EVENT] ?? []).forEach((cb) => cb({event: CONNECTION_STATE_EVENT, state: next}));
+    }
+
+    /** The state while a reconnect is pending: offline when the device itself has no network. */
+    private lostState(): ConnectionState {
+        return typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'reconnecting';
+    }
 
     /** Open a connection (or keep the already open one); on a token change the previous connection is closed. */
     connect(token: string) {
@@ -91,6 +128,7 @@ class GameWebSocketService {
                 this.handleAuthExpired();
             } else {
                 console.warn('Failed to get a WebSocket ticket:', err);
+                this.setState(this.lostState());
                 this.scheduleReconnect(err instanceof RateLimitedError ? RATE_LIMITED_RECONNECT_DELAY_MS : RECONNECT_DELAY_MS);
             }
             return;
@@ -110,6 +148,7 @@ class GameWebSocketService {
         socket.onopen = () => {
             if (this.ws !== socket) return;
             addBreadcrumb('socket', 'open');
+            this.setState('online');
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
                 if (msg) {
@@ -147,6 +186,7 @@ class GameWebSocketService {
             }
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
             if (this.currentToken && event.code !== 1000) {
+                this.setState(this.lostState());
                 this.scheduleReconnect(RECONNECT_DELAY_MS);
             }
         };

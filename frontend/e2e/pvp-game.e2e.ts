@@ -142,6 +142,18 @@ test.describe.serial('PvP in two browsers', () => {
         await expect(bob.getByText('Game over (0-1)')).toBeVisible();
     });
 
+    test('a lost connection is shown over the board, and the game goes on when it is back (task 36.7)', async () => {
+        await startFriendGame(alice, bob, 'white');
+        await move(alice, bob, 'e2', 'e4');
+        await bob.context().setOffline(true);
+        await expect(bob.getByTestId('connection-badge')).toContainText(/No network|reconnecting/);
+        await bob.context().setOffline(false);
+        await expect(bob.getByTestId('connection-badge')).toBeEmpty({timeout: 15_000});
+        await move(bob, alice, 'e7', 'e5');
+        await resign(alice);
+        await expect(bob.getByText('Game over (0-1)')).toBeVisible();
+    });
+
     test('a spectator sees the game from the Live list, cannot interfere and gets its result', async ({browser}) => {
         // The third player registers only here (registration is limited by the number of accounts per IP)
         // and before the game starts: the players have 30 seconds for the first move, otherwise the game is cancelled.

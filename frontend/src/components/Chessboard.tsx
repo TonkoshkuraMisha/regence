@@ -101,6 +101,7 @@ import type {ArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
+import {ConnectionBadge} from './chessboard/ConnectionBadge';
 import {getToken} from '../services/authToken';
 import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
@@ -1854,6 +1855,8 @@ export default function Chessboard() {
                     }}
                     className={`rounded-xl shadow-heavy relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                 >
+                    {/* The connection state over the board during a live or spectated game (task 36.7). */}
+                    <ConnectionBadge active={Boolean(gameId || spectatingGameId) && !gameOverResult}/>
                     <BoardTextureLayer theme={activeTheme} where="frame"/>
 
                     {botPaused && (

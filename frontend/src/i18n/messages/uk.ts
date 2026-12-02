@@ -1145,6 +1145,10 @@ export const uk: Messages = {
         premovePromotion: '={piece}',
     },
     board: {
+        connection: {
+            reconnecting: 'Зв’язок перервано — відновлюємо…',
+            offline: 'Немає мережі — ходи надійдуть, щойно вона з’явиться',
+        },
         tools: 'Інструменти позиції: FEN, скидання, позиція словами',
         moveNumber: '№',
         toStart: 'На початок партії (стрілка вгору)',

@@ -1,9 +1,12 @@
 // The WebSocket connection (gameSocket.ts), branches beyond gameSocketTicket.test.ts: subscriptions and event broadcast ('*'),
 // the message queue before connecting, sending to an open socket, reconnecting after a drop and after a 429/500
-// on ticket issue, no reconnect on a normal close (1000), a JSON parsing failure.
+// on ticket issue, no reconnect on a normal close (1000), a JSON parsing failure; the connection state the game shows
+// (task 36.7: online, reconnecting after a drop, offline when the device has no network, an immediate reconnect when it
+// is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket} from '../gameSocket';
+import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 
 class FakeWebSocket {
@@ -54,6 +57,27 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+
+    it('the connection state: online when open, reconnecting after a drop, offline without network, at once back', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        const states: string[] = [];
+        const onState = (data: { state: string }) => states.push(data.state);
+        gameSocket.on(CONNECTION_STATE_EVENT, onState);
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].open();
+        FakeWebSocket.instances[0].onclose?.({code: 1006});
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));          // back online: no waiting for the reconnect pause
+        await flush();
+        FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
+        expect(states).toEqual(['online', 'reconnecting', 'offline', 'reconnecting', 'online']);
+        // A short loss that left the socket open: back online at once, no reconnect.
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+        expect(states.slice(-2)).toEqual(['offline', 'online']);
+        gameSocket.off(CONNECTION_STATE_EVENT, onState);
     });
 
     it('a message goes to subscribers by event name and to the "*" subscriber; after off — it does not arrive', async () => {
