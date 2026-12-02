@@ -12,6 +12,7 @@ docs/ARCHITECTURE.md, section 3.
 
 from src.models.achievement import UserAchievement
 from src.models.active_game import ActiveGamePlayer
+from src.models.archive_load import ArchiveLoad
 from src.models.arena import Arena, ArenaAward, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.base import Base
 from src.models.beta import Feedback, Invite
@@ -63,6 +64,7 @@ from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
 
 __all__ = [
+    "ArchiveLoad",
     "PatreonEvent",
     "CorrespondenceChallenge",
     "CorrespondenceGame",
