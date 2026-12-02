@@ -6,6 +6,8 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        actionFailed: 'That did not work — please try again',
+        copyFailed: 'Could not copy — select the text and copy it by hand',
         pageError: 'Something went wrong on this page',
         pageErrorHint: 'The rest of the site works: reload the page or go to the main page. If it happens again, tell us what you did.',
         pageReload: 'Reload',
@@ -3807,6 +3809,8 @@ export const en = {
         fromLearn: 'Test yourself on positions from champions\' games.',
     },
     learn: {
+        progressNotSaved: 'Your progress was not saved — check the connection',
+        progressNotLoaded: 'Your progress did not load — check the connection',
         title: 'School',
         intro: 'Short lessons: an explanation, a demonstration on the board and questions. Each lesson ends with a short exam.',
         trainers: 'Courses and trainers',

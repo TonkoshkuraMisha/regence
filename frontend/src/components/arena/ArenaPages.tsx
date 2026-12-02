@@ -24,6 +24,7 @@ import {ArenaLeague} from './ArenaLeague';
 import {conferenceName, MatchBoards} from './ConferenceMatches';
 import {arenaRows} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournaments/TournamentCelebration';
+import {showFailure} from '../../services/failures';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -76,7 +77,7 @@ export function ArenasPage() {
     const now = useNow();
     const [arenas, setArenas] = useState<ArenaInfo[]>([]);
     useEffect(() => {
-        arenasApi.list().then((r) => setArenas(r.arenas)).catch(() => undefined);
+        arenasApi.list().then((r) => setArenas(r.arenas)).catch(showFailure('common.networkError'));
     }, []);
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arenas-page">
@@ -175,7 +176,7 @@ export function ArenaPage() {
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     const stop = () => {
         setSearching(false);
-        arenasApi.leaveWaiting(id).catch(() => undefined);
+        arenasApi.leaveWaiting(id).catch(showFailure());
     };
     const remind = (on: boolean) => (on ? arenasApi.remind(id) : arenasApi.forgetReminder(id))
         .then(load).catch((err) => setError(errorMessage(err, 'common.networkError')));
@@ -310,7 +311,7 @@ export function ArenaBanner() {
     const now = useNow();
     const [arena, setArena] = useState<ArenaInfo | null>(null);
     useEffect(() => {
-        arenasApi.current().then((r) => setArena(r.arena)).catch(() => undefined);
+        arenasApi.current().then((r) => setArena(r.arena)).catch(showFailure('common.networkError'));
     }, []);
     if (!arena) return null;
     return (

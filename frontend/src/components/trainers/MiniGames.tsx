@@ -17,6 +17,7 @@ import {getToken} from '../../services/authToken';
 import {saveLessonProgress} from '../../services/lessonProgress';
 import {miniRoomsApi} from '../../services/miniGameRooms';
 import {ReservedSlot} from '../ReservedSlot';
+import {showFailure} from '../../services/failures';
 
 /** Game codes - the same as the server knows (src/services/mini_games.py); order is the order of the cards. */
 export const MINI_GAMES = ['pawn_war', 'king_pawns', 'queen_vs_pawns', 'rook_vs_pawns', 'capture_flag'] as const;
@@ -120,7 +121,7 @@ export function MiniGamePage() {
             // A win over the bot counts the course and programme step (auto-credit, services/courseProgress.ts).
             const token = getToken();
             if (token && mode !== 'hotseat' && r.result === (mySide === 'white' ? '1-0' : '0-1')) {
-                saveLessonProgress(token, miniProgressId(id), {step: 0, steps_total: 1, completed: true}).catch(() => undefined);
+                saveLessonProgress(token, miniProgressId(id), {step: 0, steps_total: 1, completed: true}).catch(showFailure('learn.progressNotSaved'));
             }
             setLast(r.bot_move ? {from: r.bot_move.slice(0, 2), to: r.bot_move.slice(2, 4)} : {from: move.slice(0, 2), to: move.slice(2, 4)});
         }).catch((err) => setError(errorMessage(err, 'common.networkError'))).finally(() => setBusy(false));

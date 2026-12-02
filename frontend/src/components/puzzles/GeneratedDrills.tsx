@@ -20,6 +20,7 @@ import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {solutionSan, toMove} from './puzzleNotation';
 import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
+import {quietFailure} from '../../services/failures';
 
 /** Exercise stage: idle -> loading -> solving -> waiting (waiting for the server or the opponent's reply) -> done. */
 type Phase = 'idle' | 'loading' | 'solving' | 'waiting' | 'done';
@@ -70,7 +71,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     };
     useEffect(() => () => timers.current.forEach(clearTimeout), []);
     useEffect(() => {
-        puzzlesApi.drillsRecords().then((body) => setRecords(body.records)).catch(() => undefined);
+        puzzlesApi.drillsRecords().then((body) => setRecords(body.records)).catch(quietFailure('drill records'));
     }, []);
 
     // Free board after the answer (owner's decision 18.11): the player's first move after the answer starts a review from

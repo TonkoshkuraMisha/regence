@@ -23,6 +23,7 @@ import {AttachmentPicker} from './AttachmentPicker';
 import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
+import {showFailure} from '../../services/failures';
 
 /** Date and time of a post in the player's locale. */
 function when(iso: string | null, code: string): string {
@@ -93,7 +94,7 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
     const loggedIn = Boolean(getToken());
     const remove = () => {
         if (!window.confirm(t('feed.deleteConfirm'))) return;
-        feedApi.remove(post.id).then(() => onRemoved(post.id)).catch(() => undefined);
+        feedApi.remove(post.id).then(() => onRemoved(post.id)).catch(showFailure());
     };
     return (
         <article className="bg-black/25 border border-amber-900/40 rounded-md p-3 flex flex-col gap-1.5" data-testid="feed-post">
@@ -112,7 +113,7 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
             {post.attachment && <AttachmentCard attachment={post.attachment}/>}
             <footer className="flex items-center gap-4 text-sm text-boxwood/80 mt-1">
                 <button type="button" disabled={!loggedIn} aria-pressed={post.liked} aria-label={t('feed.like')} title={t('feed.like')}
-                        data-testid="feed-like" onClick={() => feedApi.like(post.id, !post.liked).then(onChange).catch(() => undefined)}
+                        data-testid="feed-like" onClick={() => feedApi.like(post.id, !post.liked).then(onChange).catch(showFailure())}
                         className={`flex items-center gap-1 ${post.liked ? 'text-rose-400' : 'hover:text-rose-300'} disabled:opacity-60`}>
                     <Heart size={15} fill={post.liked ? 'currentColor' : 'none'}/> {post.likes}
                 </button>
@@ -160,7 +161,7 @@ function usePostList(load: (beforeId?: number) => Promise<{ posts: Post[]; page:
         load(last.id).then((r) => {
             setPosts((prev) => [...(prev ?? []), ...r.posts]);
             setMore(r.posts.length >= r.page);
-        }).catch(() => undefined);
+        }).catch(showFailure('common.networkError'));
     };
     const replace = (post: Post) => setPosts((prev) => prev && prev.map((p) => (p.id === post.id ? post : p)));
     const drop = (id: number) => setPosts((prev) => prev && prev.filter((p) => p.id !== id));
@@ -246,7 +247,7 @@ export function PostPage() {
     const removeComment = (commentId: number) => feedApi.removeComment(commentId).then(() => {
         setComments((prev) => prev.filter((c) => c.id !== commentId));
         setPost((prev) => prev && {...prev, comments: Math.max(0, prev.comments - 1)});
-    }).catch(() => undefined);
+    }).catch(showFailure());
 
     return (
         <div className="max-w-2xl mx-auto w-full px-4 py-4 flex flex-col gap-3" data-testid="post-page">

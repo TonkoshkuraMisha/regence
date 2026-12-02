@@ -8,6 +8,7 @@ import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {moderationApi} from '../../services/moderation';
 import type {ViolationsSummary as Summary} from '../../services/moderation';
+import {showFailure} from '../../services/failures';
 
 export function ViolationsSummary() {
     const {t} = useI18n();
@@ -15,7 +16,7 @@ export function ViolationsSummary() {
 
     useEffect(() => {
         let cancelled = false;
-        moderationApi.summary().then((r) => { if (!cancelled) setData(r); }).catch(() => undefined);
+        moderationApi.summary().then((r) => { if (!cancelled) setData(r); }).catch(showFailure('common.networkError'));
         return () => { cancelled = true; };
     }, []);
 

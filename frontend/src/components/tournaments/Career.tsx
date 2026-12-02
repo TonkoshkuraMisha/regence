@@ -15,6 +15,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {getCareer, startCareerStage} from '../../services/tournaments';
 import type {CareerStage} from '../../services/tournaments';
 import {ladderOpponentName} from '../../config/players';
+import {showFailure} from '../../services/failures';
 
 // Medal badge colour classes by place (index is the place; no colour for places above third).
 const MEDALS = ['', 'text-yellow-400', 'text-slate-300', 'text-amber-600'];
@@ -28,7 +29,7 @@ export function Career() {
     const [busy, setBusy] = useState<string | null>(null);
 
     useEffect(() => {
-        getCareer().then((r) => setStages(r.stages)).catch(() => undefined);
+        getCareer().then((r) => setStages(r.stages)).catch(showFailure('common.networkError'));
     }, []);
 
     const start = async (key: string) => {

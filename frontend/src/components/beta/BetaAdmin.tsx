@@ -11,6 +11,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {betaApi, FEEDBACK_STATUSES, inviteLink} from '../../services/beta';
 import type {FeedbackItem, FeedbackStatus, Invite} from '../../services/beta';
+import {showFailure} from '../../services/failures';
 
 // Styles of the input field and the panels' buttons (extracted so as not to repeat long class strings).
 const inputClass = 'bg-black/40 border border-amber-900/60 rounded px-2 py-1 text-sm text-amber-100 focus:outline-none focus:border-amber-600';
@@ -56,7 +57,7 @@ export function InvitesPanel() {
     };
 
     const copy = (invite: Invite) => {
-        void navigator.clipboard?.writeText(inviteLink(invite.code)).then(() => setCopied(invite.id)).catch(() => undefined);
+        void navigator.clipboard?.writeText(inviteLink(invite.code)).then(() => setCopied(invite.id)).catch(showFailure('common.copyFailed'));
     };
 
     return (
