@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     POSTGRES_SERVER: str
     POSTGRES_PORT: int
     POSTGRES_DB: str
+    # Separate database roles (task 35.13, src/db/roles.py, scripts/db_roles.py): the application role that the API and
+    # the workers connect as (rows only, no schema changes) and a read-only role for analytics. They are created by the
+    # migrate service as the owner above; empty - not created. In docker-compose.prod.yml the API and the workers take
+    # POSTGRES_APP_USER / POSTGRES_APP_PASSWORD as their POSTGRES_USER / POSTGRES_PASSWORD when they are set.
+    POSTGRES_APP_USER: str = ""
+    POSTGRES_APP_PASSWORD: str = ""
+    POSTGRES_READONLY_USER: str = ""
+    POSTGRES_READONLY_PASSWORD: str = ""
 
     # The database connection pool - per API process (src/db/session.py): permanent connections, how many can be
     # opened beyond them under load, and how many seconds a request waits for a free connection before getting an error.

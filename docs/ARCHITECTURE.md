@@ -16,7 +16,7 @@ task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rul
 | Client | Single-page application: React 19, TypeScript, Vite, Tailwind | `frontend/src/` |
 | API | FastAPI: HTTP endpoints and one WebSocket for games, the lobby and notifications | `src/api/`, `src/main.py` |
 | Services | Rules and calculations that do not depend on HTTP | `src/services/` |
-| Database | PostgreSQL 16 via SQLAlchemy 2.0 (async), Alembic migrations | `src/models/`, `migrations/versions/` |
+| Database | PostgreSQL 16 via SQLAlchemy 2.0 (async), Alembic migrations; roles: owner (migrations), application (rows only), read-only (`src/db/roles.py`, `scripts/db_roles.py`, task 35.13) | `src/models/`, `migrations/versions/` |
 | Redis | State of games in progress, the lobby, presence, rate limits, the evaluation cache, the Celery broker | keys — in §3 |
 | Background tasks | Celery: the `analysis` queue (game review, position index, reminders) and `simulation` (bot games) | `src/worker/` |
 | Engine | Stockfish, only through the process pool | `src/services/engine_pool.py` |

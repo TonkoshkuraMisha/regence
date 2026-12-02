@@ -8,6 +8,12 @@
 # The project name is set explicitly: volumes and the network are named regence_*, not after the folder name.
 name: regence
 
+# The database role of the API and the workers (task 35.13, src/db/roles.py): the application role when POSTGRES_APP_USER
+# is set in .env (rows only, no schema changes), otherwise the owner as before. migrate and backup stay the owner.
+x-app-db: &app-db
+  POSTGRES_USER: ${POSTGRES_APP_USER:-${POSTGRES_USER}}
+  POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
+
 x-backend: &backend
   build: .
   image: regence-backend:latest
@@ -78,7 +84,8 @@ services:
   # One-off service: applies migrations before the API and workers start and loads the puzzle database (re-running is safe).
   migrate:
     <<: *backend
-    command: ["sh", "-c", "alembic upgrade head && python -m scripts.import_puzzles"]
+    # After the migrations the application and read-only roles get their rights on every table (scripts/db_roles.py).
+    command: ["sh", "-c", "alembic upgrade head && python -m scripts.db_roles && python -m scripts.import_puzzles"]
     restart: "no"
     depends_on:
       db:
@@ -89,6 +96,7 @@ services:
     # Longer than uvicorn's --timeout-graceful-shutdown (Dockerfile): SIGTERM first, SIGKILL only after this (35.10).
     stop_grace_period: 20s
     environment:
+      <<: *app-db
       ENVIRONMENT: production
       POSTGRES_SERVER: db
       POSTGRES_PORT: "5432"
@@ -122,7 +130,7 @@ services:
     # numbers in containers coincide (src/core/observability.start_worker_metrics_server).
     # The service environment replaces the shared one entirely (YAML merge is shallow), so the shared one is mixed in explicitly.
     environment: &worker-metrics
-      <<: *backend-env
+      <<: [*backend-env, *app-db]
       WORKER_METRICS_PORT: "9101"
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
     tmpfs:
@@ -157,6 +165,8 @@ services:
   beat:
     <<: *backend
     command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      <<: [*backend-env, *app-db]
     cpus: 0.1
     depends_on:
       migrate:

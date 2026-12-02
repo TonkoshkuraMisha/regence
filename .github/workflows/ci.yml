@@ -81,6 +81,12 @@ jobs:
           alembic check
           alembic downgrade base
           alembic upgrade head
+          # Database roles (task 35.13): the script is safe to rerun; the application role reads rows and cannot create
+          # a table.
+          POSTGRES_APP_USER=ci_app POSTGRES_APP_PASSWORD=ci_app_password python -m scripts.db_roles
+          POSTGRES_APP_USER=ci_app POSTGRES_APP_PASSWORD=ci_app_password python -m scripts.db_roles
+          PGPASSWORD=ci_app_password psql -h localhost -U ci_app -d ci_migrations -c "SELECT count(*) FROM users"
+          ! PGPASSWORD=ci_app_password psql -h localhost -U ci_app -d ci_migrations -v ON_ERROR_STOP=1               -c "CREATE TABLE intruder (id int)"
 
       - name: Run pytest with coverage
         env:
