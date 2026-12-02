@@ -2681,7 +2681,6 @@ export const en = {
         unfollow: 'Unfollow',
         friends: 'You are friends',
         challenge: 'Challenge',
-        challengeSent: 'Challenge sent to {name}. Waiting for an answer…',
         notifications: 'Notifications',
         noNotifications: 'No notifications yet',
         notify: {
@@ -5026,7 +5025,9 @@ export const en = {
         botText: 'Historical masters, opponents from your workshop or the next rung of the ladder.',
         timeText: 'Time control for the game.',
         next: 'Next',
-        searching: 'Looking for an opponent…',
+        ownChallenge: 'Your challenge',
+        ownChallengeLobby: 'in the lobby - every player sees it',
+        ownChallengeTo: 'challenges {name}',
     },
     summary: {
         title: 'Game summary',

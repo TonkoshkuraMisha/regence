@@ -87,6 +87,7 @@ import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
 import {GameControlsPanel} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
+import {OwnChallengeCard, type OwnChallenge} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {LadderPanel} from './chessboard/LadderPanel';
@@ -1450,7 +1451,7 @@ export default function Chessboard() {
     // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
     const challengeTarget = (location.state as { challenge?: string } | null)?.challenge;
     const pendingChallenge = useRef<string | null>(null);
-    const [challengeSent, setChallengeSent] = useState<string | null>(null);
+    const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
     useEffect(() => {
         if (!challengeTarget || gameId) return;
         pendingChallenge.current = challengeTarget;
@@ -1461,8 +1462,20 @@ export default function Chessboard() {
         const target = pendingChallenge.current;
         if (!target || !createdInviteCode) return;
         pendingChallenge.current = null;
-        socialApi.challenge(target, createdInviteCode).then(() => setChallengeSent(target)).catch(showFailure());
-    }, [createdInviteCode]);
+        // The card shows the terms the invitation was created with (they are the ones the friend will be offered).
+        const terms = {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice};
+        socialApi.challenge(target, createdInviteCode)
+            .then(() => setChallengeSent({target, ...terms, since: Date.now()}))
+            .catch(showFailure());
+    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
+    // search began.
+    const [searchSince, setSearchSince] = useState<number>(() => Date.now());
+    useEffect(() => {
+        if (isSearching) setSearchSince(Date.now());
+    }, [isSearching]);
+    const ownLobbyEntry = queuePlayers.find((p) => p.user_id === currentUserId) ?? null;
 
     // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
     // returns an error text or null. After loading, "start from this position" is marked for a bot game.
@@ -1647,13 +1660,6 @@ export default function Chessboard() {
     return (
         <div
             className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
-            {challengeSent && !gameId && (
-                <div role="status" data-testid="challenge-sent"
-                     className="absolute top-1 left-1/2 -translate-x-1/2 z-40 bg-amber-900/90 border border-amber-500 text-amber-100 text-sm rounded px-3 py-1.5">
-                    {t('social.challengeSent', {name: challengeSent})}
-                </div>
-            )}
-
             {dragState && (
                 <div
                     data-testid="drag-ghost"
@@ -1693,11 +1699,21 @@ export default function Chessboard() {
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
                 {isSearching && !newGameOpen && (
-                    <div role="status" data-testid="searching-bar"
-                         className="flex items-center justify-between gap-2 rounded-md bg-emerald-950/70 border border-emerald-600/50 px-3 py-2 text-sm text-emerald-100 shrink-0">
-                        <span className="animate-pulse">{t('newGame.searching')}</span>
-                        <Button size="sm" onClick={cancelMatchmaking}>{t('common.cancel')}</Button>
-                    </div>
+                    <OwnChallengeCard
+                        username={currentUsername}
+                        rating={ownLobbyEntry?.rating ?? null}
+                        challenge={{
+                            target: null,
+                            baseMs: ownLobbyEntry?.base_time_ms ?? Math.round(effectiveWhiteBaseMinutes * 60000),
+                            incrementMs: ownLobbyEntry?.increment_ms ?? Math.round(effectiveIncSeconds * 1000),
+                            rated: ownLobbyEntry?.rated ?? ratedChoice,
+                            since: searchSince,
+                        }}
+                        onCancel={cancelMatchmaking}/>
+                )}
+
+                {challengeSent && !gameId && (
+                    <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}/>
                 )}
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
