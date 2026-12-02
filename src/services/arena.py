@@ -537,6 +537,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         return
     if await _round_in_progress(db, arena):
         return
+    from src.services import drain
+    if await drain.is_draining():
+        return  # the next round waits until the restart is over (task 35.10), instead of draws without play
     locked = (await db.execute(select(Arena).where(Arena.id == arena.id).with_for_update()
                                .execution_options(populate_existing=True))).scalar_one()
     if locked.finished_at is not None or await _round_in_progress(db, locked):

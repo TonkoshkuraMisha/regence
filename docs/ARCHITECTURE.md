@@ -95,7 +95,8 @@ drill — `docs/research/chess-data-model.md`: a game of any table is read as on
 | State of a game in progress: position, clocks, version, draw offer, berserk, lag quota spent | `game:{id}:state`, `game:{id}:commands`, `game:{id}:moves` | `game_state.py` |
 | Which games are in progress and the nearest deadline of each (flag, no-show, abandoned game) | `active_games`, `game_deadlines`, `games:pending_finish`, `games:db_sync_pending` (a `games` row lagging behind Redis, caught up by the leader — task 35.1), `server:heartbeat_ms` and `server:outage_compensation` (an outage moves running clocks forward — task 35.2), `user:{id}:current_game` | `game_state.py` |
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
-| Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels | `connection_manager.py` |
+| Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
+| The drain before a restart (no new live games; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
@@ -174,6 +175,11 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
+- **Deploy without losing games (task 35.10).** Before a restart the server drains (`src/services/drain.py`): matchmaker
+  and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
+  `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game
+  sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
+  database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`.
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in
   `PlayerInfoBar.tsx` turns red with a named alarm sign and pulses while it runs. The status banner (the result, a draw
   offer) sits in an assertive live region, so the end of a game is spoken at once; moves are spoken by `BoardSpeech.tsx`.

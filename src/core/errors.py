@@ -206,6 +206,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # --- matchmaking and challenges ----------------------------------------------------------------------
     "invalid_time_control": "Invalid time control",
     "self_in_game": "You are already playing a game",
+    "server_draining": "The server restarts soon - new games start again in a few minutes",
     "opponent_in_game": "The opponent is already playing another game",
     "players_busy": "The player is already starting another game, please try again",
     "self_play": "You cannot play against yourself",

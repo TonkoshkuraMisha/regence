@@ -47,6 +47,8 @@ EXPOSE 8000
 # --ws-max-size: a WebSocket frame larger than 16 KB is dropped before it reaches the app.
 # --ws-ping-interval / --ws-ping-timeout: a protocol ping every 15 s, no pong within 20 s closes the socket, so a
 #   half-open connection (a laptop lid closed, a dropped Wi-Fi) is noticed and the abandonment timer starts (task 35.8).
+# --timeout-graceful-shutdown: on SIGTERM open requests get 10 s to finish; then the sockets close with 1012 and the
+#   clients reconnect to the new process (task 35.10). The compose stop_grace_period is longer than this.
 # The number of processes is set by WEB_CONCURRENCY (uvicorn reads it itself).
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--proxy-headers", "--ws-max-size", "16384", "--ws-ping-interval", "15", "--ws-ping-timeout", "20"]
+     "--proxy-headers", "--ws-max-size", "16384", "--ws-ping-interval", "15", "--ws-ping-timeout", "20", \n     "--timeout-graceful-shutdown", "10"]

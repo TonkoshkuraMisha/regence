@@ -35,7 +35,8 @@ You must change in `.env`:
 
     docker compose -f docker-compose.prod.yml up -d --build
     docker compose -f docker-compose.prod.yml ps
-    curl http://localhost/health      # {"status": "healthy", "checks": {...}}
+    curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}
+    curl http://localhost/health/live   # the process answers (no dependencies)
 
 Loading the archive of world champions' games (once, optional):
 
@@ -43,8 +44,26 @@ Loading the archive of world champions' games (once, optional):
 
 ## 3. Updating
 
+An update restarts the API, so it is done without losing games (task 35.10): first a drain - no new live games, every
+player sees "the server restarts soon", the running games finish - then the restart.
+
     git pull
-    docker compose -f docker-compose.prod.yml up -d --build
+    docker compose -f docker-compose.prod.yml build
+    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py start
+    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py wait   # exit 0: no games left
+    docker compose -f docker-compose.prod.yml up -d
+    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py stop
+
+- `wait` gives up after `DRAIN_MAX_S` seconds (exit code 1, the number of games still running is printed): restart
+  anyway or wait more. A game caught by a restart is not lost - its state is in Redis, the clocks are compensated for
+  the downtime (35.2), the players reconnect by themselves.
+- The drain ends by itself after `DRAIN_MAX_S` (default 15 minutes), so a forgotten `stop` cannot keep new games
+  closed for long. `drain.py status` shows the state and the number of running games.
+- On `SIGTERM` uvicorn finishes open requests for up to 10 s (`--timeout-graceful-shutdown`, `Dockerfile`), closes the
+  game sockets with 1012 "service restart", and the clients reconnect to the new process; Docker waits
+  `stop_grace_period: 20s` before killing.
+- Risky changes ship behind feature flags (`src/core/feature_flags.py`): `FEATURES_OFF=<name>` in `.env` and
+  `up -d` switch one off without a new release.
 
 Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted.
 
@@ -337,7 +356,8 @@ and finish almost simultaneously. The worker's Stockfish takes CPU away from the
   compose network (`FORWARDED_ALLOW_IPS=*`) — this is safe as long as the `api` port is not published.
 - **Several API processes** are supported: presence, spectators, event broadcast and the timeout
   loop (with leader election) work through Redis.
-- **Monitoring:** `GET /health` returns 503 if the DB or Redis is unavailable.
+- **Monitoring:** `GET /health/ready` (old name `/health`) returns 503 if the DB or Redis is unavailable; `GET /health/live`
+  only says the process answers.
 - **API documentation** (`/docs`) is disabled in production.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
   every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`).

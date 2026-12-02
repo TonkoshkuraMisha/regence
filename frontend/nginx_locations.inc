@@ -19,7 +19,8 @@ location /api/ {
     proxy_send_timeout 1h;
 }
 
-location = /health {
+# /health (old name of readiness), /health/live and /health/ready (task 35.10) - for an external uptime check.
+location ~ ^/health(/live|/ready)?$ {
     proxy_pass http://regence_api;
     proxy_http_version 1.1;
     proxy_set_header Host $host;

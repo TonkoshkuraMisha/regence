@@ -55,7 +55,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import kid_mode, moderation, notifications, player_marks
+from src.services import drain, kid_mode, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -1004,6 +1004,10 @@ async def matchmaking_endpoint(
         )
         async with session_factory() as db:
             await _send_active_game_snapshot_if_exists(db, current_user)
+        # A restart is coming (task 35.10): a player who connects during the drain sees the warning too.
+        current_drain = await drain.status()
+        if current_drain:
+            await manager.send_personal_message(drain.draining_event(current_drain), current_user.id)
 
         while True:
             raw = await websocket.receive_text()

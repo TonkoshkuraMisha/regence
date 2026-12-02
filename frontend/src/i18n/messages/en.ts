@@ -1162,6 +1162,7 @@ export const en = {
         connection: {
             reconnecting: 'Connection lost — reconnecting…',
             offline: 'No network — your moves will be sent when it is back',
+            draining: 'The server restarts soon: running games go on, new games start again in a few minutes',
         },
         tools: 'Position tools: FEN, reset, position in words',
         moveNumber: 'No.',
@@ -1544,6 +1545,7 @@ export const en = {
         personality_name_reserved: 'This name belongs to a historical bot or a champion',
         personality_not_found: 'Opponent not found',
         invalid_time_control: 'Invalid time control',
+        server_draining: 'The server restarts soon — new games start again in a few minutes',
         self_in_game: 'You are already playing a game',
         opponent_in_game: 'The opponent is already playing another game',
         players_busy: 'The player is already starting another game — please try again',

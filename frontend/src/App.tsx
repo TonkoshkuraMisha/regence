@@ -13,6 +13,7 @@ import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
 import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
 import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
+import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
@@ -686,6 +687,7 @@ export default function App() {
                     inviteCode={inviteCode}
                 />
             )}
+            <ServerDrainBanner/>
             {userProfile?.consent_outdated && userProfile.terms_version && !TERMS_WINDOW_FREE_PATHS.has(location.pathname) && (
                 <TermsUpdateModal version={userProfile.terms_version}
                                   onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
