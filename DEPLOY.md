@@ -38,7 +38,9 @@ You must change in `.env`:
     curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}
     curl http://localhost/health/live   # the process answers (no dependencies)
 
-Loading the archive of world champions' games (once, optional):
+Loading the archive of world champions' games (optional; run it again after an update that adds champions' files to
+the load - for example task 29.3, which reads the own files of nine champions skipped before; games already in the
+database are not added twice):
 
     docker compose -f docker-compose.prod.yml exec api python -m src.db.seed
 

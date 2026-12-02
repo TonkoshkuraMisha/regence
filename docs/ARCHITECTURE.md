@@ -77,7 +77,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
-| Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries` | `library.py`, `collection.py` |
+| Library and archive | `library_collections`, `library_games`, `library_game_collections`, `library_annotations`, `collection_entries`, `archive_loads` | `library.py`, `collection.py`, `archive_load.py` |
 | Social | `follows`, `notifications`, `direct_messages`, `blocks`, `hidden_conversations`, `posts`, `post_comments`, `post_likes`, `reports`, `moderation_actions`, `study_materials` | `social.py`, `moderation.py`, `study.py` |
 | Beta | `invites`, `feedback`, `users.invite_id` (partner links: who came and started to play) | `beta.py` |
 
@@ -437,7 +437,9 @@ For each section: what it does → files → where the data comes from → how i
 ### 4.12. Archive, library, viewing, import
 
 - **The champions' archive** — historical games from PGN (`src/db/seed.py`); their players are stored in `users` with
-  the `is_bot` flag and without `username_key`. **"Watch"** (`src/api/watch.py`): games in progress, the archive with
+  the `is_bot` flag and without `username_key`. A champion's own file is read once and recorded in `archive_loads`
+  (task 29.3: games against other champions come from their files, so "has games" does not mean "loaded"); games are
+  matched by players and moves, so a game present in two files is stored once. **"Watch"** (`src/api/watch.py`): games in progress, the archive with
   filters, "Game of the day", "fun collections" (`collections.py`, the table is filled by
   `scripts/build_collections.py`).
 - **The game library** (`library.py`): a tree of collections, visibility (public, owner's, service). On import only the
