@@ -326,3 +326,31 @@ describe('AuthModal: forgot password (task 17.5)', () => {
         expect(screen.getByRole('heading', {name: /Log in/})).toBeInTheDocument();
     });
 });
+
+describe('AuthModal: two-step sign-in (task 35.13)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('asks for the code when the server wants it and sends it with the form', async () => {
+        const bodies: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (!String(url).endsWith('/auth/login')) return response(200, {created: [], skipped: []});
+            const body = String(init?.body ?? '');
+            bodies.push(body);
+            return body.includes('otp=')
+                ? response(200, {access_token: 'jwt-2fa'})
+                : response(401, {detail: {code: 'two_factor_required', params: {}, message: 'code'}});
+        }));
+        const onSuccess = vi.fn();
+        render(<AuthModal onSuccess={onSuccess}/>);
+        expect(screen.queryByTestId('auth-otp')).toBeNull();
+
+        fillAndSubmit('alice', 'secret-pass', /Log in/);
+        const field = await screen.findByTestId('auth-otp');
+        expect(screen.getByText('Enter the code from your authenticator app')).toBeInTheDocument();
+
+        fireEvent.change(field, {target: {value: '123 456'}});
+        fireEvent.click(screen.getByRole('button', {name: /Log in/}));
+        await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledWith('jwt-2fa'));
+        expect(bodies[1]).toContain('otp=123+456');
+    });
+});

@@ -11,6 +11,9 @@ from src.models.beta import Feedback, Invite
 from src.models.user import User
 from src.services import beta
 
+# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
+TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
+
 API = "/api/v1/beta"
 REGISTER = "/api/v1/auth/register"
 PASSWORD = "correct-horse-battery"
@@ -31,7 +34,7 @@ def register(client, username: str, code: str | None = None):
 async def moderator(db_session):
     from src.core.security import create_user_token
 
-    user = User(username="mod", hashed_password="x", is_moderator=True)
+    user = User(username="mod", hashed_password="x", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
     db_session.add(user)
     await db_session.commit()
     return user, create_user_token(user)

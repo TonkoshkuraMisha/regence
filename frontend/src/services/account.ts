@@ -2,7 +2,7 @@
 // Login, registration and the account: POST /api/v1/auth/login (OAuth2 form and the long-login refresh cookie),
 // /auth/register, /auth/change-password (src/api/auth.py); email linking and unlinking, confirmation by link, password
 // reset, data export, deletion, kid mode and re-acceptance of the terms — /api/v1/account/* (src/api/account.py), restoring an account waiting for
-// deletion — /auth/restore; the email address and profile flags —
+// deletion — /auth/restore; two-step sign-in — /auth/2fa (twoStepApi, task 35.13); the email address and profile flags —
 // GET /profile/me. Used by AuthModal.tsx, Settings.tsx and EmailLinkPages.tsx. Request and errors — apiRequest (http.ts);
 // storing the token is the caller's job (authToken.setToken).
 
@@ -64,9 +64,12 @@ const post = (body: unknown, init: RequestInit = {}): RequestInit => ({method: '
 /** HTTP 429: login attempt limit exceeded. */
 const TOO_MANY_REQUESTS = 429;
 
-/** The login form (OAuth2) to /auth/login or /auth/restore; returns the access token, the browser stores the refresh cookie. */
-async function signInAt(path: '/auth/login' | '/auth/restore', username: string, password: string): Promise<string> {
-    const form = new URLSearchParams({username, password});
+/**
+ * The login form (OAuth2) to /auth/login or /auth/restore; returns the access token, the browser stores the refresh cookie.
+ * otp - the two-step sign-in code (task 35.13), sent once the server has asked for it (two_factor_required).
+ */
+async function signInAt(path: '/auth/login' | '/auth/restore', username: string, password: string, otp?: string): Promise<string> {
+    const form = new URLSearchParams({username, password, ...(otp ? {otp} : {})});
     const data = await apiRequest<TokenResponse>(path, {
         method: 'POST', body: form, credentials: 'include',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -80,9 +83,9 @@ export const accountApi = {
      * Login by name and password. 429 without a server code — «too many attempts»; an account waiting for deletion —
      * the code account_deletion_pending (the caller offers restore).
      */
-    login: (username: string, password: string) => signInAt('/auth/login', username, password),
+    login: (username: string, password: string, otp?: string) => signInAt('/auth/login', username, password, otp),
     /** Cancel a requested account deletion during the grace period and log in (task 23.1). */
-    restore: (username: string, password: string) => signInAt('/auth/restore', username, password),
+    restore: (username: string, password: string, otp?: string) => signInAt('/auth/restore', username, password, otp),
     register: (request: RegisterRequest) =>
         apiRequest<{ blitz_rating: number }>('/auth/register', post(request), 'auth.registrationFailed'),
     /** Changing the password revokes earlier sessions; returns a new token (and a new refresh cookie). */
@@ -122,6 +125,28 @@ export const accountApi = {
     setKidMode: (enabled: boolean, secret: { password?: string; guardian_code?: string }) =>
         apiRequest<KidModeState>('/account/kid-mode', post({enabled, ...secret}), 'settings.kidModeFailed'),
 };
+
+/** Two-step sign-in state (GET /auth/2fa): on or off, whether the moderator role requires it, recovery codes left. */
+export interface TwoStepStatus {
+    enabled: boolean;
+    required: boolean;
+    recovery_left: number;
+}
+
+/** Two-step sign-in (task 35.13, /api/v1/auth/2fa): a new secret, turning it on with a code, turning it off. */
+export const twoStepApi = {
+    status: () => apiRequest<TwoStepStatus>('/auth/2fa'),
+    setup: () => apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({}), 'settings.twoStep.failed'),
+    enable: (code: string) =>
+        apiRequest<{ recovery_codes: string[] }>('/auth/2fa/enable', post({code}), 'settings.twoStep.failed'),
+    disable: (password: string, code: string) =>
+        apiRequest<unknown>('/auth/2fa/disable', post({password, code}), 'settings.twoStep.failed'),
+};
+
+/** Whether the sign-in refusal asks for the two-step code (the form then shows the code field). */
+export function needsTwoStepCode(ui: UiMessage): boolean {
+    return 'key' in ui && (ui.key === 'serverErrors.two_factor_required' || ui.key === 'serverErrors.two_factor_invalid');
+}
 
 /** Whether a refusal is «the account is waiting for deletion» (the login form then offers restore). */
 export function isDeletionPending(ui: UiMessage): boolean {

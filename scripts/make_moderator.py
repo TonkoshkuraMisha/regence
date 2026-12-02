@@ -1,6 +1,7 @@
 # --- FILE: scripts/make_moderator.py ---
 """
-Moderator role (task 17.4): grant or revoke.
+Moderator role (task 17.4): grant or revoke. The role acts only once the player turns on two-step sign-in
+(Settings, task 35.13); until then the moderation page asks them to.
 
     python scripts/make_moderator.py <player name> [--revoke]
 """

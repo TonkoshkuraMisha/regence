@@ -64,7 +64,7 @@ from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import clubs, google_oauth, sponsors, web_push
+from src.services import clubs, google_oauth, sponsors, two_factor, web_push
 from src.services.account_state import delete_after
 
 logger = logging.getLogger(__name__)
@@ -199,6 +199,7 @@ async def export_data(db: AsyncSession, user: User) -> dict:
             "country": user.country, "avatar": user.avatar,
             # Kid mode and whether a guardian code is set (the code itself is a hash and is not exported).
             "kid_mode": user.kid_mode, "guardian_code_set": user.kid_guardian_hash is not None,
+            "two_step_sign_in": two_factor.is_on(user),
             "chat_banned_until": _iso(user.chat_banned_until),
         },
         "settings": {
@@ -388,6 +389,7 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     user.country_season = None
     user.kid_mode = False
     user.kid_guardian_hash = None
+    two_factor.clear(user)  # the authenticator secret and recovery codes (task 35.13)
     # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
     user.sponsor_since = None
     await db.execute(delete(Report).where(Report.kind == sponsors.CLAIM_KIND, Report.reporter_id == user.id))

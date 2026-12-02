@@ -10,7 +10,7 @@
 
 import {useEffect, useState} from 'react';
 import {LogIn, UserPlus, X} from 'lucide-react';
-import {accountApi, isDeletionPending} from '../services/account';
+import {accountApi, isDeletionPending, needsTwoStepCode} from '../services/account';
 import {errorMessage, serverErrorMessage} from '../services/apiErrors';
 import {offerGuestPersonalityTransfer} from '../services/personalities';
 import {EXPERIENCES, PROVISIONAL_GAMES, STRENGTH_BANDS} from '../services/onboarding';
@@ -81,6 +81,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    // Two-step sign-in (task 35.13): the code field appears once the server asks for it (two_factor_required).
+    const [otp, setOtp] = useState('');
+    const [needsOtp, setNeedsOtp] = useState(false);
     const [feedback, setFeedback] = useState<Feedback | null>(notice ? {tone: 'error', message: notice} : null);
     const [loading, setLoading] = useState(false);
 
@@ -110,7 +113,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     /** Sign-in by name and password from the form: the token is saved, guest opponents are offered for transfer. */
     const signIn = async (restore = false): Promise<string> => {
         // An OAuth2 form and the refresh cookie of a long sign-in (task 17.5); 429 says how long to wait, not "wrong password".
-        const accessToken = await (restore ? accountApi.restore : accountApi.login)(username, password);
+        const accessToken = await (restore ? accountApi.restore : accountApi.login)(username, password, needsOtp ? otp.trim() : undefined);
         setToken(accessToken);
         // Opponents built by a guest in this browser: offer to transfer them to the profile.
         offerGuestPersonalityTransfer(accessToken)
@@ -159,6 +162,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
         } catch (err) {
             const message = errorMessage(err, 'common.noConnection');
             setCanRestore(isLogin && isDeletionPending(message));
+            if (isLogin && needsTwoStepCode(message)) setNeedsOtp(true);
             setFeedback({tone: 'error', message});
         } finally {
             setLoading(false);
@@ -310,6 +314,15 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         />
                     </div>
 
+                    {isLogin && needsOtp && (
+                        <div>
+                            <label htmlFor="auth-otp" className="block text-xs text-boxwood/80 mb-1">{t('auth.twoStepCode')}</label>
+                            <input id="auth-otp" type="text" inputMode="numeric" autoComplete="one-time-code" required autoFocus
+                                   maxLength={32} value={otp} onChange={(e) => setOtp(e.target.value)} data-testid="auth-otp"
+                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono focus:outline-none focus:border-amber-600"/>
+                        </div>
+                    )}
+
                     {!isLogin && showInvite && (
                         <div>
                             <label htmlFor="auth-invite" className="block text-xs text-boxwood/80 mb-1">{t('auth.inviteCode')}</label>
@@ -398,6 +411,8 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         type="button"
                         onClick={() => {
                             setIsLogin(!isLogin);
+                            setNeedsOtp(false);
+                            setOtp('');
                             setForgot(false);
                             setFeedback(null);
                             setCanRestore(false);

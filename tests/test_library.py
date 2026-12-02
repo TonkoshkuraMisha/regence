@@ -1,8 +1,13 @@
 """Game library (tasks 27.1-27.2): PGN parsing, merging of identical games, collections, visibility, search, PGN."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from src.services import library
+
+# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
+TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
 
 API = "/api/v1/library"
 
@@ -63,6 +68,7 @@ async def seeded(db_session, test_user_1, test_user_2):
     await library.import_games(db_session, staff, library.read_text(
         '[White "Secret"]\n[Black "X"]\n[Result "1-0"]\n\n1. d4 d5 1-0\n'))
     test_user_2.is_moderator = True
+    test_user_2.totp_enabled_at = TWO_STEP_ON  # moderators act only with two-step sign-in (35.13)
     await db_session.commit()
     return {"public": public.id, "private": private.id, "stats": stats, "again": again}
 

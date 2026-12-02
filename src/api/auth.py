@@ -18,7 +18,7 @@ address and
 
 import secrets
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Form, Request, Response, status
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
@@ -35,7 +35,7 @@ from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, registration
+from src.services import auth_sessions, registration, two_factor
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -75,9 +75,12 @@ async def _find_login_user(db: AsyncSession, username: str) -> User | None:
     return user
 
 
-async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession) -> User:
+async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession,
+                        otp: str | None = None) -> User:
     """
     The player by name and password, or 401 login_failed for a wrong name or password (the same answer for both).
+    With two-step sign-in on (task 35.13) the form must also carry the code: none - 401 two_factor_required (the client
+    asks for it and sends the form again), a wrong or reused one - 401 two_factor_invalid, counted as a failed attempt.
 
     Password guessing is limited twice: all attempts from one IP (brute force across many accounts)
     and failed attempts per account (brute force of one password from many addresses).
@@ -104,6 +107,13 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
         user.hashed_password = get_password_hash(form_data.password)
         await db.commit()
+    if two_factor.is_on(user):
+        if not otp:
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_required")
+        if not two_factor.check_code(user, otp):
+            await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_invalid")
+        await db.commit()  # the accepted step or the spent recovery code
     return user
 
 
@@ -119,6 +129,7 @@ async def login(
         request: Request,
         response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
+        otp: str | None = Form(None, max_length=32, description="The two-step sign-in code, when it is on"),
         db: AsyncSession = Depends(get_db)
 ):
     """
@@ -126,7 +137,7 @@ async def login(
     the long-login refresh cookie. A wrong name or password - 401 login_failed; an account waiting for deletion -
     403 account_deletion_pending with the deletion date (the client offers /auth/restore).
     """
-    user = await _authenticate(request, form_data, db)
+    user = await _authenticate(request, form_data, db, otp)
     when = account_service.deletion_date(user)
     if when is not None and user.deleted_at is None:
         raise ApiError(status.HTTP_403_FORBIDDEN, "account_deletion_pending", delete_after=when.date().isoformat())
@@ -138,13 +149,14 @@ async def restore_account(
         request: Request,
         response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
+        otp: str | None = Form(None, max_length=32, description="The two-step sign-in code, when it is on"),
         db: AsyncSession = Depends(get_db)
 ):
     """
     Cancels a requested account deletion during the grace period and logs in (the same form and limits as /login). For an
     account that is not waiting for deletion it is a plain login.
     """
-    user = await _authenticate(request, form_data, db)
+    user = await _authenticate(request, form_data, db, otp)
     await account_service.restore(db, user)
     return await _open_session(response, user, request)
 

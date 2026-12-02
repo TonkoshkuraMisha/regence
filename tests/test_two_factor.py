@@ -1,0 +1,148 @@
+"""
+Two-step sign-in (task 35.13, standard section 10: 2FA mandatory for moderators): the TOTP rules against the RFC 6238
+test vectors, the encryption of the secret, the whole path over HTTP (setup, sign-in with a code, a replayed code,
+a recovery code, turning it off) and the moderator role that acts only with two-step sign-in on.
+"""
+
+import base64
+import time
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import select
+
+from src.core import secret_box, totp
+from src.core.config import settings
+from src.core.security import create_user_token, get_password_hash
+from src.models.user import User
+from src.services import two_factor
+
+LOGIN = "/api/v1/auth/login"
+API = "/api/v1/auth/2fa"
+PASSWORD = "correct-horse-1"
+# RFC 6238 appendix B: the public SHA-1 test seed "12345678901234567890", in base32 as an authenticator takes it
+# (computed, so no key-like literal sits in the code).
+RFC_SECRET = base64.b32encode(b"12345678901234567890").decode()
+
+
+# --- Pure rules ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("unix_time", "code"), [(59, "287082"), (1111111109, "081804"), (1234567890, "005924"),
+                                                 (2000000000, "279037")])
+def test_codes_match_the_rfc_6238_vectors(unix_time, code):
+    # The RFC lists 8-digit codes; an authenticator shows their last 6 digits.
+    assert totp.code_at(RFC_SECRET, totp.step_of(unix_time)) == code
+
+
+def test_a_code_is_accepted_one_step_either_side_and_not_further():
+    now = 1_700_000_000
+    step = totp.step_of(now)
+    for drift in (-1, 0, 1):
+        assert totp.matching_step(RFC_SECRET, totp.code_at(RFC_SECRET, step + drift), now) == step + drift
+    assert totp.matching_step(RFC_SECRET, totp.code_at(RFC_SECRET, step + 2), now) is None
+    assert totp.matching_step(RFC_SECRET, "12 34 5x", now) is None
+
+
+def test_the_link_names_the_site_and_the_player():
+    uri = totp.otpauth_uri(RFC_SECRET, "Kosh")
+    assert uri.startswith("otpauth://totp/Regence%3AKosh?") and f"secret={RFC_SECRET}" in uri and "issuer=Regence" in uri
+
+
+def test_the_secret_is_stored_encrypted_and_only_this_key_opens_it(monkeypatch):
+    sealed = secret_box.seal(RFC_SECRET)
+    assert RFC_SECRET not in sealed and secret_box.open_sealed(sealed) == RFC_SECRET
+    monkeypatch.setattr(settings, "SECRET_KEY", "another-secret-key-of-thirty-two-chars!")
+    assert secret_box.open_sealed(sealed) is None
+
+
+# --- Over HTTP -------------------------------------------------------------------------------------
+
+@pytest.fixture
+async def player(db_session):
+    user = User(username="Guarded", username_key="guarded", hashed_password=get_password_hash(PASSWORD))
+    db_session.add(user)
+    await db_session.commit()
+    return user
+
+
+def _headers(user: User) -> dict:
+    return {"Authorization": f"Bearer {create_user_token(user)}"}
+
+
+def _current_code(secret: str, steps_ahead: int = 0) -> str:
+    return totp.code_at(secret, totp.step_of(time.time()) + steps_ahead)
+
+
+def _login(client, otp: str | None = None):
+    form = {"username": "Guarded", "password": PASSWORD}
+    if otp is not None:
+        form["otp"] = otp
+    return client.post(LOGIN, data=form)
+
+
+async def _turn_on(client, player) -> tuple[str, list[str]]:
+    setup = client.post(f"{API}/setup", headers=_headers(player))
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+    assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
+    wrong = client.post(f"{API}/enable", headers=_headers(player), json={"code": "000000"})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "two_factor_invalid"
+    enabled = client.post(f"{API}/enable", headers=_headers(player), json={"code": _current_code(secret)})
+    assert enabled.status_code == 200
+    return secret, enabled.json()["recovery_codes"]
+
+
+async def test_sign_in_asks_for_the_code_and_refuses_a_replayed_one(client, db_session, player):
+    assert client.get(API, headers=_headers(player)).json() == {"enabled": False, "required": False, "recovery_left": 0}
+    secret, recovery = await _turn_on(client, player)
+    assert len(recovery) == two_factor.RECOVERY_CODES and len(set(recovery)) == len(recovery)
+
+    missing = _login(client)
+    assert missing.status_code == 401 and missing.json()["detail"]["code"] == "two_factor_required"
+    # The step of the confirmation is spent: the next one signs in, and the same code again is refused.
+    code = _current_code(secret, steps_ahead=1)
+    assert _login(client, code).status_code == 200
+    replay = _login(client, code)
+    assert replay.status_code == 401 and replay.json()["detail"]["code"] == "two_factor_invalid"
+
+    stored = (await db_session.execute(select(User.totp_secret_enc).where(User.username == "Guarded"))).scalar_one()
+    assert stored and secret not in stored
+
+
+async def test_a_recovery_code_works_once(client, player):
+    _, recovery = await _turn_on(client, player)
+    assert _login(client, recovery[0].upper()).status_code == 200
+    assert _login(client, recovery[0]).json()["detail"]["code"] == "two_factor_invalid"
+    assert client.get(API, headers=_headers(player)).json()["recovery_left"] == two_factor.RECOVERY_CODES - 1
+
+
+async def test_turning_off_needs_the_password_and_a_code(client, player):
+    secret, recovery = await _turn_on(client, player)
+    bad_password = client.post(f"{API}/disable", headers=_headers(player), json={"password": "nope", "code": recovery[1]})
+    assert bad_password.json()["detail"]["code"] == "wrong_current_password"
+    turned_off = client.post(f"{API}/disable", headers=_headers(player), json={"password": PASSWORD, "code": recovery[1]})
+    assert turned_off.status_code == 204
+    assert _login(client).status_code == 200
+    assert client.post(f"{API}/setup", headers=_headers(player)).status_code == 200
+
+
+async def test_a_moderator_acts_only_with_two_step_sign_in(client, db_session, player):
+    player.is_moderator = True
+    await db_session.commit()
+    me = client.get("/api/v1/moderation/me", headers=_headers(player)).json()
+    assert me["is_moderator"] is False and me["moderator_needs_two_factor"] is True
+    refused = client.get("/api/v1/moderation/queue", headers=_headers(player))
+    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "moderator_two_factor_required"
+    assert client.get(API, headers=_headers(player)).json()["required"] is True
+
+    await _turn_on(client, player)
+    me = client.get("/api/v1/moderation/me", headers=_headers(player)).json()
+    assert me["is_moderator"] is True and me["moderator_needs_two_factor"] is False
+    assert client.get("/api/v1/moderation/queue", headers=_headers(player)).status_code == 200
+
+
+def test_deletion_forgets_the_secret():
+    user = User(username="x", hashed_password="x", totp_secret_enc="sealed", totp_enabled_at=datetime.now(UTC),
+                totp_last_step=1, totp_recovery="[]")
+    two_factor.clear(user)
+    assert (user.totp_secret_enc, user.totp_enabled_at, user.totp_last_step, user.totp_recovery) == (None, None, None, None)

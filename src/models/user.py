@@ -13,7 +13,7 @@ src/services/anticheat.py), the moderator role, interface settings (language, th
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, validates
 from sqlalchemy.sql import func
 
@@ -130,6 +130,14 @@ class User(Base):
     trust_factor: Mapped[int] = mapped_column(Integer, default=100)
     # Moderation (task 17.4): the moderator role (scripts/make_moderator.py) and chat disabled until a moment.
     is_moderator: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    # Two-step sign-in (task 35.13, src/services/two_factor.py): the authenticator secret, encrypted (src/core/secret_box.py);
+    # it is set when the player starts the setup and counts only once totp_enabled_at is set by a confirmed code. The last
+    # accepted time step refuses a replayed code; the recovery codes are stored as SHA-256 hashes (a JSON list), each
+    # works once. A moderator acts as one only with two-step sign-in on (two_factor.acts_as_moderator).
+    totp_secret_enc: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    totp_last_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    totp_recovery: Mapped[str | None] = mapped_column(Text, nullable=True)
     chat_banned_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Languages (task 17.7): the interface language is stored in the profile (moves between devices) and the "translation
     # helper" mode - the "Suggest a text fix" button.

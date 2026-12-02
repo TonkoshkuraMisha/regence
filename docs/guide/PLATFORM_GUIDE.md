@@ -254,6 +254,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Language:** English or Ukrainian.
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
 - **Sign-in methods:** password, Google; log out on all devices.
+- **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
+  get 8 one-time recovery codes for a lost phone. Required for moderators.
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
   sign out any one of them. A copied sign-in is closed automatically.
 - **My data:** download everything the site holds about you; delete your account.
