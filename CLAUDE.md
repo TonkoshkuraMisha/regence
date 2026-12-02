@@ -40,6 +40,17 @@
 - Tests: first targeted (the needed file/test); full run only before the commit.
 - Do not edit this `CLAUDE.md` in the middle of a session unless asked (it resets the prompt cache).
 
+**GitHub is the only shelf (owner decision of 02.12.2026 — always, without being reminded).** The owner works from three
+machines and cannot remember what was left where. Nothing may exist only on one machine:
+- Any work that is paused, postponed, frozen, experimental or half-done goes to GitHub at once, on its own branch with
+  a **draft pull request** (title starting `wip:` or `freeze:`) and a line in the "▶ Now" block of `ToDo.md` saying
+  where it is and how to resume. No stashes, no local-only branches, no "I will push it later".
+- Frozen features live in a `freeze/<name>` branch with a draft PR that is not merged until the owner reopens them
+  (example: `freeze/regence-studio`, #446).
+- At the start of a session run `bash scripts/dev/lost_work_report.sh`; anything it lists is pushed (or, with the
+  owner's consent, dropped) before new work starts. Before the owner switches machines, and whenever a task stops
+  midway, push everything (`scripts/sync_host.ps1 -Leave` does it for uncommitted changes).
+
 **Finishing a task (mandatory before /clear):**
 1. Rewrite the "▶ Now" block at the start of `ToDo.md` (≤ 15 lines, Ukrainian).
 2. Move the task result as one entry into the "Done" part of the matching `ToDo.md` section.

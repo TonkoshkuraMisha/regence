@@ -167,6 +167,12 @@ gets a tag `v0.X.Y` on the release merge.
 
 ## 3. Working from several hosts (gaming laptop, desktop PC, work laptop)
 
+**GitHub is the only shelf (owner decision of 02.12.2026).** Whatever is paused, postponed, frozen or experimental is
+pushed to its own branch with a draft pull request (`wip:` or `freeze:` in the title) and noted in the "▶ Now" block
+of `ToDo.md` - never left in a stash or a local-only branch. A frozen feature keeps a `freeze/<name>` branch whose
+draft pull request is not merged until the owner reopens it. On arrival run `bash scripts/dev/lost_work_report.sh`
+(it lists work that exists only on this machine) and push what it shows.
+
 Code is synchronized through GitHub, and everything that is not in git (venv, `node_modules`, Stockfish, PGN archives,
 the dev DB schema) is restored by the script `scripts/sync_host.ps1`. There is one rule: **arrive — sync,
 leave — push**.
