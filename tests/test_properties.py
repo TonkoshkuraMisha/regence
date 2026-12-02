@@ -7,7 +7,8 @@ Task 35.12: property-based tests (Hypothesis) - invariants that must hold for ev
   (result, termination) pair the database accepts.
 * The clock's lag refund never exceeds the move quota, the game quota or the lag itself.
 * Elo: equal K gives equal and opposite changes, a change never exceeds K, a rating never drops below the floor.
-* Fuzzing: arbitrary text as a FEN, a PGN or a move never crashes the rules code - it is refused.
+* Fuzzing: arbitrary text as a FEN, a PGN or a move never crashes the rules code - it is refused; an arbitrary
+  WebSocket message is either a valid action of the protocol (35.9) or a ProtocolError with a registered code.
 
 The example counts are fixed and derandomized (a seed per test), so a CI run never depends on luck or machine speed.
 """
@@ -16,6 +17,8 @@ import chess
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from src.api.ws_protocol import ACTION_SCHEMAS, ProtocolError, parse_action
+from src.core.errors import ERROR_MESSAGES
 from src.models.game_outcome import validate
 from src.services.game_engine import STARTING_FEN, GameEngine, legal_move, normalize_pgn_text, restore_board
 from src.services.game_state import LAG_PER_GAME_MS, LAG_PER_MOVE_MS, lag_credit_ms
@@ -106,3 +109,27 @@ def test_any_text_as_pgn_is_normalized_or_refused(text):
         pass
     board = restore_board(STARTING_FEN, text)   # an unreadable history falls back to the position
     assert board.is_valid()
+
+
+JSON_VALUES = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(max_size=20),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=8), inner, max_size=3),
+    max_leaves=8,
+)
+FIELD_NAMES = st.sampled_from(["game_id", "move", "command_id", "state_version", "ply", "time_taken_ms", "v", "text",
+                               "preset", "code", "target_user_id", "base_time_ms", "rated", "spy"])
+
+
+@FUZZ
+@given(st.one_of(st.sampled_from(sorted(ACTION_SCHEMAS)), st.text(max_size=12), JSON_VALUES),
+       st.dictionaries(FIELD_NAMES | st.text(max_size=8), JSON_VALUES, max_size=6))
+def test_any_websocket_message_is_parsed_or_refused_with_a_code(action, fields):
+    outcome: object
+    try:
+        outcome = parse_action({**fields, "action": action})
+    except ProtocolError as refused:
+        outcome = refused
+    if isinstance(outcome, ProtocolError):
+        assert outcome.code in ERROR_MESSAGES
+    else:
+        assert outcome.name in ACTION_SCHEMAS and "v" not in outcome.fields
