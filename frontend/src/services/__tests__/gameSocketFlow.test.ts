@@ -102,6 +102,20 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(named).toHaveBeenCalledTimes(1);
     });
 
+    it('a server ping is answered with pong at once and reaches no listener (task 35.9a)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        const all = vi.fn();
+        gameSocket.on('*', all);
+        gameSocket.connect('jwt');
+        await flush();
+        const ws = FakeWebSocket.instances[0];
+        ws.open();
+        ws.onmessage?.({data: JSON.stringify({event: 'ping', n: 'abc123'})});
+        expect(JSON.parse(ws.sent[ws.sent.length - 1])).toEqual({action: 'pong', v: PROTOCOL_VERSION, n: 'abc123'});
+        expect(all).not.toHaveBeenCalled();
+        gameSocket.off('*', all);
+    });
+
     it('invalid JSON does not break receiving and is written to the console', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
         gameSocket.connect('jwt');

@@ -27,6 +27,7 @@ Game state and clocks - src/services/game_state.py, game start - src/services/ma
 several processes and tabs - src/services/connection_manager.py.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -56,7 +57,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import drain, kid_mode, moderation, notifications, player_marks
+from src.services import drain, kid_mode, lag_probe, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -327,6 +328,31 @@ async def _leave_queue(ctx: ActionContext, data: dict) -> None:
     """Withdraw one's own challenge from the lobby."""
     await matchmaker.leave_queue(ctx.user.id)
     await ctx.send({"event": "queue_left"})
+
+
+@action("pong")
+async def _pong(ctx: ActionContext, data: dict) -> None:
+    """The answer to the server's ping (task 35.9a): the measured round trip is folded into the player's live game."""
+    sample = await lag_probe.answered(ctx.user.id, data["n"])
+    if sample is None:
+        return
+    game_id = await state_manager.get_active_game_id(ctx.user.id)
+    if game_id is not None:
+        await state_manager.record_rtt(game_id, ctx.user.id, sample)
+
+
+async def _rtt_pinger(user_id: int) -> None:
+    """
+    While the connection lives: every lag_probe.PING_EVERY_S, a player in a live game is pinged (task 35.9a); a failed
+    round is logged and the loop goes on. Cancelled when the connection closes.
+    """
+    while True:
+        await asyncio.sleep(lag_probe.PING_EVERY_S)
+        try:
+            if await state_manager.get_active_game_id(user_id) is not None:
+                await manager.send_personal_message(await lag_probe.new_ping(user_id), user_id)
+        except Exception as exc:  # a Redis hiccup must not end the connection
+            logger.warning("RTT ping for user %s failed: %s", user_id, exc)
 
 
 @action("accept_challenge")
@@ -997,6 +1023,7 @@ async def matchmaking_endpoint(
     await remember_player_ip(current_user.id, ws_client.host if ws_client else None)
     obs.WS_CONNECTIONS.inc()
     strikes = _StrikeCounter()
+    pinger = asyncio.create_task(_rtt_pinger(current_user.id))
     try:
         await manager.send_personal_message(
             # protocol_version: the client sends it back in every message ("v", task 35.9).
@@ -1024,6 +1051,7 @@ async def matchmaking_endpoint(
     except Exception:
         logger.exception("WebSocket unexpected error for user %s", current_user.id)
     finally:
+        pinger.cancel()
         obs.WS_CONNECTIONS.dec()
         # We close only this connection: the user's other tabs stay online.
         await manager.disconnect(current_user.id, websocket)

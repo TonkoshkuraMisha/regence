@@ -8,6 +8,7 @@
 // The connection state (task 36.7: online / reconnecting / offline) is a local event connection_state that the client
 // raises itself whenever it changes - the game shows it (chessboard/ConnectionBadge.tsx), so a dropped connection is
 // never silent. The browser's offline/online events are listened to: back online, the reconnect starts at once.
+// The server's "ping" (task 35.9a, src/services/lag_probe.py) is answered with "pong" here, at once.
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
@@ -163,6 +164,12 @@ class GameWebSocketService {
             try {
                 const data = JSON.parse(event.data);
                 const eventType = data.event;
+                // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
+                // listener, so the round trip is not stretched by the page's own work.
+                if (eventType === 'ping') {
+                    this.send('pong', {n: data.n});
+                    return;
+                }
                 if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${String(eventType)}`);
 
                 if (this.listeners[eventType]) {

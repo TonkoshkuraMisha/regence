@@ -97,12 +97,13 @@ _INT_STATE_KEYS = (
     "white_id", "black_id", "white_time_ms", "black_time_ms",
     "base_time_ms", "increment_ms", "last_move_at",
     "white_disconnect_started_at", "black_disconnect_started_at",
-    "state_version", "white_lag_ms", "black_lag_ms",
+    "state_version", "white_lag_ms", "black_lag_ms", "white_rtt_ms", "black_rtt_ms",
 )
 
 # Lag quota (task 33.3, docs/RESEARCH.md): time lost on sending a move over the network is returned to the player --
 # no more than LAG_PER_MOVE_MS per move and LAG_PER_GAME_MS per game. Move lag = server clock time minus the
-# thinking time stated by the client; the client is trusted only within the quota, so one cannot gain more than it.
+# thinking time stated by the client; the client is trusted only within the quota, so one cannot gain more than it,
+# and once the server has measured the side's round trip (src/services/lag_probe.py, task 35.9a) no more than that.
 LAG_PER_MOVE_MS = 300
 LAG_PER_GAME_MS = 2000
 
@@ -254,10 +255,17 @@ def lag_allowance_ms(state: dict, color: str) -> int:
 
 
 def lag_credit_ms(state: dict, color: str, elapsed_ms: int, client_elapsed_ms: int | None) -> int:
-    """Time refund for a move: lag (the server counted more than the client thought) within the quota; without data -- 0."""
+    """
+    Time refund for a move: lag (the server counted more than the client thought) within the quota and, when the server
+    has measured this side's round trip ({color}_rtt_ms, task 35.9a), no more than it; without the client's data -- 0.
+    """
     if client_elapsed_ms is None:
         return 0
-    return max(0, min(elapsed_ms - max(0, client_elapsed_ms), lag_allowance_ms(state, color)))
+    claimed = elapsed_ms - max(0, client_elapsed_ms)
+    measured = state.get(f"{color}_rtt_ms")
+    if measured is not None and measured != "":
+        claimed = min(claimed, int(measured))
+    return max(0, min(claimed, lag_allowance_ms(state, color)))
 
 
 def is_berserk(state: dict, color: str) -> bool:
@@ -434,6 +442,23 @@ class GameStateManager:
         if await self.redis.get(key) == raw:
             await self.redis.delete(key)
         return None
+
+    async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
+        """
+        Folds a measured round trip of the player into their side's smoothed {color}_rtt_ms (src/services/lag_probe.py);
+        None - the game or the player is not there.
+        """
+        from src.services import lag_probe
+        state = await self.get_game_state(game_id)
+        if not state:
+            return None
+        color = "white" if state.get("white_id") == user_id else "black" if state.get("black_id") == user_id else None
+        if color is None:
+            return None
+        previous = state.get(f"{color}_rtt_ms")
+        value = lag_probe.smoothed(None if previous in (None, "") else int(previous), sample_ms)
+        await self.redis.hset(self._get_key(game_id), mapping={f"{color}_rtt_ms": str(value)})
+        return value
 
     async def get_game_state(self, game_id: int) -> dict | None:
         """The game state from Redis (numbers converted to int); if the hash is missing -- restoration from the DB or None."""
