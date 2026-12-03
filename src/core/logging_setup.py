@@ -38,7 +38,7 @@ from starlette.responses import JSONResponse, Response
 
 from src.core.config import settings
 from src.core.errors import error_payload
-from src.core.privacy_scrub import scrub_text
+from src.core.privacy_scrub import scrub_text, scrub_value
 
 # A request id from the client is accepted only in a safe form: it goes into the log and into the response header.
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -123,7 +123,8 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
-        return scrub_text(json.dumps(payload, ensure_ascii=False, default=str))
+        # Masked before serialising, so the line stays valid JSON (task 41.12).
+        return json.dumps(scrub_value(payload), ensure_ascii=False, default=str)
 
 
 class TextFormatter(logging.Formatter):
@@ -175,6 +176,12 @@ def setup_logging(component: str) -> None:
         root.addHandler(file_handler)
 
     logging.getLogger("uvicorn.access").disabled = True
+    # uvicorn's own error log (an exception in the app, a failed WebSocket) goes through these handlers too, so it is
+    # formatted and masked like every other line (task 41.12) instead of uvicorn's plain console handler.
+    for name in ("uvicorn", "uvicorn.error"):
+        uvicorn_log = logging.getLogger(name)
+        uvicorn_log.handlers.clear()
+        uvicorn_log.propagate = True
 
 
 def _route_template(request: Request) -> str:

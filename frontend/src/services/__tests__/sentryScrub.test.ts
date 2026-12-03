@@ -3,7 +3,7 @@
 // (src/core/privacy_scrub.py, tests/test_privacy_scrub.py).
 
 import {describe, expect, it} from 'vitest';
-import {MASK, scrubEvent, scrubText} from '../sentryScrub';
+import {MASK, scrubEvent, scrubText, scrubValue} from '../sentryScrub';
 
 describe('scrubText', () => {
     it.each([
@@ -12,6 +12,9 @@ describe('scrubText', () => {
         ['Authorization: Bearer abcdefghijklmnop', `Authorization: Bearer ${MASK}`],
         ['/clubs/guardian?token=Zx9_aB3&x=1', `/clubs/guardian?token=${MASK}&x=1`],
         ['jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl here', `jwt ${MASK} here`],
+        ['refresh_token=abcd; theme=dark', `refresh_token=${MASK}; theme=dark`],
+        ['{"token": "abc", "x": 1}', `{"token": "${MASK}", "x": 1}`],
+        ['email=anna%40example.org', 'email=a***@example.org'],
     ])('masks %s', (raw, masked) => {
         expect(scrubText(raw)).toBe(masked);
     });
@@ -23,7 +26,26 @@ describe('scrubText', () => {
     });
 });
 
+describe('cost and keys', () => {
+    it('masks a long line in linear time (it runs on the main thread)', () => {
+        const started = performance.now();
+        scrubText('ab-'.repeat(40_000));
+        scrubText(`a@${'b.'.repeat(40_000)}`);
+        expect(performance.now() - started).toBeLessThan(1000);
+    });
+
+    it('replaces the value under a secret-like key whole', () => {
+        expect(scrubValue({password: 'hunter2', refresh_token: 'r', note: 'a@b.co', token: null}))
+            .toEqual({password: MASK, refresh_token: MASK, note: 'a***@b.co', token: null});
+    });
+});
+
 describe('scrubEvent', () => {
+    it('drops secret headers given as a list of pairs', () => {
+        const event = {request: {headers: [['Authorization', 'Bearer abcdefghijkl'], ['Accept', '*/*']] as [string, string][]}};
+        expect(scrubEvent(event).request.headers).toEqual([['Accept', '*/*']]);
+    });
+
     it('keeps only the user id and drops cookies and auth headers', () => {
         const event = {
             user: {id: 9, username: 'player', email: 'p@example.org', ip_address: '203.0.113.9'},
