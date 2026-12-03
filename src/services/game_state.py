@@ -339,8 +339,11 @@ def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int
     Pure rule of a claim when the opponent left (task 41.4): (result, termination) if the opponent has been
     disconnected for at least claim_after_ms, else None (too early, or they are back). A win claim by a player without
     mating material is a draw (ABANDON_DRAW_TERMINATION), as the automatic ending would give; a draw claim is
-    Termination.ABANDONED_DRAW. Rechecked on the fresh state inside claim_game_end.
+    Termination.ABANDONED_DRAW. A clock that has already decided the game (a flag not yet processed by the timeout loop,
+    or the automatic abandonment) comes first: no claim then. Rechecked on the fresh state inside claim_game_end.
     """
+    if evaluate_clock_expiry(state, now_ms) is not None:
+        return None
     gone = "black" if claimant_color == "white" else "white"
     if state.get(f"{gone}_disconnected") != "true":
         return None

@@ -33,7 +33,9 @@ class FixedClock:
 def _state(base_ms: int = 180_000, increment_ms: int = 0, gone_for_ms: int | None = None, **extra) -> dict:
     state = {"white_id": 1, "black_id": 2, "base_time_ms": base_ms, "increment_ms": increment_ms,
              "board_fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
-             "black_disconnected": "false", "black_disconnect_started_at": 0}
+             "black_disconnected": "false", "black_disconnect_started_at": 0,
+             "turn": "black", "white_time_ms": 60_000, "black_time_ms": 60_000, "last_move_at": START - 1_000,
+             "white_disconnected": "false", "white_disconnect_started_at": 0}
     if gone_for_ms is not None:
         state.update(black_disconnected="true", black_disconnect_started_at=START - gone_for_ms)
     state.update(extra)
@@ -60,6 +62,14 @@ def test_a_claim_is_allowed_from_the_threshold_not_before():
 def test_no_claim_against_a_connected_opponent_or_by_the_one_who_left():
     assert abandon_claim(_state(), "white", "win", START) is None
     assert abandon_claim(_state(gone_for_ms=CLAIM_AFTER_FAST_MS), "black", "win", START) is None
+
+
+def test_a_fallen_flag_comes_before_a_claim():
+    """The claimant's own flag fell (the timeout loop has not processed it yet): the clock decides, not the claim."""
+    flagged = _state(gone_for_ms=CLAIM_AFTER_FAST_MS, turn="white", white_time_ms=0, black_time_ms=60_000,
+                     last_move_at=START - 1_000)
+    assert abandon_claim(flagged, "white", "win", START) is None
+    assert abandon_claim(flagged, "white", "draw", START) is None
 
 
 def test_a_win_without_mating_material_is_a_draw():
