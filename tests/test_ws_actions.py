@@ -208,6 +208,17 @@ async def test_chat_rules(duo, db_session):
     assert banned.codes() == ["chat_banned"]
 
 
+async def test_free_chat_text_is_kept_for_checking_reports(duo):
+    """Task 39.14: the relayed text (as sent, cut to 140) is kept for the report check; a quick phrase is not text."""
+    from src.services import game_chat_log
+
+    white, _, _ = duo
+    await _run(white, [{"action": "chat_message", "game_id": GID, "text": "  well played  "},
+                       {"action": "chat_message", "game_id": GID, "preset": next(iter(ws_module.CHAT_PRESETS))}])
+    assert await game_chat_log.said(GID, white.id, "well played")
+    assert not await game_chat_log.said(GID, white.id, "")
+
+
 async def test_chat_with_a_kid_takes_only_quick_phrases(duo, db_session):
     """Kid mode (task 23.1): in a game with a kid neither side sends free text; quick phrases still go through."""
     white, black, _ = duo

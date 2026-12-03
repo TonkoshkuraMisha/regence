@@ -57,6 +57,45 @@ async def test_report_queue_and_chat_ban(client, db_session, token_user_1, token
                        headers=auth(mod_token)).status_code == 404
 
 
+async def test_a_chat_report_is_checked_against_the_servers_copy(client, db_session, token_user_1, test_user_1,
+                                                                 test_user_2, moderator):
+    """
+    Task 39.14: the game chat is not stored, so a report quoted only the reporter's words. Now the quote is matched with
+    the server's copy of the game chat; an invented text is kept but marked unverified for the moderator.
+    """
+    from src.models.game import Game, GameStatus
+    from src.services import game_chat_log
+
+    _, mod_token = moderator
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+    db_session.add(game)
+    await db_session.commit()
+    await game_chat_log.remember(game.id, test_user_2.id, "you play like a bot")
+    body = {"target": "player2", "kind": "message", "reason": "abuse", "game_id": game.id}
+    assert client.post(f"{API}/reports", json={**body, "message_text": "you play like a bot"},
+                       headers=auth(token_user_1)).status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [r["message_verified"] for r in queue] == [True]
+    await db_session.execute(Report.__table__.delete())
+    await db_session.commit()
+
+    invented = client.post(f"{API}/reports", json={**body, "message_text": "an insult never written"},
+                           headers=auth(token_user_1))
+    assert invented.status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [(r["message_text"], r["message_verified"]) for r in queue] == [("an insult never written", False)]
+
+
+async def test_the_chat_copy_keeps_only_the_latest_messages_of_their_author():
+    from src.services import game_chat_log
+
+    for i in range(game_chat_log.KEEP + 5):
+        await game_chat_log.remember(9, 1, f"line {i}")
+    assert await game_chat_log.said(9, 1, f"line {game_chat_log.KEEP + 4}")
+    assert not await game_chat_log.said(9, 1, "line 0")  # dropped beyond KEEP
+    assert not await game_chat_log.said(9, 2, f"line {game_chat_log.KEEP + 4}")  # another author
+
+
 def test_chat_ban_expires():
     user = User(username="x", hashed_password="x", chat_banned_until=datetime.now(UTC) - timedelta(minutes=1))
     assert moderation.chat_banned(user) is False

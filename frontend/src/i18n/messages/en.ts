@@ -3820,6 +3820,7 @@ export const en = {
         },
         from: 'from {name}',
         targetStats: 'reports on the player: {n} · trust {trust}',
+        unverified: 'Not verified: the server has no such message from this player in the game chat - this is the reporter’s quote',
         openGame: 'Open the game',
         queue: 'Queue: {n}',
         queueEmpty: 'The queue is empty.',
