@@ -150,6 +150,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "study_host_only": "Only the host can do this",
     "study_bad_position": "This position is not possible",
     "study_empty_message": "The message is empty",
+    "study_text_flagged": "This message looks insulting - please rewrite it",
+    "study_busy": "The room is busy right now - try again",
     "study_bad_question": "The question needs correct answers",
     "study_question_closed": "The question is closed",
     "study_bad_material": "A lesson needs 1 to {max} steps",

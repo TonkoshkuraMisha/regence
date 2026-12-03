@@ -1514,6 +1514,8 @@ export const uk: Messages = {
         study_host_only: 'Це може лише ведучий',
         study_bad_position: 'Така позиція неможлива',
         study_empty_message: 'Повідомлення порожнє',
+        study_text_flagged: 'Повідомлення схоже на образу - перепишіть його',
+        study_busy: 'Кімната зараз зайнята - спробуйте ще раз',
         study_bad_question: 'У питанні потрібні правильні відповіді',
         study_question_closed: 'Питання закрите',
         study_bad_material: 'В уроці потрібно від 1 до {max} кроків',
