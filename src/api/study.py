@@ -135,7 +135,9 @@ async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user
         # chat is not stored, so an insulting line is refused with text_flagged and can be rewritten).
         if moderation.chat_banned(user):
             raise DomainError("chat_banned")
-        civility.screen(payload.text, send_anyway=False)
+        if civility.offensive(payload.text):
+            # Its own code: the general text_flagged offers "send it for review", which this chat does not have.
+            raise DomainError("study_text_flagged")
         return await room.say(code, user.id, user.username, payload.text)
     except DomainError as exc:
         raise _http(exc) from None

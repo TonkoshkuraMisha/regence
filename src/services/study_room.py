@@ -40,6 +40,8 @@ COLORS = ("green", "red", "blue", "yellow")
 TONES = ("light", "dark")
 # A participant counts as present if they polled the state no more than this many seconds ago.
 PRESENCE_S = 15
+# How many times a change is retried when other writes keep changing the room; then study_busy (never an endless loop).
+MUTATE_RETRIES = 10
 
 
 def _key(code: str) -> str:
@@ -73,7 +75,7 @@ async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
     """
     key = _key(code)
     async with redis_module.redis_client.pipeline(transaction=True) as pipe:
-        while True:
+        for _ in range(MUTATE_RETRIES):
             try:
                 await pipe.watch(key)
                 raw = await pipe.get(key)
@@ -91,6 +93,7 @@ async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
             except DomainError:
                 await pipe.unwatch()
                 raise
+    raise DomainError("study_busy")
 
 
 async def _present(code: str) -> list[str]:
