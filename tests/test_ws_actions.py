@@ -522,3 +522,11 @@ async def test_free_chat_text_skips_a_spectator_in_kid_mode(duo, db_session, mon
     ])
     assert [m.get("text") for m in received[black.id]] == ["good luck", ""]
     assert [m.get("preset") for m in received[watcher.id]] == [preset]  # the kid gets the quick phrase only
+
+
+async def test_a_move_records_the_movers_remaining_clock_for_the_pgn(duo):
+    white, _black, _watcher = duo
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "clk-1"}])
+    (telemetry,) = await state_manager.read_all_moves(GID)
+    # 3 minutes, no increment: White's clock after the move is what the server left on it (task 35.19).
+    assert 170_000 < telemetry["clock_after_ms"] <= 180_000
