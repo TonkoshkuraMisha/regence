@@ -24,7 +24,11 @@ You must change in `.env`:
 
 - `SECRET_KEY` — a random string of at least 32 characters. With a weak key the API in production
   **does not start** (the tokens of all users are signed with it). The two-step sign-in secrets are encrypted with a key
-  derived from it, so rotating `SECRET_KEY` also makes the players who use two-step sign-in set it up again (task 35.13):
+  derived from it, so rotating `SECRET_KEY` makes them unreadable (task 35.13; the log says so, task 39.7). Such a player
+  signs in with one of their recovery codes and sets two-step sign-in up again in Settings; a player without recovery
+  codes is reset by the owner after confirming who they are, outside the site
+  (`python scripts/reset_two_factor.py <name>`), and a moderator is appointed again (`scripts/make_moderator.py`).
+  Warn the players with two-step sign-in before a rotation:
 
       python -c "import secrets; print(secrets.token_urlsafe(48))"
 

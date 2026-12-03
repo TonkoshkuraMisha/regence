@@ -117,9 +117,16 @@ def _new_recovery_codes() -> list[str]:
 
 
 async def begin_setup(db: AsyncSession, user: User) -> dict:
-    """A new secret for the authenticator app: the secret itself (to type in) and the otpauth:// link (to open or scan)."""
+    """
+    A new secret for the authenticator app: the secret itself (to type in) and the otpauth:// link (to open or scan).
+    Refused while two-step sign-in is on - unless its secret can no longer be read (SECRET_KEY rotated, task 39.7): the
+    player who signed in with a recovery code then starts over, and the old setup is cleared (a moderator needs the
+    owner's endorsement again, as after any new setup).
+    """
     if is_on(user):
-        raise DomainError("two_factor_already_on")
+        if user.totp_secret_enc and secret_box.open_sealed(user.totp_secret_enc) is not None:
+            raise DomainError("two_factor_already_on")
+        clear(user)
     secret = totp.new_secret()
     user.totp_secret_enc = secret_box.seal(secret)
     await db.commit()
