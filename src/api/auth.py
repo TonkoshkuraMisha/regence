@@ -29,7 +29,7 @@ from src.api.deps import WS_TICKET_PREFIX, get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
-from src.core.security import create_user_token, get_password_hash, password_needs_rehash, verify_password
+from src.core.security import check_password, create_user_token, hash_password, password_needs_rehash
 from src.db import redis as redis_module
 from src.db.session import get_db
 from src.models.user import User
@@ -41,7 +41,6 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 # A hash for comparison when the user does not exist: the response takes as long as with
 # a wrong password, and by timing one cannot tell whether the account exists.
-_DUMMY_PASSWORD_HASH = get_password_hash("timing-equalizer-not-a-real-password")
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -60,7 +59,7 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
         "too_many_registrations",
     )
 
-    new_user = await registration.create_account(db, user_in, get_password_hash(user_in.password))
+    new_user = await registration.create_account(db, user_in, await hash_password(user_in.password))
     return await registration.finish(db, new_user)
 
 
@@ -98,14 +97,14 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     )
 
     user = await _find_login_user(db, form_data.username)
-    password_ok = verify_password(form_data.password, user.hashed_password if user else _DUMMY_PASSWORD_HASH)
+    password_ok = await check_password(form_data.password, user.hashed_password if user else None)
 
     if user is None or not password_ok:
         await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
     if password_needs_rehash(user.hashed_password):
         # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
-        user.hashed_password = get_password_hash(form_data.password)
+        user.hashed_password = await hash_password(form_data.password)
         await db.commit()
     if two_factor.is_on(user):
         if not otp:
@@ -272,11 +271,11 @@ async def change_password(
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "too_many_password_attempts",
     )
-    if not verify_password(payload.current_password, current_user.hashed_password):
+    if not await check_password(payload.current_password, current_user.hashed_password):
         await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
 
-    current_user.hashed_password = get_password_hash(payload.new_password)
+    current_user.hashed_password = await hash_password(payload.new_password)
     await _revoke_all_tokens(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,

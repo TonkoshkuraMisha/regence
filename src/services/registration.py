@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.name_skeleton import name_skeleton
+from src.core.security import hash_password
 from src.models.user import RATING_CATEGORIES, User
 from src.schemas.user import AccountFields, username_key
 from src.services import beta, kid_mode, legal, product_metrics
@@ -114,7 +115,7 @@ async def create_account(db: AsyncSession, fields: AccountFields, hashed_passwor
     )
     legal.record_consent(new_user, fields.accept_terms)
     if fields.under_16:
-        kid_mode.enable(new_user, fields.guardian_code)
+        kid_mode.enable(new_user, await hash_password(fields.guardian_code) if fields.guardian_code else None)
     db.add(new_user)
     # The code is consumed in the same transaction as account creation. With open registration the code is optional:
     # a valid one is counted (it shows who came by invitation), an invalid one does not interfere.

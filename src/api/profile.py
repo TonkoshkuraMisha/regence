@@ -116,7 +116,7 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     that has passed since the last move. Built as the WebSocket match_found event (the event field is set), but without the
     fields
     variant and arena_id, which are in the snapshot at WebSocket connection
-    (src/api/websockets._send_active_game_snapshot_if_exists).
+    (src/api/websockets._active_game_snapshot).
     """
     from src.services.game_state import berserk_fields, is_rated_state, pending_draw_offer, state_manager
 

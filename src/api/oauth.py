@@ -21,7 +21,7 @@ from src.api.deps import get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.core.config import settings
 from src.core.errors import DomainError
-from src.core.security import create_user_token, get_password_hash
+from src.core.security import create_user_token, hash_password
 from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import AccountFields
@@ -118,7 +118,7 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     # The account is built before the token is used up: a taken name or a missing consent lets the player try again.
     email = await google_oauth.free_email(db, info["email"] or "")
-    user = await registration.create_account(db, payload, get_password_hash(google_oauth.unusable_password()), email)
+    user = await registration.create_account(db, payload, await hash_password(google_oauth.unusable_password()), email)
     try:
         signup = await google_oauth.take_signup(payload.token)
     except DomainError as exc:

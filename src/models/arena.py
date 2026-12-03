@@ -26,7 +26,13 @@ class Arena(Base):
     (src/services/arena_schedule.py) or as the next division of an overflowing arena (parent_id).
     """
     __tablename__ = "arenas"
-    __table_args__ = (one_of("arenas", "format", ARENA_FORMATS),)
+    # One arena per schedule slot: the schedule is filled on list requests (arena.ensure_schedule), and two requests at
+    # once must not create the slot twice (review 03.12.2026). One-off arenas and overflow divisions have no key.
+    __table_args__ = (
+        one_of("arenas", "format", ARENA_FORMATS),
+        Index("uq_arenas_schedule_slot", "schedule_key", "starts_at", unique=True,
+              postgresql_where=text("schedule_key IS NOT NULL"), sqlite_where=text("schedule_key IS NOT NULL")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # The schedule code (for example "blitz-3+2"), so as not to create the same arena twice; empty - a one-off arena.

@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.security import get_password_hash
+from src.core.security import hash_password
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaReminder
 from src.models.bot_memory import BotRival, BotRivalStat
@@ -393,7 +393,7 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
     user.sponsor_since = None
     await db.execute(delete(Report).where(Report.kind == sponsors.CLAIM_KIND, Report.reporter_id == user.id))
-    user.hashed_password = get_password_hash(secrets.token_urlsafe(32))
+    user.hashed_password = await hash_password(secrets.token_urlsafe(32))
     user.deleted_at = now or datetime.now(UTC)
     user.token_version = (user.token_version or 0) + 1
     await db.commit()
