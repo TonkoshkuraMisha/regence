@@ -102,7 +102,8 @@ async def google_signup_info(token: str):
 async def google_signup(payload: SignupIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     """
     Complete a Google sign-up: the same checks as a password registration (the registration limit per address, consent,
-    age, invite code, name), no usable password, Google's verified e-mail kept. Signs in like /auth/login.
+    age, invite code, name), no usable password, Google's verified e-mail kept (not for a player under 16, task 39.2).
+    Signs in like /auth/login.
     """
     await enforce_rate_limit(
         "register", f"ip:{client_ip(request)}",

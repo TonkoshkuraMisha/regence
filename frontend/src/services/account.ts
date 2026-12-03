@@ -32,10 +32,10 @@ export interface SignedInDevice {
     current: boolean;
 }
 
-/** Kid mode state after a change (POST /account/kid-mode). */
 /** Who confirms an e-mail change: the account password, or the guardian code on a child's account (task 39.2). */
 export type EmailSecret = { password: string } | { guardian_code: string };
 
+/** Kid mode state after a change (POST /account/kid-mode). */
 export interface KidModeState {
     kid_mode: boolean;
     kid_guardian_code: boolean;

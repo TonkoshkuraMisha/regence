@@ -1,11 +1,13 @@
 # --- FILE: tests/test_email_links.py ---
 """E-mail and password reset by link (task 17.5): emails are intercepted, links are single-use and expire."""
 
+import importlib.util
 import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, text, update
 
 from src.core.security import get_password_hash
 from src.models.email_token import EmailToken
@@ -162,3 +164,33 @@ async def test_a_child_cannot_rebind_the_address_with_the_password(
     assert client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()["email"] == "parent@example.com"
     removed = client.post(f"{API}/email/remove", headers=auth(token_user_1), json={"guardian_code": GUARDIAN_CODE})
     assert removed.status_code == 204
+
+
+def _migration_statements(revision: str) -> tuple[str, ...]:
+    """The data statements of a migration module (its STATEMENTS), loaded from migrations/versions."""
+    path = next(Path("migrations/versions").glob(f"{revision}_*.py"))
+    spec = importlib.util.spec_from_file_location(f"migration_{revision}", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.STATEMENTS
+
+
+async def test_the_migration_forgets_child_addresses_bound_before_the_fix(
+        client, db_session, test_user_1, token_user_1, test_user_2, token_user_2, outbox):
+    """Migration d8a4c2e6f9b3 (task 39.2): a child's address bound by the password, and the child's pending link, are
+    forgotten; an adult's address stays."""
+    await verified(client, db_session, test_user_2, token_user_2, outbox, email="adult@example.com")
+    await verified(client, db_session, test_user_1, token_user_1, outbox, email="kid@example.com")
+    assert client.post(f"{API}/email", headers=auth(token_user_1),
+                       json={"email": "kid2@example.com", "password": PASSWORD}).status_code == 202  # still pending
+    await _child(db_session, test_user_1)  # the account is a child's (the state the old code allowed)
+
+    for statement in _migration_statements("d8a4c2e6f9b3"):
+        await db_session.execute(text(statement))
+    await db_session.commit()
+
+    emails = dict((await db_session.execute(select(User.id, User.email))).all())
+    assert emails[test_user_1.id] is None and emails[test_user_2.id] == "adult@example.com"
+    pending = client.post(f"{API}/email/verify", json={"token": link_token(outbox[-1][2])})
+    assert pending.status_code == 400 and pending.json()["detail"]["code"] == "email_link_invalid"
