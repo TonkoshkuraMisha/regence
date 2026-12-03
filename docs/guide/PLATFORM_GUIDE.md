@@ -314,3 +314,5 @@ the child.
 - **Report a problem** - from the menu, on any page.
 - **Rules** (`/rules`), **Terms of use** (`/terms`), **Privacy** (`/privacy`), **Moderation transparency**
   (`/transparency`), **About and licences** (`/about`).
+- **Open data** - the transparency page lists the read-only open API and links to its OpenAPI 3 description
+  (`/api/v1/public/openapi.json`), which code generators and API tools read as is.
