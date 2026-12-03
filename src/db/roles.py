@@ -32,12 +32,16 @@ APP_SEQUENCE_RIGHTS = "USAGE, SELECT, UPDATE"
 READONLY_TABLE_RIGHTS = "SELECT"
 READONLY_SEQUENCE_RIGHTS = "SELECT"
 # Tables the read-only role does not read at all: one-time link hashes and addresses, push endpoints with their keys,
-# private messages between players.
-READONLY_HIDDEN_TABLES = ("email_tokens", "push_subscriptions", "direct_messages")
+# private messages between players, beta invitation codes (a code is a credential to register) and payment events.
+READONLY_HIDDEN_TABLES = ("email_tokens", "push_subscriptions", "direct_messages", "invites", "patreon_events")
 # Columns the read-only role does not read: password and guardian-code hashes, the e-mail, the two-step secret and the
-# recovery code hashes.
+# recovery code hashes; a Google account's stable id; the quoted private message of a report; notification payloads
+# (they may quote messages and names). Review of #534.
 READONLY_HIDDEN_COLUMNS: dict[str, tuple[str, ...]] = {
     "users": ("hashed_password", "kid_guardian_hash", "email", "totp_secret_enc", "totp_recovery"),
+    "oauth_identities": ("subject",),
+    "reports": ("message_text",),
+    "notifications": ("payload",),
 }
 
 
@@ -92,11 +96,16 @@ def role_statements(owner: str, database: str, roles: list[Role],
             f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT {role.table_rights} ON TABLES TO {name}",
             f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT {role.sequence_rights} ON SEQUENCES TO {name}",
         ]
-        statements += [f"REVOKE ALL ON {_identifier(table)} FROM {name}" for table in role.hidden_tables]
+        for table in role.hidden_tables:
+            if table_columns is not None and table not in table_columns:
+                raise ValueError(f"hidden table {table!r} is not in the models (renamed?)")
+            statements.append(f"REVOKE ALL ON {_identifier(table)} FROM {name}")
         for table, hidden in role.hidden_columns:
             columns = (table_columns or {}).get(table)
             if not columns:
                 raise ValueError(f"the columns of {table!r} are needed to hide {hidden!r}")
+            if missing := set(hidden) - set(columns):
+                raise ValueError(f"hidden columns {sorted(missing)} are not in {table!r} (renamed?)")
             visible = ", ".join(_identifier(column) for column in columns if column not in hidden)
             statements += [f"REVOKE ALL ON {_identifier(table)} FROM {name}",
                            f"GRANT SELECT ({visible}) ON {_identifier(table)} TO {name}"]

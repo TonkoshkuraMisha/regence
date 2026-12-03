@@ -62,7 +62,9 @@ async def test_the_app_role_changes_rows_only_and_the_reader_reads_only(pg):
         await _run(ro_url, "SELECT id, username, rapid_rating FROM users")
         for secret in ("SELECT hashed_password FROM users", "SELECT email FROM users", "SELECT * FROM users",
                        "SELECT totp_secret_enc FROM users", "SELECT count(*) FROM email_tokens",
-                       "SELECT count(*) FROM direct_messages", "SELECT count(*) FROM push_subscriptions"):
+                       "SELECT count(*) FROM direct_messages", "SELECT count(*) FROM push_subscriptions",
+                       "SELECT code FROM invites", "SELECT subject FROM oauth_identities",
+                       "SELECT message_text FROM reports", "SELECT payload FROM notifications"):
             assert await _refused(ro_url, secret), secret
         await _run(app_url, "SELECT hashed_password, email FROM users")  # the application still reads them
 
