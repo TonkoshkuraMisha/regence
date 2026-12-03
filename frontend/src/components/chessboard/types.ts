@@ -70,6 +70,7 @@ export const GAME_ACTION_ERROR_CODES: ReadonlySet<string> = new Set([
     'rate_limited',
     'message_too_large',
     'draw_offer_too_soon',
+    'claim_too_early',
     'chat_forbidden',
     'spectate_unavailable',
     'game_not_in_progress',

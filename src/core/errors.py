@@ -289,6 +289,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "game_not_in_progress": "The game is not in progress",
     "abort_too_late": "The game can only be aborted before move 2",
     "no_draw_offer": "There is no draw offer to accept",
+    # The opponent left (task 41.4): a win or a draw is claimed only after they have been gone claim_after_ms.
+    "claim_too_early": "The opponent is still within the time to come back",
     "no_rematch_offer": "There is no rematch offer to accept",
     # --- tournaments ---------------------------------------------------------------------------------------
     "account_in_game": "Finish your current game before deleting the account",

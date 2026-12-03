@@ -11,7 +11,8 @@ both counted as rejected. The handler (registered in ACTION_HANDLERS) receives o
 
 * lobby - join_queue, leave_queue, accept_challenge, create_invite, accept_invite;
 * spectators and chat - spectate_game, leave_spectate, chat_message;
-* game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk;
+* game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk, claim_abandoned (the
+  opponent left: a win or a draw after game_state.claim_after_ms, task 41.4);
 * rematch - offer_rematch, accept_rematch, decline_rematch.
 
 General rules: an action on a game is accepted only from its participant and only in a suitable status
@@ -63,6 +64,7 @@ from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
+    abandon_claim,
     berserk_fields,
     is_hourglass,
     is_rated_state,
@@ -603,6 +605,41 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
         "game_id": game.game_id,
         "reason": Termination.RESIGNATION,
         "winner_id": game.opponent_of(ctx.user.id),
+        "result": game_result,
+        **rating_updates,
+    })
+
+
+@action("claim_abandoned")
+async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
+    """
+    The opponent left mid-game (task 41.4): after claim_after_ms the remaining player claims a win or a draw at once
+    instead of waiting for the automatic ending. The rule (game_state.abandon_claim) is rechecked on the fresh state
+    inside claim_game_end, so an opponent who reconnects or moves at the same moment keeps the game going; a claim
+    before the time - refusal claim_too_early.
+    """
+    game = await _participant_game(ctx, data, in_progress=True)
+    color = "white" if ctx.user.id == game.white_id else "black"
+    claim = data["claim"]
+    now_ms = state_manager.clock.now_ms()
+    outcome = abandon_claim(game.state, color, claim, now_ms)
+    if outcome is None:
+        await ctx.error("claim_too_early")
+        return
+    game_result, termination = outcome
+
+    def _still_gone(fresh: dict) -> bool:
+        return abandon_claim(fresh, color, claim, state_manager.clock.now_ms()) == outcome
+
+    if not await state_manager.claim_game_end(game.game_id, game_result, termination, guard=_still_gone):
+        await ctx.error("claim_too_early")
+        return
+    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=termination)
+    await ctx.broadcast(game, {
+        "event": "game_over",
+        "game_id": game.game_id,
+        "reason": termination,
+        "winner_id": None if game_result == "1/2-1/2" else ctx.user.id,
         "result": game_result,
         **rating_updates,
     })

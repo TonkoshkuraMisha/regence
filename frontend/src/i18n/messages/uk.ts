@@ -1237,6 +1237,12 @@ export const uk: Messages = {
             n: 'Кінь',
         },
     },
+    opponentGone: {
+        waiting: 'Суперник відключився. За {seconds} с можна оголосити результат.',
+        claimable: 'Суперник пішов. Оголосіть перемогу чи нічию зараз або зачекайте: за {seconds} с перемога буде ваша автоматично.',
+        win: 'Оголосити перемогу',
+        draw: 'Оголосити нічию',
+    },
     status: {
         botDrawAccepted: '{bot} прийняв нічию (½-½).',
         botDrawDeclined: '{bot} відхилив нічию — граймо далі.',
@@ -1274,6 +1280,7 @@ export const uk: Messages = {
             timeout_vs_insufficient_material: 'вичерпано час, але поставити мат нічим',
             abandoned: 'гравець покинув партію',
             abandoned_vs_insufficient_material: 'гравець покинув партію, поставити мат нічим',
+            abandoned_draw: 'гравець покинув партію, суперник обрав нічию',
         },
     },
     viewer: {
@@ -1691,6 +1698,7 @@ export const uk: Messages = {
         game_not_in_progress: 'Партія не триває',
         abort_too_late: 'Скасувати партію можна лише до другого ходу',
         no_draw_offer: 'Немає пропозиції нічиєї, яку можна прийняти',
+        claim_too_early: 'Суперник ще має час повернутися',
         no_rematch_offer: 'Немає пропозиції реваншу, яку можна прийняти',
     },
     // Standard field validations (422 response): pydantic check type -> text.
