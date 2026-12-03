@@ -54,7 +54,8 @@ async def test_a_child_waits_for_the_guardian_and_joins_after_the_link(
 
     asked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
     assert asked.status_code == 200
-    assert asked.json() == {"pending_guardian": True, "club_id": club["id"], "club": "Kyiv juniors", "email": "pa***@example.org"}
+    assert asked.json() == {"pending_guardian": True, "club_id": club["id"], "club": "Kyiv juniors",
+                            "email": "pa***@example.org"}
     to, subject, body = letters[0]
     assert to == "parent@example.org" and "Kyiv juniors" in body and "player1" in body and "player2" in subject
 
