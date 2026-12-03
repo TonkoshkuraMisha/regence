@@ -169,7 +169,7 @@ class ParsedAction:
     version: int
 
 
-def parse_action(data: dict, *, allow_legacy: bool = True) -> ParsedAction:
+def parse_action(data: dict[str, Any], *, allow_legacy: bool = True) -> ParsedAction:
     """
     Checks one decoded message against the schema of its action. Raises ProtocolError: unknown_action for an action
     the server does not know, invalid_message (with the action and the first offending field) for anything else.

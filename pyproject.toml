@@ -127,6 +127,10 @@ no_implicit_optional = true
 # (the per-module form of it - `strict` itself is a global-only flag). Add a module once it passes; never remove one.
 [[tool.mypy.overrides]]
 module = [
+    "src.api.deps",
+    "src.api.ws_protocol",
+    "src.core.security",
+    "src.services.connection_manager",
     "src.services.game_engine",
     "src.services.game_state",
     "src.services.rating",

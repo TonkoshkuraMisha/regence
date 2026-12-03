@@ -22,6 +22,7 @@ does not tell such accounts apart from real ones.
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
 
 import bcrypt
 import jwt
@@ -29,6 +30,9 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from src.core.config import settings
+
+if TYPE_CHECKING:  # the model imports this module's neighbours; only the annotation needs it
+    from src.models.user import User
 
 # Argon2id cost, the RFC 9106 "low memory" profile: 3 passes over 64 MiB with 4 lanes (about 50 ms on a server core).
 # Raising them later is safe: password_needs_rehash re-hashes each player at their next login.
@@ -120,7 +124,7 @@ class InvalidTokenError(Exception):
     """The token is not signed by us, has expired or has an old format."""
 
 
-def create_user_token(user, expires_delta: timedelta | None = None) -> str:
+def create_user_token(user: User, expires_delta: timedelta | None = None) -> str:
     """
     A user JWT: sub - the id (a name could be changed, an id cannot), ver - the token version,
     by which all previously issued tokens are revoked.
@@ -141,7 +145,7 @@ def decode_user_token(token: str) -> tuple[int, int]:
     return int(subject), version
 
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
+def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
     """
     Signs a JWT with the data fields and an expiry exp: expires_delta, and without it -
     ACCESS_TOKEN_EXPIRE_MINUTES. Player tokens are issued by create_user_token; tests call this function directly.

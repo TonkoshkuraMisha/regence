@@ -16,6 +16,7 @@ Login checks - route dependencies.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Query, Request, WebSocket, WebSocketException, status
@@ -174,7 +175,7 @@ async def get_current_user_ws(
     return user
 
 
-def refuse_kid_mode(code: str):
+def refuse_kid_mode(code: str) -> Callable[..., Awaitable[None]]:
     """
     A router dependency: 403 with the given code for a player in kid mode (the messages and feed sections). A guest or an
     invalid token passes - the routes themselves decide whether a login is needed.
