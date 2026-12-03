@@ -82,6 +82,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "dm_kid_mode": "Messages are turned off in kid mode",
     "feed_kid_mode": "Posts and comments are turned off in kid mode",
     "chat_kid_mode": "Only quick phrases can be sent here: a player in this chat is in kid mode",
+    "chat_closed": "You cannot write to this player",
     "dm_empty": "The message is empty",
     "attachment_invalid": "This game, position or material cannot be attached",
     "posting_banned": "A moderator has suspended your posts and comments for now",
