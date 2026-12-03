@@ -19,6 +19,7 @@ import json
 import logging
 import time
 import uuid
+from typing import Any
 
 from fastapi import WebSocket
 
@@ -48,7 +49,7 @@ def _is_session_revoked(raw: str) -> bool:
     if SESSION_REVOKED_EVENT not in raw:  # cheap filter before JSON parsing
         return False
     try:
-        return json.loads(raw).get("event") == SESSION_REVOKED_EVENT
+        return bool(json.loads(raw).get("event") == SESSION_REVOKED_EVENT)
     except (ValueError, AttributeError):
         return False
 
@@ -78,7 +79,7 @@ class ConnectionManager:
     WebSocket connections of this process and the state shared by all processes in Redis: player presence, spectators,
     message delivery (details in the module description).
     """
-    def __init__(self):
+    def __init__(self) -> None:
         self.worker_id = WORKER_ID
         # One (any open) connection of the player on this worker; all their tabs are in _user_sockets.
         self.active_connections: dict[int, WebSocket] = {}
@@ -90,8 +91,8 @@ class ConnectionManager:
         self._connections: dict[WebSocket, tuple[int, str]] = {}
         self.redis = redis_client
         self.pubsub = self.redis.pubsub()
-        self._listener_task: asyncio.Task | None = None
-        self._heartbeat_task: asyncio.Task | None = None
+        self._listener_task: asyncio.Task[None] | None = None
+        self._heartbeat_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------------ background tasks
 
@@ -108,7 +109,7 @@ class ConnectionManager:
         except RuntimeError:
             pass
 
-    async def _heartbeat_loop(self):
+    async def _heartbeat_loop(self) -> None:
         """Refreshes the presence marks of all local connections while they are open."""
         while True:
             try:
@@ -122,7 +123,7 @@ class ConnectionManager:
             except Exception as exc:
                 logger.warning("Presence heartbeat failed: %s", exc)
 
-    async def _listen_pubsub(self):
+    async def _listen_pubsub(self) -> None:
         """Delivers to local sockets messages published by other workers."""
         while True:
             try:
@@ -202,7 +203,7 @@ class ConnectionManager:
 
     # ------------------------------------------------------------------ connections
 
-    async def connect(self, websocket: WebSocket, user_id: int):
+    async def connect(self, websocket: WebSocket, user_id: int) -> None:
         """
         A new player connection: accept, mark presence in Redis, subscribe to the channel of their messages and tell
         the ongoing game that the player is back.
@@ -259,7 +260,7 @@ class ConnectionManager:
         except Exception as exc:  # the peer is gone or stuck - nothing more to do with this socket
             logger.debug("Closing a slow WebSocket failed: %s", exc)
 
-    async def disconnect(self, user_id: int, websocket: WebSocket | None = None):
+    async def disconnect(self, user_id: int, websocket: WebSocket | None = None) -> None:
         """
         Closes one connection of the user. While at least one tab remains open on
         any worker, they are considered online: the queue, spectating and the game are not affected.
@@ -374,7 +375,7 @@ class ConnectionManager:
             except Exception as exc:  # usually already closed; disconnect in the connection handler will remove it
                 logger.debug("Closing a revoked socket of user %s failed: %r", uid, exc)
 
-    async def send_personal_message(self, message: dict, user_id: int):
+    async def send_personal_message(self, message: dict[str, Any], user_id: int) -> None:
         """
         Delivers a message to the user's tabs on this worker and publishes it for
         the other workers (a user may have tabs on several processes).
@@ -389,7 +390,7 @@ class ConnectionManager:
         except Exception as exc:
             logger.error("Failed to publish message for user %s: %s", uid, exc)
 
-    async def broadcast_all(self, message: dict) -> None:
+    async def broadcast_all(self, message: dict[str, Any]) -> None:
         """A message for every connected player: delivered to this worker's sockets and published for the others."""
         payload_str = json.dumps(message)
         await self._deliver_to_everyone_local(payload_str)
@@ -443,7 +444,7 @@ class ConnectionManager:
         members = await self.redis.smembers(_spectators_key(int(game_id)))
         return {int(m) for m in members}
 
-    async def broadcast_to_spectators(self, game_id: int, message: dict) -> None:
+    async def broadcast_to_spectators(self, game_id: int, message: dict[str, Any]) -> None:
         """Broadcasts a message to all game spectators -- to each as a personal one, to all their tabs on all workers."""
         for uid in await self.get_spectator_ids(game_id):
             await self.send_personal_message(message, uid)

@@ -1164,7 +1164,7 @@ The gaps cluster in five places:
 | Expand-and-contract migrations | 🟡 | CI tests upgrade/downgrade; policy not written down |
 | Backups, RPO/RTO, restore drills | 🟡 | daily `pg_dump` + weekly verified restore; no WAL/PITR, off-site optional, no RPO/RTO |
 | Deletion, anonymisation, export | ✅ | 10-day grace then anonymisation; export misses DMs, posts, reports |
-| `mypy --strict` | 🟡 | staged: `game_engine`, `game_state`, `rating` strict (`pyproject.toml` overrides); the rest `check_untyped_defs` |
+| `mypy --strict` | 🟡 | staged (ADR-009): `game_engine`, `game_state`, `rating`, `connection_manager`, `ws_protocol`, `deps`, `security` strict (`pyproject.toml` overrides); the rest `check_untyped_defs` |
 | Value objects / enums for results and terminations | ❌ | plain `int` ids, string tuples |
 | Pydantic `extra="forbid"` at boundaries | ❌ | not used; WS messages hand-parsed |
 | No swallowed exceptions | ✅ | no catch-all handler only passes (guard `tests/test_no_silent_except.py`) |
