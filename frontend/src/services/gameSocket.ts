@@ -15,7 +15,7 @@
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
-import {clearToken, getToken, onTokenChange, refreshSession, tokenSubject} from './authToken';
+import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
 import {CONNECTION_STATE_EVENT} from './connectionState';
 import {PROTOCOL_VERSION} from './wsProtocol';
@@ -156,9 +156,10 @@ class GameWebSocketService {
                 ticket = await fetchWsTicket(getToken() ?? token);
             } catch (err) {
                 if (!(err instanceof AuthExpiredError)) throw err;
-                const renewed = await refreshSession();
-                if (!renewed || attempt !== this.attempt) throw err;
-                ticket = await fetchWsTicket(renewed);
+                const outcome = await refreshOutcome();
+                if (outcome.kind === 'unavailable') throw new Error('session refresh unanswered');  // retried, no logout
+                if (outcome.kind === 'none' || attempt !== this.attempt) throw err;
+                ticket = await fetchWsTicket(outcome.token);
             }
         } catch (err) {
             if (attempt !== this.attempt) return;
@@ -187,7 +188,6 @@ class GameWebSocketService {
         socket.onopen = () => {
             if (this.ws !== socket) return;
             addBreadcrumb('socket', 'open');
-            this.failures = 0;
             this.setState('online');
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
@@ -199,6 +199,9 @@ class GameWebSocketService {
 
         socket.onmessage = (event) => {
             if (this.ws !== socket) return;
+            // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
+            // accepts and closes at once must still meet a growing pause (independent review of C-03).
+            this.failures = 0;
             try {
                 const data = JSON.parse(event.data);
                 const eventType = data.event;
@@ -226,8 +229,10 @@ class GameWebSocketService {
             addBreadcrumb('socket', `close ${event.code}`);
             this.ws = null;
             if (event.code === 1008) {
-                // The ticket is invalid or tokens were revoked (password change, logout on all devices)
-                this.handleAuthExpired();
+                // 1008: the tokens were revoked (password change, logout everywhere) - or only this ticket was refused (too
+                // old after a slow connect, lost in a Redis restart). The refresh cookie tells which: a refused session logs
+                // out, a working one reconnects, no answer retries (independent review of C-03).
+                void this.recheckSession();
                 return;
             }
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
@@ -258,6 +263,17 @@ class GameWebSocketService {
                 this.connect(token);
             }
         }, grown * (0.5 + Math.random() / 2));
+    }
+
+    /** After a 1008 close: log out only if the session itself is gone; otherwise reconnect. */
+    private async recheckSession() {
+        const outcome = await refreshOutcome();
+        if (outcome.kind === 'none') {
+            this.handleAuthExpired();
+            return;
+        }
+        this.setState(this.lostState());
+        this.scheduleReconnect(RECONNECT_DELAY_MS);
     }
 
     private handleAuthExpired() {

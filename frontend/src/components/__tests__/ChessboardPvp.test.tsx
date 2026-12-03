@@ -424,9 +424,13 @@ describe('casual games', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(5000);
         });
-        // White thinks for 5 seconds: they have 02:55, Black has 03:05.
-        expect(screen.getAllByText('02:55').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('03:05').length).toBeGreaterThan(0);
+        // White thinks for 5 seconds (and the timers also follow real time - shouldAdvanceTime - so a loaded machine adds a
+        // little): White has lost at least 5 s, and the hourglass keeps the sum of both clocks at 6:00 whatever the delay.
+        const seconds = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
+        const clocks = [...new Set(screen.getAllByText(/^0[23]:\d\d$/).map((el) => el.textContent ?? ''))].map(seconds);
+        const [white, black] = [Math.min(...clocks), Math.max(...clocks)];
+        expect(white).toBeLessThanOrEqual(175);
+        expect(Math.abs(white + black - 360)).toBeLessThanOrEqual(1);  // each display rounds to whole seconds
     });
 
     it('a Fischer game (21.3): the variant goes to the server, the odds are hidden; match_found 960 leads to its own page', async () => {

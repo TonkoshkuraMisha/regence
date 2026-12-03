@@ -74,6 +74,28 @@ describe('login session', () => {
         expect(getToken()).toBe('next');
     });
 
+    it('a refresh the server cannot answer keeps the token and retries - minute 14 of a game during a deploy', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+        const expired: string[] = [];
+        vi.stubGlobal('window', {...window, dispatchEvent: (e: Event) => expired.push(e.type)});
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({ok: false, status: 502, json: async () => ({})} as Response)
+            .mockRejectedValueOnce(new TypeError('offline'))
+            .mockResolvedValue(ok({access_token: 'next'}));
+        vi.stubGlobal('fetch', fetchMock);
+        const token = jwt(Date.now() / 1000 + 15 * 60);
+        setToken(token);
+
+        await vi.advanceTimersByTimeAsync(14 * 60 * 1000 + 10);  // the refresh: 502
+        expect(getToken()).toBe(token);
+        await vi.advanceTimersByTimeAsync(15_000);  // the retry: offline
+        expect(getToken()).toBe(token);
+        await vi.advanceTimersByTimeAsync(15_000);  // the next retry gets an answer
+        expect(getToken()).toBe('next');
+        expect(expired).not.toContain('regence-auth-expired');
+    });
+
     it('logout forgets the token at once and erases the session on the server', async () => {
         const fetchMock = vi.fn(async () => ({ok: true, status: 204}) as Response);
         vi.stubGlobal('fetch', fetchMock);

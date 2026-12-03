@@ -69,12 +69,15 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         expect(events).toContain('regence-auth-expired');
     });
 
-    it('a close with code 1008 (session revoked) logs out', async () => {
-        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, status: 200, json: async () => ({ticket: 't'})}));
+    it('a close with code 1008 whose session the server refuses (revoked) logs out', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/auth/refresh')
+            ? {ok: false, status: 401}
+            : {ok: true, status: 200, json: async () => ({ticket: 't'})})));
 
         gameSocket.connect('jwt.secret.token');
         await flush();
         FakeWebSocket.instances[0].onclose?.({code: 1008});
+        await flush();  // the session is asked first; only its refusal logs out
 
         expect(getToken()).toBeNull();
         expect(events).toContain('regence-auth-expired');
@@ -175,6 +178,36 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         await flush();
         expect(close).toHaveBeenCalled();
         expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
+    // --- Independent review of #493: a transient failure is never a logout ------------------------------------------
+
+    it('a 401 on the ticket while the refresh gets no answer (a deploy) keeps the player signed in', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/auth/refresh')
+            ? {ok: false, status: 502}
+            : {ok: false, status: 401})));
+        const token = jwtOf(7, 1);
+        setToken(token);
+        gameSocket.connect(token);
+        await flush();
+        await flush();
+        expect(getToken()).toBe(token);
+        expect(events).not.toContain('regence-auth-expired');
+    });
+
+    it('a 1008 close of a refused ticket with a working session reconnects instead of logging out', async () => {
+        const renewed = jwtOf(7, 4);
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/auth/refresh')
+            ? {ok: true, status: 200, json: async () => ({access_token: renewed})}
+            : ticketFor())));
+        const token = jwtOf(7, 1);
+        setToken(token);
+        gameSocket.connect(token);
+        await flush();
+        FakeWebSocket.instances[0].onclose?.({code: 1008});
+        await flush();
+        expect(getToken()).toBe(renewed);
+        expect(events).not.toContain('regence-auth-expired');
     });
 });
 

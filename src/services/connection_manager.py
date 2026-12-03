@@ -334,9 +334,13 @@ class ConnectionManager:
         try:
             await asyncio.wait_for(websocket.send_text(json.dumps(message)), timeout=settings.WS_SEND_TIMEOUT_S)
             return True
-        except Exception as exc:  # a slow or closed socket: the connection handler sees the close and cleans up
-            logger.warning("A message to one socket was not delivered: %r", exc)
+        except TimeoutError:
+            # A client that cannot take a message in time is dropped and resyncs on reconnect (task 35.8).
+            logger.warning("Dropping a slow WebSocket: a send took longer than %ss", settings.WS_SEND_TIMEOUT_S)
             await self._close_quietly(websocket)
+            return False
+        except Exception as exc:  # already closed: the connection handler sees the close and cleans up
+            logger.info("A message to a closed socket was not delivered: %r", exc)
             return False
 
     async def _deliver_local(self, user_id: int, raw_text: str) -> bool:
