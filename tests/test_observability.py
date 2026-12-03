@@ -175,3 +175,53 @@ def test_route_template_restores_router_prefix(path, template, label):
 
 def test_route_template_for_unmatched_request():
     assert obs.route_template({"path": "/nowhere"}) == "unmatched"
+
+
+# --- Game metrics (task 35.17) -------------------------------------------------------------------
+
+async def test_rejected_moves_are_counted_by_reason_and_accepted_moves_record_the_lag_refund():
+    from src.services.game_state import state_manager
+
+    await state_manager.initialize_game(game_id=9701, white_id=71, black_id=72, base_time_ms=60000, increment_ms=0)
+    rejected = _sample("regence_moves_rejected_total", reason="not_your_turn")
+    refunds = _sample("regence_lag_refund_ms_count")
+
+    assert (await state_manager.process_atomic_move(9701, 72, "m1", "e7e5"))["reason"] == "not_your_turn"
+    assert (await state_manager.process_atomic_move(9701, 71, "m2", "e2e4", client_elapsed_ms=0))["status"] == "success"
+
+    assert _sample("regence_moves_rejected_total", reason="not_your_turn") == rejected + 1
+    assert _sample("regence_lag_refund_ms_count") == refunds + 1
+
+
+async def test_a_failed_result_record_is_counted_and_re_raised(monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from src.services.game_state import state_manager
+
+    async def refused(*args, **kwargs):
+        raise IntegrityError("insert", {}, Exception("duplicate key"))
+
+    monkeypatch.setattr(state_manager, "_record_finish", refused)
+    before = _sample("regence_game_record_failures_total", kind="constraint")
+    with pytest.raises(IntegrityError):
+        await state_manager.finish_game(None, 1, "1-0", "resignation")  # type: ignore[arg-type]
+    assert _sample("regence_game_record_failures_total", kind="constraint") == before + 1
+
+
+async def test_active_games_gauge_reads_the_redis_set():
+    from src.db import redis as redis_module
+
+    await redis_module.redis_client.sadd("active_games", "1", "2", "3")
+    await obs.refresh_active_games()
+    assert _sample("regence_active_games") == 3
+
+
+async def test_event_loop_lag_is_sampled(monkeypatch):
+    import asyncio
+
+    before = _sample("regence_event_loop_lag_seconds_count")
+    task = asyncio.create_task(obs.watch_event_loop_lag(0.01))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert _sample("regence_event_loop_lag_seconds_count") > before
