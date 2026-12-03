@@ -24,11 +24,14 @@ You must change in `.env`:
 
 - `SECRET_KEY` — a random string of at least 32 characters. With a weak key the API in production
   **does not start** (the tokens of all users are signed with it). The two-step sign-in secrets are encrypted with a key
-  derived from it, so rotating `SECRET_KEY` makes them unreadable (task 35.13; the log says so, task 39.7). Such a player
-  signs in with one of their recovery codes and sets two-step sign-in up again in Settings; a player without recovery
-  codes is reset by the owner after confirming who they are, outside the site
-  (`python scripts/reset_two_factor.py <name>`), and a moderator is appointed again (`scripts/make_moderator.py`).
-  Warn the players with two-step sign-in before a rotation:
+  derived from it, so rotating `SECRET_KEY` makes them unreadable (task 35.13; the log names each such player, task
+  39.7). Such a player signs in with one of their recovery codes and sets two-step sign-in up again in Settings (the old
+  setup stays in force until the new code is confirmed); a player without recovery codes is reset by the owner after
+  confirming who they are, outside the site (`python scripts/reset_two_factor.py <name>`, which also signs all their
+  sessions out), and a moderator is appointed again (`scripts/make_moderator.py`). The rotation ends every access token,
+  but not the refresh sessions (they are random tokens in Redis): to sign everyone out as well, also flush them
+  (`docker compose -f docker-compose.prod.yml exec redis sh -c "redis-cli --scan --pattern 'refresh:*' | xargs -r redis-cli del"`). Warn
+  the players with two-step sign-in before a rotation. A new key:
 
       python -c "import secrets; print(secrets.token_urlsafe(48))"
 

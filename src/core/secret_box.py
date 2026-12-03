@@ -36,11 +36,15 @@ def seal(plain: str) -> str:
     return _fernet(settings.SECRET_KEY).encrypt(plain.encode()).decode()
 
 
-def open_sealed(sealed: str) -> str | None:
-    """The plain text, or None when it cannot be read (another SECRET_KEY, a damaged value) - logged as a warning."""
+def open_sealed(sealed: str, owner: str = "") -> str | None:
+    """
+    The plain text, or None when it cannot be read (another SECRET_KEY, a damaged value) - logged as a warning naming
+    the owner (an id like "user 17", never the value), so the operator sees whose two-step sign-in needs a new setup.
+    """
     try:
         return _fernet(settings.SECRET_KEY).decrypt(sealed.encode()).decode()
     except (InvalidToken, ValueError):
-        logger.warning("A sealed secret cannot be opened with the current SECRET_KEY: rotated key or damaged value "
-                       "(two-step sign-in of this player works only with recovery codes until it is set up again)")
+        logger.warning("A sealed secret of %s cannot be opened with the current SECRET_KEY: rotated key or damaged "
+                       "value (two-step sign-in works only with recovery codes until it is set up again)",
+                       owner or "an unnamed owner")
         return None
