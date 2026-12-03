@@ -34,14 +34,28 @@ function dropLegacyToken(): void {
     }
 }
 
-/** JWT expiry moment (ms) from the exp field; null — cannot be parsed. */
-function expiresAt(token: string): number | null {
+/** The JWT payload (not verified - the server does that); null — cannot be parsed. */
+function payloadOf(token: string): Record<string, unknown> | null {
     try {
-        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-        return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+        return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     } catch {
         return null;
     }
+}
+
+/** JWT expiry moment (ms) from the exp field; null — cannot be parsed. */
+function expiresAt(token: string): number | null {
+    const exp = payloadOf(token)?.exp;
+    return typeof exp === 'number' ? exp * 1000 : null;
+}
+
+/**
+ * Whose token it is (the sub field, the player id); null — cannot be parsed. A refreshed token of the same player has
+ * the same subject: the game socket keeps its connection then and reopens only for another player.
+ */
+export function tokenSubject(token: string | null): string | null {
+    const sub = token ? payloadOf(token)?.sub : undefined;
+    return sub === undefined || sub === null ? null : String(sub);
 }
 
 /** Refresh timer: fires REFRESH_AHEAD_MS before the token expires, but no sooner than one second from now. */
