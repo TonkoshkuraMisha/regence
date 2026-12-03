@@ -16,14 +16,14 @@ from src.models.moderation import Report
 from src.models.social import Notification, Post
 from src.models.user import User
 from src.services import civility, moderation
+from tests.moderators import ACTING_MODERATOR
 
 # Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
 
 
 async def _moderators(db) -> tuple[User, User]:
-    first = User(username="mod_one", hashed_password="x", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
-    second = User(username="mod_two", hashed_password="x", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
+    first = User(username="mod_one", hashed_password="x", **ACTING_MODERATOR)
+    second = User(username="mod_two", hashed_password="x", **ACTING_MODERATOR)
     db.add_all([first, second])
     await db.commit()
     return first, second

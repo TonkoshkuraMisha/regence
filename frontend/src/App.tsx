@@ -204,7 +204,7 @@ export default function App() {
             setShowModeration(false);
             return;
         }
-        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.is_cheater)).catch(() => setShowModeration(false));
+        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.moderator_needs_appointment || m.is_cheater)).catch(() => setShowModeration(false));
     }, [token, userProfile]);
 
     const [showAuthModal, setShowAuthModal] = useState(false);

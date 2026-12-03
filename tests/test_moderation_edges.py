@@ -1,16 +1,15 @@
 # --- FILE: tests/test_moderation_edges.py ---
 """Moderation: internal-function rejections: bad complaint kind/reason, translation suggestions, repeat appeal, decisions."""
 
-from datetime import UTC, datetime
 
 import pytest
 
 from src.core.errors import DomainError
 from src.models.user import User
 from src.services import moderation
+from tests.moderators import ACTING_MODERATOR
 
 # Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
 
 
 async def _code(awaitable) -> str:
@@ -44,7 +43,7 @@ async def test_appeal_needs_a_flag_and_only_one_is_open(db_session, test_user_1)
 
 
 async def test_resolve_refusals(db_session, test_user_1):
-    moderator = User(username="mod2", hashed_password="x", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
+    moderator = User(username="mod2", hashed_password="x", **ACTING_MODERATOR)
     db_session.add(moderator)
     await db_session.commit()
     assert await _code(moderation.resolve(db_session, test_user_1, 1, "dismiss")) == "moderator_only"

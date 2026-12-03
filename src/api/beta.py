@@ -24,6 +24,7 @@ from src.services import beta, google_oauth
 router = APIRouter()
 
 _CODES = {"moderator_only": status.HTTP_403_FORBIDDEN, "moderator_two_factor_required": status.HTTP_403_FORBIDDEN,
+          "moderator_appointment_required": status.HTTP_403_FORBIDDEN,
           "beta_invite_not_found": status.HTTP_404_NOT_FOUND,
           "feedback_not_found": status.HTTP_404_NOT_FOUND}
 

@@ -138,6 +138,10 @@ class User(Base):
     totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     totp_last_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
     totp_recovery: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The two-step setup the owner endorsed when appointing the moderator (scripts/make_moderator.py copies
+    # totp_enabled_at here; cold audit 03.12.2026, task 39.1): the role acts only while totp_enabled_at is still that
+    # value, so a setup made later with a stolen password gives no powers until the owner appoints again.
+    moderator_two_factor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     chat_banned_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Languages (task 17.7): the interface language is stored in the profile (moves between devices) and the "translation
     # helper" mode - the "Suggest a text fix" button.
