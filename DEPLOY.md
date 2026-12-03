@@ -627,6 +627,19 @@ No account at any push service is needed: the browsers' services (Google, Mozill
 this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
 push works only in the site installed to the home screen (iOS 16.4+).
 
+## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
+
+Task 41.2, owner decision P3. In the Cloudflare dashboard → Turnstile → Add site (`regence.club`, mode "Managed"), then
+put both keys into `.env`:
+
+    TURNSTILE_SITE_KEY=0x4AAAA...
+    TURNSTILE_SECRET_KEY=0x4AAAA...
+
+and restart `api`. The sign-up form then shows the check, and `POST /auth/register` passes only with a token Cloudflare
+confirms (an outage towards Cloudflare refuses, `captcha_failed`). Both empty - off. The page's CSP already allows
+`https://challenges.cloudflare.com` (scripts and the widget's frame). The privacy policy should name Turnstile (owner
+item 1.5).
+
 ## 8h. Sign-in with Google
 
 The "Continue with Google" button appears when both `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are in

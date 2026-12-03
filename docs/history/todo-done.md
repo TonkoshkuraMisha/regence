@@ -3827,6 +3827,13 @@ analysis, `acks_late`). Тимчасовий збій (мережа, відпо�
 власник (`users.coach_verified_at`, міграція `f3c8a1d2b4e7`; скрипт `scripts/verify_coach.py <ім'я> [--revoke]`).
 Інакше — відмова `club_coach_not_verified` (en/uk), лист опікуну не йде. Посібник гравця (en/uk) і `DEPLOY.md`
 (таблиця скриптів) це описують. Тести: `test_club_guardian.py`. Лишилося — скидання коду опікуна (П5).
+### Таск 41.2. Захист реєстрації від ботів — Cloudflare Turnstile (04.12.2026)
+Рішення П3. З ключами `TURNSTILE_SITE_KEY` і `TURNSTILE_SECRET_KEY` форма реєстрації показує перевірку Turnstile
+(`components/auth/TurnstileWidget.tsx`, ключ сайту приходить у `GET /beta/config`), кнопка чекає на токен, а
+`POST /auth/register` проходить лише з токеном, який підтвердив Cloudflare (`src/services/turnstile.py`, siteverify);
+збій зв'язку з Cloudflare відмовляє (`captcha_failed`, en/uk). Без ключів — вимкнено. CSP дозволяє
+`challenges.cloudflare.com` для скрипту й фрейму віджета. Вхід через Google не зачеплено. Тести: `test_turnstile.py`,
+`test_security_headers.py`, `AuthModal.test.tsx`. Чекає власника — ключі (`DEPLOY.md` 8j).
 
 ### Таск 41.17. Пороги античиту — із коду в налаштування сервера (03.12.2026)
 Усі числа телеметричного античиту — межі темпу, ярусів розкиду й втрати фокусу, штрафи, мінімум ходів, поріг передачі

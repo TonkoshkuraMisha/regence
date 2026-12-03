@@ -42,7 +42,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, registration, two_factor
+from src.services import auth_sessions, registration, turnstile, two_factor
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -56,7 +56,8 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
     """
     Registration (without login): creates a row in users and returns the data of the new player; the token is issued by a
     separate
-    request /auth/login. Order of checks: registration limit per address -> consent to the terms (terms_not_accepted,
+    request /auth/login. Order of checks: registration limit per address -> the Turnstile token when the bot protection
+    is on (captcha_failed, 400; task 41.2) -> consent to the terms (terms_not_accepted,
     400; task 23.1) -> invite code (when registration is
     closed) -> reserved name -> name availability case-insensitively. Refusals - codes
     too_many_registrations (429), registration_invite_* (403), username_reserved and username_taken (400).
@@ -66,6 +67,9 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
         settings.RATE_LIMIT_REGISTER_PER_IP, settings.RATE_LIMIT_REGISTER_WINDOW_S,
         "too_many_registrations",
     )
+    # Bot protection (task 41.2): with Turnstile on, only a token Cloudflare confirms passes - before the costly hash.
+    if turnstile.enabled() and not await turnstile.verify(user_in.captcha_token or "", client_ip(request)):
+        raise ApiError(status.HTTP_400_BAD_REQUEST, "captcha_failed")
 
     hashed = await hash_password(user_in.password)  # before any DB work: no connection is held while it waits
     new_user = await registration.create_account(db, user_in, hashed)

@@ -1396,6 +1396,7 @@ export const en = {
         engine_locked_guest_ip: 'A game against a person is in progress from this address — log in to use the engine',
         engine_check_unavailable: 'The engine is temporarily unavailable, please try again in a minute',
         too_many_registrations: 'Too many registrations from this address — please try again in {retry_after} s',
+        captcha_failed: 'The check that you are not a bot did not pass - please try again',
         too_many_login_attempts: 'Too many login attempts — please try again in {retry_after} s',
         account_login_locked: 'Too many failed login attempts for this account — please try again in {retry_after} s',
         too_many_reconnects: 'Too many reconnects — please try again in {retry_after} s',

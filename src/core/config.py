@@ -144,6 +144,10 @@ class Settings(BaseSettings):
     GOOGLE_OAUTH_CLIENT_ID: str = ""
     GOOGLE_OAUTH_CLIENT_SECRET: str = ""
     GOOGLE_OAUTH_REDIRECT_URI: str = ""
+    # Bot protection of the sign-up (task 41.2, src/services/turnstile.py): the Cloudflare Turnstile widget's site key
+    # (public, sent to the page) and secret key. Both empty - off.
+    TURNSTILE_SITE_KEY: str = ""
+    TURNSTILE_SECRET_KEY: str = ""
     WEB_PUSH_SUBJECT: str = "https://regence.club"
 
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
