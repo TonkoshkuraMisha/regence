@@ -36,6 +36,8 @@ ACCOUNT_GUARD_SCOPES = frozenset({"login", "login_failures", "register", "mail"}
 # How many keys the in-process fallback keeps before it drops the expired ones (each key is one address or account in
 # one window, so this bounds the memory of a long outage under an attack from many addresses).
 LOCAL_COUNTERS_PURGE_AT = 10_000
+# The count a new identity gets while the fallback is full of live counters: above any limit, so it is refused.
+LOCAL_COUNTERS_REFUSED = 1 << 30
 
 
 class _LocalCounters:
@@ -51,12 +53,13 @@ class _LocalCounters:
     def incr(self, key: str, window_s: int) -> int:
         """Counts one more attempt under key (a key already carries its window number) and returns the total."""
         now = time.time()
-        if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
+        if key not in self._counts and len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
             self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
-            # Still full of live keys (an attack from many addresses): the oldest half goes, so the memory stays bounded
-            # and the next requests do not scan a full dict again (review 2, C-12).
             if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
-                self._counts = dict(list(self._counts.items())[LOCAL_COUNTERS_PURGE_AT // 2:])
+                # Still full of live counters (an attack from many identities while Redis is down): no counter is ever
+                # evicted - that would hand a guessed account a fresh allowance - and a new identity is refused until
+                # windows end. These scopes guard accounts, so refusing is the safe side (independent review, C-12).
+                return LOCAL_COUNTERS_REFUSED
         count, expires = self._counts.get(key, (0, now + window_s + 1))
         if expires <= now:
             count, expires = 0, now + window_s + 1

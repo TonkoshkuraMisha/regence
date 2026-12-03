@@ -368,11 +368,15 @@ async def test_a_rate_limit_key_is_created_with_its_expiry_before_it_is_counted(
     assert calls == [("set", 61, True), ("incr",), ("set", 61, True), ("incr",)]
 
 
-def test_the_local_fallback_keeps_its_memory_bounded_under_many_live_keys(monkeypatch):
-    """Review 2, C-12: when full of live keys, the oldest half goes instead of scanning a full dict on every request."""
+def test_the_local_fallback_keeps_its_memory_bounded_and_never_evicts_a_live_counter(monkeypatch):
+    """Review 2, C-12, and its independent review: memory stays bounded under many identities, but no live counter is
+    dropped (that would give a guessed account a fresh allowance) - a new identity is refused instead."""
     monkeypatch.setattr(rate_limit, "LOCAL_COUNTERS_PURGE_AT", 100)
     counters = rate_limit._LocalCounters()
+    for _ in range(3):
+        counters.incr("login_failures:victim", 600)  # the attacked account, counted first
     for n in range(1000):
         counters.incr(f"k{n}", 600)
     assert len(counters._counts) <= 100
-    assert counters.get("k999") == 1  # the newest are kept
+    assert counters.get("login_failures:victim") == 3  # still counted
+    assert counters.incr("new-identity", 600) > 10**6  # refused while full

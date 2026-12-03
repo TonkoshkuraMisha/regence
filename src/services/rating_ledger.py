@@ -53,12 +53,14 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
     def victim_of(game: Game) -> int:
         return game.black_player_id if game.white_player_id == cheater_id else game.white_player_id
 
-    # Every victim row is locked at once, in id order - the order finish_game locks players in - so a game finishing
-    # meanwhile cannot deadlock with this transaction (review 2, C-07).
+    # The cheater and every victim are locked at once, in id order - the order finish_game locks players in - so a game
+    # finishing meanwhile cannot deadlock with this transaction (review 2, C-07). The caller writes nothing about these
+    # players before this call (moderation.resolve sets the mark after it).
     victim_ids = sorted({victim_of(g) for g in games})
-    victims = {user.id: user for user in (await db.execute(
-        select(User).where(User.id.in_(victim_ids)).order_by(User.id).with_for_update()
-        .execution_options(populate_existing=True))).scalars()} if victim_ids else {}
+    locked = {user.id: user for user in (await db.execute(
+        select(User).where(User.id.in_([*victim_ids, cheater_id])).order_by(User.id).with_for_update()
+        .execution_options(populate_existing=True))).scalars()}
+    victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
 
     added = 0
     for game in games:
