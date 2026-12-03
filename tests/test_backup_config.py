@@ -2,9 +2,9 @@
 """
 Task 35.11: the backup configuration that RPO and RTO in DEPLOY.md rely on. The restore itself was proved live (a
 deleted table brought back to the minute before the mistake, the drill restoring both ways), and CI's production
-stack job runs a base backup and the drill on every change; these tests keep the configuration from drifting apart: WAL archiving in the db service, the
-archive and the db volume reaching the backup service, the off-server copy taking WAL and base backups but never
-half-written files, and the script offering every mode DEPLOY.md names.
+stack job runs a base backup and the drill on every change; these tests keep the configuration from drifting apart:
+WAL archiving in the db service, the archive and the db volume reaching the backup service, the off-server copy taking
+WAL and base backups but never half-written files, and the script offering every mode DEPLOY.md names.
 """
 
 import re
