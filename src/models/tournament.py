@@ -103,6 +103,8 @@ class TournamentGame(Base):
     """
     __tablename__ = "tournament_games"
     __table_args__ = (
+        # One game per board, round and stage: a round generated twice is refused by the database (task 35.19).
+        UniqueConstraint("tournament_id", "round", "board", "stage", name="uq_tournament_games_slot"),
         one_of("tournament_games", "stage", TOURNAMENT_STAGES),
         one_of("tournament_games", "result", TOURNAMENT_RESULTS),
     )

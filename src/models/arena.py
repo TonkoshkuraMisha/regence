@@ -7,7 +7,7 @@ points per game, a win streak doubles the points ("fire"). The rules are in src/
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, false, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, false, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -103,7 +103,15 @@ class ArenaGame(Base):
     is in progress - the arena results wait for it.
     """
     __tablename__ = "arena_games"
-    __table_args__ = (one_of("arena_games", "result", ARENA_GAME_RESULTS),)
+    # A Swiss round (round > 0) gives each player at most one game: generating the same round twice is refused by the
+    # database, not only by the row lock (task 35.19). An arena (round 0) has many games per player, so it is excluded.
+    __table_args__ = (
+        one_of("arena_games", "result", ARENA_GAME_RESULTS),
+        Index("uq_arena_games_round_white", "arena_id", "round", "white_id", unique=True,
+              postgresql_where=text("round > 0"), sqlite_where=text("round > 0")),
+        Index("uq_arena_games_round_black", "arena_id", "round", "black_id", unique=True,
+              postgresql_where=text("round > 0"), sqlite_where=text("round > 0")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id", ondelete="CASCADE"), index=True)
