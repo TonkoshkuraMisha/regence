@@ -354,6 +354,37 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
 
 
 # A sorted set "game id -> the nearest clock check deadline (ms)"; maintained via next_timeout_deadline_ms.
+def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[str],
+                 telemetry: list[JsonObject]) -> str | None:
+    """
+    The finished game's PGN: the Seven Tag Roster and the other headers as given, the moves of line (UCI) replayed from
+    the start position (a 960 or odds start gets SetUp/FEN and Variant), and [%clk] after a move when the telemetry is
+    exactly this line (task 35.19). None - a move of the line is not legal there: the caller keeps the stored record
+    instead of writing a truncated one.
+    """
+    pgn_game = chess.pgn.Game()
+    for name, value in headers.items():
+        pgn_game.headers[name] = value
+    if initial_fen:
+        pgn_game.setup(board_from_fen(initial_fen))
+    board = board_from_fen(initial_fen) if initial_fen else chess.Board()
+    same_line = [str(m.get("notation")) for m in telemetry] == line
+    node: chess.pgn.GameNode = pgn_game
+    for index, uci in enumerate(line):
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            return None
+        if move not in board.legal_moves:
+            return None
+        board.push(move)
+        node = node.add_variation(move)
+        clock = telemetry[index].get("clock_after_ms") if same_line else None
+        if clock is not None:
+            node.set_clock(int(clock) / 1000)
+    return str(pgn_game)
+
+
 GAME_DEADLINES_KEY = "game_deadlines"
 
 
@@ -1275,48 +1306,32 @@ class GameStateManager:
 
         moves_telemetry = await self.read_all_moves(game_id)
         if moves_telemetry:
-            db_moves = [Move(game_id=game_id, **m) for m in moves_telemetry]
-            db.add_all(db_moves)
+            db.add_all([Move(game_id=game_id, **m) for m in moves_telemetry])
 
-            uci_seq = [m.get("notation", "") for m in moves_telemetry if m.get("notation")]
-            eco_code = openings.eco_code(uci_seq)
-            db_game.eco = eco_code
-
-            pgn_game = chess.pgn.Game()
-            # The Seven Tag Roster (Round "-": a game outside a round-based event), the standard Termination word
-            # (PGN_TERMINATION) and [%clk] after every move whose remaining clock was recorded (task 35.19).
-            pgn_game.headers["Event"] = "Regence Rated Game" if db_game.is_rated else "Regence Casual Game"
-            pgn_game.headers["Site"] = "Regence"
-            pgn_game.headers["Date"] = today_str
-            pgn_game.headers["Round"] = "-"
-            pgn_game.headers["White"] = white_user.username
-            pgn_game.headers["Black"] = black_user.username
-            pgn_game.headers["WhiteElo"] = str(white_initial)
-            pgn_game.headers["BlackElo"] = str(black_initial)
-            pgn_game.headers["Result"] = result
-            pgn_game.headers["ECO"] = eco_code
-            pgn_game.headers["TimeControl"] = f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}"
-            pgn_game.headers["Termination"] = PGN_TERMINATION[reason]
-
-            node: chess.pgn.GameNode = pgn_game
-            if db_game.initial_fen:
-                pgn_game.setup(board_from_fen(db_game.initial_fen))  # for a 960 game -- also the Variant header
-            board_for_pgn = board_from_fen(db_game.initial_fen) if db_game.initial_fen else chess.Board()
-            for m in moves_telemetry:
-                try:
-                    move_obj = chess.Move.from_uci(m["notation"])
-                    if move_obj in board_for_pgn.legal_moves:
-                        board_for_pgn.push(move_obj)
-                        node = node.add_variation(move_obj)
-                        if m.get("clock_after_ms") is not None:
-                            node.set_clock(int(m["clock_after_ms"]) / 1000)
-                    else:
-                        break
-                except ValueError:
-                    break
-            db_game.pgn = str(pgn_game)
+        # The record is built from the authoritative move line - the game state's moves_uci (task 35.3), or for a state
+        # from before it the telemetry list. The telemetry only adds [%clk], and only when it is the same line move for
+        # move: after a Redis loss the list holds just the moves made since the recovery (review 03.12.2026, C-01).
+        line = str((state or {}).get("moves_uci") or "").split() or [
+            str(m.get("notation")) for m in moves_telemetry if m.get("notation")]
+        recorded = None
+        if line:
+            headers = {
+                "Event": "Regence Rated Game" if db_game.is_rated else "Regence Casual Game",
+                "Site": "Regence", "Date": today_str, "Round": "-",
+                "White": white_user.username, "Black": black_user.username,
+                "WhiteElo": str(white_initial), "BlackElo": str(black_initial), "Result": result,
+                "ECO": openings.eco_code(line),
+                "TimeControl": f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}",
+                "Termination": PGN_TERMINATION[reason],
+            }
+            recorded = recorded_pgn(headers, db_game.initial_fen, line, moves_telemetry)
+            if recorded is None:
+                logger.error("Game %s: the move line does not replay from the start; keeping the stored record", game_id)
+        if recorded is not None:
+            db_game.pgn = recorded
+            db_game.eco = openings.eco_code(line)
         elif final_pgn:
-            db_game.pgn = final_pgn
+            db_game.pgn = final_pgn  # no replayable line: the record the game kept itself is never truncated
             from src.db.seed import extract_pgn_metadata
             meta = extract_pgn_metadata(final_pgn, fallback_result=result)
             if meta["pgn_date"]:
