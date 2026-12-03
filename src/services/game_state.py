@@ -72,7 +72,7 @@ from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import Termination
+from src.models.game_outcome import PGN_TERMINATION, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
@@ -1203,9 +1203,12 @@ class GameStateManager:
             db_game.eco = eco_code
 
             pgn_game = chess.pgn.Game()
+            # The Seven Tag Roster (Round "-": a game outside a round-based event), the standard Termination word
+            # (PGN_TERMINATION) and [%clk] after every move whose remaining clock was recorded (task 35.19).
             pgn_game.headers["Event"] = "Regence Rated Game" if db_game.is_rated else "Regence Casual Game"
             pgn_game.headers["Site"] = "Regence"
             pgn_game.headers["Date"] = today_str
+            pgn_game.headers["Round"] = "-"
             pgn_game.headers["White"] = white_user.username
             pgn_game.headers["Black"] = black_user.username
             pgn_game.headers["WhiteElo"] = str(white_initial)
@@ -1213,7 +1216,7 @@ class GameStateManager:
             pgn_game.headers["Result"] = result
             pgn_game.headers["ECO"] = eco_code
             pgn_game.headers["TimeControl"] = f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}"
-            pgn_game.headers["Termination"] = reason.value
+            pgn_game.headers["Termination"] = PGN_TERMINATION[reason]
 
             node: chess.pgn.GameNode = pgn_game
             if db_game.initial_fen:
@@ -1225,6 +1228,8 @@ class GameStateManager:
                     if move_obj in board_for_pgn.legal_moves:
                         board_for_pgn.push(move_obj)
                         node = node.add_variation(move_obj)
+                        if m.get("clock_after_ms") is not None:
+                            node.set_clock(int(m["clock_after_ms"]) / 1000)
                     else:
                         break
                 except ValueError:

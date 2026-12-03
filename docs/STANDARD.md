@@ -1087,14 +1087,14 @@ The gaps cluster in five places:
 | FIDE 6.9 timeout vs insufficient material | ✅ | `flag_outcome`, test `test_audit_followups_rules.py:49` |
 | Explicit `Variant` type | 🟡 | variant inferred from FEN castling letters / PGN header |
 | Strict FEN at every client entry | 🟡 | `board_from_start_fen` validates; not every entry traced |
-| PGN export: Seven Tag Roster, `%clk`, standard Termination | 🟡 | no `Round`, no `%clk`, internal termination codes |
+| PGN export: Seven Tag Roster, `%clk`, standard Termination | ✅ | `Round "-"`, `[%clk]` per move, `PGN_TERMINATION` (35.19); the detailed code stays in `games.termination` |
 | Random public game ids | ❌ | sequential `games.id` in `/game/{id}` |
 | Integer ms clock | ✅ | ints everywhere |
 | Monotonic clock, injected `Clock` | ❌/🟡 | `time.time()` for durations; pure functions take `now_ms`, `process_atomic_move` does not |
 | Lag compensation with a quota | ✅ | 300 ms per move, 2 s per game (`game_state.py:84-85`) |
 | Flag by timer and lazily | ✅ | `check_timeouts_loop` + check in the move transaction |
 | First-move timeout → aborted, unrated | 🟡 | yes, but 30 s hard-coded |
-| Clock history per move | 🟡 | time spent stored, remaining clock not (no `%clk`) |
+| Clock history per move | ✅ | `moves.clock_after_ms` with the time spent (35.19); older moves have none |
 | Restart / outage does not cost time | ❌ | `last_move_at` restored as is; downtime charged to the mover |
 | Explicit FSM states | 🟡 | `GameStatus` has no AWAITING_FIRST_MOVES; Redis status is a free string |
 | `(result, termination)` as one validated type | ❌ | two free columns, CHECK on result only |
@@ -1358,7 +1358,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-2 | Strict typing only in the game core; no enums or `NewType` for ids, ms and plies; no `lazy="raise"` default; archive, library and profile lists page with OFFSET | audit | 35.16 |
 | TD-3 | No metrics for event-loop lag, active games, rejected moves by reason, rating errors, lag refunds; alerts without `runbook_url`; no tracing or SLOs | audit | 35.17 |
 | TD-4 | ~~The eval cache key has no engine version; the "no engine in a live game" guard lets requests through when Redis fails~~ — closed: key `engine:eval:{engine}:{depth}:{fen}`, the guard fails closed; mate was already its own field (`PositionEval.mate`) | audit | closed, #477 |
-| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no unique key per round; PGN export without `Round`, `%clk` and standard Termination; no correspondence vacation or reminders | audit | 35.19 |
+| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no unique key per round; no correspondence vacation or reminders (the PGN part is closed by 35.19) | audit | 35.19 |
 | TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |

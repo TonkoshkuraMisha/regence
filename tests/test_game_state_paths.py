@@ -405,3 +405,36 @@ async def test_finish_game_with_final_pgn_copies_metadata(db_session, monkeypatc
     await state_manager.finish_game(db_session, 8041, "1-0", termination="checkmate", final_pgn=pgn)
     await db_session.refresh(game)
     assert game.pgn == pgn
+
+
+async def test_finished_game_pgn_has_round_standard_termination_and_clocks(db_session, monkeypatch):
+    white, black = await _db_users(db_session)
+    game = Game(id=8042, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=2000, is_rated=False)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8042, white.id, black.id, 180000, 2000)
+    for player, notation, clock in ((white, "e2e4", 179_500), (black, "e7e5", 181_250), (white, "g1f3", None)):
+        await state_manager.save_move_telemetry(8042, {
+            "player_id": player.id, "move_number": 1, "notation": notation, "san": notation, "fen_after": "",
+            "time_taken_ms": 500, "window_blurred_before_move": False, "is_premove": False, "network_lag_ms": 0,
+            "clock_after_ms": clock,
+        })
+    monkeypatch.setattr(gs, "schedule_game_analysis_in_background", lambda game_id: None)
+
+    await state_manager.finish_game(db_session, 8042, "0-1", termination="timeout")
+    await db_session.refresh(game)
+
+    assert '[Round "-"]' in game.pgn
+    assert '[Termination "time forfeit"]' in game.pgn and game.termination == "timeout"
+    assert "[%clk 0:02:59.5]" in game.pgn and "[%clk 0:03:01.25]" in game.pgn
+    assert game.pgn.count("%clk") == 2  # the move without a recorded clock has no comment
+
+
+def test_every_termination_has_a_standard_pgn_word():
+    from src.models.game_outcome import PGN_TERMINATION, Termination
+
+    standard = {"abandoned", "adjudication", "death", "emergency", "normal", "rules infraction", "time forfeit",
+                "unterminated"}
+    assert set(PGN_TERMINATION) == set(Termination)
+    assert set(PGN_TERMINATION.values()) <= standard

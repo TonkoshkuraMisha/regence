@@ -741,6 +741,7 @@ async def _record_applied_move(
             "window_blurred_before_move": bool(data.get("window_blurred", False)),
             "is_premove": trusted_premove(data.get("is_premove", False), server_elapsed_ms),
             "network_lag_ms": max(0, server_elapsed_ms - client_time_ms),
+            "clock_after_ms": res.get("white_time_ms" if ctx.user.id == res.get("white_id") else "black_time_ms"),
         })
     except Exception:
         logger.exception("Could not save move telemetry for game %s", gid)

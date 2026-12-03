@@ -61,6 +61,27 @@ ALLOWED_RESULTS: dict[Termination, tuple[str, ...]] = {
     Termination.ABORTED: NO_RESULT,
 }
 
+# The PGN standard's Termination tag (PGN specification 8.2/9.8.1) for every reason: exported games carry the standard
+# word, our detailed code stays in games.termination (task 35.19). "normal" is any ending by the rules of chess.
+PGN_TERMINATION: dict[Termination, str] = {
+    Termination.CHECKMATE: "normal",
+    Termination.RESIGNATION: "normal",
+    Termination.TIMEOUT: "time forfeit",
+    Termination.ABANDONED: "abandoned",
+    Termination.FAIR_PLAY: "rules infraction",
+    Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL: "time forfeit",
+    Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL: "abandoned",
+    Termination.STALEMATE: "normal",
+    Termination.INSUFFICIENT_MATERIAL: "normal",
+    Termination.DRAW_AGREEMENT: "normal",
+    Termination.THREEFOLD_REPETITION: "normal",
+    Termination.FIVEFOLD_REPETITION: "normal",
+    Termination.FIFTY_MOVE_RULE: "normal",
+    Termination.SEVENTY_FIVE_MOVE_RULE: "normal",
+    Termination.ADJUDICATION: "adjudication",
+    Termination.ABORTED: "unterminated",
+}
+
 # Old spellings found in stored rows and in older clients, mapped to the registry (the migration rewrites the rows; the
 # bot-game API still accepts "agreement" from clients that predate 01.12.2026).
 LEGACY_ALIASES: dict[str, Termination] = {
