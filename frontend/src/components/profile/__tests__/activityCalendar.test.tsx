@@ -4,7 +4,7 @@
 
 import {render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {activityLevel, buildActivityWeeks, monthStarts} from '../activityGrid';
+import {activityLevel, buildActivityWeeks, monthStarts, recentWeeks} from '../activityGrid';
 import {ActivityCalendar} from '../ActivityCalendar';
 import {profileApi} from '../../../services/profile';
 
@@ -36,6 +36,18 @@ describe('activityGrid', () => {
     });
 });
 
+describe('recentWeeks', () => {
+    it('keeps the newest weeks and counts only their games', () => {
+        const {weeks} = buildActivityWeeks('2026-11-02', '2026-11-29', [
+            {day: '2026-11-03', games: 4, visited: true}, {day: '2026-11-20', games: 2, visited: true},
+            {day: '2026-11-29', games: 1, visited: true}]);
+        const recent = recentWeeks(weeks, 2);
+        expect(recent.weeks).toHaveLength(2);
+        expect(recent.weeks[0][0].day).toBe('2026-11-16');
+        expect(recent.total).toBe(3);
+    });
+});
+
 describe('ActivityCalendar', () => {
     afterEach(() => vi.restoreAllMocks());
 
@@ -52,5 +64,26 @@ describe('ActivityCalendar', () => {
         expect(screen.getByRole('img', {name: 'November 30, 2026: on the site, no games'})).toHaveAttribute('data-level', '1');
         expect(screen.getByRole('img', {name: 'November 26, 2026: no games'})).toHaveAttribute('data-level', '0');
         expect(profileApi.activity).toHaveBeenCalledWith('ps1');
+        // An older server sends no runs: no stats row instead of "undefined days".
+        expect(screen.queryByTestId('activity-stats')).toBeNull();
+    });
+
+    it('the compact form on the main page shows the last quarter, today, the run of days and the best run', async () => {
+        vi.spyOn(profileApi, 'activity').mockResolvedValue({
+            from: '2025-11-26', to: '2026-12-01',
+            days: [{day: '2026-01-15', games: 9, visited: true}, {day: '2026-11-30', games: 2, visited: true},
+                {day: '2026-12-01', games: 3, visited: true}],
+            today_games: 3, streak: 2, best_streak: 5,
+        });
+        render(<ActivityCalendar username="ps1" compact/>);
+        const stats = await screen.findByTestId('activity-stats');
+        expect(stats).toHaveTextContent('3 games today');
+        expect(stats).toHaveTextContent('2 days in a row');
+        expect(stats).toHaveTextContent('best: 5 days');
+        // Thirteen weeks: January is outside, so neither its cell nor its games are shown.
+        expect(screen.getByTestId('activity-total')).toHaveTextContent('5 games in the last 3 months');
+        expect(document.querySelectorAll('[data-day]').length).toBeLessThanOrEqual(13 * 7);
+        expect(screen.queryByRole('img', {name: /January 15, 2026/})).toBeNull();
+        expect(screen.getByRole('img', {name: 'December 1, 2026: 3 games'})).toHaveAttribute('data-level', '3');
     });
 });

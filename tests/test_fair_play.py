@@ -195,3 +195,17 @@ async def test_websocket_connection_remembers_the_player_address(test_user_1):
 
     members = await redis_module.redis_client.smembers("fairplay:ip:203.0.113.7")
     assert str(test_user_1.id) in members
+
+
+async def test_the_check_frees_the_db_connection_before_the_engine_works(client, monkeypatch, token_user_1):
+    """Review 2, C-10: the engine work after the check needs no database; the request's transaction ends first."""
+    ended: list[bool] = []
+    real = fair_play.end_reads
+
+    async def spy(db):
+        ended.append(True)
+        await real(db)
+
+    monkeypatch.setattr(fair_play, "end_reads", spy)
+    assert client.post(POSITION_URL, json={"moves": []}, headers=_auth(token_user_1)).status_code == 200
+    assert ended == [True]

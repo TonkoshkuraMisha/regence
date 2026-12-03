@@ -22,7 +22,7 @@ from src.models.push import PushSubscription
 from src.services import account, notifications, web_push
 
 API = "/api/v1/push"
-ENDPOINT = "https://push.example.org/send/abc"
+ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc"
 KEYS = {"p256dh": "BPublicKeyOfTheBrowser", "auth": "secret"}
 
 
@@ -62,6 +62,43 @@ async def test_subscribe_move_and_unsubscribe(client, push_on, token_user_1, tok
 
     removed = client.post(f"{API}/subscriptions/remove", json={"endpoint": ENDPOINT}, headers=_auth(token_user_2))
     assert removed.status_code == 204
+    db_session.expire_all()
+    assert (await db_session.execute(select(PushSubscription))).scalars().all() == []
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://10.0.0.5/push",  # a private address: the worker would call into the server's own network
+    "https://127.0.0.1/push",
+    "https://[::1]/push",
+    "https://push.example.org/send/abc",  # not a browser push service
+    "https://fcm.googleapis.com.evil.example/x",  # the known name as a prefix of another host
+    "https://evilfcm.googleapis.com/x",  # a look-alike, not a subdomain
+    "https://fcm.googleapis.com:8443/x",  # another port
+    "https://user:pw@fcm.googleapis.com/x",
+    "http://fcm.googleapis.com/x",
+])
+def test_only_browser_push_services_are_accepted(client, push_on, token_user_1, endpoint):
+    """Task 39.17: the worker POSTs to the endpoint, so it must be a browser's push service, never any https host."""
+    refused = client.post(f"{API}/subscriptions", json={"endpoint": endpoint, "keys": KEYS}, headers=_auth(token_user_1))
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "push_subscription_invalid"
+
+
+@pytest.mark.parametrize("endpoint", [
+    "https://fcm.googleapis.com/fcm/send/abc", "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/abc", "https://wns2-db5p.notify.windows.com/w/?token=abc",
+])
+def test_the_browser_push_services_are_accepted(endpoint):
+    assert web_push.endpoint_allowed(endpoint)
+
+
+async def test_a_stored_endpoint_outside_the_push_services_is_skipped_and_deleted(push_on, db_session, test_user_1):
+    """A subscription stored before the check is never called; the row goes."""
+    db_session.add(PushSubscription(user_id=test_user_1.id, endpoint="https://10.0.0.5/push", p256dh="p", auth="a"))
+    await db_session.commit()
+    called = []
+    sent = await web_push.send(db_session, test_user_1.id, {"id": 1, "kind": "correspondence_move", "payload": {}},
+                               sender=lambda row, data: called.append(row.endpoint))
+    assert sent == 0 and called == []
     db_session.expire_all()
     assert (await db_session.execute(select(PushSubscription))).scalars().all() == []
 
@@ -109,7 +146,7 @@ async def test_send_reaches_every_browser_and_drops_gone_ones(push_on, test_user
 
 async def test_subscriptions_are_exported_and_erased(push_on, test_user_1, db_session):
     await web_push.subscribe(db_session, test_user_1, endpoint=ENDPOINT, **KEYS)
-    assert (await account.export_data(db_session, test_user_1))["push_subscriptions"][0]["service"] == "push.example.org"
+    assert (await account.export_data(db_session, test_user_1))["push_subscriptions"][0]["service"] == "fcm.googleapis.com"
     await account.anonymise(db_session, test_user_1)
     assert (await db_session.execute(select(PushSubscription))).scalars().all() == []
 

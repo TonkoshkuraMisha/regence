@@ -86,6 +86,7 @@ import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
 import {GameControlsPanel} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
+import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
 import {OwnChallengeCard, type OwnChallenge} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
@@ -1690,6 +1691,14 @@ export default function Chessboard() {
                 </Button>
 
                 {guest && <GuestNotice text="hall.guestShort" compact/>}
+
+                {/* The player's own activity calendar (owner request 03.12.2026): games by day over the year, today's
+                    games and the run of days in a row. Hidden while a game is on so the column serves the game; the key
+                    refetches it after every finished game of the session. */}
+                {!guest && currentUsername && !gameRunning && (
+                    <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
+                                      username={currentUsername} compact/>
+                )}
 
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
