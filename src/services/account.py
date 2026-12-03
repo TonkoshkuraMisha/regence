@@ -37,6 +37,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from src.core.config import settings
 from src.core.errors import ApiError
@@ -65,8 +66,9 @@ from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import clubs, google_oauth, sponsors, two_factor, web_push
+from src.services import auth_sessions, clubs, google_oauth, sponsors, two_factor, web_push
 from src.services.account_state import delete_after
+from src.services.username_policy import ANONYMISED_NAME_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +162,7 @@ async def export_data(db: AsyncSession, user: User) -> dict:
     """
     games = (await db.execute(
         select(Game).where(or_(Game.white_player_id == user.id, Game.black_player_id == user.id))
+        .options(defer(Game.analysis_json))  # not exported; megabytes per reviewed game (review 2, C-14)
         .order_by(Game.created_at)
     )).scalars().all()
     opponent_ids = {g.black_player_id if g.white_player_id == user.id else g.white_player_id for g in games}
@@ -362,6 +365,8 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     for scope in ladder.SCOPES:
         await ladder.clear_session(user.id, scope)
     await manager.revoke_sessions(user.id)
+    # The long-login sessions too, like "log out everywhere": the version bump already refuses them; this erases them.
+    await auth_sessions.forget_all(user.id)
     return delete_after(requested, settings.ACCOUNT_DELETION_GRACE_DAYS)
 
 
@@ -382,7 +387,7 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     for social_model, columns in SOCIAL_TABLES:
         await db.execute(delete(social_model).where(or_(*(column == user.id for column in columns))))
 
-    anonymous = f"deleted_{user.id}"
+    anonymous = f"{ANONYMISED_NAME_PREFIX}{user.id}"
     user.username = anonymous
     user.username_key = anonymous
     user.email = None
@@ -419,6 +424,13 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
         except ApiError:
             logger.info("account purge postponed: a game is in progress", extra={"user_id": user.id})
             continue
-        await anonymise(db, user, moment)
+        try:
+            await anonymise(db, user, moment)
+        except Exception:
+            # One account that cannot be erased (a constraint, a missing row) must not stop the erasure of the others:
+            # it is undone, logged with its id and retried by the next daily run (review 2, C-14).
+            await db.rollback()
+            logger.exception("account purge failed for one account", extra={"user_id": user.id})
+            continue
         done += 1
     return done
