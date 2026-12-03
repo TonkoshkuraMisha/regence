@@ -7,7 +7,8 @@ The API entry point: assembles the FastAPI application and connects all routes.
   response).
   The API description (/docs) is published only outside production.
 * lifespan - at startup runs the game clock check loop (flags, no-shows, abandoned games -
-  game_state.check_timeouts_loop; of several processes one leader runs it), at shutdown closes the Stockfish engines
+  game_state.check_timeouts_loop; of several processes one leader runs it) and the event-loop lag metric
+  (observability.watch_event_loop_lag, every process), at shutdown closes the Stockfish engines
   and the Redis connection.
 * /health/live - the process answers (no dependencies): a restart is needed only when this fails.
 * /health/ready (and its old name /health) - whether PostgreSQL and Redis respond (503 if not): Docker and the
@@ -81,8 +82,10 @@ from src.core.observability import (
     http_metrics_middleware,
     init_sentry,
     metrics_response,
+    refresh_active_games,
     refresh_active_players,
     refresh_queue_lengths,
+    watch_event_loop_lag,
 )
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
@@ -116,14 +119,16 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Outage compensation at startup failed; the timeout loop will retry")
     timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
+    loop_lag_task = asyncio.create_task(watch_event_loop_lag())  # the event-loop lag metric (task 35.17)
 
     yield
 
     # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
     timeout_task.cancel()
+    loop_lag_task.cancel()
     try:
-        await asyncio.gather(timeout_task, return_exceptions=True)
+        await asyncio.gather(timeout_task, loop_lag_task, return_exceptions=True)
     except asyncio.CancelledError:
         pass
 
@@ -277,11 +282,12 @@ async def health_check():
 async def metrics():
     """
     Prometheus metrics (src/core/observability.py). Not published outside through nginx - only inside the compose network.
-    Before serving, the number of players today (a counter in Redis) and the Celery queue lengths are refreshed.
+    Before serving, the number of players today (a counter in Redis), the games in progress and the Celery queue lengths
+    are refreshed.
     """
     # The refreshes read Redis; a stuck Redis must not hang the scrape - the gauges keep their last values then.
     try:
-        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_queue_lengths()),
+        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths()),
                                timeout=HEALTH_CHECK_TIMEOUT_S)
     except TimeoutError:
         logger.warning("Metric refresh from Redis timed out; serving the last values")

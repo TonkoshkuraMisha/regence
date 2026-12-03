@@ -45,6 +45,9 @@ class Move(Base):
     is_premove: Mapped[bool] = mapped_column(Boolean, default=False)
     # The server time minus the thinking time reported by the client (not below zero): an estimate of network delay.
     network_lag_ms: Mapped[int] = mapped_column(Integer, default=0)
+    # The mover's remaining clock right after the move (increment and lag refund included), by the server: the PGN
+    # export writes it as [%clk] (task 35.19). NULL for moves recorded before it existed.
+    clock_after_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # The moment the row was inserted into the database, i.e. of the game finishing, not of the move itself.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

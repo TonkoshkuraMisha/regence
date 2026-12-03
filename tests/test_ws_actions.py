@@ -453,3 +453,11 @@ async def test_a_rematch_offer_is_taken_once_and_restored_when_the_game_cannot_s
 async def test_a_rematch_mark_never_recreates_an_expired_game_state():
     assert await state_manager.set_rematch_offer(424242, "1") is False
     assert await state_manager.get_game_state(424242) is None
+
+
+async def test_a_move_records_the_movers_remaining_clock_for_the_pgn(duo):
+    white, _black, _watcher = duo
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "clk-1"}])
+    (telemetry,) = await state_manager.read_all_moves(GID)
+    # 3 minutes, no increment: White's clock after the move is what the server left on it (task 35.19).
+    assert 170_000 < telemetry["clock_after_ms"] <= 180_000

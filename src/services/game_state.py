@@ -56,6 +56,7 @@ import chess
 import chess.pgn
 from redis.exceptions import WatchError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
@@ -64,7 +65,10 @@ from src.core.instance import WORKER_ID
 from src.core.observability import (
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
+    GAME_RECORD_FAILURES,
     GAMES_FINISHED,
+    LAG_REFUND_MS,
+    MOVES_REJECTED,
     TIMEOUT_CHECK_FAILURES,
     bounded_label,
 )
@@ -72,7 +76,7 @@ from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import Termination
+from src.models.game_outcome import PGN_TERMINATION, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
@@ -700,6 +704,28 @@ class GameStateManager:
             expected_ply: int | None = None,
     ) -> JsonObject:
         """
+        Applies a player's move (_apply_move) and records its metrics in one place (task 35.17): a refusal by its
+        reason, an accepted move by the lag refunded to the mover.
+        """
+        res = await self._apply_move(game_id, user_id, command_id, move_str, expected_version, client_elapsed_ms,
+                                     expected_ply)
+        if res.get("status") == "error":
+            MOVES_REJECTED.labels(bounded_label(res.get("reason"))).inc()
+        elif "lag_credit_ms" in res:
+            LAG_REFUND_MS.observe(int(res["lag_credit_ms"]))
+        return res
+
+    async def _apply_move(
+            self,
+            game_id: int,
+            user_id: int,
+            command_id: str,
+            move_str: str,
+            expected_version: int | None = None,
+            client_elapsed_ms: int | None = None,
+            expected_ply: int | None = None,
+    ) -> JsonObject:
+        """
         Atomically (WATCH/MULTI) applies a player's move: command_id repeat, version, move order, legality,
         time deduction and the lag quota, the position change, removal of the opponent's draw offer.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
@@ -854,6 +880,7 @@ class GameStateManager:
                             "white_id": white_id,
                             "black_id": black_id,
                             "elapsed_ms": elapsed_ms,
+                            "lag_credit_ms": lag_credit,
                             "now_ms": now_ms,
                         }
 
@@ -1131,6 +1158,18 @@ class GameStateManager:
     async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> JsonObject:
         """
+        Records the result (_record_finish) and counts a failed record (task 35.17): the transaction with the result and
+        the ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        """
+        try:
+            return await self._record_finish(db, game_id, result, termination, final_pgn)
+        except Exception as exc:
+            GAME_RECORD_FAILURES.labels("constraint" if isinstance(exc, IntegrityError) else "error").inc()
+            raise
+
+    async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                             final_pgn: str | None = None) -> JsonObject:
+        """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
         PGN, ECO, product events, arena points, the anti-cheat assessment, Redis cleanup and queuing the analysis in the
         background.
@@ -1244,9 +1283,12 @@ class GameStateManager:
             db_game.eco = eco_code
 
             pgn_game = chess.pgn.Game()
+            # The Seven Tag Roster (Round "-": a game outside a round-based event), the standard Termination word
+            # (PGN_TERMINATION) and [%clk] after every move whose remaining clock was recorded (task 35.19).
             pgn_game.headers["Event"] = "Regence Rated Game" if db_game.is_rated else "Regence Casual Game"
             pgn_game.headers["Site"] = "Regence"
             pgn_game.headers["Date"] = today_str
+            pgn_game.headers["Round"] = "-"
             pgn_game.headers["White"] = white_user.username
             pgn_game.headers["Black"] = black_user.username
             pgn_game.headers["WhiteElo"] = str(white_initial)
@@ -1254,7 +1296,7 @@ class GameStateManager:
             pgn_game.headers["Result"] = result
             pgn_game.headers["ECO"] = eco_code
             pgn_game.headers["TimeControl"] = f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}"
-            pgn_game.headers["Termination"] = reason.value
+            pgn_game.headers["Termination"] = PGN_TERMINATION[reason]
 
             node: chess.pgn.GameNode = pgn_game
             if db_game.initial_fen:
@@ -1266,6 +1308,8 @@ class GameStateManager:
                     if move_obj in board_for_pgn.legal_moves:
                         board_for_pgn.push(move_obj)
                         node = node.add_variation(move_obj)
+                        if m.get("clock_after_ms") is not None:
+                            node.set_clock(int(m["clock_after_ms"]) / 1000)
                     else:
                         break
                 except ValueError:

@@ -348,7 +348,7 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     site = SIMUL_SITE if simul else SITE
     pgn, final_fen = build_pgn(moves, white_name=white.username if white else "?",
                                black_name=black.username if black else "?", result=result,
-                               event=SIMUL_EVENT if simul else EVENT, site=site)
+                               event=SIMUL_EVENT if simul else EVENT, site=site, termination=reason.value)
     winner = game.white_id if result == "1-0" else game.black_id if result == "0-1" else None
     days_ms = (game.days_per_move or 0) * 86_400_000
     archived = Game(
