@@ -89,6 +89,11 @@ IMPORTANT RULE ABOUT THE DATABASE:
    npm run build
    cd ..
 
+3. Self-review of the diff (owner decision of 03.12.2026): read `git diff dev...` against the ten bug classes of
+   `docs/STANDARD.md` ("Daily cold audit") and the review checklist D.3 - blocking work in `async def`, the hot-path
+   order, a session held across network I/O, a protection missing on some channel, non-atomic "check, then write",
+   client codes, stale comments. Tests passing is not this check. A newly found class gets a guard test.
+
 ---
 
 ### Step 4. Committing changes to the working branch
@@ -324,6 +329,33 @@ are mocked. A single section: `python -m pytest tests/test_arena.py -q`. Which t
 ---
 
 <!-- Was frontend/README.md until 03.12.2026 -->
+## 5. Daily cold audit (owner decision of 03.12.2026)
+
+Every day the system is read cold by an agent that did not write the code: the changes of the last 24 hours plus the
+day's slice of a weekly rotation. The rules - what is read on which day, the ten bug classes, how a finding is recorded
+and the log - are in `docs/STANDARD.md`, "Process records", "Daily cold audit".
+
+**Automatic run.** A Claude Code routine "Regence daily cold audit" (claude.ai/code/routines) runs every day at
+05:00 Kyiv time on a fresh checkout of `dev` and opens a pull request `audit: cold audit YYYY-MM-DD`. It runs in the
+cloud, not on any of the three hosts, and leaves nothing but that pull request, so it does not matter which machine is
+in use: every session, on any host, finds it with
+`gh pr list --state all --search "audit: cold audit" --limit 3` and merges it (the "GitHub is the only shelf" rule).
+
+**By hand** (when the last audit pull request is older than 24 hours, or before a release) - from any host, the result
+goes only to GitHub:
+
+1. `git checkout dev && git pull`; `git checkout -b audit/YYYY-MM-DD`.
+2. Read `git log --since="24 hours ago" -p origin/dev` and the files of the day's slice - cold: from the code, not from
+   the task descriptions.
+3. Check every suspicion against the code; keep only what holds, with `file:line` and the failure scenario.
+4. Record: confirmed defects as tasks in `ToDo.md`, sprint 39 (Ukrainian, P0/P1/P2, evidence), a P0 also in the
+   "▶ Now" block; known gaps in the tech-debt register; the day's line in the cold audit log.
+5. Commit `audit: cold audit YYYY-MM-DD (<slice>)`, push, open the pull request into `dev`; merge after green CI.
+6. Fix the findings as ordinary tasks: first a test that catches the defect, then the fix, and a guard test for the
+   class where one is possible.
+
+---
+
 ## regence client
 
 A single-page application: React 19, TypeScript, Vite 6, Tailwind CSS v4. The overall project structure is in

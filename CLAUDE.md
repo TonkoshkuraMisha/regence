@@ -52,6 +52,14 @@ machines and cannot remember what was left where. Nothing may exist only on one 
   owner's consent, dropped) before new work starts. Before the owner switches machines, and whenever a task stops
   midway, push everything (`scripts/sync_host.ps1 -Leave` does it for uncommitted changes).
 
+**Daily cold audit (owner decision of 03.12.2026 - always, without being reminded).** The whole system is read cold
+every day: a scheduled routine audits the last 24 hours of `dev` plus the day's slice of a weekly rotation and opens a
+pull request `audit: cold audit YYYY-MM-DD` that records findings in `ToDo.md` (sprint 39), the tech-debt register and
+the cold audit log (`docs/STANDARD.md`, "Daily cold audit"; procedure - `WORKFLOW.md`, section 5). It runs in the cloud,
+not on any of the three hosts, and its only output is that pull request. At session start, on whichever host:
+`gh pr list --state all --search "audit: cold audit" --limit 3`; merge an open one after green CI and take its P0
+tasks before anything else; if the latest is older than 24 hours, run the audit by hand (the result goes to GitHub only). Before every pull request, check your own diff against the ten bug classes listed there.
+
 **Finishing a task (mandatory before /clear):**
 1. Rewrite the "▶ Now" block at the start of `ToDo.md` (≤ 15 lines, Ukrainian).
 2. Mark the task `[x]` in `ToDo.md` (keep its header and any "Залишилось" line there) and write the task result as one
@@ -168,6 +176,13 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
   settings go to `src/core/config.py` and `.env.example`. Delete unused code, do not comment it out.
 - **Errors explicitly.** A refusal is a code from the registry with parameters, not a string and not a silent
   `except`; catch an exception only where it is clear what to do with it, and log it with context.
+- **Self-review before every pull request (owner decision of 03.12.2026, after the external review).** Read your
+  own diff against the ten bug classes of `docs/STANDARD.md` ("Daily cold audit") and the review checklist D.3: CPU or
+  sync work inside `async def`, the hot-path order, sessions held across network I/O, a protection missing on one of
+  the channels (kid mode covers spectators, notifications and push too), "check, then write" without atomicity, client
+  codes used against their meaning, stale comments. Green tests do not prove these - races, blocking and order are not
+  seen by functional tests. Where a class can be checked mechanically, it has a guard test (`test_no_blocking_hash.py`,
+  `test_no_silent_except.py`, `test_alert_runbooks.py`); add one when you fix a new class.
 - **Tests together with code.** New behaviour — a test of the client's real path (an HTTP request or a WebSocket
   message) plus a test of the pure rules; fix time and randomness in tests (clock substitution, seed) instead of
   relying on machine speed. A found bug — first a test that catches it.
