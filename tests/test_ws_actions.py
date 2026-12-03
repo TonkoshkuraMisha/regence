@@ -457,6 +457,38 @@ async def test_move_survives_telemetry_and_sync_failures(duo, monkeypatch):
     assert len(socket.events("move_made")) == 1
 
 
+async def test_the_mate_and_game_over_go_out_before_the_follow_up_work(duo, monkeypatch, db_session):
+    """
+    Task 39.11: the anti-cheat, the next Swiss round and the analysis wait until the players got the last move and
+    game_over - before, the opponent waited for them with the clock running, and the next match_found could come first.
+    """
+    from src.models.game import Game, GameStatus
+    from src.services.connection_manager import manager
+
+    white, black, _ = duo
+    fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1"
+    db_session.add(Game(id=7004, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                        base_time_ms=180000, increment_ms=0, board_fen=fen, initial_fen=fen))
+    await db_session.commit()
+    await state_manager.initialize_game(7004, white.id, black.id, 180000, 0, start_fen=fen)
+    order: list[str] = []
+    send = manager.send_personal_message
+
+    async def recording_send(message, user_id):
+        if message.get("event") in ("move_made", "game_over"):
+            order.append(f"{message['event']}:{user_id}")
+        return await send(message, user_id)
+
+    async def follow_up(game_id, rated):
+        order.append("follow-up")
+
+    monkeypatch.setattr(manager, "send_personal_message", recording_send)
+    monkeypatch.setattr(state_manager, "_after_finish", follow_up)
+    await _run(white, [{"action": "make_move", "game_id": 7004, "move": "a1a8"}])
+    assert order[-1] == "follow-up"
+    assert f"game_over:{black.id}" in order and f"move_made:{black.id}" in order
+
+
 async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(duo, monkeypatch, db_session):
     white, black, _ = duo
     from src.models.game import Game, GameStatus
@@ -482,7 +514,7 @@ async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(d
     async def boom(*args, **kwargs):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(state_manager, "finish_game", boom)
+    monkeypatch.setattr(state_manager, "finish_game_deferred", boom)
     socket = await _run(white, [{"action": "make_move", "game_id": 7003, "move": "a1a8"}])
     assert socket.events("move_made") and socket.codes() == ["internal_error"]
 

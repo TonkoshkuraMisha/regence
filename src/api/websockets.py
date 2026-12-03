@@ -605,15 +605,21 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
     if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
         return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": Termination.RESIGNATION,
-        "winner_id": game.opponent_of(ctx.user.id),
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": Termination.RESIGNATION,
+            "winner_id": game.opponent_of(ctx.user.id),
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        # Anti-cheat, next Swiss round, analysis: after the players saw the result (task 39.11) - and even if a send
+        # failed, since the result is recorded and nothing else would run them.
+        await followup()
 
 
 @action("offer_draw")
@@ -661,14 +667,18 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
             game.game_id, game_result, Termination.DRAW_AGREEMENT, guard=_draw_offer_still_valid):
         return
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": Termination.DRAW_AGREEMENT,
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": Termination.DRAW_AGREEMENT,
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        await followup()  # after game_over, even if a send failed (task 39.11)
 
 
 @action("decline_draw")
@@ -895,7 +905,7 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
     # game_over: mate/stalemate/a draw by the rules - or a flag detected on a move attempt.
     game_result, termination = res["result"], res["termination"]
     try:
-        rating_updates = await state_manager.finish_game(
+        rating_updates, followup = await state_manager.finish_game_deferred(
             ctx.db, gid, game_result, termination=termination,
             final_pgn=move_data["new_pgn"] if move_data else None,
         )
@@ -905,21 +915,26 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
         if move_data:
             await ctx.broadcast(game, _move_payload(ctx, gid, command_id, res, move_data, game_over=False))
         raise
-    if move_data:
+    try:
+        if move_data:
+            await ctx.broadcast(game, {
+                **_move_payload(ctx, gid, command_id, res, move_data, game_over=True),
+                "result": game_result,
+                **rating_updates,
+            })
         await ctx.broadcast(game, {
-            **_move_payload(ctx, gid, command_id, res, move_data, game_over=True),
+            "event": "game_over",
+            "game_id": gid,
+            "reason": termination,
             "result": game_result,
+            "white_time_ms": res["white_time_ms"],
+            "black_time_ms": res["black_time_ms"],
             **rating_updates,
         })
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": gid,
-        "reason": termination,
-        "result": game_result,
-        "white_time_ms": res["white_time_ms"],
-        "black_time_ms": res["black_time_ms"],
-        **rating_updates,
-    })
+    finally:
+        # The last move and game_over are out: now the anti-cheat, the next Swiss round and the analysis (task 39.11);
+        # also after a failed send - the result is recorded and nothing else would run them.
+        await followup()
 
 
 # ---------------------------------------------------------------------------------------

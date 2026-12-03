@@ -138,17 +138,17 @@ async def test_failed_finish_stays_pending_and_is_retried(real_redis, session_fa
     game, _, _ = await _make_game(db_session)
     await state_manager.claim_game_end(game.id, "1-0", "resignation")
 
-    original_finish = state_manager.finish_game
+    original_finish = state_manager.finish_game_deferred
 
     async def broken_finish(*args, **kwargs):
         raise RuntimeError("database is down")
 
-    monkeypatch.setattr(state_manager, "finish_game", broken_finish)
+    monkeypatch.setattr(state_manager, "finish_game_deferred", broken_finish)
     report = await state_manager.reconcile_unfinished_games(_after_grace())
     assert report["failed"] == [game.id]
     assert await real_redis.zscore(PENDING_FINISH_KEY, str(game.id)) is not None
 
-    monkeypatch.setattr(state_manager, "finish_game", original_finish)
+    monkeypatch.setattr(state_manager, "finish_game_deferred", original_finish)
     report = await state_manager.reconcile_unfinished_games(_after_grace())
     assert report["finished"] == [game.id]
     assert (await _db_game(session_factory, game.id)).status == GameStatus.COMPLETED
