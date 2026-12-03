@@ -38,7 +38,7 @@ from src.core.errors import DomainError
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game, GameStatus
 from src.models.user import User
-from src.services import account_state, club_rules, contact_rules, course_progress, notifications
+from src.services import account_state, club_rules, contact_rules, course_progress, email_links, notifications
 
 # The progress table counts the games a student finished in the last ACTIVE_DAYS days.
 ACTIVE_DAYS = 30
@@ -65,7 +65,7 @@ async def _students(db: AsyncSession, club_id: int) -> list[User]:
     """The club's students with open accounts, by name."""
     return list((await db.execute(
         select(User).join(ClubMember, ClubMember.user_id == User.id)
-        .where(ClubMember.club_id == club_id, *account_state.open_account())
+        .where(ClubMember.club_id == club_id, ClubMember.pending_guardian.is_(False), *account_state.open_account())
         .order_by(func.lower(User.username)))).scalars().all())
 
 
@@ -74,8 +74,13 @@ async def _member(db: AsyncSession, club_id: int, user_id: int) -> ClubMember | 
 
 
 async def _inside(db: AsyncSession, club: Club, viewer: User | None) -> bool:
-    """Whether the viewer is the club's coach or student."""
-    return viewer is not None and (club.coach_id == viewer.id or await _member(db, club.id, viewer.id) is not None)
+    """Whether the viewer is the club's coach or student (a child waiting for the guardian's consent is not yet)."""
+    if viewer is None:
+        return False
+    if club.coach_id == viewer.id:
+        return True
+    member = await _member(db, club.id, viewer.id)
+    return member is not None and not member.pending_guardian
 
 
 async def _visible(db: AsyncSession, club_id: int, viewer: User) -> Club:
@@ -105,7 +110,7 @@ async def _fresh_code(db: AsyncSession) -> str:
 def _open_students(club_id):
     """The SQL count of a club's students with open accounts."""
     return (select(func.count()).select_from(ClubMember).join(User, User.id == ClubMember.user_id)
-            .where(ClubMember.club_id == club_id, *account_state.open_account()))
+            .where(ClubMember.club_id == club_id, ClubMember.pending_guardian.is_(False), *account_state.open_account()))
 
 
 async def _card(db: AsyncSession, club: Club, viewer: User | None) -> dict:
@@ -125,7 +130,8 @@ async def mine(db: AsyncSession, user: User) -> dict:
     """The clubs the player leads and the clubs the player studies in, oldest first."""
     coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
     joined = (await db.execute(select(Club).join(ClubMember, ClubMember.club_id == Club.id)
-                               .where(ClubMember.user_id == user.id).order_by(ClubMember.id))).scalars().all()
+                               .where(ClubMember.user_id == user.id, ClubMember.pending_guardian.is_(False))
+                               .order_by(ClubMember.id))).scalars().all()
     return {"coached": [await _card(db, club, user) for club in coached],
             "joined": [await _card(db, club, user) for club in joined]}
 
@@ -209,8 +215,10 @@ async def _by_code(db: AsyncSession, code: str) -> Club:
 async def preview(db: AsyncSession, code: str, viewer: User) -> dict:
     """What the invite link shows before joining: the card and whether the viewer is already in."""
     club = await _by_code(db, code)
-    joined = club.coach_id == viewer.id or await _member(db, club.id, viewer.id) is not None
-    return {**await _card(db, club, viewer), "joined": joined}
+    member = await _member(db, club.id, viewer.id)
+    joined = club.coach_id == viewer.id or (member is not None and not member.pending_guardian)
+    return {**await _card(db, club, viewer), "joined": joined,
+            "pending_guardian": member is not None and member.pending_guardian}
 
 
 async def join(db: AsyncSession, user: User, code: str) -> dict:
@@ -227,15 +235,22 @@ async def join_listed(db: AsyncSession, user: User, club_id: int) -> dict:
 
 
 async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
-    """Add the player to the club's students under the limits and blocks, and tell the coach."""
+    """
+    Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode (task
+    36.2b) is added as pending and a letter goes to the guardian's address instead: the answer is
+    {"pending_guardian": True, "club_id", "club", "email"} (the masked address) and the coach learns nothing yet.
+    """
     if club.coach_id == user.id:
         raise DomainError("own_club")
-    if await _member(db, club.id, user.id) is not None:
+    existing = await _member(db, club.id, user.id)
+    if existing is not None and not existing.pending_guardian:
         return await view(db, club.id, user)
     if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     if await contact_rules.blocked_either_way(db, club.coach_id, user.id):
         raise DomainError("challenge_closed")
+    if user.kid_mode:
+        return await _ask_guardian(db, club, user, existing)
     db.add(ClubMember(club_id=club.id, user_id=user.id))
     try:
         await db.flush()
@@ -250,15 +265,51 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
     return await view(db, club.id, user)
 
 
+async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: ClubMember | None) -> dict:
+    """The pending membership of a child and the letter with the consent link (asked again, a new letter is sent)."""
+    if not user.email:
+        raise DomainError("club_guardian_email_required")
+    if existing is None:
+        db.add(ClubMember(club_id=club.id, user_id=user.id, pending_guardian=True))
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+    coach = await db.get(User, club.coach_id)
+    email = await email_links.request_club_consent(db, user, club.id, club.name, coach.username if coach else "?")
+    return {"pending_guardian": True, "club_id": club.id, "club": club.name, "email": email}
+
+
+async def confirm_guardian(db: AsyncSession, token: str) -> dict:
+    """
+    The guardian's link (task 36.2b): the child's pending membership becomes a real one and the coach is told. A link
+    whose membership is gone (the child left, the club was disbanded) - club_not_found.
+    """
+    row = await email_links.consume_club_consent(db, token)
+    member = await _member(db, row.subject_id or 0, row.user_id)
+    club = await db.get(Club, row.subject_id) if row.subject_id else None
+    child = await db.get(User, row.user_id)
+    if member is None or club is None or child is None:
+        await db.commit()  # the link is spent anyway
+        raise DomainError("club_not_found")
+    member.pending_guardian = False
+    sent = await notifications.record(db, club.coach_id, "club_joined",
+                                      {"club_id": club.id, "club": club.name, "username": child.username}, commit=False)
+    await db.commit()
+    await notifications.deliver(club.coach_id, sent)
+    return {"club": club.name, "username": child.username}
+
+
 async def leave(db: AsyncSession, user: User, club_id: int) -> None:
-    """A student leaves the club."""
-    club = await _visible(db, club_id, user)
+    """A student leaves the club; a child may also withdraw a request still waiting for the guardian."""
+    club = await _club(db, club_id)
     if club.coach_id == user.id:
         raise DomainError("own_club")
     member = await _member(db, club.id, user.id)
-    if member is not None:
-        await db.delete(member)
-        await db.commit()
+    if member is None:
+        raise DomainError("club_not_found")
+    await db.delete(member)
+    await db.commit()
 
 
 async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> dict:

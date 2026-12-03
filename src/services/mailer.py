@@ -28,11 +28,12 @@ logger = logging.getLogger(__name__)
 
 Language = Literal["en", "uk"]
 LANGUAGES: tuple[Language, ...] = ("en", "uk")
-Kind = Literal["verify", "reset"]
+Kind = Literal["verify", "reset", "club_consent"]
 
 # E-mail kind -> language -> (subject, body). Template parameters: {username} -- the player's name, {link} -- the one-time
 # link,
-# {hours} -- its validity period in hours (from EMAIL_VERIFY_TTL_S and PASSWORD_RESET_TTL_S, computed by email_links.py).
+# {hours} -- its validity period in hours (from EMAIL_VERIFY_TTL_S and PASSWORD_RESET_TTL_S, computed by email_links.py);
+# the guardian's consent (task 36.2b) also has {club}, {coach} and {days}.
 TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
     "verify": {
         "en": ("Confirm your e-mail for regence",
@@ -52,14 +53,28 @@ TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
                "Посилання діє {hours} год і лише один раз. Якщо ви не просили скинути пароль, проігноруйте лист: "
                "пароль не зміниться."),
     },
+    "club_consent": {
+        "en": ("A coaching club for {username} on regence: your consent",
+               "Hello!\n\n{username} (an account in kid mode, registered with this address) asks to join the coaching "
+               "club \"{club}\" of the coach {coach}. In a club the coach gives homework and sees the child's progress: "
+               "lessons, puzzle themes, ratings and how many games were played. The coach does not get the child's e-mail "
+               "or messages.\n\nTo allow it, open the link:\n{link}\n\nThe link works for {days} days and only once. "
+               "If you do not allow it, just ignore this letter: the child will not join."),
+        "uk": ("Тренерський клуб для {username} на regence: ваша згода",
+               "Вітаємо!\n\n{username} (акаунт у дитячому режимі, зареєстрований із цією адресою) просить вступити до "
+               "тренерського клубу «{club}» тренера {coach}. У клубі тренер дає домашні завдання й бачить прогрес дитини: "
+               "уроки, теми задач, рейтинги й кількість партій. Тренер не отримує e-mail дитини і її листування.\n\n"
+               "Щоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} днів і лише один раз. Якщо не "
+               "дозволяєте, просто проігноруйте лист: дитина не вступить."),
+    },
 }
 
 
 def render(kind: Kind, language: str, **params: str | int) -> tuple[str, str]:
-    """The e-mail subject and body in the player's language; a language not in LANGUAGES -- English."""
+    """The e-mail subject and body in the player's language, both with the parameters; other languages -- English."""
     lang: Language = next((code for code in LANGUAGES if code == language), "en")
     subject, body = TEMPLATES[kind][lang]
-    return subject, body.format(**params)
+    return subject.format(**params), body.format(**params)
 
 
 def _send_smtp(message: EmailMessage) -> None:

@@ -12,8 +12,8 @@ import {ArrowLeft, Copy, RefreshCw, School, UserMinus} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
-import {clubsApi, inviteLink} from '../../services/clubs';
-import type {AssignmentDraft, ClubProgress, ClubPublicView, ClubView} from '../../services/clubs';
+import {clubsApi, inviteLink, isPending} from '../../services/clubs';
+import type {AssignmentDraft, ClubPending, ClubProgress, ClubPublicView, ClubView} from '../../services/clubs';
 import {getToken} from '../../services/authToken';
 import {fetchCourseFacts} from '../../services/courseProgress';
 import type {CourseFacts} from '../../services/courseProgress';
@@ -83,6 +83,8 @@ export function ClubPage() {
     const navigate = useNavigate();
     const id = Number(useParams().id);
     const [club, setClub] = useState<ClubView | ClubPublicView | null>(null);
+    // A child's join of a listed club waits for the guardian (task 36.2b): the letter went to this masked address.
+    const [guardianSent, setGuardianSent] = useState<ClubPending | null>(null);
     const [progress, setProgress] = useState<ClubProgress | null>(null);
     const [facts, setFacts] = useState<CourseFacts | null>(null);
     const [copied, setCopied] = useState(false);
@@ -173,7 +175,15 @@ export function ClubPage() {
                 {back}
                 <PageHeader icon={<School size={22}/>} title={club.name} description={t('clubs.coachLine', {coach: club.coach ?? '?'})}/>
                 {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
-                <PublicClub club={club} onJoin={() => void act(() => clubsApi.joinListed(id))}/>
+                {guardianSent && (
+                    <p role="status" className="text-sm text-emerald-200 mb-3" data-testid="club-guardian-sent">
+                        {t('clubs.guardianSent', {email: guardianSent.email, club: guardianSent.club})}
+                    </p>
+                )}
+                <PublicClub club={club} onJoin={() => void act(async () => {
+                    const answer = await clubsApi.joinListed(id);
+                    if (isPending(answer)) setGuardianSent(answer);
+                })}/>
             </Page>
         );
     }

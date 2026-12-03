@@ -511,7 +511,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Coaching clubs** (`clubs.py`, pure rules `club_rules.py`, routes `src/api/clubs.py`, client `components/clubs/`,
   `/clubs`, `/clubs/join/:code`, `/clubs/:id`; task 25.3, free for everyone). A coach leads up to 5 clubs; students join
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
-  (`club_joined`). A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
+  (`club_joined`). A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
+  (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
+  `club`, `CLUB_CONSENT_TTL_S`), the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
   the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
   (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
   days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the

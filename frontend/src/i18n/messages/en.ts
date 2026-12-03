@@ -197,7 +197,7 @@ export const en = {
         s9Title: 'Mail, sponsors and imports',
         s9Body: 'E-mail goes out from our mail server only to confirm your address and to reset your password. If you support us on Patreon, Patreon sends us the patron’s e-mail and status; we compare it with your confirmed e-mail and keep only the badge and its date. A claim you file by hand keeps the way and the reference you gave. To import your games from lichess or chess.com we send them only your username there; the imported games stay in your account.',
         s10Title: 'Children',
-        s10Body: 'A player under 16 joins only in kid mode, with a guardian’s consent. A child has no free chat, messages or posts, is hidden from strangers in search and from the open API (in other players’ games the name is hidden), and is challenged only by players the child follows. The guardian code is stored only as a hash; turning kid mode off needs it.',
+        s10Body: 'A player under 16 joins only in kid mode, with a guardian’s consent. A child has no free chat, messages or posts, is hidden from strangers in search and from the open API (in other players’ games the name is hidden), and is challenged only by players the child follows. The guardian code is stored only as a hash; turning kid mode off needs it. A child joins a coaching club only after the guardian allows it by the link in a letter to the account’s address.',
     },
     terms: {
         title: 'Terms of use',
@@ -1625,6 +1625,7 @@ export const en = {
         oauth_last_method: 'Add an e-mail first: without it you could not sign in after unlinking Google',
         push_off: 'System notifications are not set up on this site',
         push_subscription_invalid: 'The browser gave an invalid push subscription',
+        club_guardian_email_required: 'A child joins a club with a guardian’s consent: first link and confirm the guardian’s e-mail in Settings',
         club_not_found: 'There is no such club, or you are not in it',
         club_name_invalid: 'A club name must be {min} to {max} characters long',
         club_limit: 'You already lead {max} clubs',
@@ -2884,6 +2885,11 @@ export const en = {
         boardOf: 'A board of the simul',
     },
     clubs: {
+        guardianSent: 'We sent a letter to the guardian ({email}): you join “{club}” once they allow it.',
+        guardianWaiting: 'Waiting for the guardian’s consent - the letter is in their inbox.',
+        guardianTitle: 'A child joins a club',
+        guardianDone: 'Thank you! {username} is now a student of “{club}”.',
+        guardianChecking: 'Confirming…',
         title: 'Clubs and coaches',
         intro: 'A coach opens a club, students join with the invite link, the coach gives homework from the site’s lessons, puzzle themes and trainers and sees every student’s progress. Free for everyone.',
         guest: 'Sign in to join a coach’s club or to open your own.',

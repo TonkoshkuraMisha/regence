@@ -39,6 +39,8 @@ from src.services import mailer
 # accepted where the other is expected.
 VERIFY = "verify"
 RESET = "reset"
+# A guardian's consent to a child's club membership (task 36.2b); the token's subject_id is the club.
+CLUB = "club"
 
 
 def normalize(email: str) -> str:
@@ -58,13 +60,13 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-async def _issue(db: AsyncSession, user: User, purpose: str, email: str, ttl_s: int) -> str:
+async def _issue(db: AsyncSession, user: User, purpose: str, email: str, ttl_s: int, subject_id: int | None = None) -> str:
     """
     A new one-time link: the secret's hash and expiry are written to the database (with commit), the secret itself is
     returned for the e-mail.
     """
     token = secrets.token_urlsafe(32)
-    db.add(EmailToken(user_id=user.id, purpose=purpose, token_hash=_hash(token), email=email,
+    db.add(EmailToken(user_id=user.id, purpose=purpose, token_hash=_hash(token), email=email, subject_id=subject_id,
                       expires_at=_now() + timedelta(seconds=ttl_s)))
     await db.commit()
     return token
@@ -155,3 +157,32 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
 
     await manager.revoke_sessions(user.id)
     return user
+
+
+def masked(email: str) -> str:
+    """The address as the child's page shows it, so a stranger at the screen does not read it whole: "pa***@example.org"."""
+    name, _, domain = email.partition("@")
+    return f"{name[:2]}***@{domain}" if domain else "***"
+
+
+async def request_club_consent(db: AsyncSession, user: User, club_id: int, club: str, coach: str) -> str:
+    """
+    A letter to the account's confirmed address (a kid-mode account is registered by its guardian) with a one-time link
+    that confirms the child's membership of the club; returns the masked address. No confirmed address - refusal
+    club_guardian_email_required (the guardian links and confirms it in the settings first).
+    """
+    if not user.email:
+        raise ApiError(409, "club_guardian_email_required")
+    token = await _issue(db, user, CLUB, user.email, settings.CLUB_CONSENT_TTL_S, subject_id=club_id)
+    subject, body = mailer.render(
+        "club_consent", user.language or "en", username=user.username, club=club, coach=coach,
+        days=settings.CLUB_CONSENT_TTL_S // 86400,
+        link=f"{settings.PUBLIC_BASE_URL.rstrip('/')}/clubs/guardian?token={token}",
+    )
+    await mailer.send(user.email, subject, body)
+    return masked(user.email)
+
+
+async def consume_club_consent(db: AsyncSession, token: str) -> EmailToken:
+    """The guardian's link: marked used (without commit); unknown, used or expired - 400 email_link_invalid."""
+    return await _consume(db, token, CLUB)
