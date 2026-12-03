@@ -54,6 +54,8 @@ export interface RegisterRequest {
     under_16?: boolean;
     guardian_consent?: boolean;
     guardian_code?: string;
+    /** The Turnstile token of the sign-up's bot check (task 41.2), when the check is on. */
+    captcha_token?: string;
 }
 
 /** Response of login and password change: the new access token. */

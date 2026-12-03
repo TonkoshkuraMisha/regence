@@ -684,6 +684,7 @@ export default function App() {
                     }}
                     notice={authNotice}
                     googleSignIn={siteConfig.googleSignIn}
+                    turnstileSiteKey={siteConfig.turnstileSiteKey}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
                     inviteOnly={siteConfig.inviteOnly}

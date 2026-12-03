@@ -40,6 +40,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # The fair-play check could not run (Redis down, and no database answer or no token) - it fails closed (task 35.19).
     "engine_check_unavailable": "The engine is temporarily unavailable, please try again in a minute",
     # --- login and registration --------------------------------------------------------------------
+    "captcha_failed": "The check that you are not a bot did not pass - please try again",
     "too_many_registrations": "Too many registrations from this address, please try again in {retry_after} s",
     "too_many_login_attempts": "Too many login attempts, please try again in {retry_after} s",
     "account_login_locked": "Too many failed login attempts for this account, please try again in {retry_after} s",

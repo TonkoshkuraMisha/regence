@@ -1428,6 +1428,7 @@ export const uk: Messages = {
         engine_locked_guest_ip: 'З цієї адреси зараз триває партія з людиною — увійдіть в акаунт, щоб користуватися рушієм',
         engine_check_unavailable: 'Рушій тимчасово недоступний, спробуйте за хвилину',
         too_many_registrations: 'Забагато реєстрацій з цієї адреси — спробуйте за {retry_after} с',
+        captcha_failed: 'Перевірка, що ви не бот, не пройшла - спробуйте ще раз',
         too_many_login_attempts: 'Забагато спроб входу — спробуйте за {retry_after} с',
         account_login_locked: 'Забагато невдалих спроб входу в цей акаунт — спробуйте за {retry_after} с',
         too_many_reconnects: 'Забагато перепідключень — спробуйте за {retry_after} с',
