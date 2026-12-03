@@ -147,7 +147,7 @@ In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` 
 | The whole server, **no** off-server copy | **everything** | - |
 
 **The off-server copy is mandatory before launch** - without it the third row applies. It needs a storage account and its
-keys (the owner, `TodoMe.md`). Games in progress are written to the `games` table on every move (35.1), so they are
+keys (the owner, `ToDo.md`, owner section). Games in progress are written to the `games` table on every move (35.1), so they are
 covered by the same RPO; only the clocks of the last seconds and the lobby (Redis) are not.
 
 The numbers are checked by the **restore drill**: once every `BACKUP_DRILL_EVERY_DAYS` days (30) the `backup` service

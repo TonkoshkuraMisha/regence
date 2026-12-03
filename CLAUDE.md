@@ -15,7 +15,7 @@
   the repository description, PR and release texts, anything published on external resources. Keep `master` (the
   default branch on GitHub) released from `dev` so it does not show stale content.
 - **Ukrainian for the files the owner reads fast while developing:** `README.uk.md` (a Ukrainian copy of the README:
-  update both together), `ToDo.md`, `TodoMe.md`,
+  update both together), `ToDo.md` (with the owner's section, former `TodoMe.md`),
   `docs/owner-decisions/` (the owner's decision papers), `docs/guide/PLATFORM_GUIDE.uk.md` (the Ukrainian copy of the
   platform guide `docs/guide/PLATFORM_GUIDE.md`: update both together), `docs/history/todo-done.md` (the archive of done tasks). When you add a line to them, write it in Ukrainian
   (keep the English primary names of code, files and commands as they are).
