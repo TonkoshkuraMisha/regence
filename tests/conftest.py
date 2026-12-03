@@ -76,6 +76,12 @@ class MockPipeline:
     async def unwatch(self):
         pass
 
+    async def get(self, name):
+        return await self.redis.get(name)
+
+    def set(self, name, value, ex=None):
+        self.commands.append(("set", name, value, ex))
+
     def multi(self):
         self.commands = []
 
@@ -107,6 +113,8 @@ class MockPipeline:
                 await self.redis.zadd(cmd[1], cmd[2])
             elif cmd[0] == "zrem":
                 await self.redis.zrem(cmd[1], *cmd[2])
+            elif cmd[0] == "set":
+                await self.redis.set(cmd[1], cmd[2], ex=cmd[3])
         self.commands = []
 
     async def sismember(self, name, value):

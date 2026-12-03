@@ -6,15 +6,20 @@ of options, with a timer); participants poll the state once a second (if the ver
 write in the chat and answer the question. Texts in the room are human input (chat, the host's question), there are no
 interface strings here.
 
-Data: the Redis key study:<code> (room JSON), nothing is written to the database. Errors are study_* codes
-(src/core/errors.py). Called by src/api/study.py.
+Data: the Redis key study:<code> (room JSON) and the hash study:<code>:seen (who polled when), nothing is written to the
+database. Every change is one WATCH/MULTI on the room (_mutate, task 39.15): a participant's write no longer wipes the
+chat line, answer or board change another wrote a moment before, and the once-a-second polls touch only the presence
+hash. Errors are study_* codes (src/core/errors.py). Called by src/api/study.py, which also applies kid mode, the
+moderator's chat ban and the insult filter to the room chat.
 """
 
 import json
 import secrets
 import time
+from collections.abc import Callable
 
 import chess
+from redis.exceptions import WatchError
 
 from src.core.errors import DomainError
 from src.db import redis as redis_module
@@ -42,6 +47,11 @@ def _key(code: str) -> str:
     return f"study:{code}"
 
 
+def _seen_key(code: str) -> str:
+    """Redis hash of the room's participants: name -> time of the last poll."""
+    return f"study:{code}:seen"
+
+
 async def _load(code: str) -> dict:
     """Room from Redis; no key (never existed or the TTL expired) - study_room_not_found."""
     raw = await redis_module.redis_client.get(_key(code))
@@ -51,8 +61,43 @@ async def _load(code: str) -> dict:
 
 
 async def _save(code: str, room: dict) -> None:
-    """Writes the room and sets the TTL anew."""
+    """Writes a new room and sets the TTL."""
     await redis_module.redis_client.set(_key(code), json.dumps(room), ex=ROOM_TTL_S)
+
+
+async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
+    """
+    Applies a change to the room in one WATCH/MULTI (task 39.15): read, change, write with the TTL anew; a concurrent
+    write retries the change on the fresh room. The old read-then-SET let a write of one participant wipe the chat line,
+    answer or board change of another. A DomainError raised by the change leaves the room as it was.
+    """
+    key = _key(code)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                raw = await pipe.get(key)
+                if not raw:
+                    await pipe.unwatch()
+                    raise DomainError("study_room_not_found")
+                room = json.loads(raw)
+                change(room)
+                pipe.multi()
+                pipe.set(key, json.dumps(room), ex=ROOM_TTL_S)
+                await pipe.execute()
+                return room
+            except WatchError:
+                continue
+            except DomainError:
+                await pipe.unwatch()
+                raise
+
+
+async def _present(code: str) -> list[str]:
+    """Names of the participants who polled within PRESENCE_S (a separate hash, so presence never rewrites the room)."""
+    now = time.time()
+    seen = await redis_module.redis_client.hgetall(_seen_key(code))
+    return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
 
 
 def _bump(room: dict) -> None:
@@ -95,18 +140,16 @@ async def create(host_id: int, username: str) -> dict:
     code = secrets.token_urlsafe(6).replace("-", "a").replace("_", "b")[:8]
     room = {"code": code, "host_id": host_id, "host": username, "version": 1, "created_at": time.time(),
             "board": {"fen": chess.STARTING_FEN, "last_move": None, "arrows": [], "highlights": [], "ghost": None},
-            "chat": [], "question": None, "answers": {}, "seen": {}}
+            "chat": [], "question": None, "answers": {}}
     await _save(code, room)
-    return view(room, host_id)
+    return view(room, host_id, [])
 
 
-def view(room: dict, user_id: int | None) -> dict:
+def view(room: dict, user_id: int | None, present: list[str]) -> dict:
     """
     Room state for a participant: board, chat, those present and the question without the correct answer (the answer is
     visible after it is revealed). The host additionally sees the participants' answers.
     """
-    now = time.time()
-    present = sorted(name for name, seen in room.get("seen", {}).items() if now - seen < PRESENCE_S)
     question = room.get("question")
     public_question = None
     if question:
@@ -127,38 +170,50 @@ def view(room: dict, user_id: int | None) -> dict:
 async def poll(code: str, user_id: int, username: str, since: int) -> dict | None:
     """Room state if the version is newer than since (otherwise None); marks the participant as present."""
     room = await _load(code)
-    room.setdefault("seen", {})[username] = time.time()
-    await _save(code, room)
+    seen = _seen_key(code)
+    await redis_module.redis_client.hset(seen, mapping={username: str(time.time())})
+    await redis_module.redis_client.expire(seen, ROOM_TTL_S)
     if room["version"] <= since and user_id != room["host_id"]:
         return None
-    return view(room, user_id)
+    return view(room, user_id, await _present(code))
+
+
+async def _changed(code: str, user_id: int, change: Callable[[dict], None]) -> dict:
+    """Applies the change atomically, bumps the version and returns the view for the author."""
+    def apply(room: dict) -> None:
+        change(room)
+        _bump(room)
+    return view(await _mutate(code, apply), user_id, await _present(code))
 
 
 async def set_board(code: str, user_id: int, state: dict) -> dict:
     """The host replaces the board (validation and cleaning - _clean_board); the version grows."""
-    room = await _load(code)
-    _host(room, user_id)
-    room["board"] = _clean_board(state)
-    _bump(room)
-    await _save(code, room)
-    return view(room, user_id)
+    board = _clean_board(state)
+
+    def change(room: dict) -> None:
+        _host(room, user_id)
+        room["board"] = board
+    return await _changed(code, user_id, change)
 
 
 async def say(code: str, user_id: int, username: str, text: str) -> dict:
     """A chat message in the room; the last CHAT_KEEP messages are stored."""
-    room = await _load(code)
     message = " ".join(text.split())[:MAX_TEXT]
     if not message:
         raise DomainError("study_empty_message")
-    room["chat"] = (room["chat"] + [{"from": username, "text": message, "at": time.time()}])[-CHAT_KEEP:]
-    _bump(room)
-    await _save(code, room)
-    return view(room, user_id)
+
+    def change(room: dict) -> None:
+        room["chat"] = (room["chat"] + [{"from": username, "text": message, "at": time.time()}])[-CHAT_KEEP:]
+    return await _changed(code, user_id, change)
 
 
 async def ask(code: str, user_id: int, question: dict) -> dict:
     """The host's question: kind=move (answer is a move on one's board; correct - a list of UCI moves) or choice (options)."""
-    room = await _load(code)
+    return await _changed(code, user_id, lambda room: _set_question(room, user_id, question))
+
+
+def _set_question(room: dict, user_id: int, question: dict) -> None:
+    """Validates the host's question against the room's board and puts it in the room with empty answers."""
     _host(room, user_id)
     kind = question.get("kind")
     prompt = " ".join(str(question.get("prompt", "")).split())[:MAX_TEXT]
@@ -181,33 +236,26 @@ async def ask(code: str, user_id: int, question: dict) -> dict:
     room["question"] = {**clean, "id": secrets.token_hex(4), "prompt": prompt, "deadline": time.time() + seconds,
                         "revealed": False}
     room["answers"] = {}
-    _bump(room)
-    await _save(code, room)
-    return view(room, user_id)
 
 
 async def answer(code: str, user_id: int, username: str, value: str | int) -> dict:
     """A participant's answer to the host's question: once, while time remains and the answer is not revealed."""
-    room = await _load(code)
-    question = room.get("question")
-    if not question or question.get("revealed") or time.time() > question["deadline"]:
-        raise DomainError("study_question_closed")
-    if str(user_id) in room["answers"] or user_id == room["host_id"]:
-        raise DomainError("study_question_closed")
-    correct = (value in question["correct"]) if question["kind"] == "move" else (value == question["correct"])
-    room["answers"][str(user_id)] = {"name": username, "answer": value, "correct": bool(correct), "at": time.time()}
-    _bump(room)
-    await _save(code, room)
-    return view(room, user_id)
+    def change(room: dict) -> None:
+        question = room.get("question")
+        if not question or question.get("revealed") or time.time() > question["deadline"]:
+            raise DomainError("study_question_closed")
+        if str(user_id) in room["answers"] or user_id == room["host_id"]:
+            raise DomainError("study_question_closed")
+        correct = (value in question["correct"]) if question["kind"] == "move" else (value == question["correct"])
+        room["answers"][str(user_id)] = {"name": username, "answer": value, "correct": bool(correct), "at": time.time()}
+    return await _changed(code, user_id, change)
 
 
 async def reveal(code: str, user_id: int) -> dict:
     """The host reveals the correct answer to the question."""
-    room = await _load(code)
-    _host(room, user_id)
-    if not room.get("question"):
-        raise DomainError("study_question_closed")
-    room["question"]["revealed"] = True
-    _bump(room)
-    await _save(code, room)
-    return view(room, user_id)
+    def change(room: dict) -> None:
+        _host(room, user_id)
+        if not room.get("question"):
+            raise DomainError("study_question_closed")
+        room["question"]["revealed"] = True
+    return await _changed(code, user_id, change)
