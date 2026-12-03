@@ -2,7 +2,8 @@
 // "How we measure bot strength" and open data (task 24.3): the calibration methodology, a "declared / measured +/-95%" table
 // for each bot, run logs as they are, export of one's own games to PGN and a description of the read-only open API.
 // Data is services/botCatalog.ts (bot strengths) and services/transparency.ts (calibration runs, the tuning log,
-// the public API description, PGN export). The page is visible without sign-in; export only when signed in. Route is App.tsx.
+// the public API description, PGN export). The OpenAPI document of the open API (task 38.2) is a link in that list.
+// The page is visible without sign-in; export only when signed in. Route is App.tsx.
 // The last section is the public moderation report (task 36.5, DSA): social/ModerationTransparency.tsx.
 
 import {useEffect, useState} from 'react';
@@ -19,6 +20,7 @@ import type {BotStrength} from '../services/botCatalog';
 import {downloadMyGamesPgn, runUrl, transparencyApi} from '../services/transparency';
 import type {CalibrationMeta, CalibrationRun, PublicApiInfo, TuningLog} from '../services/transparency';
 import {showFailure} from '../services/failures';
+import {API_BASE_URL} from '../config/api';
 
 /** Strength table row: a catalog bot and a name catalog key (for archetypes the key with the archetype: prefix). */
 interface Row extends BotStrength {
@@ -36,7 +38,10 @@ const ENDPOINT_NOTES: [RegExp, string][] = [
     [/\/public$/, 'index'], [/\/players\/\{username\}$/, 'player'], [/\/games\.pgn$/, 'playerPgn'],
     [/\/players\/\{username\}\/games$/, 'playerGames'], [/\/rating-history$/, 'ratingHistory'],
     [/\/games\/\{id\}\.pgn$/, 'gamePgn'], [/\/games\/\{id\}$/, 'game'], [/\/leaderboard$/, 'leaderboard'], [/\/bots$/, 'bots'],
+    [/\/openapi\.json$/, 'openapi'],
 ];
+// An address without parameters can be opened as is: the OpenAPI description (task 38.2) is a link, the rest are templates.
+const isOpenable = (endpoint: string) => endpoint.endsWith('/openapi.json');
 
 /** Bot name in the current language; if there is no translation, the key. */
 function botName(row: Row, t: (key: MessageKey) => string): string {
@@ -281,7 +286,13 @@ export function TransparencyPage({username = null}: { username?: string | null }
                                 const note = ENDPOINT_NOTES.find(([pattern]) => pattern.test(endpoint))?.[1];
                                 return (
                                     <li key={endpoint} className="flex flex-col sm:flex-row sm:gap-3">
-                                        <code className="font-mono text-amber-200 break-all">GET {endpoint}</code>
+                                        {isOpenable(endpoint) ? (
+                                            <a href={`${API_BASE_URL}${endpoint}`} target="_blank" rel="noreferrer"
+                                               className="font-mono text-amber-200 break-all underline hover:text-amber-300"
+                                               data-testid="transparency-openapi">GET {endpoint}</a>
+                                        ) : (
+                                            <code className="font-mono text-amber-200 break-all">GET {endpoint}</code>
+                                        )}
                                         {note && <span className="text-boxwood/80">{t(`transparency.endpoints.${note}` as MessageKey)}</span>}
                                     </li>
                                 );
