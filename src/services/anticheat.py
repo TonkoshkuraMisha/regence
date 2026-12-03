@@ -3,19 +3,17 @@
 Anti-cheat from move telemetry: after a game it evaluates the rhythm of play and changes the player's trust factor.
 
 Data source: table moves — time per move by the server clock, window focus loss and premoves (from the client).
-The main signal is an even "machine" rhythm: average move time from 1.5 to 15 seconds with a small spread (coefficient
-of variation up to 0.12 — penalty 40, up to 0.22 — 22). Window focus loss is reported by the client and can be forged, so on
-its own
-it does not penalise, but only strengthens the penalty when the rhythm already looks like an engine: a share of moves with
-focus loss from
-0.35 — another 12, from 0.50 — 25, from 0.75 — 45, and another 15 if the share is from 0.65 with variation up to 0.20. A
-premove is excluded
-from the rhythm only if the server itself sees an almost instant move (trusted_premove).
+The main signal is an even "machine" rhythm: an average move time inside the engine pacing window with a small spread
+(two tiers of the coefficient of variation). Window focus loss is reported by the client and can be forged, so on its own
+it does not penalise, but only strengthens the penalty when the rhythm already looks like an engine (three tiers of the
+focus-loss share and a combo with a very even rhythm). A premove is excluded from the rhythm only if the server itself
+sees an almost instant move (trusted_premove).
 
-The rhythm and focus thresholds are written as numbers in compute_telemetry_penalty; only AC_PREMOVE_MAX_ELAPSED_MS is
-read from the settings (src/core/config.py).
+All numbers - the tiers, the penalties, the minimum of moves and the review threshold - come from
+settings.AC_THRESHOLDS (src/core/anticheat_thresholds.py): on the server they live in .env, not in git (task 41.17),
+so the code says how the detector works but not where its edges are.
 
-Result: the penalty is subtracted from users.trust_factor (starts at 100); below CHEATER_TRUST_THRESHOLD a review
+Result: the penalty is subtracted from users.trust_factor (starts at 100); below review_trust_below a review
 request goes to the moderators' queue (src/services/moderation.py). The is_cheater flag is never set here: only a
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
@@ -31,19 +29,15 @@ import math
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.anticheat_thresholds import AntiCheatThresholds
 from src.models.game import Game
 from src.models.move import Move
 from src.models.user import User
 
 logger = logging.getLogger(__name__)
 
-# Fewer than this many player moves in a game — the rhythm is not evaluated, no penalty.
-MIN_MOVES_FOR_ANALYSIS = 5
-# The share of moves with focus loss is computed over moves after this move number (the first moves of the game are not
-# counted).
-OPENING_MOVE_CUTOFF = 8
-# Trust factor below this value — a review request to the moderator (never the is_cheater flag itself).
-CHEATER_TRUST_THRESHOLD = 30
+# Fewer moves after the opening than this - the focus-loss share is taken over all of the player's moves.
+MIN_POST_OPENING_MOVES = 3
 # Lifetime of the "game already evaluated" marker in Redis (90 days): within this period repeated evaluation does not penalise.
 EVALUATED_MARKER_TTL_S = 90 * 24 * 60 * 60
 
@@ -80,16 +74,24 @@ async def _claim_first_evaluation(game_id: int) -> bool:
         return False  # without a marker we do not penalise: a repeated penalty is worse than a missed one
 
 
+def _thresholds() -> AntiCheatThresholds:
+    """The current thresholds block (read on every call so a test or a reloaded setting takes effect)."""
+    from src.core.config import settings
+
+    return settings.AC_THRESHOLDS
+
+
 def calculate_blur_ratio(moves: list[Move]) -> float:
     """
-    Computes the share of moves with window focus loss (window_blurred_before_move == True)
-    after the 8th move. If there are fewer than 3 moves after the 8th move, all of the player's moves are evaluated.
+    Computes the share of moves with window focus loss (window_blurred_before_move == True) after the opening
+    (opening_move_cutoff). If fewer than MIN_POST_OPENING_MOVES moves follow it, all of the player's moves are evaluated.
     """
     if not moves:
         return 0.0
 
-    post_opening = [m for m in moves if (m.move_number or 0) > OPENING_MOVE_CUTOFF]
-    target_moves = post_opening if len(post_opening) >= 3 else moves
+    cutoff = _thresholds().opening_move_cutoff
+    post_opening = [m for m in moves if (m.move_number or 0) > cutoff]
+    target_moves = post_opening if len(post_opening) >= MIN_POST_OPENING_MOVES else moves
 
     blurred_count = sum(1 for m in target_moves if bool(m.window_blurred_before_move))
     return round(blurred_count / len(target_moves), 4)
@@ -121,9 +123,10 @@ def compute_telemetry_penalty(moves: list[Move]) -> dict:
     """
     Computes the trust-factor penalty from the Tab-Switch and Timing Variance patterns for one player's moves in one
     game. Returns the penalty and the measured values (share of moves with focus loss, variation and average move time).
-    Fewer than MIN_MOVES_FOR_ANALYSIS moves — penalty 0. The largest possible penalty per game is 40 + 45 + 15 = 100.
+    Fewer than min_moves moves - penalty 0. Thresholds and weights: settings.AC_THRESHOLDS.
     """
-    if len(moves) < MIN_MOVES_FOR_ANALYSIS:
+    t = _thresholds()
+    if len(moves) < t.min_moves:
         return {
             "penalty": 0,
             "blur_ratio": 0.0,
@@ -139,23 +142,23 @@ def compute_telemetry_penalty(moves: list[Move]) -> dict:
     # so on its own it does not penalise (otherwise honest players with a second monitor suffer)
     # and only strengthens the penalty when the server rhythm already looks like an engine.
     timing_penalty = 0
-    is_engine_pacing = 1500.0 <= mean_time_ms <= 15000.0
+    is_engine_pacing = t.pacing_min_ms <= mean_time_ms <= t.pacing_max_ms
     if is_engine_pacing:
-        if timing_cv <= 0.12:
-            timing_penalty = 40
-        elif timing_cv <= 0.22:
-            timing_penalty = 22
+        if timing_cv <= t.cv_strong:
+            timing_penalty = t.penalty_strong
+        elif timing_cv <= t.cv_weak:
+            timing_penalty = t.penalty_weak
 
     blur_penalty = 0
     if timing_penalty > 0:
-        if blur_ratio >= 0.75:
-            blur_penalty = 45
-        elif blur_ratio >= 0.50:
-            blur_penalty = 25
-        elif blur_ratio >= 0.35:
-            blur_penalty = 12
-        if blur_ratio >= 0.65 and timing_cv <= 0.20:
-            blur_penalty += 15
+        if blur_ratio >= t.blur_high:
+            blur_penalty = t.penalty_blur_high
+        elif blur_ratio >= t.blur_mid:
+            blur_penalty = t.penalty_blur_mid
+        elif blur_ratio >= t.blur_low:
+            blur_penalty = t.penalty_blur_low
+        if blur_ratio >= t.combo_blur and timing_cv <= t.combo_cv:
+            blur_penalty += t.penalty_combo
 
     penalty = timing_penalty + blur_penalty
 
@@ -188,7 +191,7 @@ def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, dict]:
 async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = False) -> dict[int, dict]:
     """
     Analyses the telemetry of a finished game for both players,
-    lowers user.trust_factor on anomalies and files a review request when it falls below CHEATER_TRUST_THRESHOLD.
+    lowers user.trust_factor on anomalies and files a review request when it falls below review_trust_below.
     Idempotent by game_id (a repeated call for the same game does not penalise the player twice); force=True skips
     the marker check and penalises again. Moves are taken from the moves table. Returns for each player the measured
     values, the number of engine requests from their address during the game, the trust factor and the flag; no game or no
@@ -231,7 +234,7 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
 
         if penalty > 0:
             user.trust_factor = max(0, int(user.trust_factor) - penalty)
-            if user.trust_factor < CHEATER_TRUST_THRESHOLD and not user.is_cheater:
+            if user.trust_factor < _thresholds().review_trust_below and not user.is_cheater:
                 # Only a review request (one open at a time): a moderator decides on the mark (task 35.5).
                 from src.services.moderation import flag_for_review
                 await flag_for_review(db, user, game_id)

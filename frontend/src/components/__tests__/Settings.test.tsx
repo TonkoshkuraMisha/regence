@@ -297,6 +297,21 @@ describe('Settings: e-mail (task 17.5)', () => {
         expect(await screen.findByText('E-mail unlinked.')).toBeInTheDocument();
         expect(screen.getByTestId('settings-email-current').textContent).toBe('No e-mail linked.');
     });
+
+    it('a child\'s account: the guardian code, not the password, binds the address (task 39.2)', async () => {
+        const fetchMock = vi.fn(async (url: string) => (url.includes('/profile/me')
+            ? response(200, {email: null, kid_mode: true, kid_guardian_code: true}) : response(202)));
+        vi.stubGlobal('fetch', fetchMock);
+        renderSettings();
+        expect(await screen.findByTestId('settings-email-guardian')).toBeInTheDocument();
+        expect(screen.getByTestId('settings-email-password')).toHaveAttribute('placeholder', 'Guardian code');
+        fireEvent.change(screen.getByTestId('settings-email-input'), {target: {value: 'parent@example.com'}});
+        fireEvent.change(screen.getByTestId('settings-email-password'), {target: {value: 'guardian-42'}});
+        fireEvent.click(screen.getByTestId('settings-email-send'));
+        await screen.findByText(/A letter has been sent to parent@example.com/);
+        const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/account/email')) as unknown as [string, RequestInit];
+        expect(JSON.parse(String(call[1].body))).toEqual({email: 'parent@example.com', guardian_code: 'guardian-42', language: 'en'});
+    });
 });
 
 describe('Settings: kid mode (task 23.1)', () => {

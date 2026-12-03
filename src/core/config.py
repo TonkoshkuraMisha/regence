@@ -6,9 +6,8 @@ Values are read from environment variables and the .env file in the project root
 -
 .env.example, production - DEPLOY.md). Each setting below has a default value and a comment saying what it
 changes: PostgreSQL and Redis addresses, token lifetime, engine pool size, request limits per endpoint, e-mail,
-the beta programme, arenas and conferences. The anti-cheat thresholds are set not here but by constants in
-src/services/anticheat.py
-(it reads only AC_PREMOVE_MAX_ELAPSED_MS from here).
+the beta programme, arenas and conferences. The anti-cheat thresholds are one block AC_THRESHOLDS (a JSON object,
+src/core/anticheat_thresholds.py) - kept in the server's .env, not in git (task 41.17).
 
 Startup check: in production (ENVIRONMENT=production) a weak SECRET_KEY, or one taken from the example, stops
 the start - this key signs the tokens of all players.
@@ -20,6 +19,8 @@ from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from src.core.anticheat_thresholds import AntiCheatThresholds
 
 # Host names of the visitor's own machine: such CORS origins are development defaults, dropped in production.
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -98,12 +99,14 @@ class Settings(BaseSettings):
     # The Secure flag of the login cookie; by default - only in production (ENVIRONMENT=production).
     COOKIE_SECURE: bool | None = None
 
-    # Anti-cheat: the rhythm and trust thresholds are constants in src/services/anticheat.py and the engine path is
-    # found by src/services/bots/base.resolve_stockfish_path. The only anti-cheat setting: the server trusts a premove
-    # reported by the client only if it itself saw the move no later than this many milliseconds
-    # (anticheat.trusted_premove). Otherwise a dishonest player would mark all moves as premoves and take them out of
-    # the rhythm estimate.
+    # Anti-cheat (src/services/anticheat.py). The server trusts a premove reported by the client only if it itself saw
+    # the move no later than this many milliseconds (anticheat.trusted_premove). Otherwise a dishonest player would mark
+    # all moves as premoves and take them out of the rhythm estimate.
     AC_PREMOVE_MAX_ELAPSED_MS: int = 600
+    # The rhythm, focus and review thresholds with their penalties (task 41.17): a JSON object in the server's .env,
+    # never in git, so a cheating tool cannot be tuned to stay just under them. Fields left out keep the defaults of
+    # src/core/anticheat_thresholds.py; generate the production block with scripts/make_anticheat_thresholds.py.
+    AC_THRESHOLDS: AntiCheatThresholds = AntiCheatThresholds()
 
     # The lobby (src/services/matchmaker.py): the rating window +-N for a challenge when the client did not send its own
     # bounds;

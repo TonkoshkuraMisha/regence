@@ -100,6 +100,6 @@ Manual start and the checks are in `WORKFLOW.md`, section 4.
 | [CLAUDE.md](CLAUDE.md) | Short rules and a module map for the AI assistant |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | The studies behind the sections: arenas, the Big course, the library and annotations, tactical themes, the data model and the database audit |
 | [docs/STANDARD.md](docs/STANDARD.md) | The engineering standard every change follows, Regence's profile against it and the audit |
-| `ToDo.md`, `TodoMe.md`, `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
+| `ToDo.md` (with the owner's section), `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
 
 A status summary (git, plan, migrations, bot calibration): `uv run python project_status.py`.

@@ -174,7 +174,9 @@ For each section: what it does → files → where the data comes from → how i
   (rules), `src/core/totp.py` (RFC 6238 codes), `src/core/secret_box.py` (the secret encrypted with a key derived from
   `SECRET_KEY`), routes `/auth/2fa` (`src/api/two_factor.py`), the code at `/auth/login` (form field `otp`). A code is
   accepted once (`users.totp_last_step`); 8 recovery codes, stored as hashes. Every moderator check goes through
-  `two_factor.require_moderator` / `acts_as_moderator`: the role without two-step sign-in gives no powers. Google
+  `two_factor.require_moderator` / `acts_as_moderator`: the role acts only with the two-step setup the owner endorsed
+  on appointment (`scripts/make_moderator.py` copies `totp_enabled_at` into `users.moderator_two_factor_at`, task 39.1);
+  no setup, or a later one (`moderator_appointment_required`), gives no powers. Google
   sign-in is refused for such an account (`two_factor_use_password`). Client: `settings/TwoStepSection.tsx`, the code
   field of `AuthModal.tsx`, the notice on the moderation page.
 - **Tests.** `auth_sessions`, `auth_hardening`, `two_factor`, `token_lifecycle`, `account`, `kid_mode`, `email_links`, `onboarding`,
@@ -239,8 +241,9 @@ For each section: what it does → files → where the data comes from → how i
   is also refused.
 - **Anti-cheat** (`src/services/anticheat.py`). After the game, a penalty to the player's trust factor
   (`users.trust_factor`, starting at 100) is computed from the move telemetry: an even "machine" rhythm of moves by the
-  server's clock is the main signal, window focus loss only strengthens it. Below 30 — only a review request to the
-  moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
+  server's clock is the main signal, window focus loss only strengthens it. The tiers, penalties and the review
+  threshold are the setting `AC_THRESHOLDS` (`src/core/anticheat_thresholds.py`; production keeps its own values in
+  `.env`, not in git — task 41.17). Below the review threshold — only a review request to the moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
   `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
   audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
@@ -379,12 +382,14 @@ For each section: what it does → files → where the data comes from → how i
   showed (`move_out_of_sync` for an outdated page) under a row lock, and resets the deadline of the other side.
 - **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
   task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
-  cannot mate (`flag_outcome`). A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
+  cannot mate (`flag_outcome`). A passed deadline is final even before that task runs (task 39.3): a player's action
+  (`_active_for`: move, resignation, draw) or a vacation booking ends such a game on time first, and the action is
+  refused with `game_not_in_progress`. A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
   and can be reviewed. The beat task `remind_correspondence` (every 10 minutes) reminds the side to move once per
   deadline, `correspondence_rules.reminder_lead` before it (a day; 12 hours in one-day games), remembered in
   `reminded_deadline` (task 35.19). **Vacation:** `POST /correspondence/vacation` books whole days from now, at most
   `VACATION_DAYS_PER_YEAR` (14) per calendar year (table `correspondence_vacations`); the player's running deadlines move
-  by its length and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
+  by its length (a deadline that has already passed does not move: that game ends on time) and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
 - **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
   either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
   also polls while waiting. Games are casual (no rating).
@@ -524,7 +529,8 @@ For each section: what it does → files → where the data comes from → how i
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
   (`club_joined`). A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
-  `club`, `CLUB_CONSENT_TTL_S`), the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
+  `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
+  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
   the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
   (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
   days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the

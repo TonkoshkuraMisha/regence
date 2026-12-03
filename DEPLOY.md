@@ -35,6 +35,15 @@ You must change in `.env`:
   queries. `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
   deploy; migrations and backups stay the owner (`POSTGRES_USER`). Left empty, everything connects as the owner, as
   before. To switch an existing server: set the four values, `docker compose -f docker-compose.prod.yml up -d`.
+- `AC_THRESHOLDS` — the server's own anti-cheat thresholds (task 41.17). The defaults in the code were public until
+  03.12.2026, and a cheating tool tuned to stay under known thresholds goes unnoticed, so production draws its own:
+  every number shifted randomly by up to 12 % from the default, checked by the same validator the API uses. Run once,
+  keep the line only in `.env` (not in git, not in chats); then `docker compose -f docker-compose.prod.yml up -d`:
+
+      docker compose -f docker-compose.prod.yml run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
+
+  A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the
+  detector.
 
 `ENVIRONMENT=production` and the DB and Redis addresses are set by `docker-compose.prod.yml` itself.
 
@@ -147,7 +156,7 @@ In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` 
 | The whole server, **no** off-server copy | **everything** | - |
 
 **The off-server copy is mandatory before launch** - without it the third row applies. It needs a storage account and its
-keys (the owner, `TodoMe.md`). Games in progress are written to the `games` table on every move (35.1), so they are
+keys (the owner, `ToDo.md`, owner section). Games in progress are written to the `games` table on every move (35.1), so they are
 covered by the same RPO; only the clocks of the last seconds and the lobby (Redis) are not.
 
 The numbers are checked by the **restore drill**: once every `BACKUP_DRILL_EVERY_DAYS` days (30) the `backup` service
@@ -610,7 +619,7 @@ password registration (an invite code too while registration is closed).
 | `scripts/verify_lessons.py` | Checks the answers of the school lessons against Stockfish: the answer is no worse than the best move, it has no near-equal rival, the "wrong" moves are indeed worse | After editing or adding lessons (CI checks only legality) |
 | `scripts/style_metrics.py PGN` | The bots' middlegame character from calibration games (`calibrate_bots.py --pgn`): sacrifices, trades, checks, pressure on the king, attack | After changing the style of the historical bots |
 | `scripts/product_metrics.py [--days N]` | An owner's report from our own database (the `product_events` table, no third-party trackers): registrations, activation (first game within 5 min and within a day), retention D1/D7/D30, whether players reach puzzles, lessons, tournaments | Once a week during the beta; in production — `docker compose exec api python scripts/product_metrics.py` (the same numbers are on `/moderation` for the moderators) |
-| `scripts/make_moderator.py <name> [--revoke]` | Grant or revoke the moderator role (task 17.4): the report queue, review of the unfair-play flag and appeals — the `/moderation` page | As needed. In production: `docker compose exec api python scripts/make_moderator.py <name>` |
+| `scripts/make_moderator.py <name> [--revoke]` | Grant or revoke the moderator role (task 17.4): the report queue, review of the unfair-play flag and appeals — the `/moderation` page. Granted only once the player has turned on two-step sign-in, and it endorses that very setup (task 39.1): confirm with the person outside the site that it is theirs; after they turn it off and on again, run it again | As needed; after migration `c7f3b1d5e8a2` run it again for every existing moderator. In production: `docker compose exec api python scripts/make_moderator.py <name>` |
 | `scripts/feedback_digest.py [--days N] [--until YYYY-MM-DD] [--output file]` | A weekly summary of "Report a problem" messages (task 24.4) in a form ready for `ToDo.md`: totals by status and site section, the unhandled ones as items | Once a week during the beta. In production: `docker compose exec api python scripts/feedback_digest.py` |
 | `scripts/build_collections.py` | "Fun collections" of the archive for the "Viewer" page (task 16.3): metrics of all archive games → `collection_entries` (replaces entirely) | After migration `60ae872759c7` and after the archive is extended; 27.6 thousand games ≈ 20 s on 8 processes. In production: `docker compose exec api python scripts/build_collections.py` |
 | `scripts/build_position_index.py` | The position index (task 16.1): the first 30 plies of all finished games → `position_stats`, `position_games`; repeating is safe (the `games.positions_indexed` flag) | Once after migration `79ba65cdf46e`; afterwards a Celery task indexes games on completion; 27.6 thousand games ≈ 5 min, ≈ 180 MB in the database. In production: `docker compose exec api python scripts/build_position_index.py`. With `--library` — library games loaded before migration `a8d3f6c2e5b7` (8b), into `position_library_games`: once after it; new games are indexed by the library import |

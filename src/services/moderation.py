@@ -330,9 +330,11 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         elif action == "chat_ban":
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
-            target.is_cheater = True
-            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows).
+            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows). The ledger
+            # locks this player and the victims together in id order first, and only then is the mark written: a
+            # write before it would lock this player's row early and could deadlock with a finishing game (review 2).
             await rating_ledger.compensate_cheater_victims(db, target.id)
+            target.is_cheater = True
         elif action == "clear_cheater":
             target.is_cheater = False
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)

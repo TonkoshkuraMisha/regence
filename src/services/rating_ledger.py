@@ -50,13 +50,25 @@ async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:
         RatingHistory.kind == "compensation", RatingHistory.game_id.in_([g.id for g in games]),
     ))).all())
 
+    def victim_of(game: Game) -> int:
+        return game.black_player_id if game.white_player_id == cheater_id else game.white_player_id
+
+    # The cheater and every victim are locked at once, in id order - the order finish_game locks players in - so a game
+    # finishing meanwhile cannot deadlock with this transaction (review 2, C-07). The caller writes nothing about these
+    # players before this call (moderation.resolve sets the mark after it).
+    victim_ids = sorted({victim_of(g) for g in games})
+    locked = {user.id: user for user in (await db.execute(
+        select(User).where(User.id.in_([*victim_ids, cheater_id])).order_by(User.id).with_for_update()
+        .execution_options(populate_existing=True))).scalars()}
+    victims = {uid: locked[uid] for uid in victim_ids if uid in locked}
+
     added = 0
     for game in games:
-        victim_id = game.black_player_id if game.white_player_id == cheater_id else game.white_player_id
+        victim_id = victim_of(game)
         lost = game.black_rating_delta if game.white_player_id == cheater_id else game.white_rating_delta
         if (game.id, victim_id) in done or not lost:
             continue
-        victim = await db.get(User, victim_id, with_for_update=True, populate_existing=True)
+        victim = victims.get(victim_id)
         if victim is None:
             continue
         category = classify_time_control(game.base_time_ms, game.increment_ms)

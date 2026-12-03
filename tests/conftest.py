@@ -9,6 +9,9 @@ os.environ["SENTRY_DSN"] = ""
 # Tests sign tokens with their own key of the recommended HS256 length (>= 32 bytes), not with the developer's .env
 # key: a shorter one makes PyJWT warn on every encode and decode and floods the test output.
 os.environ["SECRET_KEY"] = "test-only-signing-key-0123456789abcdef0123456789"
+# Tests check the anti-cheat with its default thresholds, not with the private ones a developer's .env may hold
+# (task 41.17): an empty JSON object keeps every default of src/core/anticheat_thresholds.py.
+os.environ["AC_THRESHOLDS"] = "{}"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient

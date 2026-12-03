@@ -107,4 +107,14 @@ describe('moderation', () => {
         await act(async () => fireEvent.click(screen.getByRole('button', {name: 'File an appeal'})));
         expect(JSON.parse(String(posts(fetchMock)[0][1].body))).toEqual({comment: 'played myself'});
     });
+
+    it('a two-step setup the owner has not endorsed: a notice and no queue (task 39.1)', async () => {
+        stub((url) => (url.endsWith('/me')
+            ? {is_moderator: false, moderator_needs_two_factor: false, moderator_needs_appointment: true,
+                is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : []));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        expect(await screen.findByTestId('mod-needs-appointment')).toHaveTextContent('site owner confirms it');
+        expect(screen.queryByTestId('mod-queue')).not.toBeInTheDocument();
+    });
 });
