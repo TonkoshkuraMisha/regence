@@ -1,7 +1,7 @@
 // The site game route (task 35.14b): an old numeric link opens the game and the address bar switches to the random
 // public id; the viewer always gets the numeric id it loads by.
 
-import {render, screen} from '@testing-library/react';
+import {render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
@@ -26,7 +26,8 @@ describe('SiteGameRoute', () => {
             </MemoryRouter>,
         );
         expect(await screen.findByTestId('viewer')).toHaveTextContent('27616');
-        expect(screen.getByTestId('address')).toHaveTextContent('/game/k3vq8mx2rt');
+        // The address switches after the lookup answers: waited for, not read at once (it raced under a loaded run).
+        await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent('/game/k3vq8mx2rt'));
     });
 
     it('a game from before keeps its numeric address', async () => {

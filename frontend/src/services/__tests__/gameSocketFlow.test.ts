@@ -51,6 +51,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
         vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(Math, 'random').mockReturnValue(1);  // the reconnect spread at its top: the pause is exactly the grown delay
     });
 
     afterEach(() => {
@@ -170,7 +171,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
-    it('a 429 on ticket issue — a retry after 15 s, another failure — after 1.5 s', async () => {
+    it('a 429 on ticket issue — a retry after 15 s, another failure in a row — after 1.5 s doubled to 3 s', async () => {
         const fetchMock = vi.fn()
             .mockResolvedValueOnce({ok: false, status: 429})
             .mockResolvedValueOnce({ok: false, status: 500})
@@ -183,6 +184,8 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(13500);
         expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(fetchMock).toHaveBeenCalledTimes(2);  // the second failure in a row waits twice as long
         await vi.advanceTimersByTimeAsync(1500);
         expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(FakeWebSocket.instances).toHaveLength(1);
