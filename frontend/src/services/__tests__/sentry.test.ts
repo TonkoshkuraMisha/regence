@@ -38,6 +38,13 @@ describe('initSentry', () => {
         expect(options).not.toHaveProperty('sendDefaultPii', true);
         expect(JSON.stringify(Object.keys(options))).not.toMatch(/replay/i);
         expect(options.tracesSampleRate).toBe(1.0); // not production in tests
+        // Task 41.12: personal data is masked before anything leaves the page.
+        const beforeSend = options.beforeSend as (event: object) => object;
+        expect(beforeSend({user: {id: 4, email: 'kid@example.org'}, message: 'mail kid@example.org'}))
+            .toEqual({user: {id: 4}, message: 'mail k***@example.org'});
+        const beforeBreadcrumb = options.beforeBreadcrumb as (crumb: object) => object;
+        expect(beforeBreadcrumb({category: 'navigation', data: {to: '/reset?token=abc123'}}))
+            .toEqual({category: 'navigation', data: {to: '/reset?token=[masked]'}});
     });
 });
 
