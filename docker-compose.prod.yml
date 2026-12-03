@@ -212,6 +212,8 @@ services:
     image: postgres:16-alpine
     profiles: ["restore"]
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
+    # Never the backup loop: started without arguments (`--profile restore up`) it prints the usage and stops.
+    command: ["pitr-restore"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
