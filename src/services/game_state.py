@@ -1344,10 +1344,11 @@ class GameStateManager:
         for player in (white_user, black_user):
             if player is not None and not player.is_bot:
                 await product_metrics.record_event(db, player.id, product_metrics.GAME_FINISHED)
-        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result.
+        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result. The
+        # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
+        # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        await arena_service.on_game_finished(db, game_id, result, termination=reason.value,
-                                             plies=len(moves_telemetry) if moves_telemetry else 0)
+        await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
         await db.commit()
         await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
