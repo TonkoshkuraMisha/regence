@@ -91,10 +91,11 @@ def test_spawn_errors(monkeypatch, tmp_path):
     assert p._spawn() is sentinel
 
 
-def test_quit_falls_back_to_close_and_swallows():
+def test_quit_falls_back_to_close_and_logs_a_failed_close(caplog):
     both_fail = FakeEngine(quit_fails=True, close_fails=True)
     EnginePool._quit(both_fail)  # type: ignore[arg-type]
     assert both_fail.quit_called and both_fail.close_called
+    assert "Stockfish close failed after a failed quit" in caplog.text
     only_quit_fails = FakeEngine(quit_fails=True)
     EnginePool._quit(only_quit_fails)  # type: ignore[arg-type]
     assert only_quit_fails.close_called

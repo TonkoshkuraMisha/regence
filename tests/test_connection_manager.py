@@ -266,12 +266,13 @@ async def test_disconnect_last_tab_runs_full_cleanup(mgr, no_game_side_effects):
 
 
 @pytest.mark.asyncio
-async def test_disconnect_unsubscribe_failure_is_ignored(mgr, no_game_side_effects):
+async def test_disconnect_unsubscribe_failure_is_logged_not_raised(mgr, no_game_side_effects, caplog):
     ws = FakeSocket()
     await mgr.connect(ws, 6)
     mgr.pubsub.fail_unsubscribe = True
     await mgr.disconnect(6, ws)
     assert no_game_side_effects["disconnect"] == [6]
+    assert "Unsubscribe of user:6 failed" in caplog.text
 
 
 @pytest.mark.asyncio

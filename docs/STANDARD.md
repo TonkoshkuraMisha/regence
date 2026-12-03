@@ -1152,10 +1152,10 @@ The gaps cluster in five places:
 | Expand-and-contract migrations | 🟡 | CI tests upgrade/downgrade; policy not written down |
 | Backups, RPO/RTO, restore drills | 🟡 | daily `pg_dump` + weekly verified restore; no WAL/PITR, off-site optional, no RPO/RTO |
 | Deletion, anonymisation, export | ✅ | 10-day grace then anonymisation; export misses DMs, posts, reports |
-| `mypy --strict` | 🟡 | `check_untyped_defs` only, `ignore_missing_imports = true` |
+| `mypy --strict` | 🟡 | staged: `game_engine`, `game_state`, `rating` strict (`pyproject.toml` overrides); the rest `check_untyped_defs` |
 | Value objects / enums for results and terminations | ❌ | plain `int` ids, string tuples |
 | Pydantic `extra="forbid"` at boundaries | ❌ | not used; WS messages hand-parsed |
-| No swallowed exceptions | 🟡 | ~4 silent `pass` (`analysis_service.py:205, 463`, `connection_manager.py:249`, `engine_pool.py:125`) |
+| No swallowed exceptions | ✅ | no catch-all handler only passes (guard `tests/test_no_silent_except.py`) |
 | No blocking calls, no orphan tasks | ✅ | engine via `to_thread`; task references kept |
 | Dependencies pinned, automated updates | 🟡 | `uv.lock` + `--frozen`; no Dependabot/Renovate |
 | Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |

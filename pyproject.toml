@@ -123,6 +123,24 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true
 
+# Strict typing, stage by stage (task 35.16, docs/STANDARD.md): the modules listed here are held to `mypy --strict`
+# (the per-module form of it - `strict` itself is a global-only flag). Add a module once it passes; never remove one.
+[[tool.mypy.overrides]]
+module = [
+    "src.services.game_engine",
+    "src.services.game_state",
+    "src.services.rating",
+]
+disallow_any_generics = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
 [tool.coverage.run]
 source = ["src"]
 omit = ["src/db/seed.py"]  # loading game archives from the network, not run in tests
