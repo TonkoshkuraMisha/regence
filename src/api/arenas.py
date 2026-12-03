@@ -127,6 +127,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
               "podium_place": await arena_awards.place_of(db, arena.id, user_id) if joined else None}
     return {**service.view(arena, None, await service.open_games(db, arena.id)),
             "standings": await service.standings(db, arena.id),
+            # The tournament's numbers under the podium (task 33.7, src/services/arena_results.py).
+            "summary": await service.summary(db, arena.id),
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).

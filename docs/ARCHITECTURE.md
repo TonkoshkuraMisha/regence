@@ -334,6 +334,11 @@ For each section: what it does → files → where the data comes from → how i
   The arena page gives the podium finisher their place (`me.podium_place`, `arena_awards.place_of`), and any player
   `me.username`; the client shows the results screen once (`TournamentCelebration`: a trophy for the podium finisher, a
   place badge for the others, the table of participants with the player's own row, CSV download).
+- **Finished arena at a glance** (task 33.7, `arena_results.py` - pure rules): every row of the table carries the score
+  line (the points of each game in turn) and the berserk count; `GET /arenas/{id}` adds the summary (players, average
+  rating, games, moves from `arena_games.plies`, white and black wins, draws, berserk share). For every visitor of a
+  finished arena the client shows the podium (`arena/ArenaPodium.tsx`: three trophies of `tournaments/Trophy.tsx`, the
+  winner in the middle, each prize winner's performance, games, win and berserk shares) beside the summary.
 - **Monthly league** (`arena_league.py`, `GET /arenas/league`, the block under the list on `/arenas`): the sum of arena
   points in a season (a UTC calendar month) per time-control category; Swiss arenas are not included, the categories
   are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed

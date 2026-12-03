@@ -116,6 +116,9 @@ class ArenaGame(Base):
     # "Berserk" (33.3): the side took half the time without increment before its first move - a win gives an extra point.
     white_berserk: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     black_berserk: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Half-moves made (task 33.7): the finished arena's summary counts the moves of the tournament; NULL for games
+    # finished before it was recorded.
+    plies: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # The Swiss round (0 for an arena).
     round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

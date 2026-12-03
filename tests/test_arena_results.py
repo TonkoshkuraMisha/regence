@@ -1,0 +1,74 @@
+"""
+The finished arena at a glance (task 33.7): score lines, berserk counts and the tournament summary - the pure rules of
+src/services/arena_results.py and the arena page over HTTP after real game finishes (half-moves recorded).
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from src.models.arena import Arena, ArenaGame, ArenaPlayer
+from src.models.game import Game, GameStatus
+from src.services import arena
+from src.services.arena_results import PlayedGame, berserks, score_sheets, summary
+
+API = "/api/v1/arenas"
+
+
+def _game(white, black, result, wp, bp, wb=False, bb=False, plies=40) -> PlayedGame:
+    return PlayedGame(white, black, result, wp, bp, wb, bb, plies)
+
+
+GAMES = [
+    _game(1, 2, "1-0", 2, 0, wb=True, plies=30),
+    _game(2, 3, "1/2-1/2", 1, 1, plies=80),
+    _game(1, 3, "0-1", 0, 3, bb=True, plies=None),   # a game finished before half-moves were recorded
+    _game(1, 2, "*", None, None),                      # closed without a result: not counted
+]
+
+
+def test_score_lines_follow_the_order_of_play():
+    assert score_sheets(GAMES) == {1: [2, 0], 2: [0, 1], 3: [1, 3]}
+
+
+def test_berserks_are_counted_per_player():
+    assert berserks(GAMES) == {1: 1, 2: 0, 3: 1}
+
+
+def test_the_summary_counts_finished_games_only():
+    assert summary(GAMES, [1500, 1700, 1800]) == {
+        "players": 3, "average_rating": 1667, "games": 3, "moves": 110,
+        "white_wins": 33, "black_wins": 33, "draws": 33, "berserk_rate": 33,
+    }
+
+
+def test_an_empty_arena_has_no_shares():
+    assert summary([], []) == {"players": 0, "average_rating": None, "games": 0, "moves": 0,
+                               "white_wins": None, "black_wins": None, "draws": None, "berserk_rate": None}
+
+
+async def test_the_arena_page_shows_score_lines_and_the_summary(client, db_session, test_user_1, test_user_2):
+    now = datetime.now(UTC)
+    item = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=50),
+                 ends_at=now + timedelta(minutes=10))
+    db_session.add(item)
+    await db_session.flush()
+    for user, rating in ((test_user_1, 1600), (test_user_2, 1400)):
+        db_session.add(ArenaPlayer(arena_id=item.id, user_id=user.id, rating=rating))
+    game_ids = []
+    for white, black, berserk in ((test_user_1, test_user_2, True), (test_user_2, test_user_1, False)):
+        game = Game(white_player_id=white.id, black_player_id=black.id, status=GameStatus.COMPLETED)
+        db_session.add(game)
+        await db_session.flush()
+        db_session.add(ArenaGame(arena_id=item.id, game_id=game.id, white_id=white.id, black_id=black.id,
+                                 white_berserk=berserk))
+        game_ids.append(game.id)
+    await db_session.flush()
+    await arena.on_game_finished(db_session, game_ids[0], "1-0", plies=51)      # player1 wins with berserk: 2 + 1
+    await arena.on_game_finished(db_session, game_ids[1], "1/2-1/2", plies=90)
+    await db_session.commit()
+
+    page = client.get(f"{API}/{item.id}").json()
+    rows = {r["username"]: r for r in page["standings"]}
+    assert rows["player1"]["sheet"] == [3, 1] and rows["player1"]["berserks"] == 1
+    assert rows["player2"]["sheet"] == [0, 1] and rows["player2"]["berserks"] == 0
+    assert page["summary"] == {"players": 2, "average_rating": 1500, "games": 2, "moves": 141,
+                               "white_wins": 50, "black_wins": 0, "draws": 50, "berserk_rate": 25}
