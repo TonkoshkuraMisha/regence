@@ -98,3 +98,14 @@ async def test_an_ordinary_limit_still_lets_through_without_redis(redis_down):
 async def test_an_account_guard_counts_in_the_process_without_redis(redis_down):
     allowed = [await rate_limit.try_consume("register", "ip:1.2.3.4", 2, 60) for _ in range(4)]
     assert allowed == [True, True, False, False]
+
+
+async def test_async_check_and_hash_run_off_the_loop_and_refuse_non_hashes():
+    from src.core import security
+
+    hashed = await security.hash_password("correct horse")
+    assert await security.check_password("correct horse", hashed)
+    assert not await security.check_password("wrong", hashed)
+    # A bot's marker, an empty value and no account are refused - after the same dummy-hash work as a wrong password.
+    for marker in ("!bot", "", None):
+        assert not await security.check_password("timing-equalizer-not-a-real-password", marker)

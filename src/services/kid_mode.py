@@ -31,8 +31,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.core.errors import DomainError
-from src.core.security import get_password_hash
 from src.models.user import User
 
 # Length of the guardian code: short enough to remember, long enough not to be guessed in the few attempts the
@@ -54,20 +56,29 @@ def free_chat_refusal(players: Iterable[User | None]) -> str | None:
     return "chat_kid_mode" if any(is_kid(p) for p in players) else None
 
 
+async def kid_ids(db: AsyncSession, user_ids: Iterable[int]) -> set[int]:
+    """Which of these players are in kid mode - for example the spectators of a game, who must not get free text."""
+    ids = list(user_ids)
+    if not ids:
+        return set()
+    return set((await db.scalars(select(User.id).where(User.id.in_(ids), User.kid_mode.is_(True)))).all())
+
+
 def ensure_not_kid(user: User | None, code: str) -> None:
     """A DomainError with the given code when the player is in kid mode (a section closed to kids)."""
     if is_kid(user):
         raise DomainError(code)
 
 
-def enable(user: User, guardian_code: str | None) -> None:
+def enable(user: User, guardian_code_hash: str | None) -> None:
     """
-    Turns kid mode on. With a guardian code, only that code turns it off later (the code is stored as a hash, like a
-    password). Turning it on again with a new code replaces the old one; without a code the old one is kept.
+    Turns kid mode on. With a guardian code, only that code turns it off later (the caller passes the code already
+    hashed, like a password - security.hash_password, off the event loop). Turning it on again with a new code replaces
+    the old one; without a code the old one is kept.
     """
     user.kid_mode = True
-    if guardian_code:
-        user.kid_guardian_hash = get_password_hash(guardian_code)
+    if guardian_code_hash:
+        user.kid_guardian_hash = guardian_code_hash
 
 
 def disable(user: User) -> None:

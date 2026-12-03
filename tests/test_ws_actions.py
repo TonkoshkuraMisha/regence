@@ -434,6 +434,96 @@ async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(d
     assert socket.events("move_made") and socket.codes() == ["internal_error"]
 
 
+# --- Review 03.12.2026: the hot path of a move, the database session, the connection cap, pings, kid spectators ----
+
+async def test_the_opponent_gets_the_move_before_the_database_copy_is_written(duo, monkeypatch):
+    white, black, _watcher = duo
+    order: list[str] = []
+    real_send = ws_module.manager.send_personal_message
+
+    async def record_send(message, user_id):
+        if message.get("event") == "move_made" and user_id == black.id:
+            order.append("opponent_notified")
+        await real_send(message, user_id)
+
+    async def record_sync(*args, **kwargs):
+        order.append("database_copy")
+
+    monkeypatch.setattr(ws_module.manager, "send_personal_message", record_send)
+    monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", record_sync)
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "order-1"}])
+    assert order == ["opponent_notified", "database_copy"]
+    assert len(await state_manager.read_all_moves(GID)) == 1  # the telemetry is still recorded
+
+
+async def test_a_broadcast_releases_the_database_session_first():
+    calls: list[str] = []
+
+    class Session:
+        def in_transaction(self):
+            return True
+
+        async def commit(self):
+            calls.append("commit")
+
+    class Game:
+        async def broadcast(self, payload):
+            calls.append("broadcast")
+
+    ctx = ws_module.ActionContext(user=None, db=Session())  # type: ignore[arg-type]
+    await ctx.broadcast(Game(), {"event": "x"})  # type: ignore[arg-type]
+    assert calls == ["commit", "broadcast"]
+
+
+async def test_the_connection_cap_answers_try_again_later_not_a_logout(duo, monkeypatch):
+    white, _black, _watcher = duo
+    monkeypatch.setattr(ws_module.manager, "has_room_for", lambda user_id, ip: False)
+    socket = await _run(white, [])
+    assert socket.closed_with == ws_module.WS_CLOSE_FLOOD  # 1013; 1008 would log the player out
+
+
+async def test_the_rtt_ping_goes_to_this_connection_only(monkeypatch):
+    sent: list[str] = []
+
+    class Socket:
+        async def send_text(self, text):
+            sent.append(text)
+            raise asyncio.CancelledError  # one round is enough
+
+    async def in_game(user_id):
+        return GID
+
+    monkeypatch.setattr(ws_module.lag_probe, "PING_EVERY_S", 0)
+    monkeypatch.setattr(state_manager, "get_active_game_id", in_game)
+    monkeypatch.setattr(ws_module.manager, "send_personal_message",
+                        lambda *a, **k: pytest.fail("a ping must not go to every tab of the player"))
+    with pytest.raises(asyncio.CancelledError):
+        await ws_module._rtt_pinger(1, Socket())  # type: ignore[arg-type]
+    assert json.loads(sent[0])["event"] == "ping"
+
+
+async def test_free_chat_text_skips_a_spectator_in_kid_mode(duo, db_session, monkeypatch):
+    white, black, watcher = duo
+    kid = await db_session.get(User, watcher.id)
+    kid.kid_mode = True
+    await db_session.commit()
+    await ws_module.manager.add_spectator(GID, watcher.id)
+    received: dict[int, list[dict]] = {}
+
+    async def record_send(message, user_id):
+        if message.get("event") == "chat_message":
+            received.setdefault(user_id, []).append(message)
+
+    monkeypatch.setattr(ws_module.manager, "send_personal_message", record_send)
+    preset = next(iter(ws_module.CHAT_PRESETS))
+    await _run(white, [
+        {"action": "chat_message", "game_id": GID, "text": "good luck"},
+        {"action": "chat_message", "game_id": GID, "preset": preset},
+    ])
+    assert [m.get("text") for m in received[black.id]] == ["good luck", ""]
+    assert [m.get("preset") for m in received[watcher.id]] == [preset]  # the kid gets the quick phrase only
+
+
 async def test_a_move_records_the_movers_remaining_clock_for_the_pgn(duo):
     white, _black, _watcher = duo
     await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "clk-1"}])
