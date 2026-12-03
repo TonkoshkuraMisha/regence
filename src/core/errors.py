@@ -232,6 +232,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "patreon_body_invalid": "The webhook body is not valid JSON",
     # --- correspondence games (task 17.2) --------------------------------------------------------------------
     "correspondence_days_invalid": "{days} days per move is not one of the offered choices",
+    # Correspondence vacation (task 35.19): one at a time; at most the days left this year.
+    "vacation_active": "You are already on vacation",
+    "vacation_days_invalid": "Choose from 1 to {left} days of vacation",
     "correspondence_game_limit": "You already have {max} correspondence games in progress",
     "correspondence_challenge_limit": "You already have {max} challenges waiting — cancel some first",
     "challenge_closed": "This player does not accept challenges from you",

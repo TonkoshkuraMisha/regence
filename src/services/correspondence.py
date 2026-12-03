@@ -11,6 +11,11 @@ scheduled task expire_overdue gives a loss to the side that missed its deadline 
 At the end a finished copy goes to games (unrated, Site "Regence Correspondence"), so the game is in both players'
 archives and can be reviewed like any other.
 
+Deadlines and time off (task 35.19). The side to move is reminded once per deadline, a day before it (12 hours in
+one-day games; remind_due, scheduled). A player may book a vacation - VACATION_DAYS_PER_YEAR whole days a calendar
+year (owner decision 03.12.2026) - with start_vacation: their running deadlines move by its length, and a deadline that
+would start during it starts when it ends (rules.deadline_after); it cannot be cut short.
+
 The opponent learns of a challenge, an accepted challenge, a move and the end by a notification (notifications.py, kinds
 correspondence_*); the game page also polls. Openness (CLAUDE.md, invariant 7): anyone may challenge anyone; only a
 block between the two players (direct_messages blocks) closes challenges, and a closed account or a bot cannot be
@@ -24,14 +29,14 @@ copy has Site "Regence Simul", and the simul is finished when its last board end
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.moments import as_utc
-from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, Simul
+from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, CorrespondenceVacation, Simul
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import Termination
 from src.models.game_outcome import validate as validate_outcome
@@ -157,9 +162,9 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> dict:
     await _ensure_room(db, author)
     white_id, black_id = rules.colors(challenge.color, author.id, user.id)
     now = _now()
+    first_deadline = rules.deadline_after(now, challenge.days_per_move, await vacation_until(db, white_id, now))
     game = CorrespondenceGame(white_id=white_id, black_id=black_id, days_per_move=challenge.days_per_move,
-                              fen=rules.board_of("").fen(), status="active",
-                              turn_deadline=rules.deadline(now, challenge.days_per_move))
+                              fen=rules.board_of("").fen(), status="active", turn_deadline=first_deadline)
     db.add(game)
     await db.delete(challenge)
     await db.flush()
@@ -209,6 +214,7 @@ async def overview(db: AsyncSession, user: User) -> dict:
         "outgoing": [await _challenge_view(db, c) for c in outgoing],
         "open": [await _challenge_view(db, c) for c in open_rows],
         "days_options": list(rules.DAYS_PER_MOVE),
+        "vacation": await vacation_status(db, user),
     }
 
 
@@ -228,7 +234,7 @@ async def view(db: AsyncSession, game: CorrespondenceGame, viewer: User | None) 
         "moves": game.moves.split(), "fen": game.fen, "turn": turn, "my_color": my_color,
         "my_turn": game.status == "active" and my_color == turn,
         "days_per_move": game.days_per_move, "status": game.status,
-        "turn_deadline": game.turn_deadline.isoformat() if game.turn_deadline else None,
+        "turn_deadline": as_utc(game.turn_deadline).isoformat() if game.turn_deadline else None,
         "draw_offer": game.draw_offer, "result": game.result, "termination": game.termination,
         "game_id": game.game_id, "simul_id": game.simul_id,
     }
@@ -292,8 +298,10 @@ async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -
     if outcome is not None:
         await _finish(db, game, *outcome, outbox)
     else:
-        game.turn_deadline = rules.deadline(now, game.days_per_move) if game.days_per_move else None
-        await outbox.add(db, _opponent_id(game, color), "correspondence_move",
+        opponent_id = _opponent_id(game, color)
+        game.turn_deadline = (rules.deadline_after(now, game.days_per_move, await vacation_until(db, opponent_id, now))
+                              if game.days_per_move else None)
+        await outbox.add(db, opponent_id, "correspondence_move",
                          {"game_id": game.id, "opponent": user.username})
     await db.commit()
     await outbox.send()
@@ -376,6 +384,61 @@ async def _close_simul_if_done(db: AsyncSession, simul_id: int, finished_board: 
     simul = await db.get(Simul, simul_id)
     if simul is not None and playing == 0:
         simul.status, simul.finished_at = "finished", now
+
+
+# --- vacation (task 35.19, owner decision 03.12.2026) --------------------------------------------------------------
+
+async def _vacations(db: AsyncSession, user_id: int) -> list[CorrespondenceVacation]:
+    return list((await db.execute(select(CorrespondenceVacation).where(CorrespondenceVacation.user_id == user_id)
+                                  .order_by(CorrespondenceVacation.starts_at))).scalars().all())
+
+
+def _ends(vacation: CorrespondenceVacation) -> datetime:
+    return as_utc(vacation.starts_at) + timedelta(days=vacation.days)
+
+
+async def vacation_until(db: AsyncSession, user_id: int, now: datetime) -> datetime | None:
+    """The end of the player's vacation in progress, or None."""
+    ends = [_ends(v) for v in await _vacations(db, user_id) if as_utc(v.starts_at) <= now < _ends(v)]
+    return max(ends) if ends else None
+
+
+async def vacation_status(db: AsyncSession, user: User, now: datetime | None = None) -> dict:
+    """For the correspondence page: the yearly allowance, the days left this year, the end of a vacation in progress."""
+    moment = now or _now()
+    vacations = await _vacations(db, user.id)
+    used = sum(v.days for v in vacations if as_utc(v.starts_at).year == moment.year)
+    until = await vacation_until(db, user.id, moment)
+    return {"days_per_year": rules.VACATION_DAYS_PER_YEAR, "days_left": rules.vacation_days_left(used),
+            "until": until.isoformat() if until else None}
+
+
+async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime | None = None) -> dict:
+    """
+    Books a vacation of whole days from now. Every running deadline of the player (their move, ordinary games - simul
+    boards have none) moves by its length, and a deadline that starts while it lasts starts at its end. One vacation at
+    a time; it cannot be cut short (the days are spent when booked). Refusals: vacation_active, vacation_days_invalid.
+    """
+    moment = now or _now()
+    # The player's row is locked first: two requests at once (a double click, two tabs) are checked one after the
+    # other, so they cannot both pass the checks below and book more than the allowance.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    if await vacation_until(db, user.id, moment) is not None:
+        raise DomainError("vacation_active")
+    left = (await vacation_status(db, user, moment))["days_left"]
+    if not 1 <= days <= left:
+        raise DomainError("vacation_days_invalid", left=left)
+    db.add(CorrespondenceVacation(user_id=user.id, starts_at=moment, days=days))
+    games = (await db.execute(select(CorrespondenceGame).where(
+        CorrespondenceGame.status == "active", CorrespondenceGame.turn_deadline.is_not(None),
+        or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id),
+    ).with_for_update())).scalars().all()
+    for game in games:
+        mover_id = game.white_id if rules.side_to_move(rules.board_of(game.moves)) == "white" else game.black_id
+        if mover_id == user.id and game.turn_deadline is not None:
+            game.turn_deadline = as_utc(game.turn_deadline) + timedelta(days=days)
+    await db.commit()
+    return await vacation_status(db, user, moment)
 
 
 async def remind_due(db: AsyncSession, now: datetime | None = None) -> int:

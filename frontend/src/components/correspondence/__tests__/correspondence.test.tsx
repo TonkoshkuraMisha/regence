@@ -21,6 +21,7 @@ const OVERVIEW: CorrespondenceOverview = {
     incoming: [{id: 9, from: 'friend', to: 'me', days: 5, color: 'random', created_at: null}],
     open: [{id: 11, from: 'stranger', to: null, days: 1, color: 'white', created_at: null}],
     days_options: [1, 2, 3, 5, 7, 14],
+    vacation: {days_per_year: 14, days_left: 14, until: null},
 };
 
 type Call = { url: string; method: string; body: unknown };
@@ -65,6 +66,24 @@ describe('CorrespondencePage', () => {
         const sent = calls.find((c) => c.method === 'POST');
         expect(sent?.url).toContain('/correspondence/challenges');
         expect(sent?.body).toEqual({opponent: 'rival', days: 7, color: 'black'});
+    });
+
+    it('books a vacation of the chosen days, then shows until when the deadlines are paused (task 35.19)', async () => {
+        let booked = false;
+        const calls = stub((url, method) => {
+            if (method === 'POST' && url.endsWith('/correspondence/vacation')) {
+                booked = true;
+                return {days_per_year: 14, days_left: 9, until: '2026-12-08T10:00:00+00:00'};
+            }
+            return booked ? {...OVERVIEW, vacation: {days_per_year: 14, days_left: 9, until: '2026-12-08T10:00:00+00:00'}} : OVERVIEW;
+        });
+        render(<MemoryRouter><CorrespondencePage/></MemoryRouter>);
+        expect(await screen.findByTestId('corr-vacation-left')).toHaveTextContent('14 of 14 vacation days left this year');
+        fireEvent.change(screen.getByTestId('corr-vacation-days'), {target: {value: '5'}});
+        await act(async () => fireEvent.click(screen.getByTestId('corr-vacation-book')));
+        expect(calls.find((c) => c.method === 'POST')?.body).toEqual({days: 5});
+        expect(await screen.findByTestId('corr-vacation-until')).toHaveTextContent('You are on vacation until');
+        expect(screen.queryByTestId('corr-vacation-book')).toBeNull();
     });
 
     it('accepting an open challenge posts to it', async () => {

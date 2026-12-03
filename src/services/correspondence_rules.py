@@ -1,8 +1,8 @@
 """
 Pure rules of correspondence games (task 17.2), without a database or network, so a simple test checks them: the
 allowed days per move and the limits, the colours of a new game, playing a move on the stored line, the result of a
-resignation and of a missed deadline, when to remind the side to move of its deadline. The database work is
-src/services/correspondence.py.
+resignation and of a missed deadline, when to remind the side to move of its deadline, the vacation allowance and its
+effect on deadlines. The database work is src/services/correspondence.py.
 """
 
 import random
@@ -24,6 +24,22 @@ MAX_PENDING_CHALLENGES = 10
 def deadline(now: datetime, days: int) -> datetime:
     """When the side to move loses on time: days after the previous move (or the start)."""
     return now + timedelta(days=days)
+
+
+# Vacation (task 35.19, owner decision 03.12.2026): whole days a player may book per calendar year (UTC); while it
+# lasts the player's deadlines do not run.
+VACATION_DAYS_PER_YEAR = 14
+
+
+def vacation_days_left(days_used_this_year: int) -> int:
+    """How many vacation days the player may still book this year."""
+    return max(0, VACATION_DAYS_PER_YEAR - days_used_this_year)
+
+
+def deadline_after(now: datetime, days: int, vacation_until: datetime | None) -> datetime:
+    """The deadline of a player who must move now: it starts after their vacation, if they are on one."""
+    start = vacation_until if vacation_until is not None and vacation_until > now else now
+    return start + timedelta(days=days)
 
 
 # The reminder of a running deadline (task 35.19): at most this long before it, and never earlier than half of the move

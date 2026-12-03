@@ -19,7 +19,13 @@ from src.models.beta import Feedback, Invite
 from src.models.bot_memory import BotOpeningStat, BotRating, BotRival, BotRivalStat, BotTuning, BotTuningLog
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.collection import CollectionEntry
-from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, Simul, SimulEntry
+from src.models.correspondence import (
+    CorrespondenceChallenge,
+    CorrespondenceGame,
+    CorrespondenceVacation,
+    Simul,
+    SimulEntry,
+)
 from src.models.email_token import EmailToken
 from src.models.game import Game
 from src.models.guess import GuessPosition
@@ -68,6 +74,7 @@ __all__ = [
     "PatreonEvent",
     "CorrespondenceChallenge",
     "CorrespondenceGame",
+    "CorrespondenceVacation",
     "Simul",
     "SimulEntry",
     "PuzzleTimedScore",

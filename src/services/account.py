@@ -45,6 +45,7 @@ from src.models.achievement import UserAchievement
 from src.models.arena import ArenaReminder
 from src.models.bot_memory import BotRival, BotRivalStat
 from src.models.club import Club, ClubMember
+from src.models.correspondence import CorrespondenceVacation
 from src.models.email_token import EmailToken
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame, ImportSubscription
@@ -130,6 +131,7 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "post_likes": (PostLike, _owned(PostLike.user_id)),
     "team_memberships": (TeamMember, _owned(TeamMember.user_id)),
     "patreon_events": (PatreonEvent, _owned(PatreonEvent.user_id)),
+    "correspondence_vacations": (CorrespondenceVacation, _owned(CorrespondenceVacation.user_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
