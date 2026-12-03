@@ -6,11 +6,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from src.core.config import settings
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation
-from src.services.anticheat import CHEATER_TRUST_THRESHOLD
 from tests.moderators import ACTING_MODERATOR
 
 API = "/api/v1/moderation"
@@ -114,7 +114,7 @@ async def test_anticheat_files_review_but_never_flags(db_session):
     # Task 35.5: the automation never marks anyone; it files one review request per player whose trust fell below
     # the threshold, with the game it was seen in.
     assert cheater.is_cheater is False and other.is_cheater is False
-    suspected = {u.id for u in (cheater, other) if u.trust_factor < CHEATER_TRUST_THRESHOLD}
+    suspected = {u.id for u in (cheater, other) if u.trust_factor < settings.AC_THRESHOLDS.review_trust_below}
     assert cheater.id in suspected
     reviews = (await db_session.execute(select(Report).where(Report.kind == "cheat_review"))).scalars().all()
     assert {r.target_id for r in reviews} == suspected and len(reviews) == len(suspected)

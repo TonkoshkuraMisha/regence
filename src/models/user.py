@@ -124,7 +124,7 @@ class User(Base):
     is_archive: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
 
     # Anti-cheat (src/services/anticheat.py): the trust factor starts at 100 and decreases with penalties for a "machine"
-    # move rhythm; below anticheat.CHEATER_TRUST_THRESHOLD (30) a review request goes to a moderator. Only a
+    # move rhythm; below settings.AC_THRESHOLDS.review_trust_below a review request goes to a moderator. Only a
     # moderator sets or removes is_cheater (task 35.5, src/services/moderation.py).
     is_cheater: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     trust_factor: Mapped[int] = mapped_column(Integer, default=100)

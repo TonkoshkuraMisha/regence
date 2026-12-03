@@ -35,6 +35,15 @@ You must change in `.env`:
   queries. `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
   deploy; migrations and backups stay the owner (`POSTGRES_USER`). Left empty, everything connects as the owner, as
   before. To switch an existing server: set the four values, `docker compose -f docker-compose.prod.yml up -d`.
+- `AC_THRESHOLDS` — the server's own anti-cheat thresholds (task 41.17). The defaults in the code were public until
+  03.12.2026, and a cheating tool tuned to stay under known thresholds goes unnoticed, so production draws its own:
+  every number shifted randomly by up to 12 % from the default, checked by the same validator the API uses. Run once,
+  keep the line only in `.env` (not in git, not in chats); then `docker compose -f docker-compose.prod.yml up -d`:
+
+      docker compose -f docker-compose.prod.yml run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
+
+  A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the
+  detector.
 
 `ENVIRONMENT=production` and the DB and Redis addresses are set by `docker-compose.prod.yml` itself.
 
