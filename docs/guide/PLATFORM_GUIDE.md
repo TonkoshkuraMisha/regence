@@ -216,6 +216,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
   if turned on, a system notification remind you that it is your move. Going away? Take a **vacation** on the
   correspondence page: up to 14 days a year; while it lasts your move deadlines do not run (it cannot be cut short).
+  Book it before a deadline passes: a game whose deadline has already passed is lost on time, and a vacation or a late
+  move does not bring it back.
 - **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games.
 
 ---

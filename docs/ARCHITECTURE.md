@@ -381,12 +381,14 @@ For each section: what it does → files → where the data comes from → how i
   showed (`move_out_of_sync` for an outdated page) under a row lock, and resets the deadline of the other side.
 - **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
   task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
-  cannot mate (`flag_outcome`). A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
+  cannot mate (`flag_outcome`). A passed deadline is final even before that task runs (task 39.3): a player's action
+  (`_active_for`: move, resignation, draw) or a vacation booking ends such a game on time first, and the action is
+  refused with `game_not_in_progress`. A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
   and can be reviewed. The beat task `remind_correspondence` (every 10 minutes) reminds the side to move once per
   deadline, `correspondence_rules.reminder_lead` before it (a day; 12 hours in one-day games), remembered in
   `reminded_deadline` (task 35.19). **Vacation:** `POST /correspondence/vacation` books whole days from now, at most
   `VACATION_DAYS_PER_YEAR` (14) per calendar year (table `correspondence_vacations`); the player's running deadlines move
-  by its length and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
+  by its length (a deadline that has already passed does not move: that game ends on time) and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
 - **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
   either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
   also polls while waiting. Games are casual (no rating).
