@@ -30,6 +30,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.moments import as_utc
 from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, Simul
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import Termination
@@ -375,6 +376,37 @@ async def _close_simul_if_done(db: AsyncSession, simul_id: int, finished_board: 
     simul = await db.get(Simul, simul_id)
     if simul is not None and playing == 0:
         simul.status, simul.finished_at = "finished", now
+
+
+async def remind_due(db: AsyncSession, now: datetime | None = None) -> int:
+    """
+    Scheduled (celery beat): the side to move gets one reminder per deadline once it is within its lead
+    (rules.reminder_lead) - a correspondence_reminder notification, also as a push. Returns how many were sent.
+    """
+    moment = now or _now()
+    candidates = (await db.execute(select(CorrespondenceGame).where(
+        CorrespondenceGame.status == "active", CorrespondenceGame.days_per_move.is_not(None),
+        CorrespondenceGame.turn_deadline > moment,
+        CorrespondenceGame.turn_deadline <= moment + rules.REMINDER_LEAD_MAX,
+        or_(CorrespondenceGame.reminded_deadline.is_(None),
+            CorrespondenceGame.reminded_deadline != CorrespondenceGame.turn_deadline),
+    ).order_by(CorrespondenceGame.turn_deadline).limit(EXPIRE_BATCH).with_for_update(skip_locked=True))).scalars().all()
+    outbox = _Outbox()
+    for game in candidates:
+        if game.turn_deadline is None or game.days_per_move is None:
+            continue  # excluded by the query; the check narrows the types
+        deadline_at = as_utc(game.turn_deadline)
+        if not rules.reminder_due(deadline_at, game.days_per_move, moment):
+            continue
+        game.reminded_deadline = game.turn_deadline
+        mover = rules.side_to_move(rules.board_of(game.moves))
+        opponent = await db.get(User, _opponent_id(game, mover))
+        await outbox.add(db, game.white_id if mover == "white" else game.black_id, "correspondence_reminder", {
+            "game_id": game.id, "opponent": opponent.username if opponent else "?",
+            "hours": rules.hours_left(deadline_at, moment)})
+    await db.commit()
+    await outbox.send()
+    return len(outbox.items)
 
 
 async def expire_overdue(db: AsyncSession, now: datetime | None = None) -> int:

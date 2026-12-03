@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.moments import as_utc
 from src.core.security import hash_password
 from src.models.email_token import EmailToken
 from src.models.user import User
@@ -54,10 +55,6 @@ def _hash(token: str) -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 async def _issue(db: AsyncSession, user: User, purpose: str, email: str, ttl_s: int, subject_id: int | None = None) -> str:
@@ -100,7 +97,7 @@ async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     An unknown, already used or expired link -- refusal 400 email_link_invalid.
     """
     row = await db.scalar(select(EmailToken).where(EmailToken.token_hash == _hash(token), EmailToken.purpose == purpose))
-    if row is None or row.used_at is not None or _aware(row.expires_at) < _now():
+    if row is None or row.used_at is not None or as_utc(row.expires_at) < _now():
         raise ApiError(400, "email_link_invalid")
     row.used_at = _now()
     return row

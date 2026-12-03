@@ -37,7 +37,8 @@ export interface Relation {
 /** Notification kinds; the text is assembled on the client from the catalog by kind and payload fields. */
 export type NotificationKind = 'challenge' | 'rematch' | 'tournament_round' | 'report_answer' | 'workout_reminder' | 'post_comment'
     | 'arena_reminder' | 'arena_podium' | 'legends_week' | 'correspondence_challenge' | 'correspondence_accepted'
-    | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'simul_started' | 'club_joined'
+    | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'correspondence_reminder' | 'simul_started'
+    | 'club_joined'
     | 'club_assignment' | 'moderation_action' | 'fair_play_flag';
 
 /** A notification-center notification (notifications table). The payload fields depend on the kind — see notificationLink. */

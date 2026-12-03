@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.moments import as_utc
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
 from src.services.arena_schedule import CONFERENCE_ZONES
@@ -227,7 +228,7 @@ async def matches(db: AsyncSession, season: str | None = None, now: datetime | N
     for item in rows:
         home, guest = score.get((item.id, item.conference), (0, 0)), score.get((item.id, item.opponent_conference), (0, 0))
         out.append({"arena_id": item.id, "home": item.conference, "guest": item.opponent_conference,
-                    "starts_at": arena_service._aware(item.starts_at).isoformat(),
+                    "starts_at": as_utc(item.starts_at).isoformat(),
                     "status": arena_service.status(item, now), "home_score": match_rules.side_score(home[0]),
                     "guest_score": match_rules.side_score(guest[0]), "players": home[1] + guest[1]})
     return out

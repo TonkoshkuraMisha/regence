@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import func, select
 
 from src.core.config import settings
+from src.core.moments import as_utc
 from src.models.arena import Arena, ArenaPlayer, ArenaReminder
 from src.models.social import Notification
 from src.services import arena, notifications
@@ -177,7 +178,7 @@ async def test_retired_empty_arenas_are_removed_but_joined_ones_stay(db_session,
     await arena.ensure_schedule(db_session, NOW)
     rows = (await db_session.execute(select(Arena.conference, Arena.starts_at).where(
         Arena.conference.is_not(None)))).all()
-    future = {conference for conference, starts_at in rows if arena._aware(starts_at) > NOW}
+    future = {conference for conference, starts_at in rows if as_utc(starts_at) > NOW}
     assert future == {"central"}
     assert {conference for conference, _ in rows} > {"central"}
 
