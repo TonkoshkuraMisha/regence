@@ -14,13 +14,17 @@ Long login (a refresh token in a cookie) - src/services/auth_sessions.py.
 
 Hashing never runs on the event loop (review 03.12.2026): one Argon2id call is ~50 ms of CPU and 64 MiB, and the same
 process serves live games over WebSocket. Request code awaits hash_password / check_password, which run the work in
-a thread with at most PASSWORD_HASH_CONCURRENCY at once per process (a login burst can neither stall the clocks nor take
-gigabytes of memory); tests/test_no_blocking_hash.py forbids the synchronous functions inside async code of src/.
+a thread with at most PASSWORD_HASH_CONCURRENCY at once per event loop (a login burst can neither stall the clocks nor
+take gigabytes of memory), waiting at most PASSWORD_HASH_QUEUE_TIMEOUT_S for a slot (then 503 password_hashing_busy);
+callers end their read transaction first (src/db/session.end_reads), so a waiting hash holds no DB connection.
+tests/test_no_blocking_hash.py forbids the synchronous functions inside async code of src/.
 A value that is no hash (bots, archive) is still checked against a dummy hash, so the answer takes the same time and
 does not tell such accounts apart from real ones.
 """
 
 import asyncio
+import weakref
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -44,7 +48,16 @@ _argon2 = PasswordHasher(time_cost=ARGON2_TIME_COST, memory_cost=ARGON2_MEMORY_K
 # How many hashes may run at once in one process: 2 x 64 MiB per process (WEB_CONCURRENCY processes) keeps a login
 # burst well inside the server's memory; the rest wait their turn off the event loop.
 PASSWORD_HASH_CONCURRENCY = 2
-_hash_slots: asyncio.Semaphore | None = None
+# How long a request waits for a free hashing slot before it is refused with password_hashing_busy (503): a login flood
+# gets a quick "try again" instead of piling up requests that each hold a worker and, until review 2, a DB connection.
+PASSWORD_HASH_QUEUE_TIMEOUT_S = 2.0
+# One limit per event loop: an asyncio.Semaphore belongs to the loop it was first used in, and Celery tasks run each in a
+# loop of their own (asyncio.run), so a single module-level one broke the second task (review 2, N-12).
+_hash_slots: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
+
+
+class PasswordHasherBusyError(Exception):
+    """No hashing slot freed up within PASSWORD_HASH_QUEUE_TIMEOUT_S; the API answers 503 password_hashing_busy."""
 
 # The prefixes of the two hash formats in users.hashed_password; anything else (the bots' marker) is no hash.
 _ARGON2_PREFIX = "$argon2"
@@ -74,11 +87,25 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def _slots() -> asyncio.Semaphore:
-    """The per-process limit of concurrent hashes, created on first use (inside the running event loop)."""
-    global _hash_slots
-    if _hash_slots is None:
-        _hash_slots = asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY)
-    return _hash_slots
+    """The limit of concurrent hashes of the running event loop, created on its first use."""
+    loop = asyncio.get_running_loop()
+    slots = _hash_slots.get(loop)
+    if slots is None:
+        slots = _hash_slots[loop] = asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY)
+    return slots
+
+
+async def _hashing[T](work: Callable[[], T]) -> T:
+    """work in a thread under the loop's limit; PasswordHasherBusyError when no slot frees up in time."""
+    slots = _slots()
+    try:
+        await asyncio.wait_for(slots.acquire(), timeout=PASSWORD_HASH_QUEUE_TIMEOUT_S)
+    except TimeoutError as exc:
+        raise PasswordHasherBusyError from exc
+    try:
+        return await asyncio.to_thread(work)
+    finally:
+        slots.release()
 
 
 async def check_password(plain_password: str, hashed_password: str | None) -> bool:
@@ -87,15 +114,13 @@ async def check_password(plain_password: str, hashed_password: str | None) -> bo
     against DUMMY_PASSWORD_HASH and answers False, so every refusal costs the same time.
     """
     target = hashed_password if hashed_password and hashed_password.startswith((_ARGON2_PREFIX, *_BCRYPT_PREFIXES)) else None
-    async with _slots():
-        ok = await asyncio.to_thread(verify_password, plain_password, target or DUMMY_PASSWORD_HASH)
+    ok = await _hashing(lambda: verify_password(plain_password, target or DUMMY_PASSWORD_HASH))
     return ok and target is not None
 
 
 async def hash_password(password: str) -> str:
     """get_password_hash off the event loop, under the same limit."""
-    async with _slots():
-        return await asyncio.to_thread(get_password_hash, password)
+    return await _hashing(lambda: get_password_hash(password))
 
 
 def password_needs_rehash(hashed_password: str) -> bool:

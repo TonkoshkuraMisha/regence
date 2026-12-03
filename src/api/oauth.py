@@ -118,10 +118,11 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
     except DomainError as exc:
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     # The account is built before the token is used up: a taken name or a missing consent lets the player try again.
+    unusable = await hash_password(google_oauth.unusable_password())  # before any DB work
     # A child's Google address is the child's, not the guardian's: it is not recorded (task 39.2) - the guardian binds
     # their own address with the guardian code, and the club consent letters go there.
     email = None if payload.under_16 else await google_oauth.free_email(db, info["email"] or "")
-    user = await registration.create_account(db, payload, await hash_password(google_oauth.unusable_password()), email)
+    user = await registration.create_account(db, payload, unusable, email)
     try:
         signup = await google_oauth.take_signup(payload.token)
     except DomainError as exc:

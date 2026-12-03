@@ -15,7 +15,7 @@ from src.api.rate_limit import ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError, DomainError
 from src.core.security import check_password
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, username_key
 from src.services import two_factor
@@ -78,6 +78,7 @@ async def enable(payload: CodeIn, user: User = Depends(get_current_user), db: As
 async def disable(payload: DisableIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Turns two-step sign-in off: the password and a code (from the app or a recovery code) are both needed."""
     account = await _guarded(user)
+    await end_reads(db)
     if not await check_password(payload.password, user.hashed_password):
         await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
