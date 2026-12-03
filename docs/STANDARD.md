@@ -1131,7 +1131,7 @@ The gaps cluster in five places:
 | Colour from an injected RNG | 🟡 | module-level `random.random()` |
 | Swiss by FIDE Dutch or verified against it | ❌ | own backtracking pairer, repeats allowed as a fallback |
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
-| Idempotent round generation | 🟡 | row lock; no unique key on arena games per round |
+| Idempotent round generation | ✅ | row lock plus database keys: `uq_tournament_games_slot`, one game per player per Swiss round in `arena_games` (35.19) |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
 | Eval cache key includes engine version; mate typed | ✅ | key `engine:eval:{engine}:{depth}:{fen}` (35.19); `PositionEval.mate` is the mate, the ±10000 cp beside it only feeds the clamped loss |
 | No engine help in a live game | 🟡 | fails closed (35.19): without Redis the database answers for a player, a guest gets 503; correspondence/simul not covered |
@@ -1358,7 +1358,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-2 | Strict typing only in the game core; no enums or `NewType` for ids, ms and plies; no `lazy="raise"` default; archive, library and profile lists page with OFFSET | audit | 35.16 |
 | TD-3 | No metrics for event-loop lag, active games, rejected moves by reason, rating errors, lag refunds; alerts without `runbook_url`; no tracing or SLOs | audit | 35.17 |
 | TD-4 | ~~The eval cache key has no engine version; the "no engine in a live game" guard lets requests through when Redis fails~~ — closed: key `engine:eval:{engine}:{depth}:{fen}`, the guard fails closed; mate was already its own field (`PositionEval.mate`) | audit | closed, #477 |
-| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no unique key per round; no correspondence vacation or reminders (the PGN part is closed by 35.19) | audit | 35.19 |
+| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no correspondence vacation or reminders (the PGN and round-key parts are closed by 35.19) | audit | 35.19 |
 | TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
