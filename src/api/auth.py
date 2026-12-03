@@ -123,10 +123,10 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     if two_factor.is_on(user):
         if not otp:
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_required")
-        if not two_factor.check_code(user, otp):
+        # Spent atomically in the database (task 39.5): of two parallel sign-ins with one code only one passes.
+        if not await two_factor.consume_code(db, user, otp):
             await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_invalid")
-        await db.commit()  # the accepted step or the spent recovery code
     return user
 
 
