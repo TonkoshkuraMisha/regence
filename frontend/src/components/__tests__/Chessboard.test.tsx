@@ -89,6 +89,31 @@ afterEach(() => {
     localStorage.clear();
 });
 
+describe('The activity calendar on the main page (owner request 03.12)', () => {
+    it('a signed-in player sees their own calendar with today and the run of days; a game hides it', async () => {
+        const activity = {from: '2026-11-25', to: '2026-12-01', days: [{day: '2026-12-01', games: 2, visited: true}],
+            today_games: 2, streak: 4, best_streak: 9};
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/TestPlayer/activity': () => activity,
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => BOT_MOVE_DEFAULT,
+        }));
+        renderChessboard();
+        const stats = await screen.findByTestId('activity-stats');
+        expect(stats).toHaveTextContent('2 games today');
+        expect(stats).toHaveTextContent('4 days in a row');
+
+        await openBots();
+        await act(async () => {
+            fireEvent.click(await screen.findByRole('button', {name: /White/}));
+        });
+        await waitFor(() => expect(screen.queryByTestId('activity-calendar')).toBeNull());
+    });
+});
+
 describe('"New game" step by step (owner scheme 18.11)', () => {
     it('the first time — opponent, time, start; the game began — the window closed; afterwards the window opens right at the start', async () => {
         vi.stubGlobal('fetch', mockFetchRouter({

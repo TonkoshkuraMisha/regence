@@ -9,6 +9,10 @@ the last ACTIVITY_DAYS days, how many games the player finished and whether they
   per kind, player and UTC day). Default decision (owner's instruction of 29.11): the days a player was seen are
   personal, so they are shown only to the player themselves; others see the games alone.
 
+* today_games, streak, best_streak (owner request 03.12.2026, shown on the main page): games finished today, the run
+  of consecutive days with at least one game up to today, and the longest run inside the period. A day not yet played
+  does not break the run - it stays alive until today's UTC midnight passes without a game.
+
 Only active days are returned; the client lays out the weeks (frontend/src/components/profile/activityGrid.ts).
 Route: GET /profile/{username}/activity (src/api/profile.py).
 """
@@ -29,7 +33,10 @@ ACTIVITY_DAYS = 53 * 7
 
 
 async def calendar(db: AsyncSession, user: User, include_visits: bool, today: date | None = None) -> dict:
-    """The active days of the last ACTIVITY_DAYS days, oldest first: {"from", "to", "days": [{day, games, visited}]}."""
+    """
+    The active days of the last ACTIVITY_DAYS days, oldest first: {"from", "to", "days": [{day, games, visited}],
+    "today_games", "streak", "best_streak"}.
+    """
     end = today or datetime.now(UTC).date()
     start = end - timedelta(days=ACTIVITY_DAYS - 1)
     ended = func.coalesce(Game.finished_at, Game.created_at)
@@ -49,11 +56,33 @@ async def calendar(db: AsyncSession, user: User, include_visits: bool, today: da
             select(ProductEvent.day).where(ProductEvent.user_id == user.id, ProductEvent.day >= start).distinct()
         )).scalars().all()}
     days = sorted(d for d in set(games) | visits if start <= d <= end)
+    current, best = streaks({d for d in games if start <= d <= end}, end)
     return {
         "from": start.isoformat(),
         "to": end.isoformat(),
         "days": [{"day": d.isoformat(), "games": games.get(d, 0), "visited": d in visits or d in games} for d in days],
+        "today_games": games.get(end, 0),
+        "streak": current,
+        "best_streak": best,
     }
+
+
+def streaks(game_days: set[date], today: date) -> tuple[int, int]:
+    """
+    The current and the longest run of consecutive days with a game. The current run ends today, or yesterday when
+    today has no game yet (the day is not over); the longest is counted over the given days.
+    """
+    best = run = 0
+    previous: date | None = None
+    for day in sorted(game_days):
+        run = run + 1 if previous is not None and day - previous == timedelta(days=1) else 1
+        best = max(best, run)
+        previous = day
+    anchor = today if today in game_days else today - timedelta(days=1)
+    current = 0
+    while anchor - timedelta(days=current) in game_days:
+        current += 1
+    return current, best
 
 
 def _as_date(value: date | datetime | str) -> date:
