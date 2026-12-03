@@ -1189,8 +1189,8 @@ class GameStateManager:
     async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> JsonObject:
         """
-        Records the result and runs the follow-up work at once (finish_game_deferred + its follow-up): for callers that
-        broadcast nothing themselves, and for tests.
+        Records the result and runs the follow-up work at once (finish_game_deferred + its follow-up). Used by tests
+        and by any caller that broadcasts nothing itself; a caller that broadcasts the result uses finish_game_deferred.
         """
         updates, followup = await self.finish_game_deferred(db, game_id, result, termination, final_pgn)
         await followup()
@@ -1212,9 +1212,12 @@ class GameStateManager:
             GAME_RECORD_FAILURES.labels("constraint" if isinstance(exc, IntegrityError) else "error").inc()
             raise
         rated = bool(updates.pop("_rated", False))
+        recorded = bool(updates.pop("_recorded", False))
 
         async def followup() -> None:
-            await self._after_finish(game_id, rated)
+            # Only for a result recorded now: a repeated call (a game already recorded, or none) has nothing to follow.
+            if recorded:
+                await self._after_finish(game_id, rated)
         return updates, followup
 
     async def _after_finish(self, game_id: int, rated: bool) -> None:
@@ -1242,8 +1245,8 @@ class GameStateManager:
                              final_pgn: str | None = None) -> JsonObject:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
-        PGN, ECO, product events, arena points, the anti-cheat assessment, Redis cleanup and queuing the analysis in the
-        background.
+        PGN, ECO, product events, arena points, then the Redis cleanup. The anti-cheat assessment, the next Swiss round
+        and queuing the analysis are not here: they run after the broadcast (finish_game_deferred, _after_finish).
         Returns the changes and the players' new ratings (for an already recorded game -- only the changes).
 
         Call only after a successful claim_game_end (or from the game_over branch of process_atomic_move,
@@ -1401,6 +1404,7 @@ class GameStateManager:
             "white_new_rating": new_w,
             "black_new_rating": new_b,
             "_rated": bool(db_game.is_rated),
+            "_recorded": True,
         }
 
     async def handle_player_disconnect(self, user_id: int, manager: GameNotifier) -> None:
@@ -1649,11 +1653,13 @@ class GameStateManager:
         }
         game_over_payload.update(rating_updates)
 
-        await manager.send_personal_message(game_over_payload, white_id)
-        await manager.send_personal_message(game_over_payload, black_id)
-        if hasattr(manager, "broadcast_to_spectators"):
-            await manager.broadcast_to_spectators(game_id, game_over_payload)
-        await followup()  # after game_over (task 39.11)
+        try:
+            await manager.send_personal_message(game_over_payload, white_id)
+            await manager.send_personal_message(game_over_payload, black_id)
+            if hasattr(manager, "broadcast_to_spectators"):
+                await manager.broadcast_to_spectators(game_id, game_over_payload)
+        finally:
+            await followup()  # after game_over, even if a send failed (task 39.11)
 
     async def abort_game(self, db: AsyncSession, game_id: int, guard: StateGuard | None = None) -> JsonObject:
         """
@@ -1821,11 +1827,13 @@ class GameStateManager:
                 rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)
             # The regular handler did not manage to broadcast the result -- we tell the players ourselves
             # (the client survives a repeated game_over, but without it the game "hangs" on the screen).
-            await self._notify_reconciled(manager, raw, {
-                "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
-                **rating_updates,
-            })
-            await followup()  # after game_over (task 39.11)
+            try:
+                await self._notify_reconciled(manager, raw, {
+                    "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
+                    **rating_updates,
+                })
+            finally:
+                await followup()  # after game_over, even if a send failed (task 39.11)
             return "finished"
         if status == "aborted":
             white_id, black_id = int(raw["white_id"]), int(raw["black_id"])
