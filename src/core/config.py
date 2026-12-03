@@ -256,6 +256,8 @@ class Settings(BaseSettings):
     PUBLIC_BASE_URL: str = "http://localhost:5173"
     EMAIL_VERIFY_TTL_S: int = 24 * 3600
     PASSWORD_RESET_TTL_S: int = 3600
+    # How long a guardian's link to confirm a child's club membership works (task 36.2b): a week, the letter may wait.
+    CLUB_CONSENT_TTL_S: int = 7 * 24 * 3600
 
     # One-time WebSocket tickets (the login token does not end up in the WebSocket address - src/api/deps.py): the ticket
     # lifetime

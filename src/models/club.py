@@ -38,6 +38,9 @@ class ClubMember(Base):
     club_id: Mapped[int] = mapped_column(Integer, ForeignKey("clubs.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # A player in kid mode joins only once a guardian confirms by the e-mailed link (task 36.2b): until then the row is
+    # pending - the coach does not see the child and the child does not see the club (src/services/clubs.py).
+    pending_guardian: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
 
 
 class ClubAssignment(Base):

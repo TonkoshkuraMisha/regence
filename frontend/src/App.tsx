@@ -75,6 +75,7 @@ const CorrespondenceGamePage = lazy(() => import('./components/correspondence/Co
 const SimulPage = lazy(() => import('./components/simuls/SimulPage').then((m) => ({default: m.SimulPage})));
 const SimulsPage = lazy(() => import('./components/simuls/SimulsPage').then((m) => ({default: m.SimulsPage})));
 const ClubJoinPage = lazy(() => import('./components/clubs/ClubJoinPage').then((m) => ({default: m.ClubJoinPage})));
+const ClubGuardianPage = lazy(() => import('./components/clubs/ClubGuardianPage').then((m) => ({default: m.ClubGuardianPage})));
 const ClubPage = lazy(() => import('./components/clubs/ClubPage').then((m) => ({default: m.ClubPage})));
 const ClubsPage = lazy(() => import('./components/clubs/ClubsPage').then((m) => ({default: m.ClubsPage})));
 const ImportPage = lazy(() => import('./components/gameImport/ImportPage').then((m) => ({default: m.ImportPage})));
@@ -599,6 +600,7 @@ export default function App() {
                         <Route path="/teams" element={<TeamsPage/>}/>
                         <Route path="/clubs" element={<ClubsPage/>}/>
                         <Route path="/clubs/join/:code" element={<ClubJoinPage/>}/>
+                        <Route path="/clubs/guardian" element={<ClubGuardianPage/>}/>
                         <Route path="/clubs/:id" element={<ClubPage/>}/>
                         <Route path="/study" element={<StudyLobby/>}/>
                         <Route path="/study/:code" element={<StudyRoomPage/>}/>
