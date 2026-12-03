@@ -291,8 +291,8 @@ class ConnectionManager:
 
         try:
             await self.pubsub.unsubscribe(f"user:{uid}")
-        except Exception:
-            pass
+        except Exception as exc:  # the player is gone either way; a stale subscription only costs an ignored message
+            logger.warning("Unsubscribe of user:%s failed: %r", uid, exc)
 
         if self._has_open_sockets(uid):
             # Reconnected on this worker during the unsubscribe -- restore the subscription.
@@ -371,8 +371,8 @@ class ConnectionManager:
         for ws in list(self._user_sockets.get(uid, set())):
             try:
                 await ws.close(code=WS_CLOSE_SESSION_REVOKED)
-            except Exception:
-                pass  # the socket is already closed; disconnect in the connection handler will remove it
+            except Exception as exc:  # usually already closed; disconnect in the connection handler will remove it
+                logger.debug("Closing a revoked socket of user %s failed: %r", uid, exc)
 
     async def send_personal_message(self, message: dict, user_id: int):
         """

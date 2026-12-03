@@ -28,6 +28,7 @@ personal_puzzles; the game and imported_game models (the GAME_RESULTS set of res
 import io
 import logging
 import re
+from typing import Any
 
 import chess
 import chess.pgn
@@ -318,7 +319,7 @@ class GameEngine:
     """
     @staticmethod
     def process_move(fen: str, move_str: str, current_pgn: str = "",
-                     moves_uci: str | None = None) -> tuple[bool, dict | None]:
+                     moves_uci: str | None = None) -> tuple[bool, dict[str, Any] | None]:
         """
         Validates the move, applies it to the current position (FEN) and returns the new data.
 
