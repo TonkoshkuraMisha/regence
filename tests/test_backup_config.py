@@ -1,8 +1,8 @@
 # --- FILE: tests/test_backup_config.py ---
 """
 Task 35.11: the backup configuration that RPO and RTO in DEPLOY.md rely on. The restore itself was proved live (a
-deleted table brought back to the minute before the mistake, the drill restoring both ways); CI has no database
-server to repeat it, so these tests keep the pieces from drifting apart: WAL archiving in the db service, the
+deleted table brought back to the minute before the mistake, the drill restoring both ways), and CI's production
+stack job runs a base backup and the drill on every change; these tests keep the configuration from drifting apart: WAL archiving in the db service, the
 archive and the db volume reaching the backup service, the off-server copy taking WAL and base backups but never
 half-written files, and the script offering every mode DEPLOY.md names.
 """
@@ -28,14 +28,20 @@ def test_database_archives_every_wal_segment_atomically():
     assert "archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}" in command
     # Copied under a temporary name and renamed: the archive never holds half a segment.
     assert "cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f" in command
+    # A segment archived twice: an identical copy succeeds, a different one fails (review 2, C-11).
+    assert "if test -f /wal/%f; then cmp -s %p /wal/%f; else" in command
     assert any(volume.endswith(":/wal") for volume in _service("db")["volumes"])
 
 
-def test_backup_service_reaches_the_archive_and_the_database_volume():
+def test_only_the_restore_service_can_write_the_database_files():
     volumes = _service("backup")["volumes"]
     assert "${BACKUP_DIR:-./backups}:/backups" in volumes      # the archive is BACKUP_DIR/wal
-    assert "postgres_data:/pgdata" in volumes                    # pitr-restore writes the database files
+    assert not any("postgres_data" in volume for volume in volumes)  # review 2, C-11: routine backups cannot touch it
     assert _service("backup")["environment"]["BACKUP_DRILL_EVERY_DAYS"] == "${BACKUP_DRILL_EVERY_DAYS:-30}"
+    assert _service("backup")["mem_limit"] and _service("backup")["cpus"]  # the drill cannot starve the API
+    restore = _service("backup-restore")
+    assert restore["profiles"] == ["restore"]                    # on demand only
+    assert "postgres_data:/pgdata" in restore["volumes"]         # pitr-restore writes the database files
 
 
 def test_replication_login_is_allowed_with_a_password_only():
@@ -58,7 +64,8 @@ def test_offsite_copy_takes_wal_and_base_backups_but_not_partial_files():
 def test_script_offers_every_mode_deploy_md_names():
     for mode in ("once", "verify", "restore", "base", "drill", "pitr-restore"):
         assert re.search(rf"^    {re.escape(mode)}\)", SCRIPT, re.M), mode
-        assert f"backup {mode}" in DEPLOY, mode
+        service = "backup-restore" if mode == "pitr-restore" else "backup"
+        assert f"{service} {mode}" in DEPLOY, mode
 
 
 def test_deploy_md_states_rpo_and_rto():

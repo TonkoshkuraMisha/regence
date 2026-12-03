@@ -204,6 +204,12 @@ jobs:
           docker compose -f docker-compose.prod.yml run --rm --no-deps backup once
           docker compose -f docker-compose.prod.yml run --rm --no-deps backup verify | tee verify.log
           grep -Eq "users=[1-9][0-9]* " verify.log
+          # Point-in-time recovery is proved too (review 2, C-20): a base backup, then the drill restores it with the
+          # archived WAL into a temporary server and counts the rows.
+          docker compose -f docker-compose.prod.yml run --rm --no-deps backup base
+          docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill
+          tail -n 1 backups/drills.log | tee drill.log
+          grep -q '"ok": true' drill.log
           ls -l backups/
 
       # A running arena for the arena E2E scenario (frontend/e2e/social-arena.e2e.ts): the schedule may not put
