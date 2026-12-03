@@ -72,7 +72,8 @@ class GameWebSocketService {
         // A refreshed token of the same player only replaces the one used for the next ticket - the open game socket
         // is not touched.
         onTokenChange((token) => {
-            if (token && tokenSubject(token) === this.currentUser) this.currentToken = token;
+            const subject = tokenSubject(token);
+            if (token && subject !== null && subject === this.currentUser) this.currentToken = token;
         });
         if (typeof window === 'undefined') return;
         window.addEventListener('offline', () => this.setState('offline'));
@@ -97,6 +98,11 @@ class GameWebSocketService {
         if (this.state === next) return;
         this.state = next;
         (this.listeners[CONNECTION_STATE_EVENT] ?? []).forEach((cb) => cb({event: CONNECTION_STATE_EVENT, state: next}));
+    }
+
+    /** The socket is open right now: an action sent through it arrives without waiting for a reconnect. */
+    isOnline(): boolean {
+        return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
     }
 
     /** The state while a reconnect is pending: offline when the device itself has no network. */

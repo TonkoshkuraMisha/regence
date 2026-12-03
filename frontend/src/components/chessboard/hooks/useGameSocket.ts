@@ -347,6 +347,8 @@ export function useGameSocket({
     const applyMoveMadeSnapshot = useCallback((data: any) => {
         if (data.state_version !== undefined) {
             const ver = Number(data.state_version);
+            // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
+            if (ver <= stateVersionRef.current) return;
             setStateVersion(ver);
             stateVersionRef.current = ver;
         }
@@ -497,6 +499,10 @@ export function useGameSocket({
             setGameId(null);
             spectatingRef.current = Number(data.game_id);
             setSpectatingGameId(Number(data.game_id));
+            // The watched game's own version: move events older than it are ignored (applyMoveMadeSnapshot).
+            const watchedVersion = Number(data.state_version ?? 0);
+            setStateVersion(watchedVersion);
+            stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
             setHourglass(data.hourglass === true);
@@ -747,11 +753,16 @@ export function useGameSocket({
         const incMs = Math.round(effectiveIncSeconds * 1000);
 
         searchParamsRef.current = {base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice};
-        gameSocket.send('join_queue', {
-            base_time_ms: baseMs,
-            increment_ms: incMs,
-            rated: ratedChoice
-        });
+        // One channel, never both at once (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued
+        // socket message would be sent again on reconnect and race the HTTP request.
+        if (gameSocket.isOnline()) {
+            gameSocket.send('join_queue', {
+                base_time_ms: baseMs,
+                increment_ms: incMs,
+                rated: ratedChoice
+            });
+            return;
+        }
 
         const token = getToken();
         if (token) {
@@ -802,7 +813,10 @@ export function useGameSocket({
         setPendingPromotion(null);
         clearPremove();
 
-        gameSocket.send('accept_challenge', {target_user_id: targetUserId});
+        if (gameSocket.isOnline()) {  // one channel, as in startMatchmaking
+            gameSocket.send('accept_challenge', {target_user_id: targetUserId});
+            return;
+        }
 
         const token = getToken();
         if (!token) return;

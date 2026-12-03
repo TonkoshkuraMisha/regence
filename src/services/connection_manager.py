@@ -325,6 +325,20 @@ class ConnectionManager:
 
     # ------------------------------------------------------------------ delivery
 
+    async def send_to_socket(self, websocket: WebSocket, message: dict[str, Any]) -> bool:
+        """
+        A message to one connection only (its greeting, its own game snapshot, its RTT ping - review 03.12.2026, C-15):
+        a second tab opening must not disturb the first one. The same bounded send as the deliveries to a player; False -
+        the socket could not take it in time and is closed.
+        """
+        try:
+            await asyncio.wait_for(websocket.send_text(json.dumps(message)), timeout=settings.WS_SEND_TIMEOUT_S)
+            return True
+        except Exception as exc:  # a slow or closed socket: the connection handler sees the close and cleans up
+            logger.warning("A message to one socket was not delivered: %r", exc)
+            await self._close_quietly(websocket)
+            return False
+
     async def _deliver_local(self, user_id: int, raw_text: str) -> bool:
         """
         Instantly sends JSON to all of the user's tabs open on this worker. Returns whether at least one

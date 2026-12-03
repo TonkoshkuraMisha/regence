@@ -16,6 +16,7 @@ vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
         disconnect: vi.fn(),
+        isOnline: vi.fn(() => true),
         send: vi.fn(),
         on: vi.fn(),
         off: vi.fn(),
@@ -354,7 +355,7 @@ describe('rematch', () => {
 });
 
 describe('casual games', () => {
-    it('the chosen type goes to the server over WebSocket and HTTP and returns after a reconnect', async () => {
+    it('the chosen type goes to the server over the open WebSocket only and returns after a reconnect', async () => {
         renderBoard();
         await openHuman();
         await act(async () => {
@@ -367,8 +368,8 @@ describe('casual games', () => {
         const joins = () => sendMock.mock.calls.filter(([action]) => action === 'join_queue');
         expect(joins()[0][1]).toMatchObject({rated: false});
         const fetchMock = fetch as unknown as Mock;
-        const httpJoin = fetchMock.mock.calls.find(([url]) => String(url).includes('/matchmaking/join'));
-        expect(JSON.parse(httpJoin![1].body)).toMatchObject({rated: false});
+        // One channel (review 2, C-15): with the socket open no HTTP join races the WebSocket one.
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/join'))).toBe(false);
         expect(screen.getByText(/casual challenge/)).toBeInTheDocument();
         // While the search is on the type cannot be changed — the challenge is already published.
         expect(screen.getByRole('radio', {name: 'Rated'})).toBeDisabled();

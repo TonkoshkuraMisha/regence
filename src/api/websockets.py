@@ -46,7 +46,6 @@ from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
 from src.api.ws_protocol import PROTOCOL_VERSION, ProtocolError, parse_action
 from src.core import feature_flags
 from src.core import observability as obs
-from src.core.config import settings
 from src.core.errors import DomainError, error_payload
 from src.core.logging_setup import (
     bind_log_context,
@@ -358,8 +357,7 @@ async def _rtt_pinger(user_id: int, websocket: WebSocket) -> None:
         await asyncio.sleep(lag_probe.PING_EVERY_S)
         try:
             if await state_manager.get_active_game_id(user_id) is not None:
-                ping = json.dumps(await lag_probe.new_ping(user_id))
-                await asyncio.wait_for(websocket.send_text(ping), timeout=settings.WS_SEND_TIMEOUT_S)
+                await manager.send_to_socket(websocket, await lag_probe.new_ping(user_id))
         except Exception as exc:  # a Redis hiccup must not end the connection
             logger.warning("RTT ping for user %s failed: %s", user_id, exc)
 
@@ -417,6 +415,9 @@ async def _spectate_game(ctx: ActionContext, data: dict) -> None:
     if game.state.get("status") != "in_progress":
         await ctx.error("spectate_unavailable")
         return
+    if ctx.user.id in (game.white_id, game.black_id):
+        # A player gets every event of their own game already; as a spectator too they would get each twice (N-08).
+        raise _Ignore
 
     await manager.add_spectator(game.game_id, ctx.user.id)
     white_user = await ctx.db.get(User, game.white_id)
@@ -443,6 +444,9 @@ async def _spectate_game(ctx: ActionContext, data: dict) -> None:
         "pgn": game.state.get("pgn", ""),
         "state_version": int(game.state.get("state_version", 0)),
         "hourglass": is_hourglass(game.state),
+        # The board a spectator needs: a Fischer game is drawn on a 960 board; an arena game links to its arena (N-08).
+        "variant": game_variant(game.state.get("board_fen"), game.state.get("pgn", "")),
+        **({"arena_id": int(game.state["arena_id"])} if game.state.get("arena_id") else {}),
         **berserk_fields(game.state),
     })
 
@@ -513,7 +517,8 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
-    for user_id in (game.white_id, game.black_id, *sorted(spectators - kids)):
+    # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
+    for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
         await manager.send_personal_message(message, user_id)
 
 
@@ -1064,19 +1069,18 @@ async def matchmaking_endpoint(
     strikes = _StrikeCounter()
     pinger = asyncio.create_task(_rtt_pinger(current_user.id, websocket))
     try:
-        await manager.send_personal_message(
-            # protocol_version: the client sends it back in every message ("v", task 35.9).
-            {"event": "connected", "message": f"Welcome, {current_user.username}!", "protocol_version": PROTOCOL_VERSION},
-            current_user.id,
-        )
+        # The greeting, the snapshot of the player's game and the drain warning go to this new connection only: sent to
+        # every tab of the player they would reset a game going on in another tab (review 03.12.2026, C-15).
+        # protocol_version: the client sends it back in every message ("v", task 35.9).
+        await manager.send_to_socket(websocket, {"event": "connected", "protocol_version": PROTOCOL_VERSION})
         async with session_factory() as db:
             snapshot = await _active_game_snapshot(db, current_user)
         if snapshot is not None:
-            await manager.send_personal_message(snapshot, current_user.id)
+            await manager.send_to_socket(websocket, snapshot)
         # A restart is coming (task 35.10): a player who connects during the drain sees the warning too.
         current_drain = await drain.status()
         if current_drain:
-            await manager.send_personal_message(drain.draining_event(current_drain), current_user.id)
+            await manager.send_to_socket(websocket, drain.draining_event(current_drain))
 
         while True:
             raw = await websocket.receive_text()

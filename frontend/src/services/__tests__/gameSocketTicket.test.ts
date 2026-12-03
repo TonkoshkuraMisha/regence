@@ -113,4 +113,68 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         expect(sendSpy).toHaveBeenCalledOnce();           // went to the current socket,
         expect(FakeWebSocket.instances).toHaveLength(2);  // and did not open a third connection
     });
+
+    // --- Review 2 (03.12.2026, C-03): the socket belongs to the player, not to one 15-minute access token --------
+
+    const jwtOf = (sub: number, n: number) =>
+        `h.${btoa(JSON.stringify({sub: String(sub), n, exp: Math.floor(Date.now() / 1000) + 900}))}.s`;
+    const ticketFor = () => ({ok: true, status: 200, json: async () => ({ticket: 't'})});
+
+    it('a refreshed token of the same player keeps the socket, and the next reconnect uses the new token', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(ticketFor());
+        vi.stubGlobal('fetch', fetchMock);
+        const first = jwtOf(7, 1);
+        setToken(first);
+        gameSocket.connect(first);
+        await flush();
+        const socket = FakeWebSocket.instances[0];
+        const close = vi.spyOn(socket, 'close');
+
+        const refreshed = jwtOf(7, 2);  // minute 14: the background refresh of the same player
+        setToken(refreshed);
+        gameSocket.connect(refreshed);  // a board mounting later passes the new token
+        await flush();
+        expect(close).not.toHaveBeenCalled();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+
+        socket.onclose?.({code: 1006});  // minute 16: the network drops
+        await new Promise((resolve) => setTimeout(resolve, 1600));
+        const lastTicket = fetchMock.mock.calls.at(-1)!;
+        expect(lastTicket[1].headers.Authorization).toBe(`Bearer ${refreshed}`);
+        expect(events).not.toContain('regence-auth-expired');
+    });
+
+    it('a 401 on the ticket refreshes the session once and connects instead of logging out', async () => {
+        const renewed = jwtOf(7, 3);
+        const fetchMock = vi.fn(async (url: string) => {
+            if (url.endsWith('/auth/refresh')) return {ok: true, status: 200, json: async () => ({access_token: renewed})};
+            const auth = fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/auth/ws-ticket')).length;
+            return auth === 1 ? {ok: false, status: 401} : ticketFor();  // the stale token is refused once
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const stale = jwtOf(7, 1);
+        setToken(stale);
+        gameSocket.connect(stale);
+        await flush();
+        await flush();
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        expect(getToken()).toBe(renewed);
+        expect(events).not.toContain('regence-auth-expired');
+    });
+
+    it('another player reopens the socket', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketFor()));
+        const alice = jwtOf(7, 1);
+        setToken(alice);
+        gameSocket.connect(alice);
+        await flush();
+        const close = vi.spyOn(FakeWebSocket.instances[0], 'close');
+        const bob = jwtOf(8, 1);
+        setToken(bob);
+        gameSocket.connect(bob);
+        await flush();
+        expect(close).toHaveBeenCalled();
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
 });
+

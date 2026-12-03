@@ -551,3 +551,24 @@ async def test_a_move_records_the_movers_remaining_clock_for_the_pgn(duo):
     (telemetry,) = await state_manager.read_all_moves(GID)
     # 3 minutes, no increment: White's clock after the move is what the server left on it (task 35.19).
     assert 170_000 < telemetry["clock_after_ms"] <= 180_000
+
+
+async def test_a_second_tab_does_not_reset_the_first_one(duo):
+    """Review 2, C-15: the greeting and the game snapshot go to the new connection only, not to every tab."""
+    white, _black, _watcher = duo
+    first_tab = QueueSocket()
+    await ws_module.manager.connect(first_tab, white.id)
+    second_tab = await _run(white, [])
+    assert second_tab.events("connected") and second_tab.events("match_found")  # the new tab gets its game
+    assert not first_tab.events("connected") and not first_tab.events("match_found")  # the playing tab is untouched
+    await ws_module.manager.disconnect(white.id, first_tab)
+
+
+async def test_a_player_cannot_spectate_their_own_game_and_spectators_get_the_variant(duo):
+    """Review 2, N-08."""
+    white, _black, watcher = duo
+    own = await _run(white, [{"action": "spectate_game", "game_id": GID}])
+    assert not own.events("spectate_started")
+    assert white.id not in await ws_module.manager.get_spectator_ids(GID)
+    seen = await _run(watcher, [{"action": "spectate_game", "game_id": GID}])
+    assert seen.events("spectate_started")[0]["variant"] == "standard"
