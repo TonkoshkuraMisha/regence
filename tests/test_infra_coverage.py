@@ -346,3 +346,33 @@ async def test_game_analysis_background_task_is_tracked(cooldown_reset):
     assert await task is True  # publishing is stubbed by the conftest fixture
     await asyncio.sleep(0)
     assert task not in task_dispatch._background_tasks
+
+
+async def test_a_rate_limit_key_is_created_with_its_expiry_before_it_is_counted(monkeypatch, freeze_rate_limit_window):
+    """Review 2, C-12: INCR then a separate EXPIRE left an eternal key when the connection dropped in between."""
+    calls: list[tuple] = []
+    real = rate_limit.redis_module.redis_client
+
+    class Recorder:
+        async def set(self, key, value, **kwargs):
+            calls.append(("set", kwargs.get("ex"), kwargs.get("nx")))
+            return await real.set(key, value, **kwargs)
+
+        async def incr(self, key):
+            calls.append(("incr",))
+            return await real.incr(key)
+
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", Recorder())
+    assert await rate_limit.try_consume("s", "ip:9", 5, 60) is True
+    await rate_limit.record_attempt("s", "ip:9", 60)
+    assert calls == [("set", 61, True), ("incr",), ("set", 61, True), ("incr",)]
+
+
+def test_the_local_fallback_keeps_its_memory_bounded_under_many_live_keys(monkeypatch):
+    """Review 2, C-12: when full of live keys, the oldest half goes instead of scanning a full dict on every request."""
+    monkeypatch.setattr(rate_limit, "LOCAL_COUNTERS_PURGE_AT", 100)
+    counters = rate_limit._LocalCounters()
+    for n in range(1000):
+        counters.incr(f"k{n}", 600)
+    assert len(counters._counts) <= 100
+    assert counters.get("k999") == 1  # the newest are kept

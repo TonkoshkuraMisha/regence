@@ -100,3 +100,13 @@ async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_ses
     await db_session.commit()
     await db_session.refresh(victim)
     assert victim.blitz_rating == 1500
+
+
+
+def test_the_delta_at_the_rating_floor_is_the_change_actually_applied():
+    """Review 2, C-07: at the floor of 100 the ledger's rating_after must equal the stored rating."""
+    from src.services.rating import RATING_FLOOR, elo_calculator
+
+    new_white, delta_white, new_black, delta_black = elo_calculator.calculate_new_ratings(105, 100, "0-1")
+    assert new_white == RATING_FLOOR and delta_white == RATING_FLOOR - 105  # -5, not the formula's larger loss
+    assert new_black == 100 + delta_black
