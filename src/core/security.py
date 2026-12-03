@@ -11,8 +11,16 @@ Passwords and login tokens.
   ACCESS_TOKEN_EXPIRE_MINUTES.
 
 Long login (a refresh token in a cookie) - src/services/auth_sessions.py.
+
+Hashing never runs on the event loop (review 03.12.2026): one Argon2id call is ~50 ms of CPU and 64 MiB, and the same
+process serves live games over WebSocket. Request code awaits hash_password / check_password, which run the work in
+a thread with at most PASSWORD_HASH_CONCURRENCY at once per process (a login burst can neither stall the clocks nor take
+gigabytes of memory); tests/test_no_blocking_hash.py forbids the synchronous functions inside async code of src/.
+A value that is no hash (bots, archive) is still checked against a dummy hash, so the answer takes the same time and
+does not tell such accounts apart from real ones.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
@@ -28,6 +36,11 @@ ARGON2_TIME_COST = 3
 ARGON2_MEMORY_KIB = 64 * 1024
 ARGON2_PARALLELISM = 4
 _argon2 = PasswordHasher(time_cost=ARGON2_TIME_COST, memory_cost=ARGON2_MEMORY_KIB, parallelism=ARGON2_PARALLELISM)
+
+# How many hashes may run at once in one process: 2 x 64 MiB per process (WEB_CONCURRENCY processes) keeps a login
+# burst well inside the server's memory; the rest wait their turn off the event loop.
+PASSWORD_HASH_CONCURRENCY = 2
+_hash_slots: asyncio.Semaphore | None = None
 
 # The prefixes of the two hash formats in users.hashed_password; anything else (the bots' marker) is no hash.
 _ARGON2_PREFIX = "$argon2"
@@ -56,6 +69,31 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return False
 
 
+def _slots() -> asyncio.Semaphore:
+    """The per-process limit of concurrent hashes, created on first use (inside the running event loop)."""
+    global _hash_slots
+    if _hash_slots is None:
+        _hash_slots = asyncio.Semaphore(PASSWORD_HASH_CONCURRENCY)
+    return _hash_slots
+
+
+async def check_password(plain_password: str, hashed_password: str | None) -> bool:
+    """
+    verify_password off the event loop. A missing or non-hash value (no account, a bot or archive marker) is checked
+    against DUMMY_PASSWORD_HASH and answers False, so every refusal costs the same time.
+    """
+    target = hashed_password if hashed_password and hashed_password.startswith((_ARGON2_PREFIX, *_BCRYPT_PREFIXES)) else None
+    async with _slots():
+        ok = await asyncio.to_thread(verify_password, plain_password, target or DUMMY_PASSWORD_HASH)
+    return ok and target is not None
+
+
+async def hash_password(password: str) -> str:
+    """get_password_hash off the event loop, under the same limit."""
+    async with _slots():
+        return await asyncio.to_thread(get_password_hash, password)
+
+
 def password_needs_rehash(hashed_password: str) -> bool:
     """True for a real hash that is not Argon2id with today's parameters: the login that just proved the password
     stores a fresh hash. The bots' marker is no hash and is never replaced."""
@@ -68,8 +106,14 @@ def password_needs_rehash(hashed_password: str) -> bool:
 
 
 def get_password_hash(password: str) -> str:
-    """An Argon2id hash for a new password - only it is stored in the database."""
+    """An Argon2id hash for a new password - only it is stored in the database. Synchronous: async code awaits
+    hash_password instead."""
     return _argon2.hash(password)
+
+
+# A real hash of a password nobody has: a refusal for an unknown login or a non-hash marker is checked against it, so
+# it takes as long as a wrong password of a real account.
+DUMMY_PASSWORD_HASH = get_password_hash("timing-equalizer-not-a-real-password")
 
 
 class InvalidTokenError(Exception):

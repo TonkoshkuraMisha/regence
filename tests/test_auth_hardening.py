@@ -7,7 +7,7 @@ uniqueness and case-insensitive login, reserved names.
 import pytest
 from sqlalchemy import select
 
-from src.api import auth as auth_module
+from src.core import security
 from src.core.config import settings
 from src.models.user import User
 
@@ -94,9 +94,9 @@ def test_unknown_user_still_runs_password_check(client, monkeypatch):
         checked.append(hashed)
         return False
 
-    monkeypatch.setattr(auth_module, "verify_password", spy_verify)
+    monkeypatch.setattr(security, "verify_password", spy_verify)
     assert _login(client, "nobody_here").status_code == 401
-    assert checked == [auth_module._DUMMY_PASSWORD_HASH]
+    assert checked == [security.DUMMY_PASSWORD_HASH]
 
 
 def test_failed_logins_lock_the_account_temporarily(client, monkeypatch, freeze_rate_limit_window):

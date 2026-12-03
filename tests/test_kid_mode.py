@@ -24,7 +24,7 @@ def auth(token: str) -> dict:
 
 async def make_kid(db_session, user: User, guardian_code: str | None = None) -> None:
     user.hashed_password = get_password_hash(PASSWORD)
-    kid_mode.enable(user, guardian_code)
+    kid_mode.enable(user, get_password_hash(guardian_code) if guardian_code else None)
     await db_session.commit()
 
 
@@ -38,7 +38,7 @@ def test_free_chat_is_refused_when_any_player_is_a_kid():
 
 def test_guardian_code_is_stored_as_a_hash_and_forgotten_on_disable():
     user = User(kid_mode=False, kid_guardian_hash=None)
-    kid_mode.enable(user, GUARDIAN)
+    kid_mode.enable(user, get_password_hash(GUARDIAN))
     assert user.kid_mode and user.kid_guardian_hash != GUARDIAN and verify_password(GUARDIAN, user.kid_guardian_hash)
     kid_mode.disable(user)
     assert not user.kid_mode and user.kid_guardian_hash is None

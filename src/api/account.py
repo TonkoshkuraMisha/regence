@@ -22,7 +22,7 @@ from src.api.deps import get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.security import verify_password
+from src.core.security import check_password, hash_password
 from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
@@ -80,7 +80,7 @@ async def _check_secret(user: User, secret: str, hashed: str, wrong_code: str) -
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "too_many_password_attempts",
     )
-    if not verify_password(secret, hashed):
+    if not await check_password(secret, hashed):
         await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_400_BAD_REQUEST, wrong_code)
 
@@ -161,7 +161,7 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(user, payload.password or "")
-            kid_mode.enable(user, payload.guardian_code)
+            kid_mode.enable(user, await hash_password(payload.guardian_code) if payload.guardian_code else None)
     elif user.kid_guardian_hash is not None:
         await _check_secret(user, payload.guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
         kid_mode.disable(user)
