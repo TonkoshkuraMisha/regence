@@ -9,6 +9,7 @@ not in the registry is reported in the log and ignored. When a change has proved
 are deleted.
 """
 
+import functools
 import logging
 from dataclasses import dataclass
 
@@ -30,11 +31,14 @@ FLAGS: dict[str, Flag] = {
 }
 
 
-def _names(raw: str) -> set[str]:
+@functools.cache
+def _names(raw: str) -> frozenset[str]:
+    """The flag names of a FEATURES_ON/FEATURES_OFF value, parsed once per distinct value (enabled() runs on every
+    WebSocket message)."""
     names = {name.strip() for name in raw.split(",") if name.strip()}
     for unknown in names - FLAGS.keys():
         logger.warning("Unknown feature flag in the settings: %s", unknown)
-    return names & FLAGS.keys()
+    return frozenset(names & FLAGS.keys())
 
 
 def enabled(name: str) -> bool:

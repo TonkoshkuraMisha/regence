@@ -4,6 +4,9 @@
 proxy_pass http://regence_api;
 proxy_http_version 1.1;
 proxy_set_header Host $host;
+# Overwritten here from the request's own Host (with the port, unlike $host): the API's WebSocket Origin check
+# compares the Origin's host and port with it.
+proxy_set_header X-Forwarded-Host $http_host;
 proxy_set_header X-Real-IP $remote_addr;
 # We overwrite rather than append: the client cannot inject its own X-Forwarded-For
 # and bypass the per-IP limits.

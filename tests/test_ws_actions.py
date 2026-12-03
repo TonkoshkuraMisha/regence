@@ -434,6 +434,27 @@ async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(d
     assert socket.events("move_made") and socket.codes() == ["internal_error"]
 
 
+async def test_a_rematch_offer_is_taken_once_and_restored_when_the_game_cannot_start(duo, monkeypatch):
+    white, black, _watcher = duo
+    await state_manager.update_game_state(GID, {"status": "completed", "rematch_offer": str(white.id)})
+    # Two accepts: the first takes the offer, the second finds none (review 03.12.2026, F-08).
+    assert await state_manager.take_rematch_offer(GID, black.id) == white.id
+    assert await state_manager.take_rematch_offer(GID, black.id) is None
+
+    async def busy(*args, **kwargs):
+        raise ws_module.MatchmakingError("opponent_in_game")
+
+    await state_manager.set_rematch_offer(GID, str(white.id))
+    monkeypatch.setattr(ws_module, "create_rematch_game", busy)
+    await _run(black, [{"action": "accept_rematch", "game_id": GID}])
+    assert (await state_manager.get_game_state(GID))["rematch_offer"] == str(white.id)  # still valid
+
+
+async def test_a_rematch_mark_never_recreates_an_expired_game_state():
+    assert await state_manager.set_rematch_offer(424242, "1") is False
+    assert await state_manager.get_game_state(424242) is None
+
+
 # --- Review 03.12.2026: the hot path of a move, the database session, the connection cap, pings, kid spectators ----
 
 async def test_the_opponent_gets_the_move_before_the_database_copy_is_written(duo, monkeypatch):

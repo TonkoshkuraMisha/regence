@@ -614,6 +614,47 @@ class GameStateManager:
             logger.error("Failed to recover game %s from DB: %s", game_id, e)
             return None
 
+    async def set_rematch_offer(self, game_id: int, value: str) -> bool:
+        """
+        Writes the rematch mark ("" - none) into the game hash only while the hash exists: a finished game's state
+        expires after FINISHED_STATE_TTL_S, and a late offer must not recreate it as a stub with no players. False - gone.
+        """
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    if not await pipe.hgetall(key):
+                        await pipe.unwatch()
+                        return False
+                    pipe.multi()
+                    pipe.hset(key, "rematch_offer", value)
+                    await pipe.execute()
+                    return True
+                except WatchError:
+                    continue
+
+    async def take_rematch_offer(self, game_id: int, accepter_id: int) -> int | None:
+        """
+        Atomically takes the opponent's rematch offer: returns the offerer and clears the mark in one transaction, so a
+        double click, two tabs or accept racing decline start at most one rematch. None - no offer from the opponent.
+        """
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    offer = str((await pipe.hgetall(key)).get("rematch_offer") or "")
+                    if not offer.isdigit() or int(offer) == accepter_id:
+                        await pipe.unwatch()
+                        return None
+                    pipe.multi()
+                    pipe.hset(key, "rematch_offer", "")
+                    await pipe.execute()
+                    return int(offer)
+                except WatchError:
+                    continue
+
     async def update_game_state(self, game_id: int, updates: JsonObject) -> None:
         """Writes fields into the game hash without checking the status; for a running game update_if_in_progress is better."""
         str_updates = {k: str(v) for k, v in updates.items()}
