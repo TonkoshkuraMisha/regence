@@ -175,9 +175,16 @@ async def test_invite_acceptance_colors_and_failure_paths(db_session, monkeypatc
     got = await matchmaker.accept_private_invite(inv["code"], b.id)
     assert got["white_id"] == a.id
 
-    # coin toss: random.random() is patched for both sides
+    # coin toss: the matchmaker's own random source (task 35.14) decides the colours
+    class _Roll:
+        def __init__(self, value: float):
+            self.value = value
+
+        def random(self) -> float:
+            return self.value
+
     for roll, white in ((0.1, a.id), (0.9, b.id)):
-        monkeypatch.setattr(mm_module.random, "random", lambda roll=roll: roll)
+        monkeypatch.setattr(matchmaker, "rng", _Roll(roll))
         inv = await matchmaker.create_private_invite(a.id, "a", 1500, 180000, 0)
         got = await matchmaker.accept_private_invite(inv["code"], b.id)
         assert got["white_id"] == white

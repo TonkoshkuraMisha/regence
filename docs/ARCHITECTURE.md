@@ -185,7 +185,10 @@ For each section: what it does → files → where the data comes from → how i
 - **What.** A lobby with challenges (filtered by time-control category and rated/casual: the server puts the
   `category` into the queue and Live rows, the client rules are `chessboard/lobbyFilter.ts`), automatic matching, an invitation by link, rated and casual games, clocks with an
   increment, premoves, draws, resignation, rematch, spectators, chat, odds (material, time, "hourglass" — the mover's
-  time goes to the opponent, the `games.hourglass` flag), Fischer random chess.
+  time goes to the opponent, the `games.hourglass` flag), Fischer random chess. Fair pairing (task 35.14): players
+  blocked either way are never paired (auto-matching, accepting a lobby challenge, an invitation link -
+  `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
+  at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
