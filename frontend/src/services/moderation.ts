@@ -44,10 +44,12 @@ export interface QueueItem {
 
 /** State of the player themself (GET /moderation/me): role, unfair play flag, open appeal, chat ban. */
 export interface ModerationMe {
-    /** The role acts: the moderator role and two-step sign-in on (task 35.13). */
+    /** The role acts: the moderator role and the two-step setup the owner endorsed (tasks 35.13, 39.1). */
     is_moderator: boolean;
     /** The role is given but waits for two-step sign-in. */
     moderator_needs_two_factor: boolean;
+    /** Two-step sign-in is on, but the owner has not endorsed this setup (made after the appointment, task 39.1). */
+    moderator_needs_appointment: boolean;
     is_cheater: boolean;
     open_appeal: boolean;
     /** Until when chat is disabled (ISO); null — chat is not disabled. */

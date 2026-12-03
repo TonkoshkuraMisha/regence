@@ -13,6 +13,11 @@ import {quietFailure} from './failures';
 const LEGACY_STORAGE_KEY = 'token';
 /** How long before the token expires a new one is requested. */
 const REFRESH_AHEAD_MS = 60_000;
+/** A refresh the server could not answer (offline, 5xx during a deploy) is retried - never a logout - after a pause from
+ * REFRESH_RETRY_MS doubling up to REFRESH_RETRY_MAX_MS, with a random spread so open tabs do not retry in step. */
+const REFRESH_RETRY_MS = 15_000;
+const REFRESH_RETRY_MAX_MS = 120_000;
+let refreshRetries = 0;
 /**
  * window event: the token could not be refreshed (by the timer here or when issuing a WS ticket in gameSocket.ts).
  * The UI logout itself does not happen through it but through onTokenChange: on failure refreshSession sets the token to null,
@@ -22,7 +27,6 @@ export const AUTH_EXPIRED_EVENT = 'regence-auth-expired';
 
 let current: string | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-let inFlight: Promise<string | null> | null = null;
 const listeners = new Set<(token: string | null) => void>();
 
 /** The token from earlier versions in localStorage is no longer used: it lived a day and was accessible to scripts. */
@@ -34,14 +38,28 @@ function dropLegacyToken(): void {
     }
 }
 
-/** JWT expiry moment (ms) from the exp field; null — cannot be parsed. */
-function expiresAt(token: string): number | null {
+/** The JWT payload (not verified - the server does that); null — cannot be parsed. */
+function payloadOf(token: string): Record<string, unknown> | null {
     try {
-        const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-        return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+        return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     } catch {
         return null;
     }
+}
+
+/** JWT expiry moment (ms) from the exp field; null — cannot be parsed. */
+function expiresAt(token: string): number | null {
+    const exp = payloadOf(token)?.exp;
+    return typeof exp === 'number' ? exp * 1000 : null;
+}
+
+/**
+ * Whose token it is (the sub field, the player id); null — cannot be parsed. A refreshed token of the same player has
+ * the same subject: the game socket keeps its connection then and reopens only for another player.
+ */
+export function tokenSubject(token: string | null): string | null {
+    const sub = token ? payloadOf(token)?.sub : undefined;
+    return sub === undefined || sub === null ? null : String(sub);
 }
 
 /** Refresh timer: fires REFRESH_AHEAD_MS before the token expires, but no sooner than one second from now. */
@@ -51,8 +69,9 @@ function schedule(token: string | null): void {
     const exp = token ? expiresAt(token) : null;
     if (exp === null) return;
     refreshTimer = setTimeout(() => {
-        void refreshSession().then((fresh) => {
-            if (!fresh) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+        void refreshOutcome().then((outcome) => {
+            if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+            else if (outcome.kind === 'unavailable') retryLater();
         });
     }, Math.max(1_000, exp - Date.now() - REFRESH_AHEAD_MS));
 }
@@ -80,24 +99,66 @@ export function onTokenChange(listener: (token: string | null) => void): () => v
     return () => listeners.delete(listener);
 }
 
-/** New access token via the refresh cookie; concurrent calls share one request. null — no session. */
-export function refreshSession(): Promise<string | null> {
-    if (!inFlight) {
+/**
+ * What a refresh found out: a new token; no session (the server refused the cookie: 401/403 - the only answer that means
+ * logout); or unknown (no answer, a 5xx while the server restarts) - then the token is kept and the refresh retried,
+ * so a network blip never logs a player out mid-game (review 03.12.2026, independent review of C-03).
+ */
+export type RefreshOutcome = {kind: 'token'; token: string} | {kind: 'none'} | {kind: 'unavailable'};
+
+let inFlightOutcome: Promise<RefreshOutcome> | null = null;
+
+/** A pending retry after the timer's refresh got no answer (the game socket retries through its own backoff). */
+function retryLater(): void {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    const pause = Math.min(REFRESH_RETRY_MAX_MS, REFRESH_RETRY_MS * 2 ** refreshRetries) * (0.5 + Math.random() / 2);
+    refreshRetries += 1;
+    refreshTimer = setTimeout(() => {
+        void refreshOutcome().then((outcome) => {
+            if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+            else if (outcome.kind === 'unavailable') retryLater();
+        });
+    }, pause);
+}
+
+/** A new access token via the refresh cookie, telling "no session" from "no answer"; concurrent calls share one request. */
+export function refreshOutcome(): Promise<RefreshOutcome> {
+    if (!inFlightOutcome) {
         const before = current;
-        inFlight = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include'})
-            .then(async (res) => (res.ok ? ((await res.json()).access_token as string) : null))
-            .catch(quietFailure('session refresh'))
-            .then((token) => {
-                // The player may have logged in again while the request was running — a failure does not erase the fresh token.
-                if (token) setToken(token);
-                else if (current === before) setToken(null);
-                return token;
+        inFlightOutcome = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include'})
+            .then(async (res): Promise<RefreshOutcome> => {
+                if (res.ok) {
+                    const token = (await res.json().catch(() => ({})))?.access_token;
+                    // A 200 without a token (a proxy or cache answering) is no answer, never a logout.
+                    return typeof token === 'string' && token ? {kind: 'token', token} : {kind: 'unavailable'};
+                }
+                return res.status === 401 || res.status === 403 ? {kind: 'none'} : {kind: 'unavailable'};
+            })
+            .catch((err): RefreshOutcome => {
+                quietFailure('session refresh')(err);
+                return {kind: 'unavailable'};
+            })
+            .then((outcome) => {
+                // The player may have logged in again while the request was running — a refusal does not erase the
+                // fresh token; an unanswered refresh erases nothing at all.
+                if (outcome.kind === 'token') {
+                    refreshRetries = 0;
+                    setToken(outcome.token);
+                } else if (outcome.kind === 'none' && current === before) {
+                    setToken(null);
+                }
+                return outcome;
             })
             .finally(() => {
-                inFlight = null;
+                inFlightOutcome = null;
             });
     }
-    return inFlight;
+    return inFlightOutcome;
+}
+
+/** New access token via the refresh cookie; null — no token now (no session, or no answer: see refreshOutcome). */
+export function refreshSession(): Promise<string | null> {
+    return refreshOutcome().then((outcome) => (outcome.kind === 'token' ? outcome.token : null));
 }
 
 /** On page load: remove the old token from localStorage and restore login via the cookie. */

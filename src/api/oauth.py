@@ -102,7 +102,8 @@ async def google_signup_info(token: str):
 async def google_signup(payload: SignupIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     """
     Complete a Google sign-up: the same checks as a password registration (the registration limit per address, consent,
-    age, invite code, name), no usable password, Google's verified e-mail kept. Signs in like /auth/login.
+    age, invite code, name), no usable password, Google's verified e-mail kept (not for a player under 16, task 39.2).
+    Signs in like /auth/login.
     """
     await enforce_rate_limit(
         "register", f"ip:{client_ip(request)}",
@@ -118,7 +119,9 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     # The account is built before the token is used up: a taken name or a missing consent lets the player try again.
     unusable = await hash_password(google_oauth.unusable_password())  # before any DB work
-    email = await google_oauth.free_email(db, info["email"] or "")
+    # A child's Google address is the child's, not the guardian's: it is not recorded (task 39.2) - the guardian binds
+    # their own address with the guardian code, and the club consent letters go there.
+    email = None if payload.under_16 else await google_oauth.free_email(db, info["email"] or "")
     user = await registration.create_account(db, payload, unusable, email)
     try:
         signup = await google_oauth.take_signup(payload.token)

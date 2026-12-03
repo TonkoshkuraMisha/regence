@@ -109,6 +109,20 @@ async def test_new_player_signs_up_then_signs_in_directly(client, google, db_ses
     assert again.cookies.get(auth_sessions.REFRESH_COOKIE)
 
 
+async def test_a_childs_google_address_is_not_taken_as_the_guardians(client, google, db_session):
+    """Task 39.2: a child signing up with Google gets no e-mail on the account - the club consent letters must go to an
+    address the guardian binds with the guardian code, not to the child's own mailbox."""
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    token = _signup_token(_callback(client, state))
+    done = client.post(f"{API}/google/signup", json={
+        "token": token, "username": "kiddo", "accept_terms": True, "under_16": True, "guardian_consent": True,
+        "guardian_code": "guardian-code-42"})
+    assert done.status_code == 200, done.text
+    user = (await db_session.execute(select(User).where(User.username == "kiddo"))).scalar_one()
+    assert user.kid_mode and user.email is None
+
+
 async def test_verified_email_links_an_existing_player(client, google, db_session, test_user_1):
     test_user_1.email = "ann@example.org"
     await db_session.commit()

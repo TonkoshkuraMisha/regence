@@ -176,7 +176,8 @@ def masked(email: str) -> str:
 
 async def request_club_consent(db: AsyncSession, user: User, club_id: int, club: str, coach: str) -> str:
     """
-    A letter to the account's confirmed address (a kid-mode account is registered by its guardian) with a one-time link
+    A letter to the account's confirmed address with a one-time link (on a child's account only the guardian code binds
+    or changes that address, src/api/account.py, and a child's Google address is not recorded at sign-up - task 39.2)
     that confirms the child's membership of the club; returns the masked address. No confirmed address - refusal
     club_guardian_email_required (the guardian links and confirms it in the settings first).
     """

@@ -4,7 +4,8 @@ Account (/account; tasks 17.5, 23.1, 24.3): export of one's own data and games, 
 (src/services/account.py; restoring is POST /auth/restore), kid mode (src/services/kid_mode.py), e-mail binding and
 password reset via a link from an e-mail (src/services/email_links.py, sending - src/services/mailer.py).
 
-Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set); failed
+Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set; binding
+or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's); failed
 attempts are counted by the same counter as failed logins. E-mails
 are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation and
 password
@@ -42,9 +43,20 @@ Language = Literal["en", "uk"]
 
 
 class EmailRequest(BaseModel):
+    """
+    Binding an address. The account password, or - for an account with a guardian code (a child's account) - the
+    guardian code instead: the address is where the guardian's club consent letters go (task 39.2).
+    """
     email: str = Field(..., max_length=254, pattern=EMAIL_PATTERN)
-    password: str = Field(..., min_length=1, max_length=128)
+    password: str | None = Field(None, max_length=128)
+    guardian_code: str | None = Field(None, max_length=kid_mode.GUARDIAN_CODE_MAX_LENGTH)
     language: Language = "en"
+
+
+class EmailRemoveRequest(BaseModel):
+    """Unbinding the address: the password, or the guardian code for an account with one (as EmailRequest)."""
+    password: str | None = Field(None, max_length=128)
+    guardian_code: str | None = Field(None, max_length=kid_mode.GUARDIAN_CODE_MAX_LENGTH)
 
 
 class TokenRequest(BaseModel):
@@ -92,6 +104,18 @@ async def _check_secret(db: AsyncSession, user: User, secret: str, hashed: str, 
 async def _check_password(db: AsyncSession, user: User, password: str) -> None:
     """Password confirmation; failed attempts fall under the same limit as login."""
     await _check_secret(db, user, password, user.hashed_password, "wrong_current_password")
+
+
+async def _check_address_owner(db: AsyncSession, user: User, password: str | None, guardian_code: str | None) -> None:
+    """
+    Who may bind or unbind the account's e-mail: on an account with a guardian code only the guardian, by that code
+    (400 guardian_code_wrong) - the child's password is not enough, since the address receives the guardian's consent
+    letters (cold audit 03.12.2026, task 39.2); on any other account the password (400 wrong_current_password).
+    """
+    if user.kid_guardian_hash is not None:
+        await _check_secret(db, user, guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
+    else:
+        await _check_password(db, user, password or "")
 
 
 async def _limit_mail(request: Request, email: str) -> None:
@@ -181,18 +205,20 @@ async def request_email(
         payload: EmailRequest, request: Request,
         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    """Bind an e-mail: an e-mail with a confirmation link; the address reaches the profile only via the link."""
-    await _check_password(db, user, payload.password)
+    """Bind an e-mail: an e-mail with a confirmation link; the address reaches the profile only via the link. The password
+    or, on a child's account, the guardian code (_check_address_owner)."""
+    await _check_address_owner(db, user, payload.password, payload.guardian_code)
     await _limit_mail(request, payload.email)
     await email_links.request_verification(db, user, payload.email, payload.language)
 
 
 @router.post("/email/remove", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_email(
-        payload: DeleteAccountRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+        payload: EmailRemoveRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
-    """Unbind the e-mail (with password): afterwards the password cannot be reset by e-mail."""
-    await _check_password(db, user, payload.password)
+    """Unbind the e-mail (the password, or the guardian code on a child's account): afterwards the password cannot be
+    reset by e-mail."""
+    await _check_address_owner(db, user, payload.password, payload.guardian_code)
     user.email = None
     await db.commit()
 

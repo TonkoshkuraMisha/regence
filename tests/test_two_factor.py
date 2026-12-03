@@ -1,7 +1,8 @@
 """
 Two-step sign-in (task 35.13, standard section 10: 2FA mandatory for moderators): the TOTP rules against the RFC 6238
 test vectors, the encryption of the secret, the whole path over HTTP (setup, sign-in with a code, a replayed code,
-a recovery code, turning it off) and the moderator role that acts only with two-step sign-in on.
+a recovery code, turning it off) and the moderator role that acts only with the two-step setup the owner endorsed on
+appointment (task 39.1).
 """
 
 import base64
@@ -13,6 +14,7 @@ from sqlalchemy import select
 
 from src.core import secret_box, totp
 from src.core.config import settings
+from src.core.errors import DomainError
 from src.core.security import create_user_token, get_password_hash
 from src.models.user import User
 from src.services import two_factor
@@ -126,19 +128,70 @@ async def test_turning_off_needs_the_password_and_a_code(client, player):
     assert client.post(f"{API}/setup", headers=_headers(player)).status_code == 200
 
 
+def _moderation_me(client, player) -> dict:
+    return client.get("/api/v1/moderation/me", headers=_headers(player)).json()
+
+
+def _queue_refusal(client, player) -> str | None:
+    answer = client.get("/api/v1/moderation/queue", headers=_headers(player))
+    return None if answer.status_code == 200 else answer.json()["detail"]["code"]
+
+
 async def test_a_moderator_acts_only_with_two_step_sign_in(client, db_session, player):
     player.is_moderator = True
     await db_session.commit()
-    me = client.get("/api/v1/moderation/me", headers=_headers(player)).json()
+    me = _moderation_me(client, player)
     assert me["is_moderator"] is False and me["moderator_needs_two_factor"] is True
-    refused = client.get("/api/v1/moderation/queue", headers=_headers(player))
-    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "moderator_two_factor_required"
+    assert me["moderator_needs_appointment"] is False
+    assert _queue_refusal(client, player) == "moderator_two_factor_required"
     assert client.get(API, headers=_headers(player)).json()["required"] is True
 
+
+async def test_a_password_thief_turning_on_two_step_gets_no_moderator_powers(client, db_session, player):
+    """Cold audit 03.12.2026, task 39.1: a moderator without two-step sign-in, an attacker who knows the password signs
+    in (no code is asked), turns it on with their own app - and still may not moderate."""
+    player.is_moderator = True
+    await db_session.commit()
+    assert _login(client).status_code == 200  # the password alone opens a session
+    await _turn_on(client, player)  # the attacker's own authenticator
+
+    me = _moderation_me(client, player)
+    assert me["is_moderator"] is False and me["moderator_needs_appointment"] is True
+    assert _queue_refusal(client, player) == "moderator_appointment_required"
+
+
+async def test_the_owner_endorses_the_setup_and_a_new_setup_needs_a_new_appointment(client, db_session, player):
     await _turn_on(client, player)
-    me = client.get("/api/v1/moderation/me", headers=_headers(player)).json()
-    assert me["is_moderator"] is True and me["moderator_needs_two_factor"] is False
-    assert client.get("/api/v1/moderation/queue", headers=_headers(player)).status_code == 200
+    await db_session.refresh(player)
+    two_factor.appoint_moderator(player)
+    await db_session.commit()
+    assert _moderation_me(client, player)["is_moderator"] is True
+    assert _queue_refusal(client, player) is None
+
+    # Turned off and on again (the moderator, or someone with their password and a recovery code): powers wait.
+    await db_session.refresh(player)
+    two_factor.clear(player)
+    await db_session.commit()
+    await _turn_on(client, player)
+    assert _queue_refusal(client, player) == "moderator_appointment_required"
+
+    await db_session.refresh(player)
+    two_factor.dismiss_moderator(player)
+    await db_session.commit()
+    assert _queue_refusal(client, player) == "moderator_only"
+
+
+def test_the_owner_cannot_appoint_without_two_step_sign_in():
+    user = User(username="x", hashed_password="x")
+    with pytest.raises(DomainError) as refused:
+        two_factor.appoint_moderator(user)
+    assert refused.value.code == "moderator_two_factor_required" and not user.is_moderator
+
+    user.totp_enabled_at = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+    two_factor.appoint_moderator(user)
+    assert user.is_moderator and two_factor.acts_as_moderator(user)
+    user.totp_enabled_at = datetime(2026, 12, 3, 12, 5, tzinfo=UTC)  # a later setup
+    assert not two_factor.acts_as_moderator(user)
 
 
 def test_deletion_forgets_the_secret():

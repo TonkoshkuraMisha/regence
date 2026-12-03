@@ -6,14 +6,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from src.core.config import settings
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation
-from src.services.anticheat import CHEATER_TRUST_THRESHOLD
-
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
+from tests.moderators import ACTING_MODERATOR
 
 API = "/api/v1/moderation"
 
@@ -26,7 +24,7 @@ def auth(token: str) -> dict:
 async def moderator(db_session):
     from src.core.security import create_user_token
 
-    user = User(username="mod", hashed_password="x", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
+    user = User(username="mod", hashed_password="x", **ACTING_MODERATOR)
     db_session.add(user)
     await db_session.commit()
     return user, create_user_token(user)
@@ -116,7 +114,7 @@ async def test_anticheat_files_review_but_never_flags(db_session):
     # Task 35.5: the automation never marks anyone; it files one review request per player whose trust fell below
     # the threshold, with the game it was seen in.
     assert cheater.is_cheater is False and other.is_cheater is False
-    suspected = {u.id for u in (cheater, other) if u.trust_factor < CHEATER_TRUST_THRESHOLD}
+    suspected = {u.id for u in (cheater, other) if u.trust_factor < settings.AC_THRESHOLDS.review_trust_below}
     assert cheater.id in suspected
     reviews = (await db_session.execute(select(Report).where(Report.kind == "cheat_review"))).scalars().all()
     assert {r.target_id for r in reviews} == suspected and len(reviews) == len(suspected)

@@ -1443,6 +1443,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-17 | `users.username_skeleton` is not unique in the database: the registration check refuses look-alikes, a tight race remains (bots and archived masters share skeletons, so a plain unique key cannot be added) | review | not planned |
 | TD-18 | `games` keeps `pgn` and `analysis_json` in the row updated after every move (MVCC bloat as the table grows); no CHECK on non-negative times (white = black is legal for simulated bot games) | review | later: a `game_analyses` table when `games` grows |
 | TD-19 | One WebSocket and one pub/sub channel per user carry everything (ADR-006) | review | at a scaling trigger |
+| TD-20 | Indexes on `games` are built inside the Alembic transaction, without `CONCURRENTLY` (`c1f6b4d8e2a5`, `f4c9e7a2b5d8`): writes to `games` wait while they build; fine while the table is small | cold audit 03.12.2026 | before `games` grows: a migration lint for `postgresql_concurrently` |
 
 #### External review of 03.12.2026
 
@@ -1522,4 +1523,5 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 03.12.2026 | By hand, Thursday (children and community) + the last 24 h of `dev` | 32 / 45 (3 P0) | sprint 39: 39.1-39.20, TD-20 |
 | 03.12.2026 | External review (the whole snapshot) | 15 / 3 | #482-#485, TD-15..TD-19 |

@@ -76,9 +76,15 @@ def test_elo_is_symmetric_and_bounded(white, black, result):
     new_white, white_delta, new_black, black_delta = FideEloSystem.calculate_new_ratings(white, black, result)
     k = FideEloSystem.get_k_factor(white)
     assert k == FideEloSystem.get_k_factor(black)
-    assert white_delta == -black_delta
-    assert abs(white_delta) <= k
+    # The delta is the change actually applied (review 2, C-07): the ledger's rating_after always equals the rating.
+    assert new_white == white + white_delta and new_black == black + black_delta
+    assert abs(white_delta) <= k and abs(black_delta) <= k
     assert new_white >= RATING_FLOOR and new_black >= RATING_FLOOR
+    # Symmetric unless the loser stops at the floor - then they lose less than the winner gains.
+    if new_white > RATING_FLOOR and new_black > RATING_FLOOR:
+        assert white_delta == -black_delta
+    else:
+        assert white_delta + black_delta >= 0
 
 
 # --- Fuzzing -------------------------------------------------------------------------------------
