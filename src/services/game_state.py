@@ -48,7 +48,7 @@ import datetime
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC
 from typing import Any, Protocol
 
@@ -1189,14 +1189,54 @@ class GameStateManager:
     async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> JsonObject:
         """
-        Records the result (_record_finish) and counts a failed record (task 35.17): the transaction with the result and
-        the ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        Records the result and runs the follow-up work at once (finish_game_deferred + its follow-up): for callers that
+        broadcast nothing themselves, and for tests.
+        """
+        updates, followup = await self.finish_game_deferred(db, game_id, result, termination, final_pgn)
+        await followup()
+        return updates
+
+    async def finish_game_deferred(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                                   final_pgn: str | None = None) -> tuple[JsonObject, Callable[[], Awaitable[None]]]:
+        """
+        Records the result (_record_finish) and returns it with the follow-up work still to run: the anti-cheat
+        assessment, the next Swiss round and queuing the analysis (_after_finish, in its own session). A caller that
+        broadcasts the result sends the last move and game_over FIRST and only then awaits the follow-up (task 39.11):
+        the opponent must not wait seconds to see the mate while the clock runs, and the next round's match_found must
+        not arrive before game_over. Counts a failed record (task 35.17): the transaction with the result and the
+        ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
         """
         try:
-            return await self._record_finish(db, game_id, result, termination, final_pgn)
+            updates = await self._record_finish(db, game_id, result, termination, final_pgn)
         except Exception as exc:
             GAME_RECORD_FAILURES.labels("constraint" if isinstance(exc, IntegrityError) else "error").inc()
             raise
+        rated = bool(updates.pop("_rated", False))
+
+        async def followup() -> None:
+            await self._after_finish(game_id, rated)
+        return updates, followup
+
+    async def _after_finish(self, game_id: int, rated: bool) -> None:
+        """
+        The work that may wait until the result is broadcast: the telemetry anti-cheat (rated games), the next Swiss
+        round (17.2) and queuing the analysis. Its own session: the caller's one is released before network I/O. Each
+        step is logged and skipped on failure - the result is already recorded.
+        """
+        from src.services import arena as arena_service
+        async with AsyncSessionLocal() as db:
+            if rated:
+                try:
+                    await evaluate_game_telemetry(db, game_id)
+                except Exception as ac_err:
+                    logger.error("Telemetry anti-cheat evaluation failed for game %s: %s", game_id, ac_err)
+            # A Swiss between humans (17.2): the next round -- when the players are already free.
+            try:
+                await arena_service.advance_after_game(db, game_id)
+            except Exception as arena_err:
+                logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
+        # We do not wait for the broker: publishing runs in a thread.
+        schedule_game_analysis_in_background(game_id)
 
     async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
                              final_pgn: str | None = None) -> JsonObject:
@@ -1352,28 +1392,15 @@ class GameStateManager:
         await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
 
-        if db_game.is_rated:
-            try:
-                await evaluate_game_telemetry(db, game_id)
-            except Exception as ac_err:
-                logger.error("Telemetry anti-cheat evaluation failed for game %s: %s", game_id, ac_err)
-
         await self.clear_game_state(game_id)
 
-        # A Swiss between humans (17.2): the next round -- when the players are already free.
-        try:
-            await arena_service.advance_after_game(db, game_id)
-        except Exception as arena_err:
-            logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
-
-        # We do not wait for the broker: publishing runs in a thread, the game result is broadcast at once.
-        schedule_game_analysis_in_background(game_id)
-
+        # The anti-cheat, the next Swiss round and the analysis run after the broadcast (finish_game_deferred).
         return {
             "white_delta": delta_w,
             "black_delta": delta_b,
             "white_new_rating": new_w,
-            "black_new_rating": new_b
+            "black_new_rating": new_b,
+            "_rated": bool(db_game.is_rated),
         }
 
     async def handle_player_disconnect(self, user_id: int, manager: GameNotifier) -> None:
@@ -1611,7 +1638,7 @@ class GameStateManager:
         logger.info("Game %s ended. Result: %s, Reason: %s", game_id, game_result, reason)
 
         async with AsyncSessionLocal() as db:
-            rating_updates = await self.finish_game(db, game_id, game_result, termination=reason)
+            rating_updates, followup = await self.finish_game_deferred(db, game_id, game_result, termination=reason)
 
         game_over_payload = {
             "event": "game_over",
@@ -1626,6 +1653,7 @@ class GameStateManager:
         await manager.send_personal_message(game_over_payload, black_id)
         if hasattr(manager, "broadcast_to_spectators"):
             await manager.broadcast_to_spectators(game_id, game_over_payload)
+        await followup()  # after game_over (task 39.11)
 
     async def abort_game(self, db: AsyncSession, game_id: int, guard: StateGuard | None = None) -> JsonObject:
         """
@@ -1790,13 +1818,14 @@ class GameStateManager:
             result = raw.get("result") or "1/2-1/2"
             termination = raw.get("termination") or "unknown"
             async with AsyncSessionLocal() as db:
-                rating_updates = await self.finish_game(db, game_id, result, termination=termination)
+                rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)
             # The regular handler did not manage to broadcast the result -- we tell the players ourselves
             # (the client survives a repeated game_over, but without it the game "hangs" on the screen).
             await self._notify_reconciled(manager, raw, {
                 "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
                 **rating_updates,
             })
+            await followup()  # after game_over (task 39.11)
             return "finished"
         if status == "aborted":
             white_id, black_id = int(raw["white_id"]), int(raw["black_id"])
