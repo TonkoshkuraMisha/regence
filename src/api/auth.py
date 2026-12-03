@@ -31,7 +31,7 @@ from src.core.config import settings
 from src.core.errors import ApiError, error_payload
 from src.core.security import check_password, create_user_token, hash_password, password_needs_rehash
 from src.db import redis as redis_module
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service

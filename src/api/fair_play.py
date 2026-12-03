@@ -39,7 +39,7 @@ from src.api.deps import user_from_token
 from src.api.rate_limit import client_ip
 from src.core.errors import ApiError
 from src.db import redis as redis_module
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.active_game import ActiveGamePlayer
 
 logger = logging.getLogger(__name__)
@@ -124,6 +124,17 @@ async def optional_user_id(request: Request, db: AsyncSession) -> int | None:
 
 
 async def forbid_engine_help_during_game(request: Request, db: AsyncSession = Depends(get_db)) -> None:
+    """
+    The dependency itself: the check (_guard), then the request's read transaction ends - the engine work that follows
+    needs no database, so the pool connection is free while Stockfish thinks (review 2, C-10).
+    """
+    try:
+        await _guard(request, db)
+    finally:
+        await end_reads(db)
+
+
+async def _guard(request: Request, db: AsyncSession) -> None:
     """
     FastAPI dependency: 409 if the engine request coincides in time with a game with a human - one's own
     (engine_locked_in_game) or, for a request without a token, someone's from the same address (engine_locked_guest_ip).

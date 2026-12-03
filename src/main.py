@@ -77,7 +77,6 @@ from src.api.profile import router as profile_router
 from src.api.websockets import router as ws_router
 from src.core.config import settings
 from src.core.errors import error_payload, validation_error_items
-from src.core.security import PasswordHasherBusyError
 from src.core.logging_setup import REQUEST_ID_HEADER, request_log_middleware, setup_logging
 from src.core.observability import (
     http_metrics_middleware,
@@ -88,6 +87,7 @@ from src.core.observability import (
     refresh_queue_lengths,
     watch_event_loop_lag,
 )
+from src.core.security import PasswordHasherBusyError
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
 from src.services import drain

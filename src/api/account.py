@@ -23,7 +23,7 @@ from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.security import check_password, hash_password
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
@@ -72,22 +72,26 @@ class KidModeRequest(BaseModel):
                                       max_length=kid_mode.GUARDIAN_CODE_MAX_LENGTH)
 
 
-async def _check_secret(user: User, secret: str, hashed: str, wrong_code: str) -> None:
-    """A password or guardian code check; failed attempts fall under the same per-account limit as failed logins."""
+async def _check_secret(db: AsyncSession, user: User, secret: str, hashed: str, wrong_code: str) -> None:
+    """
+    A password or guardian code check; failed attempts fall under the same per-account limit as failed logins. The
+    request's read transaction ends first: the hash may wait for its slot, and it must not hold a pool connection.
+    """
     account = f"account:{user.username_key or username_key(user.username)}"
     await ensure_below_limit(
         "login_failures", account,
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "too_many_password_attempts",
     )
+    await end_reads(db)
     if not await check_password(secret, hashed):
         await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_400_BAD_REQUEST, wrong_code)
 
 
-async def _check_password(user: User, password: str) -> None:
+async def _check_password(db: AsyncSession, user: User, password: str) -> None:
     """Password confirmation; failed attempts fall under the same limit as login."""
-    await _check_secret(user, password, user.hashed_password, "wrong_current_password")
+    await _check_secret(db, user, password, user.hashed_password, "wrong_current_password")
 
 
 async def _limit_mail(request: Request, email: str) -> None:
@@ -133,7 +137,7 @@ async def delete_my_account(
     the opponents. Until then logging in with the password offers to restore it. Returns delete_after (ISO time). While a
     game is in progress - refusal 409 account_in_game.
     """
-    await _check_password(user, payload.password)
+    await _check_password(db, user, payload.password)
     when = await service.request_deletion(db, user)
     return {"delete_after": when.isoformat()}
 
@@ -160,13 +164,14 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     """
     if payload.enabled:
         if user.kid_guardian_hash is None:
-            await _check_password(user, payload.password or "")
+            await _check_password(db, user, payload.password or "")
+            await end_reads(db)
             kid_mode.enable(user, await hash_password(payload.guardian_code) if payload.guardian_code else None)
     elif user.kid_guardian_hash is not None:
-        await _check_secret(user, payload.guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
+        await _check_secret(db, user, payload.guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
         kid_mode.disable(user)
     else:
-        await _check_password(user, payload.password or "")
+        await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
     await db.commit()
     return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None}
@@ -178,7 +183,7 @@ async def request_email(
         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     """Bind an e-mail: an e-mail with a confirmation link; the address reaches the profile only via the link."""
-    await _check_password(user, payload.password)
+    await _check_password(db, user, payload.password)
     await _limit_mail(request, payload.email)
     await email_links.request_verification(db, user, payload.email, payload.language)
 
@@ -188,7 +193,7 @@ async def remove_email(
         payload: DeleteAccountRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ):
     """Unbind the e-mail (with password): afterwards the password cannot be reset by e-mail."""
-    await _check_password(user, payload.password)
+    await _check_password(db, user, payload.password)
     user.email = None
     await db.commit()
 

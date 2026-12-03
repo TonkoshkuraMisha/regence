@@ -12,6 +12,7 @@ Celery background tasks create their own engine for each task (src/worker/tasks.
 connection before slow work that needs no database.
 """
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.core.config import settings
@@ -71,5 +72,9 @@ async def end_reads(db: AsyncSession) -> None:
     transaction by itself on its next query; loaded objects stay readable (expire_on_commit=False). Review 2, N-03/C-10.
     """
     if db.in_transaction():
-        await db.commit()
+        try:
+            await db.commit()
+        except SQLAlchemyError:
+            # Only reads were expected; a transaction that already failed is undone instead of hiding the real error.
+            await db.rollback()
 

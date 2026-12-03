@@ -15,7 +15,7 @@ from src.api.rate_limit import ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError, DomainError
 from src.core.security import check_password
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, username_key
 from src.services import two_factor

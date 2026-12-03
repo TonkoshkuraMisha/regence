@@ -26,7 +26,7 @@ import asyncio
 import weakref
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 import bcrypt
 import jwt
@@ -44,8 +44,6 @@ ARGON2_TIME_COST = 3
 ARGON2_MEMORY_KIB = 64 * 1024
 ARGON2_PARALLELISM = 4
 _argon2 = PasswordHasher(time_cost=ARGON2_TIME_COST, memory_cost=ARGON2_MEMORY_KIB, parallelism=ARGON2_PARALLELISM)
-
-T = TypeVar("T")
 
 # How many hashes may run at once in one process: 2 x 64 MiB per process (WEB_CONCURRENCY processes) keeps a login
 # burst well inside the server's memory; the rest wait their turn off the event loop.
@@ -97,7 +95,7 @@ def _slots() -> asyncio.Semaphore:
     return slots
 
 
-async def _hashing(work: Callable[[], T]) -> T:
+async def _hashing[T](work: Callable[[], T]) -> T:
     """work in a thread under the loop's limit; PasswordHasherBusyError when no slot frees up in time."""
     slots = _slots()
     try:
