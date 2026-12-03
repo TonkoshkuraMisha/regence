@@ -125,7 +125,8 @@ export interface MatchDetail {
 /** Arena page (GET /arenas/{id}): card, standings, conference standings and the joined player's state. */
 export interface ArenaDetail extends ArenaInfo {
     standings: ArenaStanding[];
-    summary?: ArenaSummary;
+    /** The tournament's numbers: only for a finished arena (null while it runs, task 39.13). */
+    summary?: ArenaSummary | null;
     conferences?: ArenaConferenceRow[];
     /** Only for a conference match (format 'match'). */
     match?: MatchDetail | null;
