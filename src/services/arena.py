@@ -717,14 +717,17 @@ async def ranked(db: AsyncSession, arena_id: int) -> list[tuple[ArenaPlayer, str
     Participants by place: (participant, name, performance). Order: points; on a tie — performance in the arena, then fewer
     games (the same points faster), then the earlier joiner. Games closed without points ("*") do not count towards
     performance.
+    A player a moderator marked for unfair play (users.is_cheater) is left out of the places (task 41.5): the table, the
+    podium and the awards are computed without them - their games still count for the others' performance.
     Used by the results table and by awards (src/services/arena_awards.py).
     """
-    rows = (await db.execute(
-        select(ArenaPlayer, User.username).join(User, User.id == ArenaPlayer.user_id)
+    everyone = (await db.execute(
+        select(ArenaPlayer, User.username, User.is_cheater).join(User, User.id == ArenaPlayer.user_id)
         .where(ArenaPlayer.arena_id == arena_id)
     )).all()
-    rating_of = {p.user_id: p.rating for p, _ in rows}
-    results: dict[int, list[tuple[int, float]]] = {uid: [] for uid in rating_of}
+    rows = [(p, name) for p, name, cheater in everyone if not cheater]
+    rating_of = {p.user_id: p.rating for p, _, _ in everyone}
+    results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
     finished = await db.execute(select(ArenaGame).where(
         ArenaGame.arena_id == arena_id, ArenaGame.result.in_(("1-0", "0-1", "1/2-1/2"))))
     for g in finished.scalars():
