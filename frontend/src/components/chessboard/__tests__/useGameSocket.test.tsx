@@ -21,6 +21,7 @@ const socket = vi.hoisted(() => {
         }),
         send: vi.fn(),
         connect: vi.fn(),
+        isOnline: vi.fn(() => true),
     };
 });
 
@@ -99,7 +100,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(13);
+        expect(socket.handlers.size).toBe(14);
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -413,27 +414,42 @@ describe('useGameSocket: server polling', () => {
 });
 
 describe('useGameSocket: player actions', () => {
-    it('opponent search: a queue over WebSocket and over HTTP; a snapshot of the active game from the answer is applied', async () => {
-        const fetchMock = stubFetch((url, init) => (url.endsWith('/matchmaking/join') && init?.method === 'POST' ? {...MATCH, active: true} : undefined));
+    it('opponent search online: only the WebSocket queue, no HTTP request racing it (review 2, C-15)', async () => {
+        const fetchMock = stubFetch();
         const {opts, result} = mount({spectatingGameId: 8});
         await flush();
+        fetchMock.mockClear();
         await act(async () => result.current.startMatchmaking());
         expect(socket.send).toHaveBeenCalledWith('leave_spectate', {game_id: 8});
         expect(socket.send).toHaveBeenCalledWith('join_queue', {base_time_ms: 180000, increment_ms: 2000, rated: true});
         expect(opts.setIsSearching).toHaveBeenCalledWith(true);
-        expect(opts.setGameId).toHaveBeenCalledWith(5);
-        expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(true);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(false);
     });
 
-    it('a search without minutes of increment and a casual one; an HTTP failure is ignored', async () => {
+    it('opponent search without a connection: only HTTP, and a snapshot of the active game from the answer is applied', async () => {
+        const fetchMock = stubFetch((url, init) => (url.endsWith('/matchmaking/join') && init?.method === 'POST' ? {...MATCH, active: true} : undefined));
+        socket.isOnline.mockReturnValue(false);
+        const {opts, result} = mount();
+        await flush();
+        await act(async () => result.current.startMatchmaking());
+        expect(socket.send).not.toHaveBeenCalledWith('join_queue', expect.anything());
+        expect(opts.setGameId).toHaveBeenCalledWith(5);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(true);
+        socket.isOnline.mockReturnValue(true);
+    });
+
+    it('a search without minutes of increment and a casual one; offline, an HTTP failure is ignored', async () => {
         const {opts, result} = mount({effectiveIncSeconds: 0, ratedChoice: false});
         await flush();
+        await act(async () => result.current.startMatchmaking());
+        expect(socket.send).toHaveBeenCalledWith('join_queue', {base_time_ms: 180000, increment_ms: 0, rated: false});
+        socket.isOnline.mockReturnValue(false);
         vi.stubGlobal('fetch', vi.fn(async () => {
             throw new TypeError('offline');
         }));
         await act(async () => result.current.startMatchmaking());
-        expect(socket.send).toHaveBeenCalledWith('join_queue', {base_time_ms: 180000, increment_ms: 0, rated: false});
         expect(opts.setIsSearching).toHaveBeenCalledWith(true);
+        socket.isOnline.mockReturnValue(true);
     });
 
     it('cancelling the search: WebSocket and HTTP leave', async () => {
@@ -446,12 +462,36 @@ describe('useGameSocket: player actions', () => {
         expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/leave'))).toBe(true);
     });
 
-    it('accepting a challenge: WebSocket and HTTP; an answer with a snapshot puts the game, an HTTP failure is written to the console', async () => {
+    it('a queue join the socket delivered (queue_joined) is not repeated over HTTP; an unanswered one is, once', async () => {
+        vi.useFakeTimers();
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        fetchMock.mockClear();
+        await act(async () => result.current.startMatchmaking());
+        await emit('queue_joined', {});
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/matchmaking/join'))).toBe(false);
+
+        await act(async () => result.current.startMatchmaking());  // no answer this time: a half-open socket
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(6000);
+        });
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/matchmaking/join'))).toHaveLength(1);
+        vi.useRealTimers();
+    });
+
+    it('accepting a challenge offline: HTTP; an answer with a snapshot puts the game, an HTTP failure is written to the console', async () => {
         stubFetch((url) => (url.includes('/matchmaking/accept/') ? {...MATCH} : undefined));
+        socket.isOnline.mockReturnValue(false);
         const {opts, result} = mount();
         await flush();
         await act(async () => result.current.acceptChallenge(9));
-        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {target_user_id: 9});
+        expect(socket.send).not.toHaveBeenCalledWith('accept_challenge', expect.anything());
         expect(opts.setGameId).toHaveBeenCalledWith(5);
 
         vi.stubGlobal('fetch', vi.fn(async () => {
@@ -459,16 +499,27 @@ describe('useGameSocket: player actions', () => {
         }));
         await act(async () => result.current.acceptChallenge(9));
         expect(console.error).toHaveBeenCalled();
+        socket.isOnline.mockReturnValue(true);
     });
 
-    it('accepting a challenge without a login sends only the WebSocket message', async () => {
+    it('accepting a challenge online sends only the WebSocket message (review 2, C-15)', async () => {
         const fetchMock = stubFetch();
         const {result} = mount();
         await flush();
         fetchMock.mockClear();
-        setToken(null);
         await act(async () => result.current.acceptChallenge(9));
+        expect(socket.send).toHaveBeenCalledWith('accept_challenge', {target_user_id: 9});
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('a late or repeated move event never takes the board back (review 2, C-15)', async () => {
+        const {opts} = mount({gameId: 5});
+        await flush();
+        await emit('match_found', {...MATCH, state_version: 3});
+        await emit('move_made', {game_id: 5, state_version: 4, fen: AFTER_E4, white_time_ms: 1000, black_time_ms: 1000});
+        opts.setWhiteTimeMs?.mockClear?.();
+        await emit('move_made', {game_id: 5, state_version: 4, fen: START_FEN, white_time_ms: 9, black_time_ms: 9});
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalledWith(9);
     });
 
     it('a draw offer, accepting and declining, a rematch, berserk, spectating', async () => {

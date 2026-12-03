@@ -347,6 +347,8 @@ export function useGameSocket({
     const applyMoveMadeSnapshot = useCallback((data: any) => {
         if (data.state_version !== undefined) {
             const ver = Number(data.state_version);
+            // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
+            if (ver <= stateVersionRef.current) return;
             setStateVersion(ver);
             stateVersionRef.current = ver;
         }
@@ -486,6 +488,10 @@ export function useGameSocket({
         };
 
         // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
+        const handleQueueJoined = () => {
+            queueAckRef.current = true;  // the socket delivered the join: no HTTP fallback (startMatchmaking)
+        };
+
         const handleSpectateStarted = (data: any) => {
             if (gameIdRef.current && !gameOverResultRef.current) {
                 // While the response was pending, one's own game started: we do not become a spectator.
@@ -497,6 +503,10 @@ export function useGameSocket({
             setGameId(null);
             spectatingRef.current = Number(data.game_id);
             setSpectatingGameId(Number(data.game_id));
+            // The watched game's own version: move events older than it are ignored (applyMoveMadeSnapshot).
+            const watchedVersion = Number(data.state_version ?? 0);
+            setStateVersion(watchedVersion);
+            stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
             setHourglass(data.hourglass === true);
@@ -602,6 +612,7 @@ export function useGameSocket({
         gameSocket.on('rematch_declined', handleRematchDeclined);
         gameSocket.on('invite_created', handleInviteCreated);
         gameSocket.on('spectate_started', handleSpectateStarted);
+        gameSocket.on('queue_joined', handleQueueJoined);
         gameSocket.on('chat_message', handleChatMessage);
         gameSocket.on('error', handleServerError);
 
@@ -617,6 +628,7 @@ export function useGameSocket({
             gameSocket.off('rematch_declined', handleRematchDeclined);
             gameSocket.off('invite_created', handleInviteCreated);
             gameSocket.off('spectate_started', handleSpectateStarted);
+            gameSocket.off('queue_joined', handleQueueJoined);
             gameSocket.off('chat_message', handleChatMessage);
             gameSocket.off('error', handleServerError);
         };
@@ -715,6 +727,51 @@ export function useGameSocket({
         return () => clearInterval(interval);
     }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);
 
+    // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
+    // it had no effect after this long (review 03.12.2026, independent review of C-15).
+    const SOCKET_FALLBACK_MS = 5000;
+    // One pending fallback per action, so a queue join and an accept do not cancel each other's.
+    const fallbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    // The server answered join_queue with queue_joined: the socket did deliver it, no HTTP repeat is needed.
+    const queueAckRef = useRef(false);
+    useEffect(() => () => {
+        Object.values(fallbackTimersRef.current).forEach(clearTimeout);
+    }, []);
+    /** run once after SOCKET_FALLBACK_MS if stillNeeded() then - the socket message did not get through. */
+    const fallbackLater = useCallback((action: string, stillNeeded: () => boolean, run: () => Promise<void>) => {
+        const timers = fallbackTimersRef.current;
+        if (timers[action]) clearTimeout(timers[action]);
+        timers[action] = setTimeout(() => {
+            delete timers[action];
+            if (stillNeeded()) void run();
+        }, SOCKET_FALLBACK_MS);
+    }, []);
+
+    /** The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied. */
+    const joinOverHttp = useCallback(async (baseMs: number, incMs: number) => {
+        const token = getToken();
+        if (token) {
+            try {
+                const res = await apiResponse(`/profile/matchmaking/join`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice})
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.active && data.game_id) {
+                        applyMatchFoundSnapshot(data);
+                    }
+                }
+            } catch {
+                // A failed HTTP join leaves the search on: the socket's reconnect sends the queue again
+            }
+        }
+    }, [ratedChoice, applyMatchFoundSnapshot]);
+
     const startMatchmaking = useCallback(async () => {
         if (spectatingRef.current) {
             // Searching for an opponent ends spectating of someone else's game: the board is needed for one's own.
@@ -747,40 +804,31 @@ export function useGameSocket({
         const incMs = Math.round(effectiveIncSeconds * 1000);
 
         searchParamsRef.current = {base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice};
-        gameSocket.send('join_queue', {
-            base_time_ms: baseMs,
-            increment_ms: incMs,
-            rated: ratedChoice
-        });
-
-        const token = getToken();
-        if (token) {
-            try {
-                const res = await apiResponse(`/profile/matchmaking/join`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
-                    body: JSON.stringify({base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice})
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data && data.active && data.game_id) {
-                        applyMatchFoundSnapshot(data);
-                    }
-                }
-            } catch {
-                // Ignore the error if the WebSocket fired
-            }
+        // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
+        // message would be sent again on reconnect and race the HTTP request. A socket can look open while the network
+        // is gone (a sleeping laptop): if no game started and the search is still on after SOCKET_FALLBACK_MS, the join
+        // goes over HTTP once (the server keeps one queue entry per player).
+        if (gameSocket.isOnline()) {
+            gameSocket.send('join_queue', {
+                base_time_ms: baseMs,
+                increment_ms: incMs,
+                rated: ratedChoice
+            });
+            queueAckRef.current = false;
+            fallbackLater('join_queue', () => !gameIdRef.current && isSearchingRef.current && !queueAckRef.current,
+                () => joinOverHttp(baseMs, incMs));
+            return;
         }
+        await joinOverHttp(baseMs, incMs);
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
         setDrawOfferStatus, effectiveWhiteBaseMinutes,
-        effectiveIncSeconds, applyMatchFoundSnapshot, gameOverResultRef, setSpectatingGameId, setGame,
-        setHistory, setViewIndex, ratedChoice,
+        effectiveIncSeconds, setSpectatingGameId, setGame,
+        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp,
     ]);
+
+
 
     const cancelMatchmaking = useCallback(async () => {
         searchParamsRef.current = null;
@@ -797,13 +845,8 @@ export function useGameSocket({
         }
     }, [setIsSearching, setDrawOfferStatus]);
 
-    const acceptChallenge = useCallback(async (targetUserId: number) => {
-        exitBotGame();
-        setPendingPromotion(null);
-        clearPremove();
-
-        gameSocket.send('accept_challenge', {target_user_id: targetUserId});
-
+    /** Accepting a challenge over HTTP (no socket, or the socket did not deliver); the answer's game is applied. */
+    const acceptOverHttp = useCallback(async (targetUserId: number) => {
         const token = getToken();
         if (!token) return;
 
@@ -824,7 +867,20 @@ export function useGameSocket({
         } catch (err) {
             console.error('Failed to accept the challenge over HTTP:', err);
         }
-    }, [exitBotGame, setPendingPromotion, clearPremove, applyMatchFoundSnapshot]);
+    }, [applyMatchFoundSnapshot]);
+
+    const acceptChallenge = useCallback(async (targetUserId: number) => {
+        exitBotGame();
+        setPendingPromotion(null);
+        clearPremove();
+
+        if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
+            gameSocket.send('accept_challenge', {target_user_id: targetUserId});
+            fallbackLater('accept_challenge', () => !gameIdRef.current, () => acceptOverHttp(targetUserId));
+            return;
+        }
+        await acceptOverHttp(targetUserId);
+    }, [exitBotGame, setPendingPromotion, clearPremove, fallbackLater, acceptOverHttp, gameIdRef]);
 
     const handleCreatePrivateInvite = useCallback(() => {
         gameSocket.send('create_invite', {
