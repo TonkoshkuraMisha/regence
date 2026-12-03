@@ -3690,6 +3690,12 @@ safe-area (`viewport-fit=cover`, відступи `safe-area-inset-*`); на с�
 пояснюють чому (en/uk). Тести: `test_email_links.py` (зокрема інструкції міграції), `test_google_oauth.py`,
 `Settings.test.tsx`.
 
+### Таск 39.17. Web Push лише на адреси push-сервісів браузерів (04.12.2026)
+Підписка приймається, лише коли її адреса — push-сервіс браузера (`PUSH_SERVICE_HOSTS` у `src/services/web_push.py`:
+Firebase, Mozilla, Apple, Windows; https на стандартному порту, без IP-адрес і облікових даних в адресі), інакше
+`push_subscription_invalid`. Та сама перевірка (`endpoint_allowed`) стоїть і перед відправкою: підписка, збережена до
+виправлення, не отримує запиту й видаляється. Тести: `test_web_push.py` (приватні IP, схожі імена, чужий порт,
+облікові дані, http; чотири справжні сервіси приймаються; стара підписка пропускається й видаляється).
 ### Таск 39.10. `record_rtt` більше не відтворює стан партії заглушкою (04.12.2026)
 Згладжений час відгуку гравця (`state_manager.record_rtt`, `src/services/game_state.py`) читається й пишеться одним
 WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `clear_game_state` уже прибрав партію, нічого не пишеться,

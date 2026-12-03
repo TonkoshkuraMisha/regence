@@ -133,6 +133,18 @@ async def test_mail_goes_to_the_log_without_smtp(caplog):
     assert "Body with link" in caplog.text
 
 
+def test_a_junk_reset_token_takes_no_hashing_slot(client, monkeypatch):
+    """Independent review of #494: the link is checked before the slow hash, so junk tokens cannot starve logins."""
+    from src.services import email_links
+
+    async def no_hash(*args, **kwargs):
+        raise AssertionError("a password must not be hashed for an invalid link")
+
+    monkeypatch.setattr(email_links, "hash_password", no_hash)
+    refused = client.post(f"{API}/password-reset/confirm", json={"token": "j" * 43, "new_password": "a-new-password-1"})
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "email_link_invalid"
+
+
 # --- A child's address is the guardian's (cold audit 03.12.2026, task 39.2) -----------------------------------------
 
 GUARDIAN_CODE = "guardian-code-42"
