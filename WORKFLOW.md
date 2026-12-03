@@ -134,6 +134,9 @@ The PR triggers the `Regence CI` pipeline of three checks: server (linter, types
     gh pr merge <number> --merge
 
 After the merge, CI runs once more, now on `dev` — wait for it as well: `gh run list --branch dev --limit 1`.
+If the task had its own worktree, remove it right after the merge (`git worktree remove ../regence-<name>`) and delete
+the local branch (`git branch -d <branch>`): finished worktrees must not pile up next to the project (34 of them were
+found on 03.12.2026). `scripts/dev/lost_work_report.sh` lists the ones that are safe to remove.
 If `dev` has moved ahead in the meantime, pull it into your branch before merging: `git merge origin/dev`.
 
 A local run is a way to check a branch before pushing it, never a substitute for CI when merging: `uv run python
