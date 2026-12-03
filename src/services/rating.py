@@ -25,6 +25,8 @@ _RAPID_THRESHOLD_S = 480
 _CLASSICAL_THRESHOLD_S = 1500
 # How many moves are built into the game duration estimate.
 ESTIMATED_MOVES = 40
+# No rating falls below this (a new account starts above it); the returned delta is the change actually applied.
+RATING_FLOOR = 100
 # For the first games in a category the rating is provisional: K = 40 and a mark in the interface (task 17.8).
 PROVISIONAL_GAMES = 30
 
@@ -93,8 +95,9 @@ class FideEloSystem:
 
         result - "1-0", "0-1", "1/2-1/2" or the codes white_won_on_time, black_won_on_time, draw_agreement; any other
         value is a ValueError. white_games and black_games are the player's number of games in the category before this
-        game (by default 30, i.e. the rating is no longer provisional). The delta returned is the computed one: if the
-        rating hit the lower bound of 100, the actual change is smaller than the returned delta.
+        game (by default 30, i.e. the rating is no longer provisional). The delta returned is the actual change: when the
+        rating stops at the lower bound of 100 it is smaller than the formula's, so the rating ledger's rating_after
+        always equals the stored rating and a cheater's victim is refunded exactly what they lost (review 2, C-07).
         """
         if result in ("1-0", "white_won_on_time"):
             score_white, score_black = 1.0, 0.0
@@ -115,10 +118,10 @@ class FideEloSystem:
         delta_black = round(k_black * (score_black - expected_black))
 
         # Protection against the rating falling below 100
-        new_white = max(100, white_rating + delta_white)
-        new_black = max(100, black_rating + delta_black)
+        new_white = max(RATING_FLOOR, white_rating + delta_white)
+        new_black = max(RATING_FLOOR, black_rating + delta_black)
 
-        return new_white, delta_white, new_black, delta_black
+        return new_white, new_white - white_rating, new_black, new_black - black_rating
 
 
 elo_calculator = FideEloSystem()
