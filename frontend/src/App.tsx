@@ -47,6 +47,7 @@ import {FailureToasts} from './components/ui/FailureToasts';
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
+const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
 const ChampionGames = lazy(() => import('./components/ChampionGames'));
 const Leaderboard = lazy(() => import('./components/Leaderboard'));
 const About = lazy(() => import('./components/About'));
@@ -637,7 +638,7 @@ export default function App() {
                     <Route path="/time-machine" element={<TimeMachinePage/>}/>
                     <Route path="/masters" element={<MastersPage/>}/>
                     <Route path="/profile/:targetUsername" element={<Profile/>}/>
-                    <Route path="/game/:gameId" element={<GameViewer/>}/>
+                    <Route path="/game/:gameId" element={<SiteGameRoute/>}/>
                     <Route path="/import" element={<ImportPage/>}/>
                     <Route path="/import/game/:gameId" element={<GameViewer key="imported" imported/>}/>
                     <Route path="/import/game/:gameId/960" element={<Chess960Archive key="imported" imported/>}/>

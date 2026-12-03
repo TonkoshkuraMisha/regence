@@ -22,6 +22,7 @@ from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.public_ids import PUBLIC_ID_RE
 from src.models.achievement import UserAchievement
 from src.models.game import Game
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
@@ -72,7 +73,8 @@ async def _numeric(db: AsyncSession, kind: str, key: int) -> dict:
         if game is None:
             raise _invalid()
         names = await _usernames(db, {game.white_player_id, game.black_player_id})
-        return {"kind": kind, "ref": str(game.id), "white": names.get(game.white_player_id),
+        return {"kind": kind, "ref": str(game.id), "public_id": game.public_id,
+                "white": names.get(game.white_player_id),
                 "black": names.get(game.black_player_id), "result": game.result,
                 "status": game.status.value if hasattr(game.status, "value") else str(game.status)}
     if kind == "puzzle":
@@ -109,6 +111,12 @@ async def build_attachment(db: AsyncSession, kind: str, ref: str, *, author: Use
     ref = (ref or "").strip()
     if kind not in kinds or not ref or len(ref) > 100:
         raise _invalid()
+    if kind == "game" and PUBLIC_ID_RE.match(ref):
+        # A new game link carries the random public id (task 35.14b): the card keeps the record id as before.
+        game_id = await db.scalar(select(Game.id).where(Game.public_id == ref))
+        if game_id is None:
+            raise _invalid()
+        return await _numeric(db, kind, game_id)
     if kind in ("game", "puzzle", "tournament", "library"):
         if not ref.isdigit():
             raise _invalid()

@@ -96,7 +96,7 @@ Board pages never need scrolling: the board always fits the window.
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
 | Tools | Shared analysis | `/study` | A room where several people analyse one board |
 
-Other pages: your profile `/profile/<name>`, settings `/settings`, a finished game `/game/<id>`, rules `/rules`,
+Other pages: your profile `/profile/<name>`, settings `/settings`, a finished game `/game/<id>` (a new game's link is a random short id; old numeric links still open), rules `/rules`,
 privacy `/privacy`, terms `/terms`, moderation transparency `/transparency`, about and licences `/about`.
 
 ---

@@ -15,6 +15,7 @@ The player's profile and everything that pages read about games over HTTP (/prof
 * /matchmaking/* - the same lobby actions as over WebSocket (challenge, cancel, accept), in case the socket drops;
   protected from a race with the WebSocket message - the game is created by src/services/matchmaker.py. /matchmaking/queue -
   the list of open challenges.
+* /games/ref/{ref} - a game link's numeric and public ids (task 35.14b).
 * /games/{id}/pgn - the game record as a file. /games/{id}/blindfold - the "blindfold" mark on one's own casual game.
 
 Login is required for /me, /me/settings, /games/my-active, /matchmaking/join, /leave and /accept and /games/{id}/blindfold;
@@ -27,7 +28,7 @@ Archived champion pages load their games on first access (src/db/seed.ensure_cha
 import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, asc, case, desc, func, or_, select
@@ -38,6 +39,7 @@ from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.public_ids import PUBLIC_ID_RE
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
@@ -787,6 +789,24 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
     game.blindfold_peeks = (game.blindfold_peeks or 0) + payload.peeks
     await db.commit()
     return {"blindfold": game.blindfold_level, "peeks": game.blindfold_peeks}
+
+
+@router.get("/games/ref/{ref}")
+async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-9]+$"),
+                           db: AsyncSession = Depends(get_db)):
+    """
+    A game link's id (task 35.14b): an old numeric one or a new random public one -> {"id", "public_id"}. The game page
+    loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
+    """
+    if ref.isdigit():
+        game = await db.get(Game, int(ref))
+    elif PUBLIC_ID_RE.match(ref):
+        game = await db.scalar(select(Game).where(Game.public_id == ref))
+    else:
+        game = None
+    if game is None:
+        raise ApiError(404, "game_not_found", game_id=ref)
+    return {"id": game.id, "public_id": game.public_id}
 
 
 @router.get("/games/{game_id}/summary")
