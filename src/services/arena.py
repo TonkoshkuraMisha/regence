@@ -48,9 +48,11 @@ the games of all boards are created at once, the next round starts when the curr
 draw or berserk); the match score is match_view. There are no trophies for a match (src/services/arena_awards.py).
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -61,6 +63,8 @@ from src.models.user import User
 from src.services import arena_results, arena_schedule
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
+
+logger = logging.getLogger(__name__)
 
 # After this many wins in a row the points for the following games are doubled ("fire").
 FIRE_AFTER = 2
@@ -168,7 +172,12 @@ async def ensure_schedule(db: AsyncSession, now: datetime | None = None) -> None
     existing = {(key, _aware(starts_at)) for _, key, starts_at in rows}
     for slot_key, new_arena in plan.items():
         if slot_key not in existing:
-            db.add(new_arena)
+            try:
+                async with db.begin_nested():  # a savepoint: a lost race rolls back only this arena
+                    db.add(new_arena)
+            except IntegrityError:
+                # A parallel request created this slot a moment ago (uq_arenas_schedule_slot): it exists, nothing to do.
+                logger.debug("Arena slot %s at %s already created by a parallel request", *slot_key)
     stale = [arena_id for arena_id, key, starts_at in rows
              if _aware(starts_at) > now and (key, _aware(starts_at)) not in plan]
     if stale:

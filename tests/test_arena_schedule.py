@@ -89,6 +89,54 @@ def test_planned_window_keys_and_active_conferences(monkeypatch):
     assert {item.conference for item in plan.planned(NOW, timedelta(hours=6))} == {"central", "eastern"}
 
 
+async def test_a_schedule_slot_holds_one_arena(db_session):
+    from sqlalchemy.exc import IntegrityError
+
+    def slot() -> Arena:
+        return Arena(schedule_key="central:blitz-3+2", base_time_ms=180_000, increment_ms=2_000, starts_at=NOW,
+                     ends_at=NOW + timedelta(hours=1))
+
+    db_session.add_all([slot(), Arena(schedule_key=None, base_time_ms=60_000, increment_ms=0, starts_at=NOW,
+                                      ends_at=NOW + timedelta(hours=1))])
+    await db_session.flush()  # a one-off arena at the same moment is not a slot
+    db_session.add(slot())
+    with pytest.raises(IntegrityError):
+        await db_session.flush()
+
+
+async def test_a_lost_race_for_a_slot_is_not_an_error(db_session, monkeypatch):
+    """Two list requests fill the schedule at once (review 03.12.2026): the second one skips what the first created."""
+    planned = plan.planned(NOW, arena.LOOKAHEAD)[0]
+    original = db_session.begin_nested
+    raced = []
+
+    class AfterAParallelInsert:
+        """The savepoint of the first slot: the parallel request inserts that slot right before it."""
+
+        async def __aenter__(self):
+            if not raced:
+                raced.append(True)
+                await db_session.execute(Arena.__table__.insert().values(
+                    schedule_key=planned.schedule_key, conference=planned.conference,
+                    base_time_ms=planned.slot.base_time_ms, increment_ms=planned.slot.increment_ms,
+                    starts_at=planned.starts_at, ends_at=planned.ends_at, format=planned.slot.format,
+                    rounds=planned.slot.rounds))
+            self.inner = original()
+            return await self.inner.__aenter__()
+
+        async def __aexit__(self, *exc):
+            return await self.inner.__aexit__(*exc)
+
+    def begin_nested_after_a_parallel_insert():
+        return AfterAParallelInsert()
+
+    monkeypatch.setattr(db_session, "begin_nested", begin_nested_after_a_parallel_insert)
+    await arena.ensure_schedule(db_session, NOW)
+    copies = await db_session.scalar(select(func.count()).select_from(Arena).where(
+        Arena.schedule_key == planned.schedule_key, Arena.starts_at == planned.starts_at))
+    assert raced and copies == 1
+
+
 async def test_schedule_is_created_once_with_its_conference(db_session):
     await arena.ensure_schedule(db_session, NOW)
     first = await db_session.scalar(select(func.count()).select_from(Arena))

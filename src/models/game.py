@@ -16,7 +16,20 @@ the position index.
 import enum
 from datetime import datetime
 
-from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.public_ids import new_public_id
@@ -49,6 +62,10 @@ class Game(Base):
     __table_args__ = (
         one_of("games", "result", GAME_RESULTS),
         CheckConstraint(check_sql(), name="ck_games_result_termination"),
+        # A player's archive and statistics: games of one side, newest first (profile._archive_conditions) - the
+        # planner walks these instead of sorting every game of the player (review 03.12.2026).
+        Index("ix_games_white_finished", "white_player_id", "finished_at"),
+        Index("ix_games_black_finished", "black_player_id", "finished_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
