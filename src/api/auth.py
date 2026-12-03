@@ -59,7 +59,8 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
         "too_many_registrations",
     )
 
-    new_user = await registration.create_account(db, user_in, await hash_password(user_in.password))
+    hashed = await hash_password(user_in.password)  # before any DB work: no connection is held while it waits
+    new_user = await registration.create_account(db, user_in, hashed)
     return await registration.finish(db, new_user)
 
 
@@ -97,6 +98,7 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     )
 
     user = await _find_login_user(db, form_data.username)
+    await end_reads(db)  # the hash may wait for a slot: not with a pool connection held
     password_ok = await check_password(form_data.password, user.hashed_password if user else None)
 
     if user is None or not password_ok:
@@ -271,6 +273,7 @@ async def change_password(
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "too_many_password_attempts",
     )
+    await end_reads(db)
     if not await check_password(payload.current_password, current_user.hashed_password):
         await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")

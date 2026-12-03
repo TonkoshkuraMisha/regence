@@ -139,11 +139,12 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     revoked, open
     connections are closed.
     """
+    hashed = await hash_password(new_password)  # before the link is consumed: no row lock is held while it waits
     row = await _consume(db, token, RESET)
     user = await db.get(User, row.user_id)
     if user is None or user.deleted_at is not None:
         raise ApiError(400, "email_link_invalid")
-    user.hashed_password = await hash_password(new_password)
+    user.hashed_password = hashed
     user.token_version = (user.token_version or 0) + 1
     # The player's other reset links are no longer valid.
     await db.execute(update(EmailToken).where(

@@ -1379,6 +1379,7 @@ export const en = {
         message_too_large: 'The message is too long',
         unknown_action: 'Unknown action {action} — please reload the page',
         invalid_message: 'Invalid {field} in the {action} message — please reload the page',
+        password_hashing_busy: 'The server is busy, please try again in a few seconds',
         engine_busy: 'The engine is busy — please try again in a few seconds',
         engine_rate_limited: 'Too many engine requests — please try again in {retry_after} s',
         daily_limit_reached: 'The free daily limit ({limit}) is used up — it renews in {hours} h',

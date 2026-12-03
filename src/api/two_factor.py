@@ -78,6 +78,7 @@ async def enable(payload: CodeIn, user: User = Depends(get_current_user), db: As
 async def disable(payload: DisableIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Turns two-step sign-in off: the password and a code (from the app or a recovery code) are both needed."""
     account = await _guarded(user)
+    await end_reads(db)
     if not await check_password(payload.password, user.hashed_password):
         await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")

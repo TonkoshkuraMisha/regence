@@ -76,7 +76,8 @@ from src.api.auth import router as auth_router
 from src.api.profile import router as profile_router
 from src.api.websockets import router as ws_router
 from src.core.config import settings
-from src.core.errors import validation_error_items
+from src.core.errors import error_payload, validation_error_items
+from src.core.security import PasswordHasherBusyError
 from src.core.logging_setup import REQUEST_ID_HEADER, request_log_middleware, setup_logging
 from src.core.observability import (
     http_metrics_middleware,
@@ -172,6 +173,12 @@ def create_app() -> FastAPI:
         # Without echoing submitted values (a password, for example, would end up in the response) and with the check
         # parameters from which the client assembles the text in the player's language.
         return JSONResponse(status_code=422, content={"detail": validation_error_items(exc.errors())})
+
+    @app.exception_handler(PasswordHasherBusyError)
+    async def _hashing_busy(_request: Request, _exc: PasswordHasherBusyError) -> JSONResponse:
+        # Every route that checks or sets a password gets the same refusal (src/core/security.py, review 2, N-12).
+        return JSONResponse(status_code=503, content={"detail": error_payload("password_hashing_busy")},
+                            headers={"Retry-After": "2"})
 
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(two_factor.router, prefix=settings.API_V1_STR)
