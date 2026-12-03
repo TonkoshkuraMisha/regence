@@ -24,6 +24,7 @@ import {ArenaLeague} from './ArenaLeague';
 import {conferenceName, MatchBoards} from './ConferenceMatches';
 import {arenaRows} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournaments/TournamentCelebration';
+import {ArenaPodium, ScoreLine} from './ArenaPodium';
 import {showFailure} from '../../services/failures';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
@@ -233,6 +234,9 @@ export function ArenaPage() {
                 </div>
             )}
             {arena.match && <MatchBoards match={arena.match}/>}
+            {!arena.match && arena.status === 'finished' && arena.summary && arena.standings.some((s) => s.games > 0) && (
+                <ArenaPodium standings={arena.standings} summary={arena.summary}/>
+            )}
             {!arena.match && <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
                 <h2 className="font-bold text-amber-200 mb-2 flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</h2>
                 {arena.standings.length === 0 ? <p className="text-sm text-boxwood/70">{t('arenas.empty')}</p> : (
@@ -242,6 +246,7 @@ export function ArenaPage() {
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
                                 <th className="text-right">{t('arenas.games')}</th>
                                 <th className="text-right">{t('arenas.performance')}</th>
+                                <th className="text-right hidden sm:table-cell">{t('arenas.scoreLine')}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -263,6 +268,7 @@ export function ArenaPage() {
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
                                         {s.performance ?? '—'}
                                     </td>
+                                    <td className="text-right hidden sm:table-cell"><ScoreLine sheet={s.sheet ?? []}/></td>
                                 </tr>
                             ))}
                         </tbody>

@@ -58,7 +58,7 @@ from src.db import redis as redis_module
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import arena_schedule
+from src.services import arena_results, arena_schedule
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
 
@@ -479,6 +479,7 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     early_draw = (result == "1/2-1/2" and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
     game.result = result
+    game.plies = plies
     sides = ((game.white_id, white_score, "white"), (game.black_id, 1.0 - white_score, "black"))
     arena = await db.get(Arena, game.arena_id)
     swiss = arena is not None and arena.format in ROUND_FORMATS
@@ -677,11 +678,32 @@ def performance(results: list[tuple[int, float]]) -> int | None:
     return round((total + 400 * balance) / len(results))
 
 
+async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.PlayedGame]:
+    """The arena's finished games in the order they were paired (for the score lines and the summary, task 33.7)."""
+    rows = (await db.execute(select(ArenaGame).where(
+        ArenaGame.arena_id == arena_id, ArenaGame.result.in_(arena_results.FINISHED_RESULTS)).order_by(ArenaGame.id)
+    )).scalars()
+    return [arena_results.PlayedGame(g.white_id, g.black_id, g.result or "", g.white_points, g.black_points,
+                                     g.white_berserk, g.black_berserk, g.plies) for g in rows]
+
+
 async def standings(db: AsyncSession, arena_id: int) -> list[dict]:
-    """Results table for the arena page — in ranked order; place is the row number."""
+    """
+    Results table for the arena page — in ranked order; place is the row number. Each row also carries the score line
+    (points of each game in turn) and the berserk count (task 33.7, src/services/arena_results.py).
+    """
+    games = await _played_games(db, arena_id)
+    sheets, berserk_counts = arena_results.score_sheets(games), arena_results.berserks(games)
     return [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
-             "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference}
+             "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
+             "sheet": sheets.get(p.user_id, []), "berserks": berserk_counts.get(p.user_id, 0)}
             for i, (p, name, perf) in enumerate(await ranked(db, arena_id))]
+
+
+async def summary(db: AsyncSession, arena_id: int) -> dict:
+    """The tournament's numbers (players, average rating, games, moves, white and black wins, draws, berserks)."""
+    ratings = list((await db.execute(select(ArenaPlayer.rating).where(ArenaPlayer.arena_id == arena_id))).scalars())
+    return arena_results.summary(await _played_games(db, arena_id), ratings)
 
 
 async def ranked(db: AsyncSession, arena_id: int) -> list[tuple[ArenaPlayer, str, int | None]]:
