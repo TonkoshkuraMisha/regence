@@ -1368,3 +1368,33 @@ when it starts to hurt or a nearby change touches it.
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
 | TD-14 | A distributed server image would carry Stockfish's GPL duties (today it is only run, not shipped) | audit | watch |
+| TD-15 | The external review of 03.12.2026 (below) - its second audit entry; what it left open is TD-16 to TD-19 | 03.12.2026 | #482-#484 |
+| TD-16 | A move refusal carries `reason`, not the registry's `code`: deliberate (no text is shown, the client restores the position), but a second error shape | review | not planned |
+| TD-17 | `users.username_skeleton` is not unique in the database: the registration check refuses look-alikes, a tight race remains (bots and archived masters share skeletons, so a plain unique key cannot be added) | review | not planned |
+| TD-18 | `games` keeps `pgn` and `analysis_json` in the row updated after every move (MVCC bloat as the table grows); no CHECK on non-negative times (white = black is legal for simulated bot games) | review | later: a `game_analyses` table when `games` grows |
+| TD-19 | One WebSocket and one pub/sub channel per user carry everything (ADR-006) | review | at a scaling trigger |
+
+#### External review of 03.12.2026
+
+An outside review of a project snapshot named 18 findings. Each was checked against the code before any change:
+
+| Finding | Verdict | Outcome |
+|---|---|---|
+| F-01 Argon2id/bcrypt on the event loop | confirmed - every async auth path | fixed (#482): a thread under a per-process limit; guard `tests/test_no_blocking_hash.py` |
+| F-02 DB copy written before `move_made` | confirmed | fixed (#482): telemetry, broadcast, then the copy |
+| F-03 WebSocket IP behind the proxy; 1008 on the connection cap | IP: not confirmed (`--proxy-headers`, `X-Forwarded-For`); 1008: confirmed - it logged the player out | fixed (#482): 1013 |
+| F-04 DB session held during broadcasts | confirmed | fixed (#482): `ActionContext.broadcast`, snapshot sent after its session |
+| F-05 1012 not sent on SIGTERM | not confirmed: uvicorn 0.52 closes every WebSocket with 1012 itself before waiting | no change |
+| F-06 duplicate arenas; Swiss pairs | confirmed - a real database had a duplicated slot | fixed (#484, #480) |
+| F-07 loopback CORS origins in production; host-only Origin check | confirmed, low risk | fixed (#483) |
+| F-08 non-atomic rematch | confirmed; a double game was already refused by `active_game_players` | fixed (#483) |
+| F-09 N x N RTT pings | confirmed; the measurement was not skewed (`GETDEL`) | fixed (#482) |
+| F-10 free chat text to kid spectators | confirmed | fixed (#482) |
+| F-11 skeleton uniqueness, `games` CHECKs | confirmed in part | TD-17, TD-18 |
+| F-12 archive indexes, `lazy="raise"`, heavy columns | confirmed | indexes fixed (#484); `lazy="raise"` - 35.16; columns - TD-18 |
+| F-13 deleted accounts, ticket parsing, refresh cookie | mostly not confirmed (deletion and logout bump `token_version` and drop the sessions); ticket parsing fixed (#483) | - |
+| F-14 timing of non-hash markers | confirmed | fixed (#482) |
+| F-15 `time.time()` beside the injected clock | confirmed | fixed (#482) |
+| F-16 move refusal without `code`; protocol limits | refusal: deliberate (TD-16); limits: checked by the services (`invalid_time_control`) | - |
+| F-17 sequential readiness; `/metrics` without a timeout | confirmed | fixed (#483) |
+| F-18 dead `AC_*` settings; flags parsed per message | confirmed | fixed (#483) |
