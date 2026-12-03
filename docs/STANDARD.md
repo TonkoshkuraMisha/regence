@@ -9,7 +9,7 @@ against it, and the audit of the code against the standard. The owner's choices 
 - [System prompt: principal architect, staff engineer, DevOps and tech lead for an online chess portal](#system-prompt-principal-architect-staff-engineer-devops-and-tech-lead-for-an-online-chess-portal)
 - [Regence project profile for the engineering standard](#regence-project-profile-for-the-engineering-standard)
 - [Audit against the engineering standard (01.12.2026)](#audit-against-the-engineering-standard-01122026)
-- [Process records: ADRs, post-mortems, tech debt](#process-records-adrs-post-mortems-tech-debt)
+- [Process records: ADRs, post-mortems, tech debt, daily cold audit](#process-records-adrs-post-mortems-tech-debt)
 
 ---
 
@@ -936,7 +936,16 @@ Follow-up (post-mortem needed? tracking task):
 - Are all chess special cases covered (D.1)? Is the clock correct at the edges (D.2)?
 - Is rating applied exactly once and never to aborted games?
 - Do engine evaluations, anti-cheat data or hidden tournament data leak?
-- Any blocking calls, leaked tasks/processes/subscriptions on the hot path?
+- Any blocking calls, leaked tasks/processes/subscriptions on the hot path? Check every `async def` the change touches
+  and every call it adds - hashing, compression, parsing, file or engine work counts as CPU, not only network calls.
+- On the hot path: does what the player waits for (the broadcast) wait on anything that is not needed for durability?
+- Is a database session or transaction held while sending to the network?
+- Does a protection (kid mode, fair play, blocks, privacy) cover **every** channel that delivers the data - players,
+  spectators, notifications, push, the public API - not only the one the change is about?
+- Is "check, then write" atomic (a transaction, a lock or a unique key), including two tabs, a double click and two
+  processes - and is a row created on a GET protected the same way?
+- Are codes the client interprets (WebSocket close codes, error codes) used with exactly the meaning the client gives them?
+- Does every comment and document next to the change still say what the code does?
 - Edge values handled (`None`, 0, negatives, empty collections, maximum sizes, invalid Unicode)?
 - Deterministic tests possible (injected clock and RNG)?
 - Compatible with old clients and the previous schema; safe to roll out without losing active games?
@@ -944,6 +953,8 @@ Follow-up (post-mortem needed? tracking task):
 - On board screens: does the board fit the window at phone, tablet, laptop and full-HD sizes; does anything flicker or
   shift during play?
 - Docs, module descriptions and the task status updated in the same change?
+- An audit verdict ("✅ meets") is evidence only for what was actually read: name the files checked, never generalise
+  from one call site to a whole rule.
 
 #### D.4. Release checklist
 
@@ -1157,7 +1168,7 @@ The gaps cluster in five places:
 | Value objects / enums for results and terminations | ❌ | plain `int` ids, string tuples |
 | Pydantic `extra="forbid"` at boundaries | ❌ | not used; WS messages hand-parsed |
 | No swallowed exceptions | ✅ | no catch-all handler only passes (guard `tests/test_no_silent_except.py`) |
-| No blocking calls, no orphan tasks | ✅ | engine via `to_thread`; task references kept |
+| No blocking calls, no orphan tasks | ✅ | engine via `to_thread`; task references kept; password hashing off the loop since 03.12 (#482) - the 01.12 audit marked this ✅ after checking only the engine, while Argon2id ran on the loop in every auth path |
 | Dependencies pinned, automated updates | 🟡 | `uv.lock` + `--frozen`; no Dependabot/Renovate |
 | Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |
 | 2FA for moderators | ❌ | `is_moderator` is a plain flag |
@@ -1243,7 +1254,8 @@ Over-engineering the standard warns against (Kubernetes, Kafka, microservices) i
 The standard's section 12 asks for an ADR per significant decision, a post-mortem per serious incident and a register of
 known debt (task 35.18). They live here, in English, next to the profile they extend; the owner's product, legal and
 money choices stay in [owner-decisions/README.md](owner-decisions/README.md). Entries are numbered and never deleted: a
-replaced ADR is marked "superseded by ADR-NNN", a paid-off debt is marked closed with the pull request.
+replaced ADR is marked "superseded by ADR-NNN", a paid-off debt is marked closed with the pull request. The daily cold audit,
+its rules and its log close this section.
 
 ### Architecture decision records
 
@@ -1416,3 +1428,58 @@ An outside review of a project snapshot named 18 findings. Each was checked agai
 | F-16 move refusal without `code`; protocol limits | refusal: deliberate (TD-16); limits: checked by the services (`invalid_time_control`) | - |
 | F-17 sequential readiness; `/metrics` without a timeout | confirmed | fixed (#483) |
 | F-18 dead `AC_*` settings; flags parsed per message | confirmed | fixed (#483) |
+
+### Daily cold audit
+
+Owner decision of 03.12.2026: the external review found defects that task-by-task work had missed, so the whole system
+is read cold every day, by an agent that did not write the code under review. Task work checks its own diff; the cold
+audit reads a part of the system as one flow and asks what breaks under load, races, failures and hostile input.
+
+**When and who.** A scheduled cloud agent (a Claude Code routine) every day at 05:00 Kyiv time; any session may run
+it by hand (`WORKFLOW.md`, section 5). One audit, one branch `audit/YYYY-MM-DD`, one pull request into `dev`. It runs
+in the cloud, not on any of the owner's three hosts, and its only output is that pull request, so whichever host is in
+use picks it up from GitHub.
+
+**What is read.** Everything merged into `dev` in the last 24 hours, plus the day's slice of the rotation below, so the
+whole system is read cold every week:
+
+| Day | Slice | Main files |
+|---|---|---|
+| Monday | Live game core | `src/services/game_state.py`, `game_engine.py`, `src/api/websockets.py`, `ws_protocol.py`, `matchmaker.py`, `connection_manager.py`, `lag_probe.py`, `rating.py`, `rating_ledger.py` |
+| Tuesday | Accounts and security | `src/api/auth.py`, `deps.py`, `oauth.py`, `two_factor.py`, `account.py`, `rate_limit.py`, `fair_play.py`, `src/core/security.py`, `src/services/auth_sessions.py`, `account.py`, `registration.py` |
+| Wednesday | Tournaments and arenas | `src/services/arena.py`, `arena_schedule.py`, `conferences.py`, `tournaments.py`, `tournament_rules.py`, `tournament_simulation.py`, `ladder.py`, `correspondence.py`, `simuls.py` |
+| Thursday | Children and community | `src/services/kid_mode.py`, `clubs`, `direct_messages.py`, `feed.py`, `moderation.py`, `civility.py`, `notifications.py`, `web_push.py`, every channel that delivers text to a player |
+| Friday | Data, migrations, workers | `src/models/`, `migrations/versions/`, `src/worker/`, `src/services/engine_pool.py`, `analysis_service.py`, `move_check.py`, `scripts/backup/` |
+| Saturday | Client live game | `frontend/src/services/http.ts`, `gameSocket.ts`, `wsProtocol.ts`, `frontend/src/components/chessboard/hooks/` (`useGameSocket`, `useClock`, `usePremoves`), `Chessboard.tsx` |
+| Sunday | Operations | `Dockerfile`, `docker-compose*.yml`, `frontend/*.inc`, `frontend/nginx*.conf`, `.github/workflows/`, `ops/prometheus/alerts.yml`, `src/main.py`, `src/core/config.py`, `DEPLOY.md` |
+
+**What is looked for** - at least these classes (the ones the external review caught), besides the standard itself:
+1. CPU work or a synchronous call inside `async def` (hashing, engine, file or network I/O) - it stalls every live game.
+2. The order on the hot path: what a player waits for must not wait on non-durable extras.
+3. A database session or transaction held across network I/O.
+4. A protection that covers some receivers but not every channel (kid mode, fair play, blocks, privacy).
+5. "Check, then write" without a transaction, a lock or a unique key (rows created on a GET, double clicks, two tabs).
+6. Codes the client interprets (WebSocket close codes, error codes) used against their meaning.
+7. Time read outside the injected `Clock`; randomness outside an injected source.
+8. A comment or document that says one thing while the code does another.
+9. Silent failure: a swallowed error, a missing timeout, an unbounded queue, list or loop.
+10. Trust in client data: moves, times, results, FEN, colours, ids, sizes.
+
+**How a finding is recorded.** Every finding is checked against the code before it is written down, with evidence
+`file:line` and the failure scenario; a guess stays out. Then:
+- a confirmed defect becomes a task in `ToDo.md`, sprint 39 ("Холодний аудит"), in Ukrainian, with its priority
+  (P0 - a lost move, a wrong result, time or rating, a child-safety or security hole; P1 - breaks under load or races;
+  P2 - hygiene) and the evidence; a P0 also goes into the "▶ Now" block;
+- a deliberate trade-off or a known gap without a task goes into the tech-debt register above (TD-NN);
+- a finding the code proves wrong is listed as "not confirmed", so it is not raised again;
+- the day's line is added to the log below.
+The audit pull request only records; it fixes nothing except an obviously wrong comment. Fixes are ordinary tasks,
+each with a test that first catches the defect, and a guard test for the whole class where one is possible.
+
+#### Cold audit log
+
+Newest first. One line per audit: the date, the slice, what was found, where it went.
+
+| Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
+|---|---|---|---|
+| 03.12.2026 | External review (the whole snapshot) | 15 / 3 | #482-#485, TD-15..TD-19 |
