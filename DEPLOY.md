@@ -497,7 +497,10 @@ If the frontend and the API are on different addresses, the frontend address mus
 > Receiving (`support@regence.club` → Gmail) is Cloudflare Email Routing; it will add its own MX and SPF itself.
 
 A player's e-mail is optional; it is linked via a link from an email and is needed to restore access if the password is
-forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do.
+forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is
+queued for the worker (the Celery task `send_mail`, task 41.1): a temporary failure (network, a 4xx answer) is retried
+after 1, 2, 4 ... minutes up to an hour apart, eight times; a permanent refusal (5xx: no such mailbox) is logged once and
+dropped. With Redis (the broker) down a letter goes directly. So the `worker` service must run for mail to go out.
 
 1. Choose a provider (at the start — Brevo: the free volume is enough for the beta, an EU company; later — Amazon SES
    or Postmark) and verify your domain with it: add the **SPF** and **DKIM** records it gives you to DNS, plus
