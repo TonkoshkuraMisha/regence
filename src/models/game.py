@@ -19,6 +19,7 @@ from datetime import datetime
 from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from src.core.public_ids import new_public_id
 from src.models.base import Base, one_of
 from src.models.game_outcome import check_sql
 
@@ -51,6 +52,10 @@ class Game(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # The random short id of the game's public link (task 35.14b, src/core/public_ids.py); set for every new game,
+    # NULL for games from before it (their numeric links keep working).
+    public_id: Mapped[str | None] = mapped_column(String(12), unique=True, index=True, nullable=True,
+                                                  default=new_public_id)
     # RESTRICT is a deliberate decision (database audit 29.1, finding 5): a player with games is not deleted, the account
     # is anonymised (src/services/account.py), and the games stay with the opponent and in statistics. The same for winner_id
     # and moves.

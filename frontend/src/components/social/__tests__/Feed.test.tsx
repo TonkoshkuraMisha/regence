@@ -117,6 +117,8 @@ describe('small things', () => {
     it('a link to a library game and a comment notification', () => {
         expect(detectAttachment('/library/game/12')).toEqual({kind: 'library', ref: '12'});
         expect(detectAttachment('/game/12')).toEqual({kind: 'game', ref: '12'});
+        // A new game link carries the random public id (task 35.14b).
+        expect(detectAttachment('https://regence.club/game/k3vq8mx2rt')).toEqual({kind: 'game', ref: 'k3vq8mx2rt'});
         const n = {id: 1, kind: 'post_comment', payload: {from: 'magnus', post_id: 7}, created_at: null, read: false} as AppNotification;
         expect(notificationLink(n)).toBe('/feed/post/7');
         expect(notificationText(n, makeI18n('en').t)).toBe('New comment from magnus on your post');

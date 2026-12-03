@@ -89,11 +89,16 @@ import {quietFailure} from '../services/failures';
  * imported is a game of a player from another site (task 24.1): PGN and review from /imports (only for the owner, with a token),
  * "a puzzle was made from this move" badges; no "Guess the move" and no repertoire deviations for site games.
  */
-export default function GameViewer({library = false, imported = false}: { library?: boolean; imported?: boolean }) {
+export default function GameViewer({library = false, imported = false, gameId: resolvedId}: {
+    library?: boolean; imported?: boolean;
+    /** The numeric id resolved from a public link (SiteGameRoute, task 35.14b); otherwise the route's own. */
+    gameId?: string;
+}) {
     const {t, dateLocale} = useI18n();
     // Kid mode (task 23.1): no sharing to the feed.
     const kidMode = useKidMode();
-    const {gameId} = useParams<{ gameId: string }>();
+    const {gameId: routeId} = useParams<{ gameId: string }>();
+    const gameId = resolvedId ?? routeId;
     const location = useLocation();
     const navigate = useNavigate();
     const gameDataFromState = location.state?.game;

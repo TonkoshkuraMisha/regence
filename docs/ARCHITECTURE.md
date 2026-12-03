@@ -265,7 +265,10 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/api/analysis.py`, `src/services/analysis_service.py` (engine evaluation of every move),
   `mentor_service.py` (rule-based motif detector, no engine), `positional.py` (positional features), `coach.py`
   (assembly of the explanation), `move_check.py` (move check and evaluation cache), `game_summary.py`; client —
-  `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`.
+  `components/GameViewer.tsx`, `chessboard/CoachPanel.tsx`, the hook `useCoachMode.ts`. Game links (task 35.14b,
+  decision 7.7): every new game gets a random short `games.public_id` (`src/core/public_ids.py`); the route
+  `/game/:ref` (`SiteGameRoute.tsx`) resolves an old numeric or a new public id (`GET /profile/games/ref/{ref}`), shows
+  the public one in the address bar and gives the viewer the numeric id; message attachments accept both.
 - **Where the text comes from.** The server returns facts: the motif code, fields, pieces, the template key. The client
   assembles the sentence from the `coach.*` catalog. The detector's main principle: a false explanation is worse than
   silence.

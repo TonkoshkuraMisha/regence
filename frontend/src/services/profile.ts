@@ -105,6 +105,8 @@ export interface ActivityCalendarData {
 }
 
 export const profileApi = {
+    /** A game link's id, numeric or random public (task 35.14b) -> both; unknown - game_not_found. */
+    gameRef: (ref: string) => apiRequest<{ id: number; public_id: string | null }>(`/profile/games/ref/${encodeURIComponent(ref)}`),
     /** Profile; no player — UiError with text user_not_found, any other refusal — profile.loadFailed. */
     get: (username: string) => apiRequest<UserProfile>(playerPath(username), {}, 'profile.loadFailed'),
     stats: (username: string) => apiRequest<PlayerStats>(`${playerPath(username)}/stats`),
