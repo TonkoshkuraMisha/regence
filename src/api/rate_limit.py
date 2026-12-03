@@ -19,6 +19,7 @@ DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they 
 
 import logging
 import time
+from typing import Any
 
 import jwt
 from fastapi import HTTPException, Request, status
@@ -52,6 +53,10 @@ class _LocalCounters:
         now = time.time()
         if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
             self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
+            # Still full of live keys (an attack from many addresses): the oldest half goes, so the memory stays bounded
+            # and the next requests do not scan a full dict again (review 2, C-12).
+            if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
+                self._counts = dict(list(self._counts.items())[LOCAL_COUNTERS_PURGE_AT // 2:])
         count, expires = self._counts.get(key, (0, now + window_s + 1))
         if expires <= now:
             count, expires = 0, now + window_s + 1
@@ -125,9 +130,7 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     redis_client = redis_module.redis_client
     try:
-        count = await redis_client.incr(key)
-        if count == 1:
-            await redis_client.expire(key, window_s + 1)
+        count = await _count_in_window(redis_client, key, window_s)
     except Exception as exc:
         # Redis is unavailable: an account guard counts in this process, anything else is let through (fail-open).
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
@@ -135,6 +138,16 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
             return True
         count = _local.incr(key, window_s)
     return count <= limit
+
+
+async def _count_in_window(redis_client: Any, key: str, window_s: int) -> int:
+    """
+    One more attempt under key. The key is created with its expiry first (SET NX EX), then counted: an INCR followed
+    by a separate EXPIRE left a counter with no expiry in Redis forever when the connection dropped in between
+    (review 2, C-12).
+    """
+    await redis_client.set(key, 0, ex=window_s + 1, nx=True)
+    return int(await redis_client.incr(key))
 
 
 async def enforce_rate_limit(scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
@@ -165,8 +178,7 @@ async def record_attempt(scope: str, identity: str, window_s: int) -> None:
     window_id, _ = _window(window_s)
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     try:
-        if await redis_module.redis_client.incr(key) == 1:
-            await redis_module.redis_client.expire(key, window_s + 1)
+        await _count_in_window(redis_module.redis_client, key, window_s)
     except Exception as exc:
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
         if scope in ACCOUNT_GUARD_SCOPES:
