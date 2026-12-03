@@ -216,10 +216,13 @@ since that base backup.
 To undo a mistake or recover after a crash (the time is UTC, just before the mistake; without it - the end of the archive):
 
     docker compose -f docker-compose.prod.yml stop api worker beat db
-    docker compose -f docker-compose.prod.yml run --rm --no-deps backup pitr-restore base_20261202_095632 "2026-12-02 09:57:10+00"
+    docker compose -f docker-compose.prod.yml --profile restore run --rm --no-deps backup-restore pitr-restore base_20261202_095632 "2026-12-02 09:57:10+00"
     docker compose -f docker-compose.prod.yml up -d
 
-`pitr-restore` first saves the current database files to `BACKUP_DIR/pre_restore_<time>.tar.gz`, then replaces them;
+Only the `backup-restore` service (the `restore` profile, started on demand) mounts the live database files; the everyday
+`backup` service cannot touch them. After a fresh `initdb` of the database volume (not a restore), move the old
+`BACKUP_DIR/wal` aside first: a new cluster numbers its WAL from the start again, and archiving refuses a segment whose
+name exists with other content - visibly, but `pg_wal` then grows until it is cleared. `pitr-restore` first saves the current database files to `BACKUP_DIR/pre_restore_<time>.tar.gz`, then replaces them;
 the next start of `db` replays the WAL up to that time, logs `recovery stopping before ...` and `archive recovery
 complete` and opens the database. Take the newest base backup older than the target time. On a new server, first put
 the off-server copy back into `BACKUP_DIR` (`rclone copy offsite:<bucket> ./backups`).

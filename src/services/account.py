@@ -30,7 +30,6 @@ Moderation reports and arena results stay: they are other players' records too. 
 from __future__ import annotations
 
 import logging
-import secrets
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -40,7 +39,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.security import hash_password
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaReminder
 from src.models.bot_memory import BotRival, BotRivalStat
@@ -74,6 +72,9 @@ logger = logging.getLogger(__name__)
 # 2 (task 36.4, 02.12.2026): every table the deletion erases is exported, plus settings, the consent record, the rating
 # ledger and the reports the player filed.
 EXPORT_FORMAT = 2
+# The password column of an anonymised account: no hash, so no password matches it (security.check_password refuses a
+# value that is not a hash, after the same dummy work) - and nothing is hashed while anonymising (review 2, C-14).
+ANONYMISED_PASSWORD_MARKER = "!deleted_no_login!"
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -395,7 +396,9 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
     user.sponsor_since = None
     await db.execute(delete(Report).where(Report.kind == sponsors.CLAIM_KIND, Report.reporter_id == user.id))
-    user.hashed_password = await hash_password(secrets.token_urlsafe(32))
+    # A marker that is no hash: no password matches it (security.check_password), and no hash is computed while the
+    # anonymising transaction holds its locks (review 2, C-14).
+    user.hashed_password = ANONYMISED_PASSWORD_MARKER
     user.deleted_at = now or datetime.now(UTC)
     user.token_version = (user.token_version or 0) + 1
     await db.commit()

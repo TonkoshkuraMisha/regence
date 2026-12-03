@@ -1420,6 +1420,7 @@ export const uk: Messages = {
         message_too_large: 'Повідомлення задовге',
         unknown_action: 'Невідома дія {action} — оновіть сторінку',
         invalid_message: 'Неправильне поле {field} у повідомленні {action} — оновіть сторінку',
+        password_hashing_busy: 'Сервер зайнятий, спробуйте ще раз за кілька секунд',
         engine_busy: 'Рушій зайнятий — повторіть запит за кілька секунд',
         engine_rate_limited: 'Забагато запитів до рушія — спробуйте за {retry_after} с',
         daily_limit_reached: 'Безкоштовний денний ліміт ({limit}) вичерпано — оновиться за {hours} год',

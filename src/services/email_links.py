@@ -32,6 +32,7 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
 from src.core.security import hash_password
+from src.db.session import end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
 from src.services import mailer
@@ -91,14 +92,20 @@ async def request_verification(db: AsyncSession, user: User, email: str, languag
     await mailer.send(email, subject, body)
 
 
+async def _valid_link(db: AsyncSession, token: str, purpose: str) -> EmailToken:
+    """The link by the secret's hash and purpose; an unknown, already used or expired one - refusal email_link_invalid."""
+    row = await db.scalar(select(EmailToken).where(EmailToken.token_hash == _hash(token), EmailToken.purpose == purpose))
+    if row is None or row.used_at is not None or as_utc(row.expires_at) < _now():
+        raise ApiError(400, "email_link_invalid")
+    return row
+
+
 async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     """
     Finds a link by the secret's hash and purpose and marks it used (without commit -- the caller does that).
     An unknown, already used or expired link -- refusal 400 email_link_invalid.
     """
-    row = await db.scalar(select(EmailToken).where(EmailToken.token_hash == _hash(token), EmailToken.purpose == purpose))
-    if row is None or row.used_at is not None or as_utc(row.expires_at) < _now():
-        raise ApiError(400, "email_link_invalid")
+    row = await _valid_link(db, token, purpose)
     row.used_at = _now()
     return row
 
@@ -139,11 +146,16 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     revoked, open
     connections are closed.
     """
+    # The link is checked first (a junk token must not take a hashing slot - independent review of #494), the read
+    # ends, then the slow hash runs with no connection held, and only then the link is consumed (checked again).
+    await _valid_link(db, token, RESET)
+    await end_reads(db)
+    hashed = await hash_password(new_password)
     row = await _consume(db, token, RESET)
     user = await db.get(User, row.user_id)
     if user is None or user.deleted_at is not None:
         raise ApiError(400, "email_link_invalid")
-    user.hashed_password = await hash_password(new_password)
+    user.hashed_password = hashed
     user.token_version = (user.token_version or 0) + 1
     # The player's other reset links are no longer valid.
     await db.execute(update(EmailToken).where(
