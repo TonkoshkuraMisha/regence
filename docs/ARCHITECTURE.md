@@ -590,7 +590,8 @@ For each section: what it does → files → where the data comes from → how i
   `/metrics` (not published externally). **Product metrics** without third-party trackers (`product_metrics.py`, the
   report — `scripts/product_metrics.py` and, for the moderators, the panel on `/moderation`, `GET /moderation/metrics`;
   both take the same `product_metrics.summary`). **Transparency:** the bot calibration logs and the open API
-  (`src/api/public.py`).
+  (`src/api/public.py`) with its own OpenAPI 3 document `/api/v1/public/openapi.json`, served in production too
+  (task 38.2), linked from the transparency page.
 - **The beta** (`beta.py`): invitation codes, "Report a problem", the weekly summary.
 - **Tests.** `observability`, `product_metrics`, `public_api`, `beta`, `deploy_config`.
 

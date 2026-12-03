@@ -124,9 +124,16 @@ def test_liveness_needs_no_dependencies(client, monkeypatch):
     async def broken_ping():
         raise ConnectionError("redis is down")
 
+    async def not_asked() -> bool:
+        raise AssertionError("with Redis down the drain flag is not asked again")
+
     monkeypatch.setattr(redis_module.redis_client, "ping", broken_ping)
+    monkeypatch.setattr(drain, "is_draining", not_asked)
     assert client.get("/health/live").status_code == 200
-    assert client.get("/health/ready").status_code == 503
+    ready = client.get("/health/ready")
+    assert ready.status_code == 503
+    assert ready.json()["checks"] == {"database": "ok", "redis": "unavailable"}
+    assert ready.json()["info"]["drain"] == "unknown"
 
 
 def test_readiness_reports_the_drain_without_failing(client, monkeypatch):

@@ -30,6 +30,15 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; d
   [ -n "$changes" ] && { echo "-- $tree"; echo "$changes" | head -15 | sed 's/^/     /'; }
 done
 
+echo; echo "== 3b. Finished worktrees to remove (clean, their branch merged into origin/dev): git worktree remove <path>"
+git worktree list --porcelain | sed -n 's/^worktree //p' | while read -r tree; do
+  [ "$tree" = "$(git rev-parse --show-toplevel)" ] && continue
+  clean=$(git -C "$tree" status --porcelain | grep -v '^?? \.env$' | grep -v '^?? bin/' | grep -v node_modules)
+  if [ -z "$clean" ] && git merge-base --is-ancestor "$(git -C "$tree" rev-parse HEAD)" origin/dev 2>/dev/null; then
+    echo "   $tree"
+  fi
+done
+
 echo; echo "== 4. Commits only in the reflog (deleted or reset branches), changes missing from origin/dev"
 git log --reflog --no-merges --format='%H %cs %s' --not --remotes 2>/dev/null | while read -r sha date subject; do
   if [ -n "$(git cherry origin/dev "$sha" "$sha^" 2>/dev/null | grep '^+')" ]; then

@@ -2412,6 +2412,7 @@ export const uk: Messages = {
             gamePgn: 'її запис у PGN',
             leaderboard: 'найкращі гравці (category, limit)',
             bots: 'сила ботів: заявлена й виміряна',
+            openapi: 'усе перелічене як опис OpenAPI 3 — для генераторів коду',
         },
     },
     watch: {

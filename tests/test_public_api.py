@@ -51,6 +51,22 @@ def test_index_lists_endpoints_and_the_limit(client):
     assert f"{PUBLIC}/players/{{username}}/games.pgn" in body["endpoints"]
 
 
+def test_openapi_describes_exactly_the_public_addresses_also_in_production(client, monkeypatch):
+    from src.api import public
+
+    monkeypatch.setattr(public, "_openapi_cache", {})
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    response = client.get(f"{PUBLIC}/openapi.json")
+    assert response.status_code == 200
+    document = response.json()
+    assert document["openapi"].startswith("3.") and document["info"]["title"] == public.OPENAPI_TITLE
+    paths = set(document["paths"])
+    assert all(path.startswith(PUBLIC) for path in paths)
+    # Every address the index lists is described (the index writes {id} where the route has {game_id}).
+    listed = {endpoint.replace("{id}", "{game_id}") for endpoint in client.get(PUBLIC).json()["endpoints"]}
+    assert listed == paths
+
+
 async def test_player_profile_has_ratings_and_nothing_private(client, games, db_session, test_user_1):
     test_user_1.email = "secret@example.org"
     await db_session.commit()

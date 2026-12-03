@@ -31,7 +31,8 @@ const TUNING = {
 };
 const PUBLIC = {
     version: 1, rate_limit: {requests: 60, window_s: 60},
-    endpoints: ['/api/v1/public', '/api/v1/public/players/{username}/games.pgn', '/api/v1/public/new-thing'],
+    endpoints: ['/api/v1/public', '/api/v1/public/players/{username}/games.pgn', '/api/v1/public/new-thing',
+        '/api/v1/public/openapi.json'],
 };
 
 // The moderation report section (task 36.5): an empty period.
@@ -122,6 +123,10 @@ describe('transparency', () => {
         expect(screen.getByTestId('transparency-api-limit')).toHaveTextContent('Limit: 60 requests per 60 s');
         expect(screen.getByText('GET /api/v1/public/players/{username}/games.pgn').parentElement).toHaveTextContent('the same games as one PGN file');
         expect(screen.getByText('GET /api/v1/public/new-thing').parentElement?.children).toHaveLength(1);
+        // The OpenAPI description (task 38.2) is a link that opens the document itself.
+        const openapi = screen.getByTestId('transparency-openapi');
+        expect(openapi.getAttribute('href')).toMatch(/\/api\/v1\/public\/openapi\.json$/);
+        expect(openapi.parentElement).toHaveTextContent('OpenAPI 3 description');
     });
 
     it('own games: without a login — a hint instead of the button, we do not go to the server for games', async () => {

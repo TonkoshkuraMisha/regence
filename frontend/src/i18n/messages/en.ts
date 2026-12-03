@@ -2398,6 +2398,7 @@ export const en = {
             gamePgn: 'its record in PGN',
             leaderboard: 'top players (category, limit)',
             bots: 'bot strength: declared and measured',
+            openapi: 'all of the above as an OpenAPI 3 description, for code generators',
         },
     },
     watch: {
