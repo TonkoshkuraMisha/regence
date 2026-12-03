@@ -12,30 +12,24 @@ Run from the repository root after generate_drafts.py: uv run python design/piec
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 DRAFTS = ROOT / "drafts"
 
-# Sets in the order of the specifications, with the owner-facing name and character (from inbox/regence_*.md).
-SETS = (
-    ("fe-regence-signature", "F+E", "Regence Signature",
-     "Рекомендований: чисті лінії F і один тонкий золотий поясок на постаменті з E."),
-    ("f-noble-minimal", "F", "Шляхетний мінімалізм",
-     "Найспокійніший: лише чисті дуги, 2–3 світлі лінії на чорних, найкраща читабельність на 24 px."),
-    ("e-amber-club", "E", "Бурштиновий клуб",
-     "Фірмовий клубний: золотий комірець на кожній фігурі, у ферзя золота й основа корони."),
-    ("d-paris-classic", "D", "Паризька класика",
-     "Салонний Стаунтон: двоступеневий постамент, тонший контур, світлий ореол навколо чорних."),
-)
-# Board themes of the site: id, Ukrainian name, light square, dark square.
+# The owner-facing Ukrainian texts live in a data file (the language policy keeps Cyrillic out of code files).
+TEXTS = json.loads((Path(__file__).with_name("preview_text.uk.json")).read_text(encoding="utf-8"))
+# Sets in the order of the specifications (keys of drafts/), named and described in TEXTS["sets"].
+SET_KEYS = ("fe-regence-signature", "f-noble-minimal", "e-amber-club", "d-paris-classic")
+# Board themes of the site: id, light square, dark square (frontend/src/config/boardAppearance.ts); names in TEXTS.
 THEMES = (
-    ("walnut", "Горіх", "#DFC8A2", "#966C46"),
-    ("maple", "Клен", "#F0D9B5", "#B58863"),
-    ("tournament", "Турнірна", "#EBECD0", "#739552"),
-    ("slate", "Сланець", "#DEE3E6", "#788A94"),
-    ("ebony", "Чорне дерево", "#C9B79C", "#3E2E25"),
+    ("walnut", "#DFC8A2", "#966C46"),
+    ("maple", "#F0D9B5", "#B58863"),
+    ("tournament", "#EBECD0", "#739552"),
+    ("slate", "#DEE3E6", "#788A94"),
+    ("ebony", "#C9B79C", "#3E2E25"),
 )
 SIZES = (24, 45, 72)
 # A strip wider than this (all 12 pieces in one row) is split into the white and the black row.
@@ -47,7 +41,7 @@ BACK_RANK = "RNBQKBNR"
 def piece_css() -> str:
     """One CSS class per set and piece, holding the SVG as a data URI."""
     rules = []
-    for key, *_ in SETS:
+    for key in SET_KEYS:
         for code in CODES:
             svg = (DRAFTS / key / f"{code}.svg").read_text(encoding="utf-8").strip()
             rules.append(f'.{key} .{code}{{background-image:url("data:image/svg+xml,{quote(svg, safe=":/=\' ")}")}}')
@@ -67,7 +61,7 @@ def board(light: str, dark: str) -> str:
                 code = ("w" if rank == 2 else "b") + "P"
             attr = f' class="{code}"' if code else ""
             cells.append(f'<i style="background-color:{colour}"{attr}></i>')
-    return f'<div class="board" role="img" aria-label="Стартова позиція">{"".join(cells)}</div>'
+    return f'<div class="board" role="img" aria-label="{TEXTS["board_label"]}">{"".join(cells)}</div>'
 
 
 def strip(size: int, light: str, dark: str) -> str:
@@ -79,20 +73,23 @@ def strip(size: int, light: str, dark: str) -> str:
     return f'<div class="strip"{limit}>{cells}</div>'
 
 
-def section(key: str, letter: str, name: str, about: str) -> str:
+def section(key: str) -> str:
     """One set: the board and the size table."""
+    info = TEXTS["sets"][key]
+    letter, name, about = info["letter"], info["name"], info["about"]
     rows = []
-    for _, theme, light, dark in THEMES:
+    for theme_id, light, dark in THEMES:
+        theme = TEXTS["themes"][theme_id]
         sizes = "".join(f'<div class="cell"><span class="size">{size} px</span>{strip(size, light, dark)}</div>'
                         for size in SIZES)
         rows.append(f'<div class="theme"><h4>{theme}</h4><div class="sizes">{sizes}</div></div>')
     return (f'<section class="set {key}" id="{key}"><header><span class="letter">{letter}</span>'
             f'<div><h2>{name}</h2><p>{about}</p></div></header>'
-            f'<div class="layout">{board(THEMES[0][2], THEMES[0][3])}<div class="themes">{"".join(rows)}</div></div>'
+            f'<div class="layout">{board(THEMES[0][1], THEMES[0][2])}<div class="themes">{"".join(rows)}</div></div>'
             f'</section>')
 
 
-PAGE = """<title>Набори фігур Regence</title>
+PAGE = """<title>TITLE</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Manrope:wght@400;600&display=swap">
@@ -138,13 +135,10 @@ PIECES
 </style>
 <main>
   <div class="intro">
-    <h1>Набори фігур Regence</h1>
-    <p>Чотири чернетки за вашими специфікаціями з <code>design/piece-sets/inbox/</code>: кожна — 12 SVG у сітці 45×45,
-    база на одній лінії, висоти фігур за таблицями специфікацій. Нижче — стартова позиція й усі фігури в розмірах
-    нотації (24 px), дошки (45 px) і великого екрана (72 px) на п'яти темах сайту.</p>
-    <p class="ask">Відповідь: літера набору (F+E, F, E або D) і, якщо треба, правки: «F+E, але кінь ширший».
-    Обраний набір доведу до чистового й поставлю на сайт.</p>
-    <nav class="jump" aria-label="Набори">LINKS</nav>
+    <h1>TITLE</h1>
+    <p>INTRO</p>
+    <p class="ask">ASK</p>
+    <nav class="jump" aria-label="NAV">LINKS</nav>
   </div>
   SECTIONS
 </main>
@@ -153,9 +147,13 @@ PIECES
 
 def main() -> None:
     """Writes drafts/preview.html."""
-    links = "".join(f'<a href="#{key}">{letter} · {name}</a>' for key, letter, name, _ in SETS)
-    html = (PAGE.replace("PIECES", piece_css()).replace("LINKS", links)
-            .replace("SECTIONS", "\n".join(section(*s) for s in SETS)))
+    links = "".join(f'<a href="#{key}">{TEXTS["sets"][key]["letter"]} · {TEXTS["sets"][key]["name"]}</a>'
+                    for key in SET_KEYS)
+    html = PAGE
+    for marker, value in (("PIECES", piece_css()), ("LINKS", links), ("TITLE", TEXTS["title"]),
+                          ("INTRO", TEXTS["intro_html"]), ("ASK", TEXTS["ask_html"]), ("NAV", TEXTS["nav_label"]),
+                          ("SECTIONS", "\n".join(section(key) for key in SET_KEYS))):
+        html = html.replace(marker, value)
     out = DRAFTS / "preview.html"
     out.write_text(html, encoding="utf-8")
     print(f"{out} ({out.stat().st_size // 1024} KB)")
