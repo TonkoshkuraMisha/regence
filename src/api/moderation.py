@@ -75,7 +75,7 @@ class TextReportIn(BaseModel):
 
 
 def _moderator(user: User) -> None:
-    """403 unless the player acts as a moderator: the role and two-step sign-in (task 35.13)."""
+    """403 unless the player acts as a moderator: the role and the two-step setup the owner endorsed (35.13, 39.1)."""
     try:
         two_factor.require_moderator(user)
     except DomainError as exc:

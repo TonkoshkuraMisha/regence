@@ -13,8 +13,6 @@ from src.services import moderation
 from src.services.anticheat import CHEATER_TRUST_THRESHOLD
 from tests.moderators import ACTING_MODERATOR
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 API = "/api/v1/moderation"
 
 

@@ -9,8 +9,6 @@ from src.models.user import User
 from src.services import moderation
 from tests.moderators import ACTING_MODERATOR
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 
 async def _code(awaitable) -> str:
     with pytest.raises(DomainError) as error:

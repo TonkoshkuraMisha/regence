@@ -12,8 +12,6 @@ from src.models.product_event import ProductEvent
 from src.services import product_metrics as pm
 from tests.moderators import make_acting_moderator
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 DAY0 = date(2026, 11, 1)
 
 

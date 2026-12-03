@@ -14,8 +14,6 @@ from src.models.moderation import Report
 from src.services import account, sponsors
 from tests.moderators import make_acting_moderator
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 API = "/api/v1/support"
 METHODS = [
     {"kind": "patreon", "url": "https://www.patreon.com/regence"},

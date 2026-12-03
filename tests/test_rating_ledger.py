@@ -19,8 +19,6 @@ from src.services import moderation, rating_ledger
 from src.services.game_state import state_manager
 from tests.moderators import ACTING_MODERATOR
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 
 async def _user(db_session, name: str, **extra) -> User:
     user = User(username=name, hashed_password="pw", bullet_rating=1500, blitz_rating=1500, rapid_rating=1500,
@@ -99,7 +97,6 @@ async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_ses
     await db_session.commit()
     await db_session.refresh(victim)
     assert victim.blitz_rating == 1500
-
 
 
 def test_the_delta_at_the_rating_floor_is_the_change_actually_applied():

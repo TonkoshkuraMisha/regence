@@ -18,8 +18,6 @@ from src.models.user import User
 from src.services import civility, moderation
 from tests.moderators import ACTING_MODERATOR
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 
 async def _moderators(db) -> tuple[User, User]:
     first = User(username="mod_one", hashed_password="x", **ACTING_MODERATOR)

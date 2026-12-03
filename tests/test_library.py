@@ -6,8 +6,6 @@ import pytest
 from src.services import library
 from tests.moderators import make_acting_moderator
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 API = "/api/v1/library"
 
 PGN = """[Event "Hastings"]

@@ -15,8 +15,6 @@ from src.models.user import User
 from src.services import moderation, moderation_report
 from tests.moderators import ACTING_MODERATOR
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 API = "/api/v1/moderation"
 NOW = datetime(2026, 12, 2, 12, tzinfo=UTC)
 

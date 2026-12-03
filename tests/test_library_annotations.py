@@ -7,8 +7,6 @@ from src.models.library import LibraryAnnotation, LibraryGame
 from src.services import library
 from tests.moderators import make_acting_moderator
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 API = "/api/v1/library"
 PGN = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n'
 COMMENTS = {"6": {"comment": [{"key": "coach.verdict.blunder.v1", "params": {"move": "Nf6"}}], "arrows": []}}

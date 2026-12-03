@@ -13,8 +13,6 @@ from src.models.user import User
 from src.services import civility
 from tests.moderators import ACTING_MODERATOR
 
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-
 MSG = "/api/v1/messages"
 FEED = "/api/v1/feed"
 MOD = "/api/v1/moderation"
