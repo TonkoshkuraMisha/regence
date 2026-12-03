@@ -28,6 +28,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -106,11 +107,24 @@ async def _valid_link(db: AsyncSession, token: str, purpose: str) -> EmailToken:
 
 async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
     """
-    Finds a link by the secret's hash and purpose and marks it used (without commit -- the caller does that).
-    An unknown, already used or expired link -- refusal 400 email_link_invalid.
+    Marks a link used and returns it (without commit -- the caller does that). An unknown, already used or expired link
+    -- refusal 400 email_link_invalid. The mark is one conditional UPDATE (used_at IS NULL and not expired), not a read
+    and a write: of two parallel uses of one link only the first finds the row, the second waits for its commit and then
+    finds it used (review of #532; it covers password reset and club consent too).
     """
-    row = await _valid_link(db, token, purpose)
-    row.used_at = _now()
+    now = _now()
+    row_id = await db.scalar(
+        update(EmailToken)
+        .where(EmailToken.token_hash == _hash(token), EmailToken.purpose == purpose, EmailToken.used_at.is_(None),
+               EmailToken.expires_at > now)
+        .values(used_at=now)
+        .returning(EmailToken.id)
+        .execution_options(synchronize_session=False)
+    )
+    if row_id is None:
+        raise ApiError(400, "email_link_invalid")
+    row = await db.get(EmailToken, row_id, populate_existing=True)
+    assert row is not None  # just updated in this transaction
     return row
 
 
@@ -213,7 +227,7 @@ async def request_guardian_code(db: AsyncSession, user: User, email: str | None)
     """
     if user.kid_guardian_hash is None:
         raise ApiError(409, "guardian_code_not_set")
-    target = user.email or (normalize(email) if email else None)
+    target = normalize(user.email) if user.email else (normalize(email) if email else None)
     if not target:
         raise ApiError(409, "guardian_email_required")
     if not user.email and await _taken(db, target, user.id):
@@ -252,5 +266,10 @@ async def confirm_guardian_code(db: AsyncSession, token: str, new_code: str) -> 
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user.id, EmailToken.purpose == GUARDIAN, EmailToken.used_at.is_(None),
     ).values(used_at=_now()))
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # The typed address was confirmed by another player between the check and the commit (unique users.email).
+        await db.rollback()
+        raise ApiError(409, "email_taken") from None
     return user
