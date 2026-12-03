@@ -26,6 +26,14 @@ def deadline(now: datetime, days: int) -> datetime:
     return now + timedelta(days=days)
 
 
+def overdue(turn_deadline: datetime | None, now: datetime) -> bool:
+    """
+    Whether the side to move has already lost on time: the deadline has passed, even if the scheduled deadline task
+    has not ended the game yet (cold audit 03.12.2026, task 39.3). The same comparison as that task's query.
+    """
+    return turn_deadline is not None and turn_deadline < now
+
+
 # Vacation (task 35.19, owner decision 03.12.2026): whole days a player may book per calendar year (UTC); while it
 # lasts the player's deadlines do not run.
 VACATION_DAYS_PER_YEAR = 14

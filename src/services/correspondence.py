@@ -7,7 +7,9 @@ Flow. A player challenges someone by name, or opens a challenge for anyone, with
 a colour. Accepting creates the game; White moves first and the deadline runs from the start. Every move is checked on
 the server against the stored line and resets the deadline of the other side. The game ends on the board (mate,
 stalemate, repetition, 50 moves, insufficient material), by resignation, by an accepted draw offer, or on time: the
-scheduled task expire_overdue gives a loss to the side that missed its deadline (a draw if the opponent cannot mate).
+scheduled task expire_overdue gives a loss to the side that missed its deadline (a draw if the opponent cannot mate);
+a passed deadline is final even before that task runs: a player's action or a vacation booking ends such a game on
+time first (_active_for, start_vacation; cold audit 03.12.2026, task 39.3).
 At the end a finished copy goes to games (unrated, Site "Regence Correspondence"), so the game is in both players'
 archives and can be reviewed like any other.
 
@@ -268,11 +270,27 @@ def _opponent_id(game: CorrespondenceGame, color: str) -> int:
 
 
 async def _active_for(db: AsyncSession, game_id: int, user: User) -> tuple[CorrespondenceGame, str]:
+    """
+    The locked game of a player's action. A game whose deadline has passed is ended on time here first and the action
+    is refused (game_not_in_progress): a move, a resignation or a draw after the deadline must not change a result
+    the clock has already decided, even before the deadline task has run (task 39.3).
+    """
     game = await _game(db, game_id, lock=True)
     color = _color_of(game, user)
-    if game.status != "active":
+    if game.status != "active" or await _settle_if_overdue(db, game, _now()):
         raise DomainError("game_not_in_progress")
     return game, color
+
+
+async def _settle_if_overdue(db: AsyncSession, game: CorrespondenceGame, now: datetime) -> bool:
+    """Ends a locked active game on time if its deadline has passed (commits and notifies); True - it ended."""
+    if not rules.overdue(as_utc(game.turn_deadline) if game.turn_deadline else None, now):
+        return False
+    outbox = _Outbox()
+    await _finish(db, game, *rules.timeout(rules.board_of(game.moves)), outbox)
+    await db.commit()
+    await outbox.send()
+    return True
 
 
 # --- moves and the end of the game ------------------------------------------------------------------------------
@@ -416,8 +434,9 @@ async def vacation_status(db: AsyncSession, user: User, now: datetime | None = N
 async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime | None = None) -> dict:
     """
     Books a vacation of whole days from now. Every running deadline of the player (their move, ordinary games - simul
-    boards have none) moves by its length, and a deadline that starts while it lasts starts at its end. One vacation at
-    a time; it cannot be cut short (the days are spent when booked). Refusals: vacation_active, vacation_days_invalid.
+    boards have none) moves by its length, and a deadline that starts while it lasts starts at its end. A deadline that
+    has already passed does not move: that game is ended on time now (task 39.3). One vacation at a time; it cannot be
+    cut short (the days are spent when booked). Refusals: vacation_active, vacation_days_invalid.
     """
     moment = now or _now()
     # The player's row is locked first: two requests at once (a double click, two tabs) are checked one after the
@@ -433,11 +452,20 @@ async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime 
         CorrespondenceGame.status == "active", CorrespondenceGame.turn_deadline.is_not(None),
         or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id),
     ).with_for_update())).scalars().all()
+    outbox = _Outbox()
     for game in games:
+        if game.turn_deadline is None:
+            continue
+        deadline_at = as_utc(game.turn_deadline)
+        if rules.overdue(deadline_at, moment):
+            # Lost on time already (whoever is to move): the vacation must not revive it.
+            await _finish(db, game, *rules.timeout(rules.board_of(game.moves)), outbox)
+            continue
         mover_id = game.white_id if rules.side_to_move(rules.board_of(game.moves)) == "white" else game.black_id
-        if mover_id == user.id and game.turn_deadline is not None:
-            game.turn_deadline = as_utc(game.turn_deadline) + timedelta(days=days)
+        if mover_id == user.id:
+            game.turn_deadline = deadline_at + timedelta(days=days)
     await db.commit()
+    await outbox.send()
     return await vacation_status(db, user, moment)
 
 
