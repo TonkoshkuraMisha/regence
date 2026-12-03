@@ -180,3 +180,23 @@ async def test_rejected_move_has_no_code_but_returns_the_position(game):
     assert "code" not in error
     assert error["reason"] == "not_your_turn"
     assert error["state_version"] == 0 and error["fen"]
+
+
+async def test_probe_answers_never_use_up_the_resignation_bucket(game):
+    """Task 39.19: many tabs answering the lag probe used to share "other" with resign and accept_draw."""
+    probe_limit = ws_module.WS_RATE_LIMITS["probe"][0]
+    assert probe_limit >= 2 * ws_module.settings.WS_MAX_CONNECTIONS_PER_USER  # two pings per window on every tab
+    pongs = [{"action": "pong", "n": f"nonce{i}"} for i in range(ws_module.WS_RATE_LIMITS["other"][0] + 1)]
+    assert len(pongs) <= probe_limit
+    flooded = await _run(_user(901), pongs)
+    assert "rate_limited" not in [e.get("code") for e in flooded.events("error")]
+    resign = await _run(_user(901), [{"action": "resign", "game_id": game}])
+    assert "rate_limited" not in [e.get("code") for e in resign.events("error")]
+
+
+def test_telemetry_keys_unknown_to_the_model_are_dropped():
+    """Task 39.19: a key a newer release writes into the Redis telemetry must not break Move(**m) after a rollback."""
+    from src.services.game_state import GameStateManager
+
+    rows = GameStateManager.move_rows(5, [{"move_number": 1, "notation": "e2e4", "future_key": 1}])
+    assert rows[0].game_id == 5 and rows[0].notation == "e2e4" and not hasattr(rows[0], "future_key")

@@ -720,6 +720,15 @@ class GameStateManager:
         moves_raw = await self.redis.lrange(f"game:{game_id}:moves", 0, -1)
         return [json.loads(m) for m in moves_raw]
 
+    @staticmethod
+    def move_rows(game_id: int, telemetry: list[JsonObject]) -> list[Move]:
+        """
+        The moves rows of a finished game from its telemetry, keeping only the keys that are columns of Move: a key a
+        newer release writes into Redis must not break an older one after a rollback (cold audit, task 39.19).
+        """
+        columns = set(Move.__table__.columns.keys()) - {"id", "game_id"}
+        return [Move(game_id=game_id, **{key: value for key, value in m.items() if key in columns}) for m in telemetry]
+
     async def _mark_finished_in_db(self, game_id: int) -> None:
         """The game result is written to the DB -- reconciliation no longer needs to complete it."""
         await self.redis.zrem(PENDING_FINISH_KEY, str(game_id))
@@ -1306,7 +1315,7 @@ class GameStateManager:
 
         moves_telemetry = await self.read_all_moves(game_id)
         if moves_telemetry:
-            db.add_all([Move(game_id=game_id, **m) for m in moves_telemetry])
+            db.add_all(self.move_rows(game_id, moves_telemetry))
 
         # The record is built from the authoritative move line - the game state's moves_uci (task 35.3), or for a state
         # from before it the telemetry list. The telemetry only adds [%clk], and only when it is the same line move for
