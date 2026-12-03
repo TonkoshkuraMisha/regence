@@ -6,7 +6,6 @@ writes nothing. When a moderator marks a player as a cheater, every opponent who
 compensation row and the same change of the current rating - exactly once.
 """
 
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
@@ -18,9 +17,7 @@ from src.models.rating_history import RatingHistory
 from src.models.user import User
 from src.services import moderation, rating_ledger
 from src.services.game_state import state_manager
-
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
+from tests.moderators import ACTING_MODERATOR
 
 
 async def _user(db_session, name: str, **extra) -> User:
@@ -78,7 +75,7 @@ async def test_an_unrated_game_writes_nothing(db_session, no_celery_publish):
 
 async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_session, no_celery_publish):
     cheater, victim = await _user(db_session, "led_cheat"), await _user(db_session, "led_victim")
-    moderator = await _user(db_session, "led_mod", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
+    moderator = await _user(db_session, "led_mod", **ACTING_MODERATOR)
     game = await _game(db_session, cheater, victim)
     await state_manager.finish_game(db_session, game.id, "1-0", "checkmate")
     await db_session.refresh(victim)
@@ -100,7 +97,6 @@ async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_ses
     await db_session.commit()
     await db_session.refresh(victim)
     assert victim.blitz_rating == 1500
-
 
 
 def test_the_delta_at_the_rating_floor_is_the_change_actually_applied():

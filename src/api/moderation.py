@@ -26,6 +26,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("moderation", "RATE_LIMIT_PU
 
 _CODES = {"report_not_found": status.HTTP_404_NOT_FOUND, "moderator_only": status.HTTP_403_FORBIDDEN,
           "moderator_two_factor_required": status.HTTP_403_FORBIDDEN,
+          "moderator_appointment_required": status.HTTP_403_FORBIDDEN,
           "translation_helper_off": status.HTTP_403_FORBIDDEN,
           "report_duplicate": status.HTTP_409_CONFLICT, "appeal_same_moderator": status.HTTP_409_CONFLICT}
 
@@ -74,7 +75,7 @@ class TextReportIn(BaseModel):
 
 
 def _moderator(user: User) -> None:
-    """403 unless the player acts as a moderator: the role and two-step sign-in (task 35.13)."""
+    """403 unless the player acts as a moderator: the role and the two-step setup the owner endorsed (35.13, 39.1)."""
     try:
         two_factor.require_moderator(user)
     except DomainError as exc:
@@ -87,9 +88,12 @@ async def my_status(db: AsyncSession = Depends(get_db), user: User = Depends(get
     open_appeal = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "appeal", Report.status == "open")) is not None
     until = user.chat_banned_until
-    # is_moderator - the role acts (two-step sign-in on); moderator_needs_two_factor - the role waits for it.
+    # is_moderator - the role acts (the endorsed two-step setup); moderator_needs_two_factor - the role waits for
+    # two-step sign-in; moderator_needs_appointment - it is on, but the owner has not endorsed this setup (task 39.1).
     return {"is_moderator": two_factor.acts_as_moderator(user),
             "moderator_needs_two_factor": bool(user.is_moderator) and not two_factor.is_on(user),
+            "moderator_needs_appointment": (bool(user.is_moderator) and two_factor.is_on(user)
+                                            and not two_factor.is_endorsed(user)),
             "is_cheater": user.is_cheater, "open_appeal": open_appeal,
             "chat_banned_until": until.isoformat() if until and moderation.chat_banned(user) else None}
 

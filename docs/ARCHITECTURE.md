@@ -174,7 +174,9 @@ For each section: what it does → files → where the data comes from → how i
   (rules), `src/core/totp.py` (RFC 6238 codes), `src/core/secret_box.py` (the secret encrypted with a key derived from
   `SECRET_KEY`), routes `/auth/2fa` (`src/api/two_factor.py`), the code at `/auth/login` (form field `otp`). A code is
   accepted once (`users.totp_last_step`); 8 recovery codes, stored as hashes. Every moderator check goes through
-  `two_factor.require_moderator` / `acts_as_moderator`: the role without two-step sign-in gives no powers. Google
+  `two_factor.require_moderator` / `acts_as_moderator`: the role acts only with the two-step setup the owner endorsed
+  on appointment (`scripts/make_moderator.py` copies `totp_enabled_at` into `users.moderator_two_factor_at`, task 39.1);
+  no setup, or a later one (`moderator_appointment_required`), gives no powers. Google
   sign-in is refused for such an account (`two_factor_use_password`). Client: `settings/TwoStepSection.tsx`, the code
   field of `AuthModal.tsx`, the notice on the moderation page.
 - **Tests.** `auth_sessions`, `auth_hardening`, `two_factor`, `token_lifecycle`, `account`, `kid_mode`, `email_links`, `onboarding`,

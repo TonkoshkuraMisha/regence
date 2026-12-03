@@ -5,6 +5,12 @@ Any player may turn it on; a moderator must: without it the moderator role gives
 every moderator check). The second step is a code from an authenticator app (TOTP, src/core/totp.py) or one of the
 recovery codes shown once when it is turned on.
 
+Moderator powers (cold audit 03.12.2026, task 39.1): turning the second step on needs only a session, so a password
+thief could turn it on with their own app. The role therefore acts only with the very setup the owner endorsed on
+appointment (appoint_moderator, run by scripts/make_moderator.py, copies totp_enabled_at into
+users.moderator_two_factor_at); a setup made later - after turning it off, or by someone else - gives no powers until
+the owner appoints again (moderator_appointment_required).
+
 Rules:
 - Setup is two steps: begin_setup stores a new secret (encrypted, src/core/secret_box.py) and returns it with the
   otpauth:// link; confirm_setup turns it on only after a correct code, so a mistyped secret never locks the player out.
@@ -41,18 +47,44 @@ def is_on(user: User) -> bool:
     return user.totp_enabled_at is not None
 
 
+def is_endorsed(user: User) -> bool:
+    """Whether the current two-step setup is the one the owner endorsed when appointing the moderator."""
+    return is_on(user) and user.moderator_two_factor_at is not None and user.moderator_two_factor_at == user.totp_enabled_at
+
+
 def acts_as_moderator(user: User | None) -> bool:
-    """The moderator role counts only with two-step sign-in on (an account taken over by password alone has no powers)."""
-    return user is not None and bool(user.is_moderator) and is_on(user)
+    """The moderator role counts only with the endorsed two-step setup (a password thief's own setup gives no powers)."""
+    return user is not None and bool(user.is_moderator) and is_endorsed(user)
 
 
 def require_moderator(user: User) -> None:
     """The moderator check of every moderator action: moderator_only for a player without the role,
-    moderator_two_factor_required for a moderator who has not turned two-step sign-in on yet."""
+    moderator_two_factor_required for a moderator who has not turned two-step sign-in on yet,
+    moderator_appointment_required for a setup the owner has not endorsed (made after the appointment)."""
     if not user.is_moderator:
         raise DomainError("moderator_only")
     if not is_on(user):
         raise DomainError("moderator_two_factor_required")
+    if not is_endorsed(user):
+        raise DomainError("moderator_appointment_required")
+
+
+def appoint_moderator(user: User) -> None:
+    """
+    Grants the role and endorses the player's current two-step setup (scripts/make_moderator.py; the owner confirms
+    with the person that the setup is theirs). Refused with moderator_two_factor_required while it is off. The caller
+    commits.
+    """
+    if not is_on(user):
+        raise DomainError("moderator_two_factor_required")
+    user.is_moderator = True
+    user.moderator_two_factor_at = user.totp_enabled_at
+
+
+def dismiss_moderator(user: User) -> None:
+    """Takes the role away and forgets the endorsed setup. The caller commits."""
+    user.is_moderator = False
+    user.moderator_two_factor_at = None
 
 
 def status(user: User) -> dict:
@@ -149,3 +181,4 @@ def clear(user: User) -> None:
     user.totp_enabled_at = None
     user.totp_last_step = None
     user.totp_recovery = None
+    user.moderator_two_factor_at = None  # a new setup needs a new endorsement
