@@ -132,6 +132,37 @@ async def test_the_deadline_task_ends_overdue_games_on_time(client, token_user_1
     assert row.turn_deadline is None and row.game_id is not None
 
 
+async def test_the_side_to_move_is_reminded_once_per_deadline(
+        client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
+    """Task 35.19: a day before the deadline (12 h in a one-day game) the side to move gets one reminder; a move sets a
+    new deadline, which is reminded again."""
+    game = _start(client, token_user_1, token_user_2, days=3)  # player1 has White and moves first
+    now = dt.datetime.now(dt.UTC)
+    assert await correspondence.remind_due(db_session, now) == 0  # three days ahead: too early
+    near = now + dt.timedelta(days=2, hours=1)  # 23 h before the deadline
+    assert await correspondence.remind_due(db_session, near) == 1
+    assert await correspondence.remind_due(db_session, near + dt.timedelta(hours=1)) == 0  # once per deadline
+    reminder = (await db_session.execute(select(Notification).where(
+        Notification.user_id == test_user_1.id, Notification.kind == "correspondence_reminder"))).scalar_one()
+    assert reminder.payload == {"game_id": game["id"], "opponent": test_user_2.username, "hours": 22}
+
+    _move(client, token_user_1, game["id"], "e2e4", 0)  # Black's deadline now runs
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(days=2, hours=1)
+    assert await correspondence.remind_due(db_session, later) == 1
+    assert await db_session.scalar(select(Notification.id).where(
+        Notification.user_id == test_user_2.id, Notification.kind == "correspondence_reminder")) is not None
+
+
+def test_reminder_rules():
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    assert correspondence_rules.reminder_lead(1) == dt.timedelta(hours=12)
+    assert correspondence_rules.reminder_lead(7) == dt.timedelta(hours=24)
+    assert not correspondence_rules.reminder_due(now + dt.timedelta(hours=13), 1, now)
+    assert correspondence_rules.reminder_due(now + dt.timedelta(hours=12), 1, now)
+    assert not correspondence_rules.reminder_due(now - dt.timedelta(minutes=1), 1, now)  # past: expiry, not a reminder
+    assert correspondence_rules.hours_left(now + dt.timedelta(minutes=30), now) == 1
+
+
 def test_pure_rules():
     assert correspondence_rules.colors("white", 1, 2) == (1, 2)
     assert correspondence_rules.colors("black", 1, 2) == (2, 1)
@@ -168,3 +199,9 @@ async def test_a_stranger_cannot_send_a_child_a_personal_challenge(client, token
     allowed = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
                           headers=_auth(token_user_1))
     assert allowed.status_code == 200
+
+
+def test_the_reminder_task_is_scheduled():
+    from src.worker.celery_app import celery_app
+
+    assert celery_app.conf.beat_schedule["remind-correspondence"]["task"] == "remind_correspondence"

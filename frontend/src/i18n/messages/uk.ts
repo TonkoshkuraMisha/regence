@@ -2741,6 +2741,7 @@ export const uk: Messages = {
             correspondenceMove: 'Новий хід суперника ({opponent}) у партії листуванням — ваша черга',
             correspondenceDraw: '{opponent} пропонує нічию у вашій партії листуванням',
             correspondenceOver: 'Вашу партію листуванням закінчено: {result}',
+            correspondenceReminder: 'Ваш хід проти {opponent}: до кінця терміну лишилося {hours} год',
             simulStarted: 'Сеанс одночасної гри ({host}) почався — ваша дошка готова',
             clubJoined: '{username} тепер у вашому клубі «{club}»',
             clubAssignment: 'Нове домашнє завдання в «{club}»: {title}',

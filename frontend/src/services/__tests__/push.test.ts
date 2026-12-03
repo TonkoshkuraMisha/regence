@@ -19,6 +19,7 @@ const PAYLOADS: Record<string, Record<string, unknown>> = {
     correspondence_move: {opponent: 'bob', game_id: 5},
     correspondence_draw: {opponent: 'bob', game_id: 5},
     correspondence_over: {result: '1-0', game_id: 5},
+    correspondence_reminder: {opponent: 'bob', hours: 7, game_id: 5},
     simul_started: {host: 'master', simul_id: 8},
     club_assignment: {club: 'Juniors', title: 'Pins', club_id: 2},
     club_joined: {club: 'Juniors', username: 'ann', club_id: 2},

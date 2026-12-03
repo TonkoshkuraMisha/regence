@@ -339,6 +339,26 @@ def expire_correspondence() -> int:
     return expired
 
 
+async def _remind_correspondence_async() -> int:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            from src.services import correspondence
+
+            return await correspondence.remind_due(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="remind_correspondence", ignore_result=True)
+def remind_correspondence() -> int:
+    """The side to move is reminded of a near correspondence deadline (task 35.19, correspondence.remind_due)."""
+    reminded = asyncio.run(_remind_correspondence_async())
+    if reminded:
+        logger.info("Correspondence deadline reminders sent: %s", reminded)
+    return reminded
+
+
 async def _arena_awards_async() -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool)
     try:

@@ -1,7 +1,8 @@
 """
 Pure rules of correspondence games (task 17.2), without a database or network, so a simple test checks them: the
 allowed days per move and the limits, the colours of a new game, playing a move on the stored line, the result of a
-resignation and of a missed deadline. The database work is src/services/correspondence.py.
+resignation and of a missed deadline, when to remind the side to move of its deadline. The database work is
+src/services/correspondence.py.
 """
 
 import random
@@ -23,6 +24,26 @@ MAX_PENDING_CHALLENGES = 10
 def deadline(now: datetime, days: int) -> datetime:
     """When the side to move loses on time: days after the previous move (or the start)."""
     return now + timedelta(days=days)
+
+
+# The reminder of a running deadline (task 35.19): at most this long before it, and never earlier than half of the move
+# window - a day before in games of 2+ days per move, 12 hours before in one-day games.
+REMINDER_LEAD_MAX = timedelta(hours=24)
+
+
+def reminder_lead(days: int) -> timedelta:
+    """How long before the deadline the side to move is reminded."""
+    return min(REMINDER_LEAD_MAX, timedelta(days=days) / 2)
+
+
+def reminder_due(turn_deadline: datetime, days: int, now: datetime) -> bool:
+    """The deadline is still ahead and within its reminder lead."""
+    return now < turn_deadline <= now + reminder_lead(days)
+
+
+def hours_left(turn_deadline: datetime, now: datetime) -> int:
+    """Whole hours until the deadline, at least 1 - the number the reminder shows."""
+    return max(1, int((turn_deadline - now).total_seconds() // 3600))
 
 
 def colors(preference: str, author_id: int, acceptor_id: int, rng: random.Random | None = None) -> tuple[int, int]:

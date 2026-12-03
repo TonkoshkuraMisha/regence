@@ -213,7 +213,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
   week** (one event a week for everyone) and the monthly **legends season**.
 - **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or
-  open a challenge for all. Casual (no rating).
+  open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
+  if turned on, a system notification remind you that it is your move.
 - **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games.
 
 ---

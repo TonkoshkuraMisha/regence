@@ -98,6 +98,9 @@ class CorrespondenceGame(Base):
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active", index=True)
     # When the side to move loses on time; NULL once the game is over. The scheduled task reads it by the index.
     turn_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # The deadline the side to move was already reminded of (task 35.19): one reminder per deadline; a move sets a new
+    # deadline, so the next one is reminded again.
+    reminded_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The colour that offered a draw and waits for an answer; a move of the other side declines it.
     draw_offer: Mapped[str | None] = mapped_column(String(5), nullable=True)
     result: Mapped[str | None] = mapped_column(String(7), nullable=True)

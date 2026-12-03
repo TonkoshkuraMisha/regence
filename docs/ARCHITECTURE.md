@@ -380,7 +380,9 @@ For each section: what it does → files → where the data comes from → how i
 - **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
   task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
   cannot mate (`flag_outcome`). A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
-  and can be reviewed.
+  and can be reviewed. The beat task `remind_correspondence` (every 10 minutes) reminds the side to move once per
+  deadline, `correspondence_rules.reminder_lead` before it (a day; 12 hours in one-day games), remembered in
+  `reminded_deadline` (task 35.19).
 - **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
   either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
   also polls while waiting. Games are casual (no rating).
@@ -607,6 +609,7 @@ The tasks — `src/worker/tasks.py`, the queues and the schedule — `src/worker
 | `arena_reminders` | `analysis` | beat, every minute |
 | `legends_week_start` | `analysis` | beat, Monday 08:11 UTC |
 | `expire_correspondence` | `analysis` | beat, every 10 minutes |
+| `remind_correspondence` | `analysis` | beat, every 10 minutes |
 
 Enqueueing a task from the API does not wait for the broker (`src/services/task_dispatch.py`): the game result is
 broadcast at once, and if the broker is unavailable the review can be computed later with a button on the game page.

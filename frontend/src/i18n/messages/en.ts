@@ -2727,6 +2727,7 @@ export const en = {
             correspondenceMove: '{opponent} made a move in your correspondence game — your turn',
             correspondenceDraw: '{opponent} offers a draw in your correspondence game',
             correspondenceOver: 'Your correspondence game is over: {result}',
+            correspondenceReminder: 'Your move against {opponent}: {hours} h left before the deadline',
             simulStarted: 'The simul of {host} has started — your board is ready',
             clubJoined: '{username} joined your club “{club}”',
             clubAssignment: 'New homework in “{club}”: {title}',

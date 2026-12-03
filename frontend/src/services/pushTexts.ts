@@ -19,6 +19,7 @@ export const PUSH_TEXTS: Record<string, PushText> = {
     correspondence_move: {key: 'social.notify.correspondenceMove', params: {opponent: 'opponent'}, link: '/correspondence/{game_id}'},
     correspondence_draw: {key: 'social.notify.correspondenceDraw', params: {opponent: 'opponent'}, link: '/correspondence/{game_id}'},
     correspondence_over: {key: 'social.notify.correspondenceOver', params: {result: 'result'}, link: '/correspondence/{game_id}'},
+    correspondence_reminder: {key: 'social.notify.correspondenceReminder', params: {opponent: 'opponent', hours: 'hours'}, link: '/correspondence/{game_id}'},
     simul_started: {key: 'social.notify.simulStarted', params: {host: 'host'}, link: '/simuls/{simul_id}'},
     club_assignment: {key: 'social.notify.clubAssignment', params: {club: 'club', title: 'title'}, link: '/clubs/{club_id}'},
     club_joined: {key: 'social.notify.clubJoined', params: {username: 'username', club: 'club'}, link: '/clubs/{club_id}'},
