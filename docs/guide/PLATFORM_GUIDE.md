@@ -107,6 +107,9 @@ privacy `/privacy`, terms `/terms`, moderation transparency `/transparency`, abo
 
 On **Play → New game** (`/`):
 
+- **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
+  more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
+  break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
   rated or casual. Click a challenge to accept it.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
