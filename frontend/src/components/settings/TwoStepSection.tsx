@@ -5,7 +5,8 @@
 // codes once (the server keeps only their hashes). On: how many recovery codes are left and turning it off with the
 // password and a code. A moderator sees that the role requires it. Data: services/account.ts (twoStepApi, /auth/2fa).
 // Turning it on revokes every earlier session (task 39.4): like a password change, the page drops its WebSocket first
-// (the server closes it as "session revoked") and takes the new access token from the answer.
+// (the server closes it as "session revoked"; a refused code brings it back - withSessionsRevoked) and takes the new
+// access token from the answer.
 
 import {useCallback, useEffect, useState} from 'react';
 import {KeyRound} from 'lucide-react';
@@ -15,8 +16,8 @@ import {twoStepApi} from '../../services/account';
 import type {TwoStepStatus} from '../../services/account';
 import {errorMessage} from '../../services/apiErrors';
 import {quietFailure} from '../../services/failures';
-import {setToken} from '../../services/authToken';
-import {gameSocket} from '../../services/gameSocket';
+import {getToken, setToken} from '../../services/authToken';
+import {withSessionsRevoked} from '../../services/gameSocket';
 
 const INPUT = 'bg-black/40 border border-amber-900/60 rounded px-3 py-2 text-amber-100 text-sm focus:outline-none focus:border-amber-600';
 const BUTTON = 'min-h-11 px-3 rounded border text-sm font-bold disabled:opacity-50';
@@ -50,8 +51,7 @@ export function TwoStepSection({sectionClass, headingClass, onTokenChange}: {
 
     const begin = () => run(async () => setSetup(await twoStepApi.setup()));
     const confirm = () => run(async () => {
-        gameSocket.disconnect();
-        const result = await twoStepApi.enable(code);
+        const result = await withSessionsRevoked(() => twoStepApi.enable(code), getToken());
         setToken(result.access_token);
         onTokenChange(result.access_token);
         setRecovery(result.recovery_codes);

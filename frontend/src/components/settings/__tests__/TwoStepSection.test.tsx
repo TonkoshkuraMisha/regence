@@ -5,6 +5,7 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {TwoStepSection} from '../TwoStepSection';
 import {getToken, setToken} from '../../../services/authToken';
+import {gameSocket} from '../../../services/gameSocket';
 
 const ok = (body: unknown, status = 200) => ({ok: true, status, json: async () => body}) as Response;
 
@@ -50,6 +51,34 @@ describe('TwoStepSection', () => {
         // Task 39.4: the earlier sessions are revoked, this page goes on with the new token.
         expect(onTokenChange).toHaveBeenCalledWith('jwt-after-2fa');
         expect(getToken()).toBe('jwt-after-2fa');
+    });
+
+    it('a refused code brings the closed game socket back (review of task 39.4)', async () => {
+        setToken('jwt');
+        const connect = vi.spyOn(gameSocket, 'connect').mockImplementation(() => undefined);
+        const disconnect = vi.spyOn(gameSocket, 'disconnect').mockImplementation(() => undefined);
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            const path = String(url).replace(/^.*\/api\/v1/, '');
+            if (path === '/auth/2fa/setup') return ok({secret: 'ABCDEF', otpauth_uri: 'otpauth://totp/Regence:me?secret=ABCDEF'});
+            if (path === '/auth/2fa/enable') {
+                return {ok: false, status: 400, json: async () => ({detail: {code: 'two_factor_invalid', params: {}, message: 'x'}})} as Response;
+            }
+            return ok({enabled: false, required: false, recovery_left: 0});
+        }));
+        await act(async () => {
+            render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={vi.fn()}/>);
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('two-step-begin'));
+        });
+        fireEvent.change(screen.getByTestId('two-step-code'), {target: {value: '000000'}});
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('two-step-confirm'));
+        });
+        expect(disconnect).toHaveBeenCalled();
+        expect(connect).toHaveBeenCalledWith('jwt');
+        connect.mockRestore();
+        disconnect.mockRestore();
     });
 
     it('turns it off with the password and a code', async () => {
