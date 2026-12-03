@@ -451,7 +451,7 @@ async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime 
     games = (await db.execute(select(CorrespondenceGame).where(
         CorrespondenceGame.status == "active", CorrespondenceGame.turn_deadline.is_not(None),
         or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id),
-    ).with_for_update())).scalars().all()
+    ).order_by(CorrespondenceGame.id).with_for_update())).scalars().all()  # fixed lock order: bookings cannot deadlock
     outbox = _Outbox()
     for game in games:
         if game.turn_deadline is None:
