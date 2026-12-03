@@ -8,6 +8,7 @@ appointment (task 39.1).
 import base64
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -18,6 +19,9 @@ from src.core.errors import DomainError
 from src.core.security import create_user_token, get_password_hash
 from src.models.user import User
 from src.services import two_factor
+
+# The owner's reset script (task 39.7), loaded by path: scripts/ is not a package.
+RESET_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "reset_two_factor.py"
 
 LOGIN = "/api/v1/auth/login"
 API = "/api/v1/auth/2fa"
@@ -117,6 +121,51 @@ async def test_turning_it_on_revokes_the_sessions_won_by_the_password_alone(clie
     client.cookies.set(auth_sessions.REFRESH_COOKIE, old_device, path="/api/v1/auth")
     assert client.post("/api/v1/auth/refresh").status_code == 401  # the session from before is gone
     assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {old_access}"}).status_code == 401
+
+
+async def test_after_a_secret_key_rotation_a_recovery_code_leads_to_a_new_setup(client, db_session, player,
+                                                                                 monkeypatch, caplog):
+    """
+    Task 39.7: rotating SECRET_KEY makes the stored secret unreadable. That is logged, the authenticator codes fail, a
+    recovery code still signs in, and the setup can start over (before, it was refused while two-step was on).
+    """
+    import logging
+
+    secret, recovery = await _turn_on(client, player)
+    monkeypatch.setattr(settings, "SECRET_KEY", "another-key-after-rotation-0123456789abcdef0123")
+    with caplog.at_level(logging.WARNING, logger="src.core.secret_box"):
+        refused = _login(client, _current_code(secret, steps_ahead=1))
+    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "two_factor_invalid"
+    assert any("cannot be opened" in record.getMessage() for record in caplog.records)
+
+    signed_in = _login(client, recovery[0])
+    assert signed_in.status_code == 200
+    headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+    setup = client.post(f"{API}/setup", headers=headers)
+    assert setup.status_code == 200
+    new_secret = setup.json()["secret"]
+    # Review of #520: until the new code is confirmed the old setup stays in force - no sign-in without a second step.
+    pending = _login(client)
+    assert pending.status_code == 401 and pending.json()["detail"]["code"] == "two_factor_required"
+    assert _login(client, recovery[1]).status_code == 200
+    assert client.post(f"{API}/enable", headers=headers, json={"code": _current_code(new_secret)}).status_code == 200
+    assert _login(client, _current_code(new_secret, steps_ahead=1)).status_code == 200
+
+
+async def test_the_owner_resets_two_step_sign_in(client, db_session, player, monkeypatch):
+    """scripts/reset_two_factor.py: the owner's way out for a player locked out without recovery codes."""
+    import importlib.util
+
+    await _turn_on(client, player)
+    spec = importlib.util.spec_from_file_location("reset_two_factor", RESET_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    test_sessions = async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False)
+    monkeypatch.setattr("src.db.session.AsyncSessionLocal", test_sessions)
+    await module.main("guarded")
+    await db_session.refresh(player)
+    assert not two_factor.is_on(player) and _login(client).status_code == 200
 
 
 async def test_sign_in_asks_for_the_code_and_refuses_a_replayed_one(client, db_session, player):

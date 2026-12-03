@@ -38,6 +38,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core import secret_box, totp
 from src.core.errors import DomainError
+from src.db import redis as redis_module
 from src.models.user import User
 
 # How many recovery codes are issued when two-step sign-in is turned on, and their length (letters and digits without
@@ -47,6 +48,8 @@ RECOVERY_CODE_LENGTH = 10
 # How many times a recovery code is retried when another code of the same player was spent at the same moment; after
 # that the code is refused (fail-closed: three parallel recovery sign-ins on one account are not a real case).
 RECOVERY_RETRIES = 3
+# How long a new setup started after a key rotation waits for its confirming code (begin_setup), seconds.
+PENDING_SETUP_S = 15 * 60
 _RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
@@ -124,27 +127,60 @@ def _new_recovery_codes() -> list[str]:
     return codes
 
 
+def _secret_of(user: User) -> str | None:
+    """The player's authenticator secret, or None (none stored, or unreadable - logged with the player's id)."""
+    if not user.totp_secret_enc:
+        return None
+    return secret_box.open_sealed(user.totp_secret_enc, owner=f"user {user.id}")
+
+
+def _pending_key(user_id: int) -> str:
+    return f"two_factor:pending:{user_id}"
+
+
 async def begin_setup(db: AsyncSession, user: User) -> dict:
-    """A new secret for the authenticator app: the secret itself (to type in) and the otpauth:// link (to open or scan)."""
-    if is_on(user):
-        raise DomainError("two_factor_already_on")
+    """
+    A new secret for the authenticator app: the secret itself (to type in) and the otpauth:// link (to open or scan).
+    Refused while two-step sign-in is on - unless its secret can no longer be read (SECRET_KEY rotated, task 39.7). Then
+    the new secret waits in Redis for PENDING_SETUP_S and the old setup stays in force - sign-in still needs a recovery
+    code - until confirm_setup swaps it (review of #520: clearing it here left the account without a second step
+    between the two calls, or for good if the setup was abandoned).
+    """
     secret = totp.new_secret()
-    user.totp_secret_enc = secret_box.seal(secret)
-    await db.commit()
+    if is_on(user):
+        if _secret_of(user) is not None:
+            raise DomainError("two_factor_already_on")
+        await redis_module.redis_client.set(_pending_key(user.id), secret_box.seal(secret), ex=PENDING_SETUP_S)
+    else:
+        user.totp_secret_enc = secret_box.seal(secret)
+        await db.commit()
     return {"secret": secret, "otpauth_uri": totp.otpauth_uri(secret, user.username)}
 
 
 async def confirm_setup(db: AsyncSession, user: User, code: str, now: datetime | None = None) -> list[str]:
-    """Turns two-step sign-in on after a correct code and returns the recovery codes (shown once, only hashes kept)."""
-    if is_on(user):
-        raise DomainError("two_factor_already_on")
-    secret = secret_box.open_sealed(user.totp_secret_enc) if user.totp_secret_enc else None
+    """
+    Turns two-step sign-in on after a correct code and returns the recovery codes (shown once, only hashes kept). For a
+    setup started after a key rotation (begin_setup) the pending secret replaces the unreadable one only here: the old
+    setup is cleared at this moment (a moderator is appointed again), never before.
+    """
+    renewing = is_on(user)
+    if renewing:
+        pending = await redis_module.redis_client.get(_pending_key(user.id)) if _secret_of(user) is None else None
+        if pending is None:
+            raise DomainError("two_factor_already_on")
+        secret = secret_box.open_sealed(pending, owner=f"user {user.id}")
+    else:
+        secret = _secret_of(user)
     if secret is None:
         raise DomainError("two_factor_not_set_up")
     moment = now or datetime.now(UTC)
     step = totp.matching_step(secret, code, moment.timestamp())
     if step is None:
         raise DomainError("two_factor_invalid")
+    if renewing:
+        clear(user)
+        user.totp_secret_enc = secret_box.seal(secret)
+        await redis_module.redis_client.delete(_pending_key(user.id))
     codes = _new_recovery_codes()
     user.totp_enabled_at = moment
     user.totp_last_step = step
@@ -160,7 +196,7 @@ async def consume_code(db: AsyncSession, user: User, code: str, now: datetime | 
     row's list is still the one read (compare-and-swap, re-read and retried when another code was spent meanwhile).
     A request that loses the race gets False. Commits the spent code.
     """
-    secret = secret_box.open_sealed(user.totp_secret_enc) if user.totp_secret_enc else None
+    secret = _secret_of(user)
     if secret is not None:
         step = totp.matching_step(secret, code, (now or datetime.now(UTC)).timestamp())
         if step is not None:
