@@ -87,7 +87,7 @@ def _login(client, otp: str | None = None):
 
 
 async def _turn_on(client, player) -> tuple[str, list[str]]:
-    setup = client.post(f"{API}/setup", headers=_headers(player))
+    setup = client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD})
     assert setup.status_code == 200
     secret = setup.json()["secret"]
     assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
@@ -111,7 +111,7 @@ async def test_turning_it_on_revokes_the_sessions_won_by_the_password_alone(clie
     assert signed_in.status_code == 200
     old_device = client.cookies.get(auth_sessions.REFRESH_COOKIE)
     old_access = signed_in.json()["access_token"]
-    setup = client.post(f"{API}/setup", headers={"Authorization": f"Bearer {old_access}"})
+    setup = client.post(f"{API}/setup", headers={"Authorization": f"Bearer {old_access}"}, json={"password": PASSWORD})
     enabled = client.post(f"{API}/enable", headers={"Authorization": f"Bearer {old_access}"},
                           json={"code": _current_code(setup.json()["secret"])})
     assert enabled.status_code == 200 and enabled.json()["access_token"]
@@ -141,7 +141,7 @@ async def test_after_a_secret_key_rotation_a_recovery_code_leads_to_a_new_setup(
     signed_in = _login(client, recovery[0])
     assert signed_in.status_code == 200
     headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
-    setup = client.post(f"{API}/setup", headers=headers)
+    setup = client.post(f"{API}/setup", headers=headers, json={"password": PASSWORD})
     assert setup.status_code == 200
     new_secret = setup.json()["secret"]
     # Review of #520: until the new code is confirmed the old setup stays in force - no sign-in without a second step.
@@ -166,6 +166,20 @@ async def test_the_owner_resets_two_step_sign_in(client, db_session, player, mon
     await module.main("guarded")
     await db_session.refresh(player)
     assert not two_factor.is_on(player) and _login(client).status_code == 200
+
+
+async def test_the_setup_asks_for_the_password_first(client, db_session, player):
+    """
+    Task 39.8: an account made with Google has a password nobody knows, and turning two-step off needs the password -
+    so turning it on asks for the password too (such an account sets one first). A wrong one counts as a failed attempt.
+    """
+    missing = client.post(f"{API}/setup", headers=_headers(player), json={})
+    assert missing.status_code == 422
+    wrong = client.post(f"{API}/setup", headers=_headers(player), json={"password": "not-the-password"})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "wrong_current_password"
+    await db_session.refresh(player)
+    assert player.totp_secret_enc is None
+    assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
 async def test_sign_in_asks_for_the_code_and_refuses_a_replayed_one(client, db_session, player):
@@ -199,7 +213,7 @@ async def test_turning_off_needs_the_password_and_a_code(client, player):
     turned_off = client.post(f"{API}/disable", headers=_headers(player), json={"password": PASSWORD, "code": recovery[1]})
     assert turned_off.status_code == 204
     assert _login(client).status_code == 200
-    assert client.post(f"{API}/setup", headers=_headers(player)).status_code == 200
+    assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
 def _moderation_me(client, player) -> dict:

@@ -314,6 +314,7 @@ export const en = {
             intro: 'After your password, sign-in also asks for a code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Aegis and others). Someone who learns your password still cannot get in.',
             required: 'Your moderator role needs two-step sign-in: moderation works once it is on.',
             turnOn: 'Turn on two-step sign-in',
+            passwordFirst: 'Confirm with your password. An account made with Google sets a password first: Sign in → Forgot password.',
             setupStep1: '1. Open the link on your phone - the app adds Regence - or type the key below into the app.',
             openInApp: 'Open in the authenticator app',
             secretLabel: 'Key for typing in by hand:',

@@ -34,6 +34,18 @@ class DisableIn(CodeIn):
     password: str = Field(..., min_length=1, max_length=PASSWORD_MAX_LENGTH)
 
 
+class SetupIn(BaseModel):
+    password: str = Field(..., min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+
+async def _check_password(db: AsyncSession, user: User, password: str, account: str) -> None:
+    """The account password; a wrong one counts as a failed attempt (400 wrong_current_password)."""
+    await end_reads(db)
+    if not await check_password(password, user.hashed_password):
+        await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
+        raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
+
+
 def _account(user: User) -> str:
     return f"account:{user.username_key or username_key(user.username)}"
 
@@ -53,8 +65,14 @@ async def get_status(user: User = Depends(get_current_user)):
 
 
 @router.post("/setup")
-async def setup(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """A new secret for the authenticator app (409 two_factor_already_on when it is on)."""
+async def setup(payload: SetupIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """
+    A new secret for the authenticator app (409 two_factor_already_on when it is on). The password is asked first
+    (task 39.8): turning it off needs the password, so an account made with Google - whose password nobody knows -
+    would lock itself out for good; it sets a password first (the e-mail reset). It also keeps a stolen session alone
+    from putting the thief's app on the account.
+    """
+    await _check_password(db, user, payload.password, await _guarded(user))
     try:
         return await two_factor.begin_setup(db, user)
     except DomainError as exc:
@@ -87,10 +105,7 @@ async def enable(payload: CodeIn, request: Request, response: Response, user: Us
 async def disable(payload: DisableIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Turns two-step sign-in off: the password and a code (from the app or a recovery code) are both needed."""
     account = await _guarded(user)
-    await end_reads(db)
-    if not await check_password(payload.password, user.hashed_password):
-        await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
+    await _check_password(db, user, payload.password, account)
     try:
         await two_factor.disable(db, user, payload.code)
     except DomainError as exc:
