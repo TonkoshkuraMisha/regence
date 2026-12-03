@@ -30,6 +30,8 @@ ERROR_MESSAGES: dict[str, str] = {
     # A game WebSocket message refused by its schema (src/api/ws_protocol.py, task 35.9).
     "unknown_action": "Unknown action {action} - please reload the page",
     "invalid_message": "Invalid {field} in the {action} message - please reload the page",
+    # Too many password checks at once in this process (src/core/security.py): a short wait, then this refusal (503).
+    "password_hashing_busy": "The server is busy, please try again in a few seconds",
     "engine_busy": "The engine is busy, please retry in a few seconds",
     "engine_rate_limited": "Too many engine requests, please try again in {retry_after} s",
     "daily_limit_reached": "The free daily limit of {limit} is used up, it renews in {hours} h",
