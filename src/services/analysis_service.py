@@ -28,6 +28,7 @@ import json
 import logging
 import math
 import os
+from typing import Any, TypeGuard
 
 import chess
 import chess.engine
@@ -202,8 +203,8 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> dict:
                 pv = info.get("pv")
                 best_uci = pv[0].uci() if pv else None
                 return cp, mate, best_uci
-            except Exception:
-                pass
+            except Exception as exc:  # any engine failure on one position: that position falls back to the static evaluator
+                logger.warning("Engine evaluation failed, static fallback for %s: %r", b.fen(), exc)
 
         # Fallback without the Stockfish binary
         best_uci = None
@@ -360,7 +361,7 @@ def _count_mainline_plies(pgn_text: str) -> int:
     return sum(1 for _ in pgn_game.mainline_moves())
 
 
-def is_current_analysis(data: object, pgn_text: str) -> bool:
+def is_current_analysis(data: object, pgn_text: str) -> TypeGuard[dict[str, Any]]:
     """The cache is usable: the current format version and as many moves as in the game's final PGN."""
     return (
         isinstance(data, dict)
@@ -455,13 +456,14 @@ class AnalysisService:
         if cached_raw and not force:
             try:
                 cached_data = json.loads(cached_raw)
-                if is_current_analysis(cached_data, game.pgn):
-                    cached_data["game_id"] = game_id
-                    return cached_data
-                # The cache does not match the final PGN (for example, saved for an unfinished game
-                # before the ban on analysing games in progress) — recompute.
-            except Exception:
-                pass
+            except json.JSONDecodeError:
+                logger.warning("Stored analysis of game %s is not valid JSON; recomputing", game_id)
+                cached_data = None
+            if is_current_analysis(cached_data, game.pgn):
+                cached_data["game_id"] = game_id
+                return cached_data
+            # The cache does not match the final PGN (for example, saved for an unfinished game
+            # before the ban on analysing games in progress) — recompute.
 
         report = await evaluate_pgn(game.pgn)
         report["game_id"] = game_id

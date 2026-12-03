@@ -122,8 +122,8 @@ class EnginePool:
         except Exception:
             try:
                 engine.close()
-            except Exception:
-                pass
+            except Exception as exc:  # the engine is being thrown away; nothing more can be done with a dead process
+                logger.warning("Stockfish close failed after a failed quit: %r", exc)
 
     @staticmethod
     def _is_alive(engine: chess.engine.SimpleEngine) -> bool:
