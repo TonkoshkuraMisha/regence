@@ -267,7 +267,9 @@ class GameWebSocketService {
 
     /** After a 1008 close: log out only if the session itself is gone; otherwise reconnect. */
     private async recheckSession() {
+        const user = this.currentUser;
         const outcome = await refreshOutcome();
+        if (this.currentUser !== user || user === null) return;  // logged out or another player meanwhile: not ours
         if (outcome.kind === 'none') {
             this.handleAuthExpired();
             return;

@@ -488,6 +488,10 @@ export function useGameSocket({
         };
 
         // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
+        const handleQueueJoined = () => {
+            queueAckRef.current = true;  // the socket delivered the join: no HTTP fallback (startMatchmaking)
+        };
+
         const handleSpectateStarted = (data: any) => {
             if (gameIdRef.current && !gameOverResultRef.current) {
                 // While the response was pending, one's own game started: we do not become a spectator.
@@ -608,6 +612,7 @@ export function useGameSocket({
         gameSocket.on('rematch_declined', handleRematchDeclined);
         gameSocket.on('invite_created', handleInviteCreated);
         gameSocket.on('spectate_started', handleSpectateStarted);
+        gameSocket.on('queue_joined', handleQueueJoined);
         gameSocket.on('chat_message', handleChatMessage);
         gameSocket.on('error', handleServerError);
 
@@ -623,6 +628,7 @@ export function useGameSocket({
             gameSocket.off('rematch_declined', handleRematchDeclined);
             gameSocket.off('invite_created', handleInviteCreated);
             gameSocket.off('spectate_started', handleSpectateStarted);
+            gameSocket.off('queue_joined', handleQueueJoined);
             gameSocket.off('chat_message', handleChatMessage);
             gameSocket.off('error', handleServerError);
         };
@@ -724,15 +730,19 @@ export function useGameSocket({
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
     // it had no effect after this long (review 03.12.2026, independent review of C-15).
     const SOCKET_FALLBACK_MS = 5000;
-    const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    // One pending fallback per action, so a queue join and an accept do not cancel each other's.
+    const fallbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    // The server answered join_queue with queue_joined: the socket did deliver it, no HTTP repeat is needed.
+    const queueAckRef = useRef(false);
     useEffect(() => () => {
-        if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+        Object.values(fallbackTimersRef.current).forEach(clearTimeout);
     }, []);
     /** run once after SOCKET_FALLBACK_MS if stillNeeded() then - the socket message did not get through. */
-    const fallbackLater = useCallback((stillNeeded: () => boolean, run: () => Promise<void>) => {
-        if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
-        fallbackTimerRef.current = setTimeout(() => {
-            fallbackTimerRef.current = null;
+    const fallbackLater = useCallback((action: string, stillNeeded: () => boolean, run: () => Promise<void>) => {
+        const timers = fallbackTimersRef.current;
+        if (timers[action]) clearTimeout(timers[action]);
+        timers[action] = setTimeout(() => {
+            delete timers[action];
             if (stillNeeded()) void run();
         }, SOCKET_FALLBACK_MS);
     }, []);
@@ -804,7 +814,9 @@ export function useGameSocket({
                 increment_ms: incMs,
                 rated: ratedChoice
             });
-            fallbackLater(() => !gameIdRef.current && isSearchingRef.current, () => joinOverHttp(baseMs, incMs));
+            queueAckRef.current = false;
+            fallbackLater('join_queue', () => !gameIdRef.current && isSearchingRef.current && !queueAckRef.current,
+                () => joinOverHttp(baseMs, incMs));
             return;
         }
         await joinOverHttp(baseMs, incMs);
@@ -864,7 +876,7 @@ export function useGameSocket({
 
         if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
             gameSocket.send('accept_challenge', {target_user_id: targetUserId});
-            fallbackLater(() => !gameIdRef.current, () => acceptOverHttp(targetUserId));
+            fallbackLater('accept_challenge', () => !gameIdRef.current, () => acceptOverHttp(targetUserId));
             return;
         }
         await acceptOverHttp(targetUserId);

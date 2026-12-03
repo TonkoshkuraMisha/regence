@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.clear();
@@ -77,6 +78,7 @@ describe('login session', () => {
     it('a refresh the server cannot answer keeps the token and retries - minute 14 of a game during a deploy', async () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-11-14T12:00:00Z'));
+        vi.spyOn(Math, 'random').mockReturnValue(1);  // the retry spread at its top: pauses of exactly 15 s, then 30 s
         const expired: string[] = [];
         vi.stubGlobal('window', {...window, dispatchEvent: (e: Event) => expired.push(e.type)});
         const fetchMock = vi.fn()
@@ -91,7 +93,7 @@ describe('login session', () => {
         expect(getToken()).toBe(token);
         await vi.advanceTimersByTimeAsync(15_000);  // the retry: offline
         expect(getToken()).toBe(token);
-        await vi.advanceTimersByTimeAsync(15_000);  // the next retry gets an answer
+        await vi.advanceTimersByTimeAsync(30_000);  // the next retry (the pause doubled) gets an answer
         expect(getToken()).toBe('next');
         expect(expired).not.toContain('regence-auth-expired');
     });

@@ -13,8 +13,11 @@ import {quietFailure} from './failures';
 const LEGACY_STORAGE_KEY = 'token';
 /** How long before the token expires a new one is requested. */
 const REFRESH_AHEAD_MS = 60_000;
-/** A refresh the server could not answer (offline, 5xx during a deploy) is retried after this pause - never a logout. */
+/** A refresh the server could not answer (offline, 5xx during a deploy) is retried - never a logout - after a pause from
+ * REFRESH_RETRY_MS doubling up to REFRESH_RETRY_MAX_MS, with a random spread so open tabs do not retry in step. */
 const REFRESH_RETRY_MS = 15_000;
+const REFRESH_RETRY_MAX_MS = 120_000;
+let refreshRetries = 0;
 /**
  * window event: the token could not be refreshed (by the timer here or when issuing a WS ticket in gameSocket.ts).
  * The UI logout itself does not happen through it but through onTokenChange: on failure refreshSession sets the token to null,
@@ -105,15 +108,17 @@ export type RefreshOutcome = {kind: 'token'; token: string} | {kind: 'none'} | {
 
 let inFlightOutcome: Promise<RefreshOutcome> | null = null;
 
-/** A pending retry after an unanswered refresh. */
+/** A pending retry after the timer's refresh got no answer (the game socket retries through its own backoff). */
 function retryLater(): void {
     if (refreshTimer) clearTimeout(refreshTimer);
+    const pause = Math.min(REFRESH_RETRY_MAX_MS, REFRESH_RETRY_MS * 2 ** refreshRetries) * (0.5 + Math.random() / 2);
+    refreshRetries += 1;
     refreshTimer = setTimeout(() => {
         void refreshOutcome().then((outcome) => {
             if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
             else if (outcome.kind === 'unavailable') retryLater();
         });
-    }, REFRESH_RETRY_MS);
+    }, pause);
 }
 
 /** A new access token via the refresh cookie, telling "no session" from "no answer"; concurrent calls share one request. */
@@ -122,7 +127,11 @@ export function refreshOutcome(): Promise<RefreshOutcome> {
         const before = current;
         inFlightOutcome = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include'})
             .then(async (res): Promise<RefreshOutcome> => {
-                if (res.ok) return {kind: 'token', token: (await res.json()).access_token as string};
+                if (res.ok) {
+                    const token = (await res.json().catch(() => ({})))?.access_token;
+                    // A 200 without a token (a proxy or cache answering) is no answer, never a logout.
+                    return typeof token === 'string' && token ? {kind: 'token', token} : {kind: 'unavailable'};
+                }
                 return res.status === 401 || res.status === 403 ? {kind: 'none'} : {kind: 'unavailable'};
             })
             .catch((err): RefreshOutcome => {
@@ -132,8 +141,12 @@ export function refreshOutcome(): Promise<RefreshOutcome> {
             .then((outcome) => {
                 // The player may have logged in again while the request was running — a refusal does not erase the
                 // fresh token; an unanswered refresh erases nothing at all.
-                if (outcome.kind === 'token') setToken(outcome.token);
-                else if (outcome.kind === 'none' && current === before) setToken(null);
+                if (outcome.kind === 'token') {
+                    refreshRetries = 0;
+                    setToken(outcome.token);
+                } else if (outcome.kind === 'none' && current === before) {
+                    setToken(null);
+                }
                 return outcome;
             })
             .finally(() => {
