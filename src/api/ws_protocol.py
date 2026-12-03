@@ -95,6 +95,11 @@ class AcceptInvite(_Message):
     code: Annotated[str, Field(min_length=1, max_length=MAX_CODE_CHARS)]
 
 
+class Pong(_Message):
+    """The answer to the server's "ping" (task 35.9a): the nonce it carried."""
+    n: Annotated[str, Field(min_length=1, max_length=MAX_OPTION_CHARS)]
+
+
 class LeaveSpectate(_Message):
     """Without game_id - stop watching every game."""
     game_id: Id | None = None
@@ -140,6 +145,7 @@ ACTION_SCHEMAS: dict[str, type[_Message]] = {
     "leave_spectate": LeaveSpectate,
     "chat_message": ChatMessage,
     "make_move": MakeMove,
+    "pong": Pong,
     **{name: _GameAction for name in (
         "abort_game", "berserk", "resign",
         "offer_draw", "accept_draw", "decline_draw",

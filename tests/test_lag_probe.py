@@ -1,0 +1,68 @@
+"""
+Network delay measured by the server (task 35.9a): the smoothing rule, the lag refund capped by the measured round trip,
+and the whole loop - a ping's nonce waits in Redis, the pong handler measures it once and folds it into the player's live
+game. Time is substituted, not waited for.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from src.api import websockets
+from src.services import lag_probe
+from src.services.game_state import LAG_PER_MOVE_MS, lag_credit_ms, state_manager
+
+
+def test_smoothing_starts_with_the_sample_and_mixes_later_ones():
+    assert lag_probe.smoothed(None, 120) == 120
+    assert lag_probe.smoothed(100, 200) == round(0.7 * 100 + 0.3 * 200)
+    assert lag_probe.smoothed(None, 60_000) == lag_probe.MAX_RTT_MS
+
+
+def test_the_refund_is_capped_by_the_measured_round_trip():
+    state = {"white_lag_ms": 0}
+    # The client claims 290 ms of network delay (900 - 610): without a measurement the quota alone caps it.
+    assert lag_credit_ms(state, "white", 900, 610) == 290
+    # The server measured 80 ms: no more than that is refunded.
+    assert lag_credit_ms({**state, "white_rtt_ms": 80}, "white", 900, 610) == 80
+    # A measured round trip above the claim does not add time, and the per-move quota still holds.
+    assert lag_credit_ms({**state, "white_rtt_ms": 250}, "white", 900, 800) == 100
+    assert lag_credit_ms({**state, "white_rtt_ms": 2000}, "white", 5000, 0) == LAG_PER_MOVE_MS
+    assert lag_credit_ms({**state, "white_rtt_ms": 80}, "white", 900, None) == 0
+
+
+async def test_a_ping_is_measured_once_and_lands_in_the_live_game(monkeypatch):
+    clock = [1_000_000]
+    monkeypatch.setattr(lag_probe, "_now_ms", lambda: clock[0])
+    await state_manager.initialize_game(4242, 11, 12, 180_000, 2_000)
+    monkeypatch.setattr(state_manager, "get_active_game_id", _active(4242))
+
+    ping = await lag_probe.new_ping(11)
+    assert ping["event"] == "ping" and ping["n"]
+    clock[0] += 140
+    ctx = SimpleNamespace(user=SimpleNamespace(id=11))
+    await websockets.ACTION_HANDLERS["pong"](ctx, {"n": ping["n"]})
+    assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == 140
+
+    # The same nonce again, or one never sent, changes nothing.
+    await websockets.ACTION_HANDLERS["pong"](ctx, {"n": ping["n"]})
+    await websockets.ACTION_HANDLERS["pong"](ctx, {"n": "never-sent"})
+    assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == 140
+
+    second = await lag_probe.new_ping(11)
+    clock[0] += 40
+    await websockets.ACTION_HANDLERS["pong"](ctx, {"n": second["n"]})
+    assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == round(0.7 * 140 + 0.3 * 40)
+
+
+def _active(game_id: int):
+    async def active(user_id: int) -> int | None:
+        return game_id
+    return active
+
+
+@pytest.mark.parametrize("payload", [{}, {"n": ""}, {"n": "x" * 100}, {"n": 5}])
+def test_a_malformed_pong_is_refused_by_the_protocol(payload):
+    from src.api.ws_protocol import ProtocolError, parse_action
+    with pytest.raises(ProtocolError):
+        parse_action({"action": "pong", "v": 2, **payload})
