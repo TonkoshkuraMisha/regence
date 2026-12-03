@@ -1,9 +1,9 @@
-// Pages of links from e-mails (task 17.5): e-mail confirmation and a new password.
+// Pages of links from e-mails (task 17.5): e-mail confirmation, a new password and a new guardian code (task 41.11).
 
 import {fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {ResetPasswordPage, VerifyEmailPage} from '../EmailLinkPages';
+import {GuardianCodePage, ResetPasswordPage, VerifyEmailPage} from '../EmailLinkPages';
 import {getToken, setToken} from '../../services/authToken';
 
 const response = (status: number, body: unknown = {}) => ({ok: status < 400, status, json: async () => body}) as Response;
@@ -45,5 +45,24 @@ describe('links from e-mails', () => {
         expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body)))
             .toEqual({token: 'abcdefghijkl', new_password: 'brand-new-pass'});
         expect(getToken()).toBeNull();
+    });
+
+    it('new guardian code: nothing is sent until the button, the codes must match, kid mode stays on', async () => {
+        const fetchMock = vi.fn(async () => response(200, {username: 'little_tal'}));
+        vi.stubGlobal('fetch', fetchMock);
+        setToken('child-session');
+        render(<MemoryRouter initialEntries={['/guardian-code?token=abcdefghijkl']}><GuardianCodePage/></MemoryRouter>);
+        expect(fetchMock).not.toHaveBeenCalled();  // a mail scanner opening the link changes nothing
+        fireEvent.change(screen.getByLabelText(/New guardian code/), {target: {value: '9090'}});
+        fireEvent.change(screen.getByLabelText('New code again'), {target: {value: '9091'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Save the code'}));
+        expect(screen.getByRole('alert')).toHaveTextContent('The codes differ');
+        expect(fetchMock).not.toHaveBeenCalled();
+        fireEvent.change(screen.getByLabelText('New code again'), {target: {value: '9090'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Save the code'}));
+        expect(await screen.findByRole('status')).toHaveTextContent('The new guardian code for little_tal is saved');
+        expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body)))
+            .toEqual({token: 'abcdefghijkl', new_code: '9090'});
+        expect(getToken()).toBe('child-session');  // the child's session is not ended
     });
 });

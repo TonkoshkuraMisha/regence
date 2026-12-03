@@ -28,12 +28,13 @@ logger = logging.getLogger(__name__)
 
 Language = Literal["en", "uk"]
 LANGUAGES: tuple[Language, ...] = ("en", "uk")
-Kind = Literal["verify", "reset", "club_consent"]
+Kind = Literal["verify", "reset", "club_consent", "guardian_code"]
 
 # E-mail kind -> language -> (subject, body). Template parameters: {username} -- the player's name, {link} -- the one-time
 # link,
 # {hours} -- its validity period in hours (from EMAIL_VERIFY_TTL_S and PASSWORD_RESET_TTL_S, computed by email_links.py);
-# the guardian's consent (task 36.2b) also has {club}, {coach} and {days}.
+# the guardian's consent (task 36.2b) also has {club}, {coach} and {days}; a new guardian code (task 41.11) - {username},
+# {link} and {hours}.
 TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
     "verify": {
         "en": ("Confirm your e-mail for regence",
@@ -66,6 +67,18 @@ TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
                "уроки, теми задач, рейтинги й кількість партій. Тренер не отримує e-mail дитини і її листування.\n\n"
                "Щоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} днів і лише один раз. Якщо не "
                "дозволяєте, просто проігноруйте лист: дитина не вступить."),
+    },
+    "guardian_code": {
+        "en": ("A new guardian code for {username} on regence",
+               "Hello!\n\nSomeone asked for a new guardian code for {username}, an account in kid mode. The guardian "
+               "code is what turns kid mode off and changes the account's e-mail.\n\nTo set a new code, open the "
+               "link:\n{link}\n\nThe link works for {hours} h and only once. If you did not ask for it, ignore this "
+               "letter: the old code stays."),
+        "uk": ("Новий код опікуна для {username} на regence",
+               "Вітаємо!\n\nХтось попросив новий код опікуна для {username} — акаунта в дитячому режимі. Код опікуна "
+               "вимикає дитячий режим і змінює e-mail акаунта.\n\nЩоб задати новий код, відкрийте посилання:\n{link}"
+               "\n\nПосилання діє {hours} год і лише один раз. Якщо ви цього не просили, проігноруйте лист: старий "
+               "код лишиться."),
     },
 }
 

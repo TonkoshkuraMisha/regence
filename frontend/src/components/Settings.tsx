@@ -657,7 +657,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     </section>
 
                     <KidModeSection sectionClass={sectionClass} headingClass={headingClass} inputClass={inputClass}
-                                    enabled={kidMode} guardianCodeSet={guardianCodeSet}
+                                    enabled={kidMode} guardianCodeSet={guardianCodeSet} emailBound={email !== null}
                                     onChange={(enabled, codeSet) => {
                                         setKidMode(enabled);
                                         setGuardianCodeSet(codeSet);
