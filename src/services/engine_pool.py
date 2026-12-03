@@ -126,6 +126,14 @@ class EnginePool:
                 logger.warning("Stockfish close failed after a failed quit: %r", exc)
 
     @staticmethod
+    def _kill(engine: chess.engine.SimpleEngine) -> None:
+        """An unhealthy engine is closed at once: a polite UCI quit could wait on a process that no longer reads."""
+        try:
+            engine.close()
+        except Exception as exc:  # the process is being thrown away; nothing more can be done with it
+            logger.warning("Stockfish close of an unhealthy engine failed: %r", exc)
+
+    @staticmethod
     def _is_alive(engine: chess.engine.SimpleEngine) -> bool:
         """The engine process is still running (the calling code may have swallowed EngineTerminatedError)."""
         try:
@@ -191,12 +199,16 @@ class EnginePool:
 
             self._configure(engine, options or {})
             yield engine
-        except (chess.engine.EngineError, TimeoutError):
+        except BaseException:
+            # Any failure while the engine was out - not only an engine error: a broken pipe, a cancelled caller, a
+            # reply that could not be read - may leave it mid-command. It never goes back to the pool (review 03.12.2026).
             healthy = False
             raise
         finally:
             if engine is not None:
-                if healthy and not self._closed and self._is_alive(engine):
+                if not healthy:
+                    self._kill(engine)
+                elif not self._closed and self._is_alive(engine):
                     self._idle.put(engine)
                 else:
                     self._quit(engine)
@@ -224,8 +236,9 @@ class EngineLease:
     waited for an engine 2-3 times and could get EngineBusyError in the middle.
 
     The engine is taken on the first use() (if the engine is never needed the pool is not touched) and held until close().
-    UCI options are set anew on every use() on top of full strength, as in acquire(). A protocol error or a timeout
-    inside use() immediately returns the engine to the pool as broken; the next use() takes a new one.
+    UCI options are set anew on every use() on top of full strength, as in acquire(). Any error inside use() ends the
+    lease and the pool kills its engine (even a caller's own error: a fresh process is cheaper than a possibly
+    mid-command one); the next use() takes a new one.
     """
 
     def __init__(self, engine_path: str | None):
@@ -238,7 +251,7 @@ class EngineLease:
         """
         The lease's engine: on first access it is taken from the pool and stays with the lease until its end, on later ones
         it is only
-        reconfigured. An engine error returns it to the pool.
+        reconfigured. Any error ends the lease: the pool kills its engine instead of reusing it.
         """
         fresh = self._engine is None
         if self._engine is None:
@@ -249,7 +262,8 @@ class EngineLease:
             if not fresh:
                 EnginePool._configure(self._engine, options or {})
             yield self._engine
-        except (chess.engine.EngineError, TimeoutError):
+        except BaseException:
+            # Any failure (as in EnginePool.acquire) ends the lease and the pool kills its engine.
             self._release(*sys.exc_info())
             raise
 

@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.api.deps import check_ws_origin, get_current_user_ws
@@ -230,7 +231,14 @@ class ActionContext:
         is needed again, it opens a new transaction by itself.
         """
         if self.db.in_transaction():
-            await self.db.commit()
+            try:
+                await self.db.commit()
+            except SQLAlchemyError as exc:
+                # The transaction had already failed (a refused write, a lost connection): it is undone, so the error
+                # or the move can still be sent and the connection lives on (review 03.12.2026, N-01). Writes that
+                # matter commit in their services; this commit only closes reads and small records like notifications.
+                logger.error("Action transaction could not be committed, rolled back: %r", exc)
+                await self.db.rollback()
 
     async def error(self, code: str, **params) -> None:
         """An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
