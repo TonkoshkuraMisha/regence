@@ -42,6 +42,7 @@ def engine(monkeypatch):
         return table.get(_key(board.fen()), PositionEval(0, None, None))
 
     monkeypatch.setattr(move_check, "engine_evaluate", fake)
+    monkeypatch.setattr(move_check, "engine_version", lambda: "FakeFish 1.0")  # a known engine: the cache is in use
 
     def setup(fen: str, cp_white: int, best: str | None) -> None:
         table[_key(fen)] = PositionEval(cp_white, None, best)
