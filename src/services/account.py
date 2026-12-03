@@ -414,15 +414,19 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
     moment = now or datetime.now(UTC)
     cutoff = moment - timedelta(days=settings.ACCOUNT_DELETION_GRACE_DAYS)
     # populate_existing: a player already in the session is re-read, so the erasure sees the current profile.
-    due = (await db.execute(select(User).where(
+    due_ids = list((await db.execute(select(User.id).where(
         User.deletion_requested_at.is_not(None), User.deletion_requested_at <= cutoff, User.deleted_at.is_(None),
-    ).execution_options(populate_existing=True))).scalars().all()
+    ))).scalars())
     done = 0
-    for user in due:
+    for user_id in due_ids:
+        # Each account is read afresh: a rollback of a failed one expires every object the session holds.
+        user = await db.get(User, user_id, populate_existing=True)
+        if user is None or user.deleted_at is not None:
+            continue
         try:
             await _ensure_not_in_game(db, user)
         except ApiError:
-            logger.info("account purge postponed: a game is in progress", extra={"user_id": user.id})
+            logger.info("account purge postponed: a game is in progress", extra={"user_id": user_id})
             continue
         try:
             await anonymise(db, user, moment)
@@ -430,7 +434,7 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
             # One account that cannot be erased (a constraint, a missing row) must not stop the erasure of the others:
             # it is undone, logged with its id and retried by the next daily run (review 2, C-14).
             await db.rollback()
-            logger.exception("account purge failed for one account", extra={"user_id": user.id})
+            logger.exception("account purge failed for one account", extra={"user_id": user_id})
             continue
         done += 1
     return done

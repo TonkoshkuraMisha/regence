@@ -163,3 +163,46 @@ async def test_cannot_delete_during_a_game(client, db_session, test_user_1, toke
     await db_session.commit()
     response = client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD})
     assert response.status_code == 409 and response.json()["detail"]["code"] == "account_in_game"
+
+
+# --- Review 2 (03.12.2026), C-14 ------------------------------------------------------------------------------------
+
+async def test_one_account_that_cannot_be_erased_does_not_stop_the_others(db_session, test_user_1, test_user_2,
+                                                                          monkeypatch):
+    long_ago = datetime.now(UTC) - timedelta(days=365)
+    for user in (test_user_1, test_user_2):
+        user.deletion_requested_at = long_ago
+    await db_session.commit()
+    real = account.anonymise
+    broken_id = test_user_1.id
+
+    async def anonymise(db, user, now=None):
+        if user.id == broken_id:
+            raise RuntimeError("a constraint refused this one")
+        await real(db, user, now)
+
+    monkeypatch.setattr(account, "anonymise", anonymise)
+    assert await account.purge_due(db_session) == 1  # the other account is erased
+    await db_session.refresh(test_user_2)
+    assert test_user_2.deleted_at is not None
+
+
+def test_a_name_like_an_anonymised_account_cannot_be_registered(client):
+    refused = client.post("/api/v1/auth/register", json={
+        "username": "deleted_42", "password": "a-good-password-1", "accept_terms": True})
+    assert refused.status_code == 400 and refused.json()["detail"]["code"] == "username_reserved"
+
+
+async def test_a_deletion_request_erases_the_long_login_sessions(client, db_session, test_user_1, token_user_1,
+                                                               monkeypatch):
+    from src.services import auth_sessions
+
+    await with_password(db_session, test_user_1)
+    forgotten: list[int] = []
+
+    async def forget_all(user_id):
+        forgotten.append(user_id)
+
+    monkeypatch.setattr(auth_sessions, "forget_all", forget_all)
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
+    assert forgotten == [test_user_1.id]
