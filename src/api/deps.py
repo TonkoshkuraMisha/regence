@@ -122,13 +122,15 @@ def ws_origin_allowed(origin: str | None, allowed: set[str], host: str | None = 
         return True
     if origin.rstrip("/") in allowed:
         return True
-    origin_host = urlsplit(origin).hostname
-    request_host = urlsplit(f"//{host}").hostname if host else None
-    return origin_host is not None and origin_host == request_host
+    # The same site: the Origin's host and port are the host the socket was opened on (review 03.12.2026 - comparing
+    # the host name alone let another port of the same host through).
+    origin_netloc = urlsplit(origin).netloc.lower()
+    return bool(origin_netloc) and host is not None and origin_netloc == host.lower()
 
 
 async def check_ws_origin(websocket: WebSocket) -> None:
     """The WebSocket dependency that runs before the ticket is spent: a foreign Origin closes with 1008."""
+    # nginx sets X-Forwarded-Host itself (api_proxy.inc), so a client cannot choose it; the development proxy sets it too.
     host = websocket.headers.get("x-forwarded-host") or websocket.headers.get("host")
     if not ws_origin_allowed(websocket.headers.get("origin"), settings.ws_allowed_origins, host):
         raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
@@ -161,6 +163,8 @@ async def get_current_user_ws(
         raise rejected
 
     user_id_str, _, version_str = str(raw).partition(":")
+    if not user_id_str.isdigit():  # a damaged ticket value is a refused ticket, not an internal error
+        raise rejected
     async with session_factory() as db:
         user = await db.get(User, int(user_id_str))
 

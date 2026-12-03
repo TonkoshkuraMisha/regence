@@ -16,10 +16,13 @@ the start - this key signs the tokens of all players.
 
 import json
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+# Host names of the visitor's own machine: such CORS origins are development defaults, dropped in production.
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MIN_SECRET_KEY_LENGTH = 32
 _WEAK_SECRET_KEYS = {"secret", "changeme", "change_me", "your-secret-key", "test", "dev"}
 
@@ -95,19 +98,11 @@ class Settings(BaseSettings):
     # The Secure flag of the login cookie; by default - only in production (ENVIRONMENT=production).
     COOKIE_SECURE: bool | None = None
 
-    # Anti-cheat. The six settings below are left over from the first version of anti-cheat and are not read anywhere in the
-    # code now: the rhythm
-    # and trust thresholds are constants in src/services/anticheat.py, and the path to Stockfish is searched by
-    # src/services/bots/base.resolve_stockfish_path (the bin/ folder, PATH, standard Linux paths). Changing them is useless.
-    AC_BLUR_RATE_HIGH: float = 0.8
-    AC_BLUR_RATE_MED: float = 0.5
-    AC_MIN_MOVE_TIME_MS: int = 3000
-    AC_MAX_MOVE_TIME_MS: int = 8000
-    AC_STOCKFISH_PATH: str = "bin/stockfish-windows-x86-64-avx2.exe"
-    AC_MAX_CENTIPAWN_LOSS: int = 15
-    # The only active anti-cheat setting: the server trusts a premove reported by the client only if it itself
-    # saw the move no later than this many milliseconds (anticheat.trusted_premove). Otherwise a dishonest player would mark
-    # all moves as premoves and take them out of the rhythm estimate.
+    # Anti-cheat: the rhythm and trust thresholds are constants in src/services/anticheat.py and the engine path is
+    # found by src/services/bots/base.resolve_stockfish_path. The only anti-cheat setting: the server trusts a premove
+    # reported by the client only if it itself saw the move no later than this many milliseconds
+    # (anticheat.trusted_premove). Otherwise a dishonest player would mark all moves as premoves and take them out of
+    # the rhythm estimate.
     AC_PREMOVE_MAX_ELAPSED_MS: int = 600
 
     # The lobby (src/services/matchmaker.py): the rating window +-N for a challenge when the client did not send its own
@@ -305,13 +300,25 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def allowed_origins(self) -> list[str]:
+        """
+        CORS_ORIGINS as the API applies them (CORS and the WebSocket Origin check). In production the loopback origins of
+        the development defaults (localhost, 127.0.0.1) are dropped, so a forgotten default never opens credentialed
+        requests to a page served from the visitor's own machine (review 03.12.2026).
+        """
+        origins = [origin.rstrip("/") for origin in self.CORS_ORIGINS]
+        if self.is_production:
+            origins = [origin for origin in origins if urlsplit(origin).hostname not in LOOPBACK_HOSTS]
+        return origins
+
+    @property
     def ws_allowed_origins(self) -> set[str]:
         """
         Browser origins allowed to open the game WebSocket (task 35.8, protection against cross-site WebSocket hijacking):
-        the site itself (PUBLIC_BASE_URL) and the development origins of CORS_ORIGINS.
+        the site itself (PUBLIC_BASE_URL) and allowed_origins.
         """
         site = self.PUBLIC_BASE_URL.rstrip("/")
-        return {origin.rstrip("/") for origin in self.CORS_ORIGINS} | {site}
+        return set(self.allowed_origins) | {site}
 
     @property
     def is_production(self) -> bool:

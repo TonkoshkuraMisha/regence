@@ -2,7 +2,7 @@
 """
 The API entry point: assembles the FastAPI application and connects all routes.
 
-* create_app - the list of routes by section (`src/api/*.py`), CORS from the CORS_ORIGINS setting, HTTP metrics collection,
+* create_app - the list of routes by section (`src/api/*.py`), CORS from settings.allowed_origins, HTTP metrics collection,
   a single format of request validation errors (without echoing submitted values - a password, for example, would end up in the
   response).
   The API description (/docs) is published only outside production.
@@ -150,7 +150,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        allow_origins=settings.allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -249,17 +249,24 @@ async def health_check():
     balancer understand that the instance must not be loaded. The engine binary and the drain are reported for the
     operator but do not fail readiness (the module description says why).
     """
+    names = ("database", "redis")
+    # Both at once (review 03.12.2026): the answer takes at most HEALTH_CHECK_TIMEOUT_S, not the sum of the timeouts.
+    outcomes = await asyncio.gather(
+        *(asyncio.wait_for(check(), timeout=HEALTH_CHECK_TIMEOUT_S) for check in (_check_database, _check_redis)),
+        return_exceptions=True,
+    )
     checks: dict[str, str] = {}
-    for name, check in (("database", _check_database), ("redis", _check_redis)):
-        try:
-            await asyncio.wait_for(check(), timeout=HEALTH_CHECK_TIMEOUT_S)
-            checks[name] = "ok"
-        except Exception as exc:
-            logger.warning("Health check '%s' failed: %s", name, exc)
+    for name, outcome in zip(names, outcomes, strict=True):
+        if isinstance(outcome, BaseException):
+            logger.warning("Health check '%s' failed: %s", name, outcome)
             checks[name] = "unavailable"
+        else:
+            checks[name] = "ok"
 
     healthy = all(status == "ok" for status in checks.values())
-    info = {"engine": "ok" if resolve_stockfish_path() else "missing", "drain": await _drain_state()}
+    # The drain flag lives in Redis: with Redis down it is not asked again (another timeout) - it is simply unknown.
+    drain_state = await _drain_state() if checks["redis"] == "ok" else "unknown"
+    info = {"engine": "ok" if resolve_stockfish_path() else "missing", "drain": drain_state}
     return JSONResponse(
         status_code=200 if healthy else 503,
         content={"status": "healthy" if healthy else "degraded", "version": settings.VERSION, "checks": checks,
@@ -272,8 +279,12 @@ async def metrics():
     Prometheus metrics (src/core/observability.py). Not published outside through nginx - only inside the compose network.
     Before serving, the number of players today (a counter in Redis) and the Celery queue lengths are refreshed.
     """
-    await refresh_active_players()
-    await refresh_queue_lengths()
+    # The refreshes read Redis; a stuck Redis must not hang the scrape - the gauges keep their last values then.
+    try:
+        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_queue_lengths()),
+                               timeout=HEALTH_CHECK_TIMEOUT_S)
+    except TimeoutError:
+        logger.warning("Metric refresh from Redis timed out; serving the last values")
     return metrics_response()
 
 

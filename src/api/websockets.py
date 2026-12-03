@@ -652,7 +652,8 @@ async def _decline_draw(ctx: ActionContext, data: dict) -> None:
 async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
     """Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent."""
     game = await _participant_game(ctx, data, in_progress=False)
-    await state_manager.update_game_state(game.game_id, {"rematch_offer": str(ctx.user.id)})
+    if not await state_manager.set_rematch_offer(game.game_id, str(ctx.user.id)):
+        raise _Ignore  # the finished game's state has expired: there is nothing to offer a rematch on
     opponent = game.opponent_of(ctx.user.id)
     # The notification centre (17.1): the opponent may have left the game page - the rematch will remain in the bell.
     notification = await notifications.record(ctx.db, opponent, "rematch",
@@ -668,22 +669,26 @@ async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
 async def _accept_rematch(ctx: ActionContext, data: dict) -> None:
     """Accept the opponent's rematch: a new game with swapped colours, the same control and type (create_rematch_game)."""
     game = await _participant_game(ctx, data, in_progress=False)
-    rematch_offer = str(game.state.get("rematch_offer") or "")
-    if not rematch_offer.isdigit() or int(rematch_offer) == ctx.user.id:
+    # Taken atomically: of two accepts (a double click, two tabs) or an accept racing a decline only one goes on.
+    offerer = await state_manager.take_rematch_offer(game.game_id, ctx.user.id)
+    if offerer is None:
         await ctx.error("no_rematch_offer")
         return
 
     # Both players are notified inside start_pvp_game. If someone has already started another game,
-    # MatchmakingError is raised, and the rematch offer remains valid.
-    await create_rematch_game(ctx.db, game.state, connection_manager=manager)
-    await state_manager.update_game_state(game.game_id, {"rematch_offer": ""})
+    # MatchmakingError is raised, and the rematch offer is put back - it remains valid.
+    try:
+        await create_rematch_game(ctx.db, game.state, connection_manager=manager)
+    except MatchmakingError:
+        await state_manager.set_rematch_offer(game.game_id, str(offerer))
+        raise
 
 
 @action("decline_rematch")
 async def _decline_rematch(ctx: ActionContext, data: dict) -> None:
     """Decline (or withdraw one's own) rematch offer: the mark is erased, the opponent gets rematch_declined."""
     game = await _participant_game(ctx, data, in_progress=None)
-    await state_manager.update_game_state(game.game_id, {"rematch_offer": ""})
+    await state_manager.set_rematch_offer(game.game_id, "")
     await manager.send_personal_message(
         {"event": "rematch_declined", "game_id": game.game_id, "player_id": ctx.user.id},
         game.opponent_of(ctx.user.id),
