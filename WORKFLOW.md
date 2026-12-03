@@ -121,6 +121,13 @@ The scope in parentheses and the task number at the end follow the history: `fea
 
 ### Step 5. Pull request into `dev`
 
+**Risk areas** (live game, clocks, rating, auth and sessions, kids and privacy, money, data and migrations, backups and
+deploy - `CLAUDE.md`, section 5): the pull request body carries
+- the mini-spec (Appendix C.2 of `docs/STANDARD.md`): invariants and failure scenarios, each with the test that proves it;
+- which tests run on real PostgreSQL/Redis and which pass time beyond a lifetime;
+- the independent review's findings and the answer to each.
+A risk-area pull request without these is not merged.
+
 When the task is verified and the local checks pass:
 
     git push -u origin feat/task-name

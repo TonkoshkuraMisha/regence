@@ -190,3 +190,33 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
   separate pull request or record it in `ToDo.md`.
 - **Security and personal data.** Validate player input on the server; secrets only in `.env`; erase personal data
   (e-mail, country) on account deletion (`src/services/account.py`) and do not send it outside.
+
+## 5. Quality gates before launch (owner decision of 03.12.2026, after two outside reviews found ~50 defects)
+
+The reviews of 03.12 found defects that green tests and task-by-task work had let through (post-mortem PM-001 in
+`docs/STANDARD.md`). The gaps were not missing rules but missing **proof under real conditions**. From now on:
+
+1. **Feature freeze, then all features, then launch.** No new features, only defects, proof and operations, until
+   the defects of the reviews are closed and the existing features are proved (sprint 40 in `ToDo.md`). Only the owner
+   lifts the freeze, by name. The owner confirmed (03.12.2026): the launch needs **all** features - the remaining ones
+   are built after the freeze under these same rules - and every item of the launch gate (`docs/STANDARD.md`, "Launch
+   readiness gate") green.
+2. **Risk areas need a mini-spec and a failure test first.** Live game, clocks, rating, auth and sessions, kids and
+   privacy, money, data and migrations, backups and deploy. Before code: a mini-spec (Appendix C.2) in the pull request
+   - invariants, the failure scenarios (concurrency, network drop, restart, Redis or DB loss, time passing) and which
+   test proves each. A scenario without a test is not handled.
+3. **Proof on real infrastructure, not only fakes.** Anything that relies on a lock, a transaction, a unique key,
+   Redis atomicity or ordering gets a test in `tests/integration` on real PostgreSQL and Redis (SQLite and fakeredis do
+   not enforce `FOR UPDATE`, isolation or Redis semantics). Concurrency is proved with two parallel calls, not argued.
+4. **Time is a test input.** Every lifetime and deadline (tokens, sessions, tickets, clocks, TTLs, reminders, grace
+   periods) is tested past its end with an injected clock, on the server and in the client (fake timers in Vitest) -
+   "what happens in minute 16, hour 25, day 15".
+5. **The client's lifecycle is tested, not only its screens.** Reconnects, token refresh during a game, two tabs, a
+   dropped and restored network, a stale event arriving late - each with a test of `gameSocket` / the game hooks.
+6. **Operations are code with tests.** A change to Docker, nginx, backup or deploy scripts runs in CI (the production
+   stack job): a backup and a restore drill, a deploy with a running game, a health check with a dependency down.
+7. **An independent review before merge for risk areas.** A fresh agent (or `/code-review`) that did not write the
+   change reads the diff against the ten bug classes and the mini-spec; its findings are answered in the pull request.
+8. **Every escaped defect gets a guard.** For each confirmed audit finding: the test that catches it, a guard for its
+   class where possible, and one line in PM-001's table naming which rule should have caught it.
+

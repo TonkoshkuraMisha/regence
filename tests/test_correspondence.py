@@ -205,3 +205,54 @@ def test_the_reminder_task_is_scheduled():
     from src.worker.celery_app import celery_app
 
     assert celery_app.conf.beat_schedule["remind-correspondence"]["task"] == "remind_correspondence"
+
+
+# --- Vacation (task 35.19, owner decision 03.12.2026: 14 days a year) -------------------------------------------
+
+async def test_a_vacation_moves_the_running_deadline_and_the_next_one_starts_after_it(
+        client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=3)  # player1 is White and moves first
+    before = dt.datetime.fromisoformat(game["turn_deadline"])
+    booked = client.post(f"{API}/vacation", json={"days": 5}, headers=_auth(token_user_1))
+    assert booked.status_code == 200, booked.text
+    assert booked.json()["days_left"] == 9 and booked.json()["until"] is not None
+    page = client.get(f"{API}/games/{game['id']}", headers=_auth(token_user_1)).json()
+    moved = dt.datetime.fromisoformat(page["turn_deadline"])
+    assert moved - before == dt.timedelta(days=5)  # White's own deadline moved by the vacation
+
+    # player2 books a vacation too; White's move then starts Black's three days only after it ends.
+    assert client.post(f"{API}/vacation", json={"days": 2}, headers=_auth(token_user_2)).status_code == 200
+    after_move = _move(client, token_user_1, game["id"], "e2e4", 0).json()
+    black_deadline = dt.datetime.fromisoformat(after_move["turn_deadline"])
+    assert black_deadline > dt.datetime.now(dt.UTC) + dt.timedelta(days=4, hours=23)
+
+
+async def test_vacation_refusals_and_the_yearly_allowance(client, token_user_1):
+    status = client.get(API, headers=_auth(token_user_1)).json()["vacation"]
+    assert status == {"days_per_year": 14, "days_left": 14, "until": None}
+    too_long = client.post(f"{API}/vacation", json={"days": 15}, headers=_auth(token_user_1))
+    assert too_long.status_code == 400 and too_long.json()["detail"]["code"] == "vacation_days_invalid"
+    assert client.post(f"{API}/vacation", json={"days": 14}, headers=_auth(token_user_1)).status_code == 200
+    again = client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1))
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "vacation_active"
+
+
+async def test_the_allowance_counts_this_year_only(db_session, test_user_1):
+    from src.models.correspondence import CorrespondenceVacation
+
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    db_session.add_all([CorrespondenceVacation(user_id=test_user_1.id, starts_at=now - dt.timedelta(days=60), days=10),
+                        CorrespondenceVacation(user_id=test_user_1.id, starts_at=dt.datetime(2025, 12, 20, tzinfo=dt.UTC),
+                                               days=14)])
+    await db_session.commit()
+    assert (await correspondence.vacation_status(db_session, test_user_1, now))["days_left"] == 4
+    with pytest.raises(correspondence.DomainError):
+        await correspondence.start_vacation(db_session, test_user_1, 5, now)
+
+
+def test_vacation_rules():
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    assert correspondence_rules.vacation_days_left(3) == 11 and correspondence_rules.vacation_days_left(20) == 0
+    assert correspondence_rules.deadline_after(now, 2, None) == now + dt.timedelta(days=2)
+    assert correspondence_rules.deadline_after(now, 2, now + dt.timedelta(days=5)) == now + dt.timedelta(days=7)
+    assert correspondence_rules.deadline_after(now, 2, now - dt.timedelta(days=1)) == now + dt.timedelta(days=2)

@@ -136,7 +136,7 @@ def test_busy_pool_raises(pool):
 def test_engine_error_discards_engine(pool):
     with pytest.raises(chess.engine.EngineError), pool.acquire():
         raise chess.engine.EngineError("protocol")
-    assert pool.spawned[0].quit_called
+    assert pool.spawned[0].close_called  # a broken engine is killed, not asked to quit
     with pool.acquire() as fresh:
         pass
     assert fresh is not pool.spawned[0]
@@ -183,7 +183,7 @@ def test_lease_releases_broken_engine_and_takes_new_one(monkeypatch, pool):
     lease = EngineLease("x")
     with pytest.raises(TimeoutError), lease.use():
         raise TimeoutError
-    assert pool.spawned[0].quit_called
+    assert pool.spawned[0].close_called
     with lease.use() as fresh:
         pass
     lease.close()
@@ -200,3 +200,22 @@ def test_get_engine_pool_registry(monkeypatch):
     assert get_engine_pool("some/path/sf") is not p1  # a closed pool is replaced
     close_all_engine_pools()
     assert engine_pool._pools == {}
+
+
+# --- Review 2 (03.12.2026, C-05): an engine that failed in any way is killed, never reused -----------------------
+
+@pytest.mark.parametrize("failure", [BrokenPipeError("pipe"), OSError("gone"), KeyError("score"), KeyboardInterrupt()])
+def test_any_failure_kills_the_engine_and_frees_the_slot(pool, failure):
+    with pytest.raises(type(failure)), pool.acquire() as engine:
+        raise failure
+    assert engine.close_called and not engine.quit_called  # killed at once, not a polite quit
+    assert pool._idle.empty()
+    with pool.acquire() as fresh:  # the only slot is free again, and a new process is started
+        assert fresh is not engine
+
+
+def test_a_healthy_engine_goes_back_to_the_pool(pool):
+    with pool.acquire() as engine:
+        pass
+    with pool.acquire() as again:
+        assert again is engine

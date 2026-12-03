@@ -3,7 +3,8 @@
 // (own move first), challenges to the player, the player's own challenges, open challenges of others, recently finished
 // games, and the form of a new challenge (a player by name or open to anyone, days per move, colour). A game opens on
 // its own page (CorrespondenceGamePage). Data: services/correspondence.ts (/api/v1/correspondence); the rules and
-// limits are the server's (src/services/correspondence.py), the days choices come from it too.
+// limits are the server's (src/services/correspondence.py), the days choices come from it too. The vacation section is
+// VacationPanel.tsx (task 35.19).
 
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
@@ -16,6 +17,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {correspondenceApi} from '../../services/correspondence';
 import type {ChallengeColor, CorrespondenceChallenge, CorrespondenceGame, CorrespondenceOverview} from '../../services/correspondence';
 import {Badge, Button, EmptyState, Page, PageHeader, Section} from '../ui';
+import {VacationPanel} from './VacationPanel';
 
 const COLORS: ChallengeColor[] = ['random', 'white', 'black'];
 
@@ -169,6 +171,8 @@ export function CorrespondencePage() {
                             ? <ul className="flex flex-col gap-1.5">{data.open.map((c) => challengeRow(c, 'open'))}</ul>
                             : <EmptyState title={t('correspondence.noOpen')}/>}
                     </Section>
+                    <VacationPanel vacation={data.vacation} busy={busy}
+                                   onBook={(vacationDays) => void act(() => correspondenceApi.vacation(vacationDays))}/>
                     {data.finished.length > 0 && (
                         <Section title={t('correspondence.finished')}>
                             <ul className="flex flex-col gap-1.5">{data.finished.map(gameRow)}</ul>

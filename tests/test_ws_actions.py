@@ -572,3 +572,26 @@ async def test_a_player_cannot_spectate_their_own_game_and_spectators_get_the_va
     assert white.id not in await ws_module.manager.get_spectator_ids(GID)
     seen = await _run(watcher, [{"action": "spectate_game", "game_id": GID}])
     assert seen.events("spectate_started")[0]["variant"] == "standard"
+
+
+
+async def test_release_db_rolls_back_a_failed_transaction_instead_of_raising():
+    """Review 2, N-01: after a failed write the commit raises; the action still answers and the socket lives on."""
+    from sqlalchemy.exc import PendingRollbackError
+
+    calls: list[str] = []
+
+    class FailedSession:
+        def in_transaction(self):
+            return True
+
+        async def commit(self):
+            calls.append("commit")
+            raise PendingRollbackError("the transaction failed earlier")
+
+        async def rollback(self):
+            calls.append("rollback")
+
+    ctx = ws_module.ActionContext(user=None, db=FailedSession())  # type: ignore[arg-type]
+    await ctx.release_db()
+    assert calls == ["commit", "rollback"]

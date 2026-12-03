@@ -57,7 +57,9 @@ def board_from_start_fen(start_fen: str | None) -> chess.Board:
     if start_fen is None or not start_fen.strip() or start_fen.strip() == STARTING_FEN:
         return chess.Board()
     try:
-        board = chess.Board(start_fen.strip())
+        clean = start_fen.strip()
+        # A Fischer start (Shredder-FEN) needs the 960 board: castling is king-takes-rook, and moves_uci replays it.
+        board = chess.Board(clean, chess960=is_chess960_fen(clean))
     except ValueError:
         raise InvalidStartPositionError("invalid_fen") from None
     if not board.is_valid():
@@ -116,7 +118,7 @@ def validate_start_fen(start_fen: str | None) -> str:
     Canonical record of a starting position: STARTING_FEN for the empty value, otherwise the FEN after
     validation. InvalidStartPositionError (a ValueError) -- for an unparsable or impossible position.
     """
-    return board_from_start_fen(start_fen).fen()
+    return fen_of(board_from_start_fen(start_fen))  # a Fischer start keeps its Shredder-FEN (is_chess960_fen)
 
 
 def is_standard_start(board: chess.Board) -> bool:
@@ -285,7 +287,7 @@ def side_has_mating_material(board_fen: str | None, color: str) -> bool:
     (by material, taking bishop square colours into account). If the FEN cannot be parsed -- we assume it can.
     """
     try:
-        board = chess.Board(board_fen or STARTING_FEN)
+        board = chess.Board(board_fen or STARTING_FEN, chess960=is_chess960_fen(board_fen))
     except ValueError:
         return True
     return not board.has_insufficient_material(chess.WHITE if color == "white" else chess.BLACK)

@@ -1373,9 +1373,49 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
 
 ### Post-mortems
 
-None recorded yet. A post-mortem is written for every serious incident (standard section 12: a wrong game result, a
-lost move, a rating error, a false ban, data loss, downtime) using Appendix C.3, newest first under this heading as
-`#### PM-NNN: <date> <title>`. Each systemic safeguard it names becomes a task in `ToDo.md`.
+A post-mortem is written for every serious incident (standard section 12: a wrong game result, a lost move, a rating
+error, a false ban, data loss, downtime) - and for a systemic quality failure found before launch - using Appendix C.3,
+newest first under this heading as `#### PM-NNN: <date> <title>`. Each systemic safeguard it names becomes a task in
+`ToDo.md`.
+
+#### PM-001: 03.12.2026 - two outside reviews found about 50 defects in a project with green CI
+
+- **Impact.** No players affected (beta). Found before launch: a logout mid-game after 15 minutes on any reconnect
+  (C-03), a game record truncated after a Redis loss (C-01), password hashing on the event loop (F-01), free chat text
+  reaching kid spectators (F-10), duplicate arenas present in a real database (F-06), a WAL archive command that stops
+  PostgreSQL on a repeated segment (C-11), a Swiss round that can skip (C-02), and some 40 lesser ones.
+- **Timeline.** 01.12 the engineering standard and its audit (checklist-based, by the author of the code); 02-03.12
+  about 60 pull requests; 03.12 review 1 (18 findings, 15 confirmed) and review 2 (about 35, most confirmed).
+- **Root cause (5 whys).** Defects reached `dev` -> the tests passed -> the tests ran on SQLite, fakeredis, mocks and
+  frozen time, which cannot show locks, Redis atomicity, real time passing or a client living for 20 minutes -> those
+  conditions were never required as proof -> the process measured "tests green, docs updated" per task, and every
+  check (code, tests, audit) was done by the same author in the same context -> speed of delivery was the de-facto
+  goal, with no gate that a release must pass.
+- **What worked.** The rules were mostly right (the standard named blocking calls, durability, kid safety); guard tests
+  where they existed held; the findings were checked against the code before any fix, which rejected the false ones.
+- **What did not.** An audit verdict given after reading one call site; no test of time passing; no test of the client
+  lifecycle; integration tests on real PG/Redis rare; operations scripts never run in CI; no independent reviewer.
+- **Systemic safeguards** (`CLAUDE.md`, section 5; tasks in sprint 40 of `ToDo.md`): feature freeze until the launch
+  gate below; mini-spec and failure tests first in risk areas; proof on real PostgreSQL/Redis; time as a test input;
+  client lifecycle tests; operations in CI; an independent review before merge; a guard per escaped defect; the daily
+  cold audit (already running).
+
+### Launch readiness gate
+
+Regence goes public only when every line is green (owner decision of 03.12.2026). Sprint 40 of `ToDo.md` tracks them.
+
+| # | Gate | Proof |
+|---|---|---|
+| G-1 | No open P0/P1 from any audit or review | sprint 39 empty of P0/P1; the review verdict tables all closed |
+| G-2 | Seven daily cold audits in a row with no new P0 | the cold audit log |
+| G-3 | A 60-minute game soak: two bots play over the real WebSocket through token refreshes, a reconnect every few minutes and a server restart | a CI or nightly job, no lost move, no logout, clocks exact |
+| G-4 | Chaos: Redis restart, PostgreSQL restart and a network drop mid-game | integration tests on the production stack: the game continues or ends correctly, nothing lost |
+| G-5 | Concurrency proved on real PG/Redis: two moves, move vs flag, double accept, double round, double booking | `tests/integration` |
+| G-6 | Time passing: tokens, tickets, sessions, deadlines, grace periods past their end, server and client | named tests |
+| G-7 | Backups: base backup, WAL archive and a point-in-time restore drill pass in CI | the production stack job |
+| G-8 | Load: the target concurrency (`DEPLOY.md`, section 7) with p99 move processing under 50 ms and event-loop lag under 20 ms | the load test report |
+| G-9 | Security: the standard's section 10 checklist and an outside review of auth, sessions and kid safety | the review table |
+| G-10 | Restore of a production-like database from backup onto a clean server, by the runbook, timed | the drill record |
 
 ### Tech-debt register
 
