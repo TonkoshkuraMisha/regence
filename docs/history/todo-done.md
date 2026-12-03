@@ -3690,6 +3690,14 @@ safe-area (`viewport-fit=cover`, відступи `safe-area-inset-*`); на с�
 пояснюють чому (en/uk). Тести: `test_email_links.py` (зокрема інструкції міграції), `test_google_oauth.py`,
 `Settings.test.tsx`.
 
+### Таск 39.10. `record_rtt` більше не відтворює стан партії заглушкою (04.12.2026)
+Згладжений час відгуку гравця (`state_manager.record_rtt`, `src/services/game_state.py`) читається й пишеться одним
+WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `clear_game_state` уже прибрав партію, нічого не пишеться,
+тож `game:{id}:state` не постає з одним полем і без TTL (раніше реванш, чат і перегляд такої партії падали
+`internal_error`). Чужий гравець теж нічого не пише. Тести: `test_lag_probe.py` (очищена партія, чужий гравець),
+`tests/integration/test_game_races.py` (паралельно `record_rtt` і `clear_game_state` на справжньому Redis — хеш або
+зник, або повний).
+
 ## СПРИНТ 41. Прогалини зовнішнього огляду 03.12
 
 ### Таск 41.17. Пороги античиту — із коду в налаштування сервера (03.12.2026)
