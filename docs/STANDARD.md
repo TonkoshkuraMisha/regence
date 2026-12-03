@@ -1129,7 +1129,7 @@ The gaps cluster in five places:
 | One active game per player, atomically | 🟡 | Redis `SET NX` reservation; no DB constraint |
 | Double accept → one game | ✅ | first `DELETE` wins; tested on real Redis |
 | Colour from an injected RNG | 🟡 | module-level `random.random()` |
-| Swiss by FIDE Dutch or verified against it | ❌ | own backtracking pairer, repeats allowed as a fallback |
+| Swiss by FIDE Dutch or verified against it | ✅ | a recorded simplification (ADR-010): own backtracking pairer, repeats only as a last resort |
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
 | Idempotent round generation | ✅ | row lock plus database keys: `uq_tournament_games_slot`, one game per player per Swiss round in `arena_games` (35.19) |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
@@ -1341,6 +1341,24 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
 - **Trade-offs:** two typing levels live side by side for a while.
 - **Review triggers:** when most of `src/` is on the list, turn on `strict` globally.
 
+#### ADR-010: Swiss pairing is a recorded simplification, not FIDE Dutch
+- **Status:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
+- **Context:** Swiss events here are short and small: daily arena Swisses of 5 rounds and bot tournaments of 6 or 8
+  players (4 or 5 rounds, `tournament_rules.SWISS_ROUNDS`). Their pairings are not submitted for FIDE rating.
+- **Alternatives:** the FIDE Dutch system (C.04.3) through an external engine (bbpPairings or JaVaFo) - a second
+  program to ship and run, and its own input format; our own Dutch implementation - large and needing a reference test
+  suite.
+- **Decision:** `tournament_rules.swiss_pairings` - round 1: top half of the seeding against the bottom half, colours
+  alternating by board; later rounds: players ordered by points (then seed), each takes the nearest one in the table not
+  met before, found by backtracking so everyone gets an opponent; only when no repeat-free pairing exists is a repeat
+  allowed. Colours: fewer whites first, then the colour not played last, then the higher seed (`_colors`). An odd
+  arena field gives a bye to the lowest-scored player without one (`arena.py`). Tie-breaks (Buchholz, Sonneborn-Berger)
+  are pure functions with tests.
+- **Trade-offs:** no FIDE float rules or colour-preference strengths, so pairings can differ from a Dutch engine's,
+  and repeats are possible as a last resort in very small fields; results are not suitable for FIDE rating.
+- **Review triggers:** an event that must be FIDE-valid, or fields above about 30 players - then a Dutch engine checked
+  against its reference outputs.
+
 ### Post-mortems
 
 None recorded yet. A post-mortem is written for every serious incident (standard section 12: a wrong game result, a
@@ -1358,7 +1376,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-2 | Strict typing only in the game core; no enums or `NewType` for ids, ms and plies; no `lazy="raise"` default; archive, library and profile lists page with OFFSET | audit | 35.16 |
 | TD-3 | No tracing (OpenTelemetry) and no SLO burn-rate alerts. The metrics and runbooks part is closed by 35.17 | audit | not planned (tracing later, owner's order) |
 | TD-4 | ~~The eval cache key has no engine version; the "no engine in a live game" guard lets requests through when Redis fails~~ — closed: key `engine:eval:{engine}:{depth}:{fen}`, the guard fails closed; mate was already its own field (`PositionEval.mate`) | audit | closed, #477 |
-| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no correspondence vacation or reminders (the PGN and round-key parts are closed by 35.19) | audit | 35.19 |
+| TD-5 | No correspondence vacation or reminders (the PGN, round-key and Swiss parts are closed by 35.19; Swiss - ADR-010) | audit | 35.19 |
 | TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |

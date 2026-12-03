@@ -188,7 +188,8 @@ def swiss_pairings(seats: list[int], games: list[GameRecord]) -> list[tuple[int,
     Pairs of the next round (white, black). The first round - the upper half of the seeding against the lower (1-4, 2-5,
     3-6), colours alternate by board. Then by points: each, starting from the leader, gets the nearest opponent in the
     table they have not played yet (backtracking guarantees that pairs are found for everybody); if it is impossible
-    without repeats - a repeat is allowed.
+    without repeats - a repeat is allowed. A deliberate simplification of the FIDE Dutch system, recorded as ADR-010 in
+    docs/STANDARD.md.
     """
     ordered = sorted(seats)
     if not games:
