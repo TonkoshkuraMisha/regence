@@ -578,7 +578,8 @@ For each section: what it does → files → where the data comes from → how i
   decisions, objections filed and upheld, the median time to a decision; client —
   `components/social/ModerationTransparency.tsx` on the `/transparency` page.
 - **Alerts** (`ops/prometheus/alerts.yml`): Prometheus rules on the metrics of `observability.py` (including the length
-  of the Celery queues `regence_celery_queue_length`), connected at deployment (`DEPLOY.md`, section 6).
+  of the Celery queues `regence_celery_queue_length`), connected at deployment (`DEPLOY.md`, section 6). Each rule
+  has `runbook_url` pointing to its runbook in `DEPLOY.md` ("Runbooks", task 35.17; guard `tests/test_alert_runbooks.py`).
 - **Logs** (`src/core/logging_setup.py`, `src/api/client_errors.py`, `scripts/trace_logs.py`; client —
   `services/breadcrumbs.ts`, `services/clientErrors.ts`): JSON lines with the context `request_id` / `user_id` /
   `game_id`, an end-to-end request number client ↔ API ↔ worker, page reports of errors and reloads with a trail of

@@ -299,6 +299,11 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_engine_acquire_wait_seconds{kind}`, `regence_engine_busy_total{kind}` | waiting for a free engine and "pool busy" refusals |
 | `regence_active_players_today`             | players who logged in during the UTC day (HyperLogLog in Redis) |
 | `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`) not yet taken by a worker |
+| `regence_moves_rejected_total{reason}`     | moves refused by the game state: `version_mismatch`, `ply_mismatch`, `not_your_turn`, `illegal_move`, `game_inactive` (task 35.17) |
+| `regence_lag_refund_ms`                    | lag refunded per accepted move, ms (quota 300 per move, capped by the measured round trip) |
+| `regence_game_record_failures_total{kind}` | failed records of a game result with its rating: `constraint` (a database constraint refused it) or `error`; should be zero |
+| `regence_active_games`                     | games between people in progress (the Redis set `active_games`) |
+| `regence_event_loop_lag_seconds`           | how late the event loop of an API process wakes up; a steady p99 above 20 ms is a scaling trigger |
 
 It is worth configuring alerts: p95 of `regence_ws_action_seconds{action="make_move"}` above 0.5 s,
 growth of `regence_ws_actions_total{outcome="error"}` and `regence_timeout_check_failures_total`,
@@ -329,6 +334,88 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 `rule_files: ["/etc/prometheus/alerts.yml"]` and add Alertmanager with a receiver (email, Telegram, etc.) — without it
 Prometheus only shows the rules that fired. The thresholds are for a single server; adjust them to the load. Check:
 `docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml`.
+Every rule carries `runbook_url` — a link to its runbook below (`tests/test_alert_runbooks.py` checks that each one exists).
+
+### Runbooks
+
+One per alert (task 35.17; the template is Appendix C.4 of `docs/STANDARD.md`). Safe, reversible steps first. After a
+serious incident (a wrong result, a lost move, a rating error, a false ban, data loss, downtime) write a post-mortem in
+`docs/STANDARD.md`, "Process records".
+
+#### RegenceTargetDown
+- **Players:** if it is `api` — the site and games are down; a worker — reviews or tournament bot games wait.
+- **Check:** `docker compose -f docker-compose.prod.yml ps`; `logs --tail 200 <service>`; `/health/ready`.
+- **Mitigate:** `docker compose -f docker-compose.prod.yml up -d <service>`; if it restarts in a loop, roll back to the
+  previous image (section 3).
+- **Follow-up:** downtime → a post-mortem; running games got their time back by the outage compensation (task 35.2).
+
+#### RegenceHigh5xxRate
+- **Players:** pages and actions fail with "server error".
+- **Check:** Sentry; `python scripts/trace_logs.py --level ERROR`; was there a deploy in the last hour?
+- **Mitigate:** a fresh deploy — roll back; the database or Redis — see `/health/ready` and their containers.
+- **Follow-up:** a test that reproduces the error before the fix.
+
+#### RegenceDbCopyLagging
+- **Players:** nothing yet — moves are safe in Redis; a Redis loss now would lose them.
+- **Check:** the database (pool, disk, locks: `pg_stat_activity`); the log line "Catching up the database copy".
+- **Mitigate:** free the database (end a stuck query, free disk); the timeout-loop leader catches the copies up by itself.
+- **Follow-up:** if it lasted more than minutes — a post-mortem (a near-miss of lost moves).
+
+#### RegenceMoveLatencyHigh
+- **Players:** moves feel slow; in bullet the clock suffers.
+- **Check:** host CPU, `regence_event_loop_lag_seconds`, `regence_db_pool_checked_out`, Redis latency (`redis-cli --latency`).
+- **Mitigate:** stop heavy background work (pause the `simulation` worker); fewer engine processes on the API host.
+- **Follow-up:** a load test (section 7) reproducing the load.
+
+#### RegenceEventLoopLagHigh
+- **Players:** every move, clock tick and message waits for the loop.
+- **Check:** CPU of the host; a synchronous call in an async path (engine, file, heavy loop) — Sentry performance or
+  `py-spy dump` of an API process.
+- **Mitigate:** move the blocking call to a thread or the worker; more uvicorn processes (`WEB_CONCURRENCY`) if CPU allows.
+- **Follow-up:** this is a scaling trigger of the standard — record an ADR if the cause is load, not a bug.
+
+#### CeleryAnalysisQueueBacklog
+- **Players:** game reviews arrive late.
+- **Check:** `docker compose ... logs worker`; engine pool refusals; CPU.
+- **Mitigate:** more worker processes, or move the worker to another host.
+- **Follow-up:** the engine budget (task 23.3).
+
+#### CeleryTournamentSimulationBacklog
+- **Players:** tournaments with bots finish slowly.
+- **Check:** `logs worker-simulation`; how many tournaments are running.
+- **Mitigate:** more processes for `worker-simulation`, or pause new simulated tournaments.
+- **Follow-up:** none unless it repeats.
+
+#### RegenceDbPoolNearLimit
+- **Players:** requests start to wait and time out.
+- **Check:** slow queries (`pg_stat_activity`, `pg_stat_statements`); a request holding a session across a network call.
+- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with Postgres `max_connections`.
+- **Follow-up:** fix the query or the session scope; a test for it.
+
+#### RegenceEnginePoolBusy
+- **Players:** analysis, hints and bot moves are refused with "engine busy".
+- **Check:** `regence_engine_seconds_total` by kind — which work takes the engines.
+- **Mitigate:** `ENGINE_POOL_SIZE` if cores allow; pause the `simulation` worker.
+- **Follow-up:** the engine budget (task 23.3); ADR-005.
+
+#### HostCpuHigh
+- **Players:** everything slows down.
+- **Check:** `docker stats` — which container; engine work is the usual cause.
+- **Mitigate:** fewer engine processes or workers; move the workers to another host.
+- **Follow-up:** a scaling trigger (CPU > 70 % at peaks) — an ADR.
+
+#### RegenceTimeoutChecksFailing
+- **Players:** flags, no-shows and abandoned games may not end on time.
+- **Check:** the api log for `timeout`; Redis health; who holds `timeouts:leader`.
+- **Mitigate:** restart the api processes (leadership moves); fix Redis.
+- **Follow-up:** a post-mortem if a game ended late; the reconciliation completes stuck games.
+
+#### RegenceGameRecordFailing
+- **Players:** the game is over, but the rating change and the archive entry wait.
+- **Check:** the api log around `finish_game`; `kind="constraint"` — which constraint (a second rating application is
+  refused by the ledger, task 35.4); `kind="error"` — the database itself.
+- **Mitigate:** the reconciliation retries every 30 s (`reconcile_unfinished_games`); fix the database if it is down.
+- **Follow-up:** a rating error is a serious incident — a post-mortem.
 
 ## 7. Load test
 

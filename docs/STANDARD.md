@@ -1184,8 +1184,8 @@ The gaps cluster in five places:
 | Graceful shutdown | 🟡 | lifespan closes pools; no stop grace period |
 | `/health/live` and `/health/ready` | 🟡 | one `/health` (PG + Redis) |
 | Structured logs, Sentry | ✅ | `logging_setup.py`, `observability.py` |
-| Metrics: loop lag, active games, rejected moves by reason, rating errors | 🟡 | move latency, WS, engine, DB pool exist; those four do not |
-| Tracing, SLOs, runbooks | ❌/🟡 | no OpenTelemetry; 9 alert rules without runbooks or SLO burn rates |
+| Metrics: loop lag, active games, rejected moves by reason, rating errors | ✅ | all four plus the lag-refund distribution (35.17, `observability.py`) |
+| Tracing, SLOs, runbooks | 🟡 | every alert has `runbook_url` and a runbook in `DEPLOY.md` (35.17); no OpenTelemetry, no SLO burn rates |
 | ADRs, post-mortems, tech-debt register | ✅ | [Process records](#process-records-adrs-post-mortems-tech-debt) (task 35.18) |
 | Conventional Commits | ✅ | `WORKFLOW.md` |
 | Project licence | ❌ | `LICENSE` still has the `{{COPYRIGHT_HOLDER}}` placeholder |
@@ -1356,7 +1356,7 @@ when it starts to hurt or a nearby change touches it.
 |---|---|---|---|
 | TD-1 | The audit against the standard (above, 01.12.2026) — its first entry. Recommendations 1-15 are closed by tasks 35.1-35.15; what stays open is TD-2 to TD-14 | 01.12.2026 | sprint 35 |
 | TD-2 | Strict typing only in the game core; no enums or `NewType` for ids, ms and plies; no `lazy="raise"` default; archive, library and profile lists page with OFFSET | audit | 35.16 |
-| TD-3 | No metrics for event-loop lag, active games, rejected moves by reason, rating errors, lag refunds; alerts without `runbook_url`; no tracing or SLOs | audit | 35.17 |
+| TD-3 | No tracing (OpenTelemetry) and no SLO burn-rate alerts. The metrics and runbooks part is closed by 35.17 | audit | not planned (tracing later, owner's order) |
 | TD-4 | The eval cache key `engine:eval:{depth}:{fen}` has no engine version and stores mate as ±10000 cp; the "no engine in a live game" guard lets requests through when Redis fails | audit | 35.19 |
 | TD-5 | Own Swiss pairer not checked against FIDE Dutch; no unique key per round; PGN export without `Round`, `%clk` and standard Termination; no correspondence vacation or reminders | audit | 35.19 |
 | TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |

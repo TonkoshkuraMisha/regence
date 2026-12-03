@@ -172,6 +172,9 @@ class MockAsyncRedis:
     async def pfcount(self, name):
         return len(self.sets.get(name, set()))
 
+    async def scard(self, name):
+        return len(self.sets.get(name, set()))
+
     async def srem(self, name, *values):
         if name not in self.sets:
             return 0

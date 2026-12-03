@@ -56,6 +56,7 @@ import chess
 import chess.pgn
 from redis.exceptions import WatchError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
@@ -64,7 +65,10 @@ from src.core.instance import WORKER_ID
 from src.core.observability import (
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
+    GAME_RECORD_FAILURES,
     GAMES_FINISHED,
+    LAG_REFUND_MS,
+    MOVES_REJECTED,
     TIMEOUT_CHECK_FAILURES,
     bounded_label,
 )
@@ -659,6 +663,28 @@ class GameStateManager:
             expected_ply: int | None = None,
     ) -> JsonObject:
         """
+        Applies a player's move (_apply_move) and records its metrics in one place (task 35.17): a refusal by its
+        reason, an accepted move by the lag refunded to the mover.
+        """
+        res = await self._apply_move(game_id, user_id, command_id, move_str, expected_version, client_elapsed_ms,
+                                     expected_ply)
+        if res.get("status") == "error":
+            MOVES_REJECTED.labels(bounded_label(res.get("reason"))).inc()
+        elif "lag_credit_ms" in res:
+            LAG_REFUND_MS.observe(int(res["lag_credit_ms"]))
+        return res
+
+    async def _apply_move(
+            self,
+            game_id: int,
+            user_id: int,
+            command_id: str,
+            move_str: str,
+            expected_version: int | None = None,
+            client_elapsed_ms: int | None = None,
+            expected_ply: int | None = None,
+    ) -> JsonObject:
+        """
         Atomically (WATCH/MULTI) applies a player's move: command_id repeat, version, move order, legality,
         time deduction and the lag quota, the position change, removal of the opponent's draw offer.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
@@ -813,6 +839,7 @@ class GameStateManager:
                             "white_id": white_id,
                             "black_id": black_id,
                             "elapsed_ms": elapsed_ms,
+                            "lag_credit_ms": lag_credit,
                             "now_ms": now_ms,
                         }
 
@@ -1089,6 +1116,18 @@ class GameStateManager:
 
     async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> JsonObject:
+        """
+        Records the result (_record_finish) and counts a failed record (task 35.17): the transaction with the result and
+        the ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        """
+        try:
+            return await self._record_finish(db, game_id, result, termination, final_pgn)
+        except Exception as exc:
+            GAME_RECORD_FAILURES.labels("constraint" if isinstance(exc, IntegrityError) else "error").inc()
+            raise
+
+    async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                             final_pgn: str | None = None) -> JsonObject:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
         PGN, ECO, product events, arena points, the anti-cheat assessment, Redis cleanup and queuing the analysis in the
