@@ -11,9 +11,14 @@ the request has a token); there are no engine evaluations or moves here, so the 
 Children are not exposed (owner decision 9.1 of 02.12.2026, task 36.2): a player in kid mode has no public profile,
 games or rating history here (the same user_not_found as an unknown name), is left out of the leaderboard, and in the
 games of others the child's name is hidden - null in JSON and "?" in PGN headers (the PGN convention for unknown).
+
+A machine-readable description of exactly these addresses (OpenAPI 3, task 38.2) is served at
+/api/v1/public/openapi.json in every environment: the full API description (/docs) stays off in production, so only the
+stable public part is published. It is built once per process from the routes of this router.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,7 +51,15 @@ ENDPOINTS = (
     "/api/v1/public/games/{id}.pgn",
     "/api/v1/public/leaderboard",
     "/api/v1/public/bots",
+    "/api/v1/public/openapi.json",
 )
+PREFIX = "/api/v1/public"
+OPENAPI_TITLE = "Regence open API"
+OPENAPI_DESCRIPTION = (
+    "Read-only: player profiles, finished games (JSON and PGN), rating history, the leaderboard and bot strength. "
+    "No personal data, no engine evaluations. Addresses do not change without a version change."
+)
+_openapi_cache: dict[str, object] = {}
 
 
 async def _player(db: AsyncSession, username: str) -> User:
@@ -79,6 +92,46 @@ def _game_view(game: Game, white: str | None, black: str | None) -> dict:
         "base_time_s": game.base_time_ms // 1000, "increment_s": game.increment_ms // 1000, "eco": game.eco,
         "finished_at": _iso(game.finished_at), "pgn": f"/api/v1/public/games/{game.id}.pgn",
     }
+
+
+def _schema_refs(node: object) -> set[str]:
+    """Names of the component schemas a part of an OpenAPI document refers to ("#/components/schemas/<name>")."""
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        own = {ref.rsplit("/", 1)[-1]} if isinstance(ref, str) else set()
+        return own.union(*(_schema_refs(value) for value in node.values()))
+    if isinstance(node, list):
+        return set().union(*(_schema_refs(item) for item in node))
+    return set()
+
+
+def public_openapi(app: FastAPI) -> dict[str, object]:
+    """
+    The OpenAPI document of the addresses under PREFIX only, with just the schemas they use. Built from the whole
+    application's description (an included router's routes do not carry the prefix in app.routes) and cached: the
+    routes do not change while the process runs.
+    """
+    if not _openapi_cache:
+        full = get_openapi(title=OPENAPI_TITLE, version=str(VERSION), description=OPENAPI_DESCRIPTION, routes=app.routes)
+        paths = {path: item for path, item in full["paths"].items() if path.startswith(PREFIX)}
+        schemas = full.get("components", {}).get("schemas", {})
+        needed: set[str] = set()
+        frontier = _schema_refs(paths)
+        while frontier - needed:  # schemas may refer to other schemas
+            needed |= frontier
+            frontier = _schema_refs([schemas[name] for name in needed if name in schemas])
+        document = {**full, "paths": paths}
+        document.pop("components", None)
+        if needed:
+            document["components"] = {"schemas": {name: schemas[name] for name in sorted(needed) if name in schemas}}
+        _openapi_cache.update(document)
+    return _openapi_cache
+
+
+@router.get("/openapi.json")
+async def openapi_description(request: Request) -> dict[str, object]:
+    """The open API described in OpenAPI 3: only the addresses of this API, also in production."""
+    return public_openapi(request.app)
 
 
 @router.get("")
