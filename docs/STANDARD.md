@@ -9,6 +9,7 @@ against it, and the audit of the code against the standard. The owner's choices 
 - [System prompt: principal architect, staff engineer, DevOps and tech lead for an online chess portal](#system-prompt-principal-architect-staff-engineer-devops-and-tech-lead-for-an-online-chess-portal)
 - [Regence project profile for the engineering standard](#regence-project-profile-for-the-engineering-standard)
 - [Audit against the engineering standard (01.12.2026)](#audit-against-the-engineering-standard-01122026)
+- [Process records: ADRs, post-mortems, tech debt](#process-records-adrs-post-mortems-tech-debt)
 
 ---
 
@@ -1185,7 +1186,7 @@ The gaps cluster in five places:
 | Structured logs, Sentry | ✅ | `logging_setup.py`, `observability.py` |
 | Metrics: loop lag, active games, rejected moves by reason, rating errors | 🟡 | move latency, WS, engine, DB pool exist; those four do not |
 | Tracing, SLOs, runbooks | ❌/🟡 | no OpenTelemetry; 9 alert rules without runbooks or SLO burn rates |
-| ADRs, post-mortems, tech-debt register | ❌ | decisions live in `docs/owner-decisions` and `ToDo.md` |
+| ADRs, post-mortems, tech-debt register | ✅ | [Process records](#process-records-adrs-post-mortems-tech-debt) (task 35.18) |
 | Conventional Commits | ✅ | `WORKFLOW.md` |
 | Project licence | ❌ | `LICENSE` still has the `{{COPYRIGHT_HOLDER}}` placeholder |
 | Stockfish / python-chess (GPL-3.0) | 🟡 | separate process, not shipped to browsers; a distributed image would carry GPL duties |
@@ -1234,3 +1235,136 @@ The gaps cluster in five places:
     round; PGN export with `Round`, `%clk` and standard Termination; correspondence vacation and reminders.
 
 Over-engineering the standard warns against (Kubernetes, Kafka, microservices) is absent, which matches its section 3.
+
+---
+
+## Process records: ADRs, post-mortems, tech debt
+
+The standard's section 12 asks for an ADR per significant decision, a post-mortem per serious incident and a register of
+known debt (task 35.18). They live here, in English, next to the profile they extend; the owner's product, legal and
+money choices stay in [owner-decisions/README.md](owner-decisions/README.md). Entries are numbered and never deleted: a
+replaced ADR is marked "superseded by ADR-NNN", a paid-off debt is marked closed with the pull request.
+
+### Architecture decision records
+
+Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that made each decision.
+
+#### ADR-001: Redis holds the live game; PostgreSQL is its projection
+- **Status:** accepted (task 35.1).
+- **Context:** a move must never be lost, and the hot path (receive → validate → clock → durable write → broadcast)
+  must stay fast on one server.
+- **Alternatives:** write every move to PostgreSQL before the ack (slower, a second store on the hot path); Redis with
+  the default `appendfsync everysec` (up to a second of moves lost on a crash).
+- **Decision:** one Redis transaction (WATCH/MULTI) applies a move; production Redis runs AOF with
+  `appendfsync always`, checked at startup (`check_redis_durability`). The `games` row is a copy written after every
+  move; a failed copy goes to `games:db_sync_pending` and the timeout-loop leader catches it up
+  (`src/services/game_state.py`). A lost Redis hash is restored from the row.
+- **Trade-offs:** every move pays an fsync; Redis and the database are two stores to keep consistent.
+- **Review triggers:** move processing p99 > 50 ms; Redis moved to another host; more than one server.
+
+#### ADR-002: The clock is wall time through an injected `Clock`; outages are given back
+- **Status:** accepted (task 35.2).
+- **Context:** deadlines are shared by several processes through Redis, so they need one time line; a server outage
+  must not burn a player's time.
+- **Alternatives:** a monotonic clock (correct within one process only, meaningless across processes).
+- **Decision:** wall-clock milliseconds through `Clock` / `SystemClock`; the timeout-loop leader writes a heartbeat,
+  and a gap of `OUTAGE_MIN_MS` (5 s) or more shifts every running game's clock forward (`compensate_outage`).
+- **Trade-offs:** a host clock jump under 5 s is charged to the mover; several hosts need NTP with skew < 50 ms.
+- **Review triggers:** a second host; a measured clock complaint traced to time skew.
+
+#### ADR-003: Lag is refunded within a quota and never above the measured round trip
+- **Status:** accepted (tasks 33.3, 35.9a).
+- **Context:** network delay should not cost time, but the client's own claim of its thinking time can lie.
+- **Alternatives:** trust the client's time (cheatable); no compensation (unfair on slow networks).
+- **Decision:** the refund is server time minus the client's stated time, capped by `LAG_PER_MOVE_MS` (300) per move,
+  `LAG_PER_GAME_MS` (2000) per game, and by the server's own smoothed ping of that player
+  (`lag_credit_ms`, `src/services/lag_probe.py`).
+- **Trade-offs:** a player on a very slow link still loses some time; the quota constants are judgement, not
+  measurement.
+- **Review triggers:** the lag-refund distribution metric (task 35.17) shows players hitting the quota often.
+
+#### ADR-004: Elo now, with a ledger so Glicko-2 later is a recalculation
+- **Status:** accepted (task 35.4; owner decision 7.4).
+- **Context:** a rating change must be applied exactly once and be reversible for cheaters' victims.
+- **Alternatives:** Glicko-2 from the start (more parameters to explain and calibrate with few players).
+- **Decision:** Elo with K 40 (provisional) / 20 / 10 (`src/services/rating.py`); every change is a `rating_history`
+  row in the finishing transaction, `UNIQUE(game_id, user_id, kind)` refuses a second application
+  (`src/services/rating_ledger.py`).
+- **Trade-offs:** K-factors are code constants, not configuration; Elo reacts slowly to inactive players.
+- **Review triggers:** enough rated games for a Glicko-2 recalculation to be meaningful; the owner's decision.
+
+#### ADR-005: The engine runs as separate processes through one pool
+- **Status:** accepted (`CLAUDE.md` invariant 3).
+- **Context:** Stockfish is GPL-3.0 and CPU-heavy; starting a process per request cost hundreds of milliseconds and had
+  no upper bound.
+- **Alternatives:** a process per request (old); a separate engine service (more to run on one server).
+- **Decision:** `get_engine_pool(path).acquire()` only; at most `ENGINE_POOL_SIZE` long-lived processes per binary,
+  a waiting call gets `EngineBusyError` after `ENGINE_ACQUIRE_TIMEOUT_S` (`src/services/engine_pool.py`).
+- **Trade-offs:** the limit is per process (each API process and Celery worker has its own pool), not per server.
+- **Review triggers:** engine refusals or wait time visible in the metrics; a second server.
+
+#### ADR-006: One WebSocket with schema-checked, versioned actions
+- **Status:** accepted (tasks 35.8, 35.9).
+- **Context:** games, lobby and notifications need push delivery; malformed or hostile messages must be refused
+  explicitly.
+- **Alternatives:** several sockets per feature; server-sent events plus HTTP for actions.
+- **Decision:** one socket (`src/api/websockets.py`); each message `{"action", "v", ...}` is checked against its schema
+  (`src/api/ws_protocol.py`) before the handler from `ACTION_HANDLERS` runs; Redis pub/sub carries events between
+  processes (`src/services/connection_manager.py`).
+- **Trade-offs:** one connection carries unrelated traffic; every process subscribes to every connected user's channel.
+- **Review triggers:** more connections than one process holds in a load test.
+
+#### ADR-007: Errors are codes; the client writes the words
+- **Status:** accepted (`CLAUDE.md` invariant 1).
+- **Context:** the server does not know the player's language; two catalogues (`en`, `uk`) must stay in step.
+- **Alternatives:** server-side translation by `Accept-Language`.
+- **Decision:** a refusal is a code with parameters from `src/core/errors.py`; the English template is only for logs and
+  outdated clients; `tests/test_error_codes.py` checks the registry against both client catalogues.
+- **Trade-offs:** a new error needs three edits (registry, `en`, `uk`).
+- **Review triggers:** a third language.
+
+#### ADR-008: One server, Docker Compose, a modular monolith
+- **Status:** accepted (standard section 3; profile above).
+- **Context:** a beta with a handful of players, a target of 10-100 a day, one owner paying.
+- **Alternatives:** managed services, Kubernetes, separate services per module.
+- **Decision:** one host with Docker Compose, nginx and Cloudflare in front (`DEPLOY.md`); modules separated in code,
+  not in processes.
+- **Trade-offs:** no failover without a maintenance window; the host is a single point of failure.
+- **Review triggers:** any scaling trigger of standard section 3, item 4.
+
+#### ADR-009: Strict typing is staged module by module
+- **Status:** accepted (task 35.16).
+- **Context:** `mypy --strict` over all of `src/` at once is a large, risky diff.
+- **Alternatives:** switch everything at once; stay with `check_untyped_defs`.
+- **Decision:** a per-module strict override in `pyproject.toml`, starting with the game core (`game_engine`,
+  `game_state`, `rating`); a module is added once it passes and never removed.
+- **Trade-offs:** two typing levels live side by side for a while.
+- **Review triggers:** when most of `src/` is on the list, turn on `strict` globally.
+
+### Post-mortems
+
+None recorded yet. A post-mortem is written for every serious incident (standard section 12: a wrong game result, a
+lost move, a rating error, a false ban, data loss, downtime) using Appendix C.3, newest first under this heading as
+`#### PM-NNN: <date> <title>`. Each systemic safeguard it names becomes a task in `ToDo.md`.
+
+### Tech-debt register
+
+Known gaps that are not bugs today but cost later. Open entries first; "not planned" means no task yet — it gets one
+when it starts to hurt or a nearby change touches it.
+
+| # | Debt | Since | Plan |
+|---|---|---|---|
+| TD-1 | The audit against the standard (above, 01.12.2026) — its first entry. Recommendations 1-15 are closed by tasks 35.1-35.15; what stays open is TD-2 to TD-14 | 01.12.2026 | sprint 35 |
+| TD-2 | Strict typing only in the game core; no enums or `NewType` for ids, ms and plies; no `lazy="raise"` default; archive, library and profile lists page with OFFSET | audit | 35.16 |
+| TD-3 | No metrics for event-loop lag, active games, rejected moves by reason, rating errors, lag refunds; alerts without `runbook_url`; no tracing or SLOs | audit | 35.17 |
+| TD-4 | The eval cache key `engine:eval:{depth}:{fen}` has no engine version and stores mate as ±10000 cp; the "no engine in a live game" guard lets requests through when Redis fails | audit | 35.19 |
+| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no unique key per round; PGN export without `Round`, `%clk` and standard Termination; no correspondence vacation or reminders | audit | 35.19 |
+| TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
+| TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
+| TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
+| TD-9 | No cooldown between draw offers | audit | not planned |
+| TD-10 | Base images pinned by tag, not digest; images built on the server, no staging | audit | not planned (one server, ADR-008) |
+| TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | not planned |
+| TD-12 | No mutation testing | audit | not planned |
+| TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
+| TD-14 | A distributed server image would carry Stockfish's GPL duties (today it is only run, not shipped) | audit | watch |
