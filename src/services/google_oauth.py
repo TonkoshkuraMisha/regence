@@ -17,7 +17,8 @@ Flow.
      (SIGNUP_TTL_S), also put in a cookie of the browser; the client asks the player for the name, the consent to the
      terms and the age (the same rules as a password registration - src/services/registration.py) and completes the
      sign-up (POST /auth/oauth/google/signup, only from the same browser). The new account
-     has no usable password and keeps Google's verified e-mail, so a password can be set later by the reset link.
+     has no usable password and keeps Google's verified e-mail, so a password can be set later by the reset link -
+     except a player under 16: a child's Google address is not the guardian's and is not kept (task 39.2).
    A closed account (waiting for deletion or deleted) does not sign in this way.
 
 Unlinking (unlink) is allowed only when the player can still sign in: they have a confirmed e-mail (for a password reset).
