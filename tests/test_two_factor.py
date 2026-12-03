@@ -83,7 +83,7 @@ def _login(client, otp: str | None = None):
 
 
 async def _turn_on(client, player) -> tuple[str, list[str]]:
-    setup = client.post(f"{API}/setup", headers=_headers(player))
+    setup = client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD})
     assert setup.status_code == 200
     secret = setup.json()["secret"]
     assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
@@ -92,6 +92,20 @@ async def _turn_on(client, player) -> tuple[str, list[str]]:
     enabled = client.post(f"{API}/enable", headers=_headers(player), json={"code": _current_code(secret)})
     assert enabled.status_code == 200
     return secret, enabled.json()["recovery_codes"]
+
+
+async def test_the_setup_asks_for_the_password_first(client, db_session, player):
+    """
+    Task 39.8: an account made with Google has a password nobody knows, and turning two-step off needs the password -
+    so turning it on asks for the password too (such an account sets one first). A wrong one counts as a failed attempt.
+    """
+    missing = client.post(f"{API}/setup", headers=_headers(player), json={})
+    assert missing.status_code == 422
+    wrong = client.post(f"{API}/setup", headers=_headers(player), json={"password": "not-the-password"})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "wrong_current_password"
+    await db_session.refresh(player)
+    assert player.totp_secret_enc is None
+    assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
 async def test_sign_in_asks_for_the_code_and_refuses_a_replayed_one(client, db_session, player):
@@ -125,7 +139,7 @@ async def test_turning_off_needs_the_password_and_a_code(client, player):
     turned_off = client.post(f"{API}/disable", headers=_headers(player), json={"password": PASSWORD, "code": recovery[1]})
     assert turned_off.status_code == 204
     assert _login(client).status_code == 200
-    assert client.post(f"{API}/setup", headers=_headers(player)).status_code == 200
+    assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
 def _moderation_me(client, player) -> dict:

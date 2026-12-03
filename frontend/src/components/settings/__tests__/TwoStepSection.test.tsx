@@ -33,9 +33,12 @@ describe('TwoStepSection', () => {
         });
         expect(screen.getByTestId('two-step-required')).toBeInTheDocument();
 
+        expect(screen.getByTestId('two-step-begin')).toBeDisabled();  // the password first (task 39.8)
+        fireEvent.change(screen.getByTestId('two-step-begin-password'), {target: {value: 'my-password'}});
         await act(async () => {
             fireEvent.click(screen.getByTestId('two-step-begin'));
         });
+        expect(calls.some((c) => c.startsWith('POST /auth/2fa/setup') && c.includes('my-password'))).toBe(true);
         expect(screen.getByTestId('two-step-secret')).toHaveTextContent('ABCDEF');
         expect(screen.getByTestId('two-step-link')).toHaveAttribute('href', 'otpauth://totp/Regence:me?secret=ABCDEF');
 

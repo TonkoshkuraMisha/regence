@@ -4,6 +4,8 @@
 // the secret into the app) and confirms with a code; only a correct code turns it on, and the answer shows the recovery
 // codes once (the server keeps only their hashes). On: how many recovery codes are left and turning it off with the
 // password and a code. A moderator sees that the role requires it. Data: services/account.ts (twoStepApi, /auth/2fa).
+// Turning it on starts with the password (task 39.8): an account made with Google has none anyone knows and would lock
+// itself out, so it sets one first through the e-mail reset.
 
 import {useCallback, useEffect, useState} from 'react';
 import {KeyRound} from 'lucide-react';
@@ -39,7 +41,10 @@ export function TwoStepSection({sectionClass, headingClass}: { sectionClass: str
         action().catch((err) => setError(errorMessage(err, 'settings.twoStep.failed'))).finally(() => setBusy(false));
     };
 
-    const begin = () => run(async () => setSetup(await twoStepApi.setup()));
+    const begin = () => run(async () => {
+        setSetup(await twoStepApi.setup(password));
+        setPassword('');
+    });
     const confirm = () => run(async () => {
         const result = await twoStepApi.enable(code);
         setRecovery(result.recovery_codes);
@@ -75,10 +80,20 @@ export function TwoStepSection({sectionClass, headingClass}: { sectionClass: str
             )}
 
             {state && !state.enabled && !setup && (
-                <button type="button" onClick={begin} disabled={busy} data-testid="two-step-begin"
-                        className={`${BUTTON} self-start border-amber-600 bg-amber-800 text-white hover:bg-amber-700`}>
-                    {t('settings.twoStep.turnOn')}
-                </button>
+                <div className="flex flex-col gap-2">
+                    {/* The password first (task 39.8): an account made with Google sets one via "Forgot password". */}
+                    <p className="text-xs text-boxwood/75">{t('settings.twoStep.passwordFirst')}</p>
+                    <div className="flex flex-wrap gap-2">
+                        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                               autoComplete="current-password" aria-label={t('settings.twoStep.passwordLabel')}
+                               placeholder={t('settings.twoStep.passwordLabel')} className={`${INPUT} w-44`}
+                               data-testid="two-step-begin-password"/>
+                        <button type="button" onClick={begin} disabled={busy || !password} data-testid="two-step-begin"
+                                className={`${BUTTON} border-amber-600 bg-amber-800 text-white hover:bg-amber-700`}>
+                            {t('settings.twoStep.turnOn')}
+                        </button>
+                    </div>
+                </div>
             )}
 
             {setup && (
