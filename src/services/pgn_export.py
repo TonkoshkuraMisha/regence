@@ -2,7 +2,9 @@
 Building the PGN document of a finished game played on this site: games with a bot (src/api/bots.py), simulated
 tournament games (tournament_simulation.py) and correspondence games (correspondence.py). The moves are replayed and
 checked on the way, so an illegal move never reaches the archive; a game from a set-up position gets the SetUp/FEN
-headers and no ECO code, an ordinary one gets the ECO code of the openings table (openings.py).
+headers and no ECO code, an ordinary one gets the ECO code of the openings table (openings.py). The Seven Tag Roster
+is complete (Round "-") and the Termination tag carries the PGN standard's word for the reason
+(game_outcome.PGN_TERMINATION, task 35.19) - the same tags as a live game's record (game_state.finish_game).
 """
 
 from datetime import UTC, datetime
@@ -11,6 +13,7 @@ import chess
 import chess.pgn
 
 from src.core.errors import DomainValueError
+from src.models.game_outcome import PGN_TERMINATION, normalize
 from src.services import openings
 from src.services.game_engine import board_from_start_fen, is_standard_start
 
@@ -21,10 +24,10 @@ BOT_SITE = "Regence Bot Arena"
 
 def build_pgn(moves_uci: list[str], *, white_name: str, black_name: str, result: str, white_elo: int | None = None,
               black_elo: int | None = None, start_fen: str | None = None, event: str = BOT_EVENT,
-              site: str = BOT_SITE) -> tuple[str, str]:
+              site: str = BOT_SITE, termination: str | None = None) -> tuple[str, str]:
     """
     A PGN document with headers and the final position: (pgn_text, final_fen). An illegal move is the refusal
-    illegal_history_move.
+    illegal_history_move. termination - the registry code of the reason (or a legacy spelling); None - no Termination tag.
     """
     board = board_from_start_fen(start_fen)
     custom_start = not is_standard_start(board)
@@ -45,6 +48,8 @@ def build_pgn(moves_uci: list[str], *, white_name: str, black_name: str, result:
         pgn_game.headers["BlackElo"] = str(black_elo)
     if not custom_start:
         pgn_game.headers["ECO"] = openings.eco_code(moves_uci)
+    if termination:
+        pgn_game.headers["Termination"] = PGN_TERMINATION[normalize(termination)]
 
     node: chess.pgn.GameNode = pgn_game
     for uci_str in moves_uci:

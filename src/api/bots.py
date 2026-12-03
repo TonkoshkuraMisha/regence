@@ -935,6 +935,7 @@ async def save_bot_game(
             black_elo=black_elo,
             result=payload.result,
             start_fen=payload.start_fen,
+            termination=payload.termination,
         )
     except DomainValueError as exc:
         raise exc.to_http(400) from exc
