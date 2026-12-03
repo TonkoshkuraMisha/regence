@@ -994,7 +994,7 @@ WS_RATE_LIMITS: dict[str, tuple[int, int]] = {
 _ACTION_GROUPS = {
     "make_move": "moves",
     "chat_message": "chat",
-    "offer_draw": "offers", "offer_rematch": "offers",
+    "offer_draw": "offers", "offer_rematch": "offers", "claim_abandoned": "offers",
     "join_queue": "lobby", "leave_queue": "lobby", "accept_challenge": "lobby",
     "create_invite": "lobby", "accept_invite": "lobby",
 }

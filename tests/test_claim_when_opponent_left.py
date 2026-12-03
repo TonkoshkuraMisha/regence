@@ -72,6 +72,12 @@ def test_a_fallen_flag_comes_before_a_claim():
     assert abandon_claim(flagged, "white", "draw", START) is None
 
 
+def test_the_gone_player_s_fallen_flag_is_a_win_not_a_claimed_draw():
+    """The player who left is the mover and their flag fell: the timeout loop gives the win - no claim replaces it."""
+    flagged = _state(gone_for_ms=CLAIM_AFTER_FAST_MS, turn="black", black_time_ms=0, last_move_at=START - 1_000)
+    assert abandon_claim(flagged, "white", "draw", START) is None
+
+
 def test_a_win_without_mating_material_is_a_draw():
     state = _state(gone_for_ms=CLAIM_AFTER_FAST_MS, board_fen=LONE_KINGS_PLUS_KNIGHT)
     assert abandon_claim(state, "white", "win", START) == ("1/2-1/2", Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL)

@@ -28,6 +28,8 @@ describe('OpponentGonePanel', () => {
         expect(screen.getByTestId('claim-draw')).toBeDisabled();
         fireEvent.click(screen.getByTestId('claim-draw'));
         expect(onClaim).toHaveBeenCalledTimes(1);
+        act(() => vi.advanceTimersByTime(3_000));  // refused (the game goes on): the buttons come back
+        expect(screen.getByTestId('claim-draw')).not.toBeDisabled();
     });
 
     it('rapid and classical wait 60 s', () => {

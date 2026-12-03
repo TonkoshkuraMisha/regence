@@ -11,6 +11,8 @@ import type {OpponentGone} from './hooks/useGameSocket';
 
 /** How often the countdown is redrawn, ms. */
 const TICK_MS = 500;
+/** After a claim the buttons rest this long; if the game is still on (a refusal, claim_too_early), they come back. */
+const CLAIM_RETRY_MS = 3000;
 
 export function OpponentGonePanel({gone, onClaim}: { gone: OpponentGone; onClaim: (claim: 'win' | 'draw') => void }) {
     const {t} = useI18n();
@@ -29,6 +31,7 @@ export function OpponentGonePanel({gone, onClaim}: { gone: OpponentGone; onClaim
     const claim = (choice: 'win' | 'draw') => {
         setSent(true);
         onClaim(choice);
+        window.setTimeout(() => setSent(false), CLAIM_RETRY_MS);
     };
 
     return (
