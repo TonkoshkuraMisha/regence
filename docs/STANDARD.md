@@ -1132,8 +1132,8 @@ The gaps cluster in five places:
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
 | Idempotent round generation | 🟡 | row lock; no unique key on arena games per round |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
-| Eval cache key includes engine version; mate typed | 🟡 | key `engine:eval:{depth}:{fen}`; mate also mapped to 10000 cp |
-| No engine help in a live game | 🟡 | guard fails open on Redis/DB errors; correspondence/simul not covered |
+| Eval cache key includes engine version; mate typed | ✅ | key `engine:eval:{engine}:{depth}:{fen}` (35.19); `PositionEval.mate` is the mate, the ±10000 cp beside it only feeds the clamped loss |
+| No engine help in a live game | 🟡 | fails closed (35.19): without Redis the database answers for a player, a guest gets 503; correspondence/simul not covered |
 | Fair-play signals aggregated, human review before sanction | ❌ | timing + focus only; `is_cheater` set automatically before review |
 | Moderator audit log, appeal | 🟡 | appeal by another moderator exists; decisions only on the report row |
 | Puzzle solution hidden, alternative mates | ✅ | `puzzles.py`; any mate accepted |
