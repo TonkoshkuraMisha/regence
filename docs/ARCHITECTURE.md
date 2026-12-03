@@ -382,7 +382,9 @@ For each section: what it does → files → where the data comes from → how i
   cannot mate (`flag_outcome`). A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
   and can be reviewed. The beat task `remind_correspondence` (every 10 minutes) reminds the side to move once per
   deadline, `correspondence_rules.reminder_lead` before it (a day; 12 hours in one-day games), remembered in
-  `reminded_deadline` (task 35.19).
+  `reminded_deadline` (task 35.19). **Vacation:** `POST /correspondence/vacation` books whole days from now, at most
+  `VACATION_DAYS_PER_YEAR` (14) per calendar year (table `correspondence_vacations`); the player's running deadlines move
+  by its length and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
 - **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
   either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
   also polls while waiting. Games are casual (no rating).

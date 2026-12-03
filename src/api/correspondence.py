@@ -1,5 +1,6 @@
 """
-Correspondence games (task 17.2): the player's page (games and challenges), challenges, moves, resignation and draws.
+Correspondence games (task 17.2): the player's page (games, challenges, the vacation), challenges, moves, resignation,
+draws and booking a vacation (task 35.19).
 Every route needs sign-in; the rules are src/services/correspondence.py (pure ones in correspondence_rules.py), the
 tables correspondence_challenges and correspondence_games. A game page is open to any signed-in player; only the two
 players can act in it.
@@ -25,7 +26,7 @@ _CODES = {
     "game_not_found": status.HTTP_404_NOT_FOUND, "player_not_found": status.HTTP_404_NOT_FOUND,
     "correspondence_days_invalid": status.HTTP_400_BAD_REQUEST, "illegal_move": status.HTTP_400_BAD_REQUEST,
     "self_play": status.HTTP_400_BAD_REQUEST, "not_a_player": status.HTTP_403_FORBIDDEN,
-    "challenge_closed": status.HTTP_403_FORBIDDEN,
+    "challenge_closed": status.HTTP_403_FORBIDDEN, "vacation_days_invalid": status.HTTP_400_BAD_REQUEST,
 }
 
 
@@ -40,6 +41,10 @@ class ChallengeRequest(BaseModel):
     color: Literal["white", "black", "random"] = "random"
 
 
+class VacationRequest(BaseModel):
+    days: int = Field(..., ge=1, description="Whole days of vacation, at most the days left this year")
+
+
 class MoveRequest(BaseModel):
     move: str = Field(..., min_length=4, max_length=5, description="The move in UCI")
     ply: int = Field(..., ge=0, description="How many moves the player's page had (a move from an old page is refused)")
@@ -49,6 +54,16 @@ class MoveRequest(BaseModel):
 async def overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Games in progress (own move first), finished ones, challenges to me, mine and open ones; the days choices."""
     return await service.overview(db, user)
+
+
+@router.post("/vacation")
+async def book_vacation(payload: VacationRequest, user: User = Depends(get_current_user),
+                        db: AsyncSession = Depends(get_db)):
+    """A vacation from now (task 35.19): the player's deadlines stop for its days; the answer is the new vacation state."""
+    try:
+        return await service.start_vacation(db, user, payload.days)
+    except DomainError as exc:
+        raise _http(exc) from exc
 
 
 @router.post("/challenges")

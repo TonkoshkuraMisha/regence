@@ -50,6 +50,14 @@ export interface CorrespondenceChallenge {
     created_at: string | null;
 }
 
+/** The player's correspondence vacation (task 35.19): the yearly allowance, the days left, the end of one in progress. */
+export interface VacationState {
+    days_per_year: number;
+    days_left: number;
+    /** ISO time the vacation in progress ends; null - not on vacation. */
+    until: string | null;
+}
+
 /** The player's correspondence page. */
 export interface CorrespondenceOverview {
     active: CorrespondenceGame[];
@@ -59,6 +67,7 @@ export interface CorrespondenceOverview {
     open: CorrespondenceChallenge[];
     /** The days per move a challenge may offer. */
     days_options: number[];
+    vacation: VacationState;
 }
 
 const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/correspondence${path}`, init);
@@ -81,4 +90,6 @@ export const correspondenceApi = {
     /** Offer a draw, or accept the opponent's offer. */
     draw: (id: number) => post<CorrespondenceGame>(`/games/${id}/draw`),
     declineDraw: (id: number) => post<CorrespondenceGame>(`/games/${id}/draw/decline`),
+    /** Book a vacation of whole days from now; the deadlines stop for its length (task 35.19). */
+    vacation: (days: number) => post<VacationState>('/vacation', {days}),
 };

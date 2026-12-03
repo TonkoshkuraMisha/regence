@@ -214,7 +214,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   week** (one event a week for everyone) and the monthly **legends season**.
 - **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or
   open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
-  if turned on, a system notification remind you that it is your move.
+  if turned on, a system notification remind you that it is your move. Going away? Take a **vacation** on the
+  correspondence page: up to 14 days a year; while it lasts your move deadlines do not run (it cannot be cut short).
 - **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games.
 
 ---
