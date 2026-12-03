@@ -1087,14 +1087,14 @@ The gaps cluster in five places:
 | FIDE 6.9 timeout vs insufficient material | ✅ | `flag_outcome`, test `test_audit_followups_rules.py:49` |
 | Explicit `Variant` type | 🟡 | variant inferred from FEN castling letters / PGN header |
 | Strict FEN at every client entry | 🟡 | `board_from_start_fen` validates; not every entry traced |
-| PGN export: Seven Tag Roster, `%clk`, standard Termination | 🟡 | no `Round`, no `%clk`, internal termination codes |
+| PGN export: Seven Tag Roster, `%clk`, standard Termination | ✅ | `Round "-"`, `[%clk]` per move, `PGN_TERMINATION` (35.19); the detailed code stays in `games.termination` |
 | Random public game ids | ❌ | sequential `games.id` in `/game/{id}` |
 | Integer ms clock | ✅ | ints everywhere |
 | Monotonic clock, injected `Clock` | ❌/🟡 | `time.time()` for durations; pure functions take `now_ms`, `process_atomic_move` does not |
 | Lag compensation with a quota | ✅ | 300 ms per move, 2 s per game (`game_state.py:84-85`) |
 | Flag by timer and lazily | ✅ | `check_timeouts_loop` + check in the move transaction |
 | First-move timeout → aborted, unrated | 🟡 | yes, but 30 s hard-coded |
-| Clock history per move | 🟡 | time spent stored, remaining clock not (no `%clk`) |
+| Clock history per move | ✅ | `moves.clock_after_ms` with the time spent (35.19); older moves have none |
 | Restart / outage does not cost time | ❌ | `last_move_at` restored as is; downtime charged to the mover |
 | Explicit FSM states | 🟡 | `GameStatus` has no AWAITING_FIRST_MOVES; Redis status is a free string |
 | `(result, termination)` as one validated type | ❌ | two free columns, CHECK on result only |
@@ -1131,7 +1131,7 @@ The gaps cluster in five places:
 | Colour from an injected RNG | 🟡 | module-level `random.random()` |
 | Swiss by FIDE Dutch or verified against it | ❌ | own backtracking pairer, repeats allowed as a fallback |
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
-| Idempotent round generation | 🟡 | row lock; no unique key on arena games per round |
+| Idempotent round generation | ✅ | row lock plus database keys: `uq_tournament_games_slot`, one game per player per Swiss round in `arena_games` (35.19) |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
 | Eval cache key includes engine version; mate typed | ✅ | key `engine:eval:{engine}:{depth}:{fen}` (35.19); `PositionEval.mate` is the mate, the ±10000 cp beside it only feeds the clamped loss |
 | No engine help in a live game | 🟡 | fails closed (35.19): without Redis the database answers for a player, a guest gets 503; correspondence/simul not covered |
@@ -1184,8 +1184,8 @@ The gaps cluster in five places:
 | Graceful shutdown | 🟡 | lifespan closes pools; no stop grace period |
 | `/health/live` and `/health/ready` | 🟡 | one `/health` (PG + Redis) |
 | Structured logs, Sentry | ✅ | `logging_setup.py`, `observability.py` |
-| Metrics: loop lag, active games, rejected moves by reason, rating errors | 🟡 | move latency, WS, engine, DB pool exist; those four do not |
-| Tracing, SLOs, runbooks | ❌/🟡 | no OpenTelemetry; 9 alert rules without runbooks or SLO burn rates |
+| Metrics: loop lag, active games, rejected moves by reason, rating errors | ✅ | all four plus the lag-refund distribution (35.17, `observability.py`) |
+| Tracing, SLOs, runbooks | 🟡 | every alert has `runbook_url` and a runbook in `DEPLOY.md` (35.17); no OpenTelemetry, no SLO burn rates |
 | ADRs, post-mortems, tech-debt register | ✅ | [Process records](#process-records-adrs-post-mortems-tech-debt) (task 35.18) |
 | Conventional Commits | ✅ | `WORKFLOW.md` |
 | Project licence | ❌ | `LICENSE` still has the `{{COPYRIGHT_HOLDER}}` placeholder |
@@ -1356,9 +1356,9 @@ when it starts to hurt or a nearby change touches it.
 |---|---|---|---|
 | TD-1 | The audit against the standard (above, 01.12.2026) — its first entry. Recommendations 1-15 are closed by tasks 35.1-35.15; what stays open is TD-2 to TD-14 | 01.12.2026 | sprint 35 |
 | TD-2 | Strict typing only in the game core; no enums or `NewType` for ids, ms and plies; no `lazy="raise"` default; archive, library and profile lists page with OFFSET | audit | 35.16 |
-| TD-3 | No metrics for event-loop lag, active games, rejected moves by reason, rating errors, lag refunds; alerts without `runbook_url`; no tracing or SLOs | audit | 35.17 |
+| TD-3 | No tracing (OpenTelemetry) and no SLO burn-rate alerts. The metrics and runbooks part is closed by 35.17 | audit | not planned (tracing later, owner's order) |
 | TD-4 | ~~The eval cache key has no engine version; the "no engine in a live game" guard lets requests through when Redis fails~~ — closed: key `engine:eval:{engine}:{depth}:{fen}`, the guard fails closed; mate was already its own field (`PositionEval.mate`) | audit | closed, #477 |
-| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no unique key per round; PGN export without `Round`, `%clk` and standard Termination; no correspondence vacation or reminders | audit | 35.19 |
+| TD-5 | Own Swiss pairer not checked against FIDE Dutch; no correspondence vacation or reminders (the PGN and round-key parts are closed by 35.19) | audit | 35.19 |
 | TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
@@ -1368,3 +1368,33 @@ when it starts to hurt or a nearby change touches it.
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
 | TD-14 | A distributed server image would carry Stockfish's GPL duties (today it is only run, not shipped) | audit | watch |
+| TD-15 | The external review of 03.12.2026 (below) - its second audit entry; what it left open is TD-16 to TD-19 | 03.12.2026 | #482-#484 |
+| TD-16 | A move refusal carries `reason`, not the registry's `code`: deliberate (no text is shown, the client restores the position), but a second error shape | review | not planned |
+| TD-17 | `users.username_skeleton` is not unique in the database: the registration check refuses look-alikes, a tight race remains (bots and archived masters share skeletons, so a plain unique key cannot be added) | review | not planned |
+| TD-18 | `games` keeps `pgn` and `analysis_json` in the row updated after every move (MVCC bloat as the table grows); no CHECK on non-negative times (white = black is legal for simulated bot games) | review | later: a `game_analyses` table when `games` grows |
+| TD-19 | One WebSocket and one pub/sub channel per user carry everything (ADR-006) | review | at a scaling trigger |
+
+#### External review of 03.12.2026
+
+An outside review of a project snapshot named 18 findings. Each was checked against the code before any change:
+
+| Finding | Verdict | Outcome |
+|---|---|---|
+| F-01 Argon2id/bcrypt on the event loop | confirmed - every async auth path | fixed (#482): a thread under a per-process limit; guard `tests/test_no_blocking_hash.py` |
+| F-02 DB copy written before `move_made` | confirmed | fixed (#482): telemetry, broadcast, then the copy |
+| F-03 WebSocket IP behind the proxy; 1008 on the connection cap | IP: not confirmed (`--proxy-headers`, `X-Forwarded-For`); 1008: confirmed - it logged the player out | fixed (#482): 1013 |
+| F-04 DB session held during broadcasts | confirmed | fixed (#482): `ActionContext.broadcast`, snapshot sent after its session |
+| F-05 1012 not sent on SIGTERM | not confirmed: uvicorn 0.52 closes every WebSocket with 1012 itself before waiting | no change |
+| F-06 duplicate arenas; Swiss pairs | confirmed - a real database had a duplicated slot | fixed (#484, #480) |
+| F-07 loopback CORS origins in production; host-only Origin check | confirmed, low risk | fixed (#483) |
+| F-08 non-atomic rematch | confirmed; a double game was already refused by `active_game_players` | fixed (#483) |
+| F-09 N x N RTT pings | confirmed; the measurement was not skewed (`GETDEL`) | fixed (#482) |
+| F-10 free chat text to kid spectators | confirmed | fixed (#482) |
+| F-11 skeleton uniqueness, `games` CHECKs | confirmed in part | TD-17, TD-18 |
+| F-12 archive indexes, `lazy="raise"`, heavy columns | confirmed | indexes fixed (#484); `lazy="raise"` - 35.16; columns - TD-18 |
+| F-13 deleted accounts, ticket parsing, refresh cookie | mostly not confirmed (deletion and logout bump `token_version` and drop the sessions); ticket parsing fixed (#483) | - |
+| F-14 timing of non-hash markers | confirmed | fixed (#482) |
+| F-15 `time.time()` beside the injected clock | confirmed | fixed (#482) |
+| F-16 move refusal without `code`; protocol limits | refusal: deliberate (TD-16); limits: checked by the services (`invalid_time_control`) | - |
+| F-17 sequential readiness; `/metrics` without a timeout | confirmed | fixed (#483) |
+| F-18 dead `AC_*` settings; flags parsed per message | confirmed | fixed (#483) |

@@ -258,7 +258,7 @@ async def save_and_record(
 
     pgn_text, final_fen = build_pgn(
         moves, white_name=_pgn_name(white), white_elo=white.rating,
-        black_name=_pgn_name(black), black_elo=black.rating, result=result,
+        black_name=_pgn_name(black), black_elo=black.rating, result=result, termination=termination,
     )
     now = datetime.now(UTC)
     game = Game(

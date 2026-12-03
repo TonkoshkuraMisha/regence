@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.security import get_password_hash
+from src.core.security import hash_password
 from src.models.email_token import EmailToken
 from src.models.user import User
 from src.services import mailer
@@ -146,7 +146,7 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     user = await db.get(User, row.user_id)
     if user is None or user.deleted_at is not None:
         raise ApiError(400, "email_link_invalid")
-    user.hashed_password = get_password_hash(new_password)
+    user.hashed_password = await hash_password(new_password)
     user.token_version = (user.token_version or 0) + 1
     # The player's other reset links are no longer valid.
     await db.execute(update(EmailToken).where(

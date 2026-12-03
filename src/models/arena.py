@@ -7,7 +7,7 @@ points per game, a win streak doubles the points ("fire"). The rules are in src/
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, false, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint, false, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -26,7 +26,13 @@ class Arena(Base):
     (src/services/arena_schedule.py) or as the next division of an overflowing arena (parent_id).
     """
     __tablename__ = "arenas"
-    __table_args__ = (one_of("arenas", "format", ARENA_FORMATS),)
+    # One arena per schedule slot: the schedule is filled on list requests (arena.ensure_schedule), and two requests at
+    # once must not create the slot twice (review 03.12.2026). One-off arenas and overflow divisions have no key.
+    __table_args__ = (
+        one_of("arenas", "format", ARENA_FORMATS),
+        Index("uq_arenas_schedule_slot", "schedule_key", "starts_at", unique=True,
+              postgresql_where=text("schedule_key IS NOT NULL"), sqlite_where=text("schedule_key IS NOT NULL")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # The schedule code (for example "blitz-3+2"), so as not to create the same arena twice; empty - a one-off arena.
@@ -103,7 +109,15 @@ class ArenaGame(Base):
     is in progress - the arena results wait for it.
     """
     __tablename__ = "arena_games"
-    __table_args__ = (one_of("arena_games", "result", ARENA_GAME_RESULTS),)
+    # A Swiss round (round > 0) gives each player at most one game: generating the same round twice is refused by the
+    # database, not only by the row lock (task 35.19). An arena (round 0) has many games per player, so it is excluded.
+    __table_args__ = (
+        one_of("arena_games", "result", ARENA_GAME_RESULTS),
+        Index("uq_arena_games_round_white", "arena_id", "round", "white_id", unique=True,
+              postgresql_where=text("round > 0"), sqlite_where=text("round > 0")),
+        Index("uq_arena_games_round_black", "arena_id", "round", "black_id", unique=True,
+              postgresql_where=text("round > 0"), sqlite_where=text("round > 0")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id", ondelete="CASCADE"), index=True)

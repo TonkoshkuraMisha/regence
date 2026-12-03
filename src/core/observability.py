@@ -20,8 +20,13 @@ WORKER_METRICS_PORT; this way regence_engine_seconds_total counts background eng
 Where the values come from: WebSocket counters are increased by src/api/websockets.py, HTTP - by http_metrics_middleware below,
 finished games and clock loop failures - src/services/game_state.py, engine time - src/services/engine_pool.py,
 the number of players per day - Redis (key active_players:<UTC date>, the mark is set by src/api/deps.get_current_user).
+Task 35.17: rejected moves by reason, the lag refund of every accepted move and failed result-and-rating records -
+src/services/game_state.py; active games - the Redis set active_games, read on every /metrics request; the event-loop
+lag of each API process - watch_event_loop_lag, started by src/main.py. Every alert in ops/prometheus/alerts.yml links
+to its runbook (DEPLOY.md, section "Runbooks").
 """
 
+import asyncio
 import logging
 import os
 import re
@@ -99,6 +104,36 @@ CELERY_QUEUE_LENGTH = Gauge(
     "regence_celery_queue_length", "Messages waiting in a Celery queue (not yet taken by a worker)", ["queue"],
     multiprocess_mode="mostrecent",
 )
+# Task 35.17. A move refused by the game state (game_state.process_atomic_move): reason is from a finite set
+# (version_mismatch, ply_mismatch, not_your_turn, illegal_move, game_inactive).
+MOVES_REJECTED = Counter(
+    "regence_moves_rejected_total", "Moves refused by the game state", ["reason"],
+)
+# Lag refunded on every accepted move (game_state.lag_credit_ms), in milliseconds: shows whether players hit the quota
+# (LAG_PER_MOVE_MS = 300) and whether the measured round trip caps it (ADR-003 in docs/STANDARD.md).
+LAG_REFUND_MS = Histogram(
+    "regence_lag_refund_ms", "Lag refunded to the mover per accepted move, ms",
+    buckets=(0, 10, 25, 50, 100, 200, 300, 500, 1000, 2000),
+)
+# A failed attempt to record a game's result with its rating (game_state.finish_game; the transaction rolls back and
+# the reconciliation retries). kind: constraint - a database constraint refused it (for example the rating ledger refusing
+# a second application, UNIQUE(game_id, user_id, kind)); error - anything else.
+GAME_RECORD_FAILURES = Counter(
+    "regence_game_record_failures_total", "Failed records of a game result and its rating", ["kind"],
+)
+# Games between people running now: SCARD of the Redis set active_games, read on every /metrics request.
+ACTIVE_GAMES = Gauge(
+    "regence_active_games", "Games between people in progress", multiprocess_mode="mostrecent",
+)
+# How late the event loop of an API process wakes up after a short sleep: every coroutine (moves, clocks, sockets)
+# waits at least this long. The standard's scaling trigger is a steady lag above 20 ms.
+EVENT_LOOP_LAG_SECONDS = Histogram(
+    "regence_event_loop_lag_seconds", "Event-loop wake-up delay of an API process",
+    buckets=(0.001, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0),
+)
+# How often the event-loop lag is sampled.
+EVENT_LOOP_LAG_INTERVAL_S = 0.5
+
 # The daily player counter is kept in Redis for three days - with a margin, so that yesterday's value can still be read.
 ACTIVE_PLAYERS_TTL_S = 3 * 86400
 
@@ -157,6 +192,27 @@ async def refresh_queue_lengths() -> None:
             CELERY_QUEUE_LENGTH.labels(queue=queue).set(await redis_module.redis_client.llen(queue))
         except Exception as exc:  # a metric must not bring down /metrics
             logger.debug("Queue length failed for %s: %s", queue, exc)
+
+
+async def refresh_active_games() -> None:
+    """Before serving /metrics: the number of games between people in progress (the Redis set active_games)."""
+    from src.db import redis as redis_module
+
+    try:
+        ACTIVE_GAMES.set(await redis_module.redis_client.scard("active_games"))
+    except Exception as exc:  # a metric must not bring down /metrics
+        logger.debug("Active games count failed: %s", exc)
+
+
+async def watch_event_loop_lag(interval_s: float = EVENT_LOOP_LAG_INTERVAL_S) -> None:
+    """
+    Runs for the life of an API process: sleeps interval_s and records how much later than that the loop woke up.
+    A blocking call anywhere in the process (a synchronous engine or database call, a heavy loop) shows up here.
+    """
+    while True:
+        started = time.perf_counter()
+        await asyncio.sleep(interval_s)
+        EVENT_LOOP_LAG_SECONDS.observe(max(0.0, time.perf_counter() - started - interval_s))
 
 
 def metrics_response() -> Response:
