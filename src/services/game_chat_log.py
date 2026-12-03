@@ -14,8 +14,11 @@ chat_message action (src/api/websockets.py).
 from __future__ import annotations
 
 import json
+import logging
 
 from src.db import redis as redis_module
+
+logger = logging.getLogger(__name__)
 
 # How many latest messages of a game are kept for the check (a game chat is short; 140 characters each).
 KEEP = 100
@@ -28,12 +31,20 @@ def _key(game_id: int | str) -> str:
 
 
 async def remember(game_id: int | str, sender_id: int, text: str) -> None:
-    """Keep a relayed free-text message (the newest KEEP per game, TTL_S after the last one)."""
-    redis = redis_module.redis_client
+    """
+    Keep a relayed free-text message (the newest KEEP per game, TTL_S after the last one). One MULTI, so the list never
+    exists without its lifetime (a crash between the calls would keep chat text forever). Best effort: the chat is
+    delivered whatever happens here - without the copy a report is only marked unverified.
+    """
     key = _key(game_id)
-    await redis.rpush(key, json.dumps({"sender_id": sender_id, "text": text}, ensure_ascii=False))
-    await redis.ltrim(key, -KEEP, -1)
-    await redis.expire(key, TTL_S)
+    try:
+        async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+            pipe.rpush(key, json.dumps({"sender_id": sender_id, "text": text}, ensure_ascii=False))
+            pipe.ltrim(key, -KEEP, -1)
+            pipe.expire(key, TTL_S)
+            await pipe.execute()
+    except Exception:  # Redis down or timing out: the chat goes on, reports on this message stay unverified
+        logger.warning("Game chat copy not kept for game %s", game_id, exc_info=True)
 
 
 async def said(game_id: int | str, sender_id: int, text: str) -> bool:

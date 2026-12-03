@@ -86,6 +86,38 @@ async def test_a_chat_report_is_checked_against_the_servers_copy(client, db_sess
     assert [(r["message_text"], r["message_verified"]) for r in queue] == [("an insult never written", False)]
 
 
+async def test_a_report_without_the_game_or_on_a_player_is_not_marked_verified(client, db_session, token_user_1,
+                                                                              test_user_2, moderator):
+    """Independent review of #512: no game - unverified; a player report keeps null; a long text matches its 140 cut."""
+    from src.services import game_chat_log
+
+    _, mod_token = moderator
+    await game_chat_log.remember(5, test_user_2.id, "x" * 140)
+    assert await game_chat_log.said(5, test_user_2.id, "x" * 140)
+    body = {"target": "player2", "reason": "abuse", "message_text": "x" * 140}
+    assert client.post(f"{API}/reports", json={**body, "kind": "message"}, headers=auth(token_user_1)).status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [r["message_verified"] for r in queue] == [False]  # no game_id: the server cannot have relayed it
+    await db_session.execute(Report.__table__.delete())
+    await db_session.commit()
+    assert client.post(f"{API}/reports", json={**body, "kind": "player"}, headers=auth(token_user_1)).status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [r["message_verified"] for r in queue] == [None]
+
+
+async def test_a_redis_failure_does_not_stop_the_chat_copy_caller(monkeypatch):
+    """The copy is best effort: a Redis error is logged, never raised into the chat action."""
+    from src.db import redis as redis_module
+    from src.services import game_chat_log
+
+    class Broken:
+        def pipeline(self, transaction=True):
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr(redis_module, "redis_client", Broken())
+    await game_chat_log.remember(1, 2, "hello")  # no exception
+
+
 async def test_the_chat_copy_keeps_only_the_latest_messages_of_their_author():
     from src.services import game_chat_log
 

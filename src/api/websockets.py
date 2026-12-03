@@ -522,12 +522,12 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     if preset is not None:
         await ctx.broadcast(game, message)
         return
-    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
-    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
     # Free text never reaches a kid (kid_mode.py): the players were checked above, a spectator in kid mode is skipped.
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
+    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
     for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
         await manager.send_personal_message(message, user_id)
