@@ -416,7 +416,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 #### RegenceEnginePoolBusy
 - **Players:** analysis, hints and bot moves are refused with "engine busy".
 - **Check:** `regence_engine_seconds_total` by kind — which work takes the engines.
-- **Mitigate:** `ENGINE_POOL_SIZE` if cores allow; pause the `simulation` worker.
+- **Mitigate:** `ENGINE_POOL_SIZE` if cores allow (memory: about `ENGINE_POOL_SIZE` x `ENGINE_HASH_MB` per process);
+  pause the `simulation` worker; pause full game analysis (`scripts/site_switches.py pause game_analysis`, once task
+  41.10 is deployed). The background review already runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait.
 - **Follow-up:** the engine budget (task 23.3); ADR-005.
 
 #### HostCpuHigh
