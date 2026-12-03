@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import WebSocketDisconnect
+from sqlalchemy import select
 
 from src.api import websockets as ws_module
 from src.api.websockets import matchmaking_endpoint
@@ -353,6 +354,47 @@ async def test_rematch_flow(duo):
     accepted = await _run(black, [{"action": "accept_rematch", "game_id": GID}])
     started = accepted.events("match_found")
     assert started and started[-1]["color"] == "white"  # Black from the previous game is now White
+
+
+async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_session):
+    """
+    Task 39.9: a block between the players of a finished game refuses the rematch offer (no event, no bell) and the
+    chat; an offer made before the block cannot be accepted after it.
+    """
+    from src.models.social import Block, Notification
+
+    white, black, _ = duo
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])  # offered while they still get on
+    db_session.add(Block(blocker_id=black.id, blocked_id=white.id))
+    await db_session.commit()
+
+    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    await db_session.execute(Notification.__table__.delete())
+    await db_session.commit()
+    offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert offered.codes() == ["challenge_closed"] and not offered.events("rematch_offered")
+    bell = (await db_session.execute(select(Notification).where(Notification.user_id == black.id))).scalars().all()
+    assert bell == []
+    chat = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "hi"},
+                              {"action": "chat_message", "game_id": GID, "preset": next(iter(ws_module.CHAT_PRESETS))}])
+    assert chat.codes() == ["chat_closed", "chat_closed"] and not chat.events("chat_message")
+
+
+async def test_a_child_gets_a_rematch_offer_only_from_a_followed_player(duo, db_session):
+    """Kid mode (owner decision 9.1): a rematch is a personal invitation, so a child only from players it follows."""
+    from src.models.social import Follow
+
+    white, black, _ = duo
+    kid = await db_session.get(User, black.id)
+    kid.kid_mode = True
+    await db_session.commit()
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    assert (await _run(white, [{"action": "offer_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    db_session.add(Follow(follower_id=black.id, followee_id=white.id))
+    await db_session.commit()
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert (await state_manager.get_game_state(GID))["rematch_offer"] == str(white.id)
 
 
 async def test_create_rematch_for_chess960_and_hourglass(duo, monkeypatch):
