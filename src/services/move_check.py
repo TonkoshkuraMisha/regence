@@ -14,7 +14,10 @@ full-strength evaluation would change its play.
 Without Stockfish the check is unavailable (`available: false`): the static analyser's evaluation is unreliable, and
 one cannot warn about "blunders" on it. Advice and a hint without the engine work, but without the best move and evaluation.
 
-Data in Redis: ``engine:eval:{depth}:{position}`` - the evaluation cache (JSON PositionEval, lives CACHE_TTL_S);
+Data in Redis: ``engine:eval:{engine}:{depth}:{position}`` - the evaluation cache (JSON PositionEval, lives
+CACHE_TTL_S). The engine's own name and version (its UCI ``id name``, task 35.19) is part of the key, so an engine
+upgrade never serves the old build's evaluations; until this process has started the engine once its version is
+unknown, and the cache is skipped for that first evaluation.
 ``coach:disputes`` - the queue of disputed evaluations (a list of JSON, the last DISPUTES_KEEP). The
 module writes nothing to the database. Routes - src/api/analysis.py; all are covered by the fair-play rule (unavailable
 during one's own game with a human).
@@ -60,15 +63,29 @@ MISSED_TACTIC_PREFIXES = (
 
 @dataclass(frozen=True)
 class PositionEval:
-    """Evaluation of the position from White's point of view (mate - +-MATE_CP), mate in N (the sign says whose), best move."""
+    """
+    Evaluation of the position from White's point of view and the best move. A mate is its own field: ``mate`` is mate in
+    N (the sign says whose; 0 - the side to move is mated). ``cp_white`` of a mate is the derived +-MATE_CP, kept only so
+    the loss arithmetic has one clamped number (EVAL_CLAMP_CP); code that needs to know "is it mate" reads ``mate``.
+    """
     cp_white: int
     mate: int | None
     best_uci: str | None
 
 
-def _cache_key(board: chess.Board) -> str:
-    # The position without half-move and move counters: the same position is one key.
-    return f"engine:eval:{ENGINE_DEPTH}:{' '.join(board.fen().split()[:4])}"
+# The engine name and version (UCI "id name") of each binary this process has started, by path: part of the cache key.
+_ENGINE_VERSIONS: dict[str, str] = {}
+
+
+def engine_version() -> str | None:
+    """The running engine's name and version, or None while this process has not started it yet (or has no engine)."""
+    sf_path = resolve_stockfish_path()
+    return _ENGINE_VERSIONS.get(sf_path) if sf_path else None
+
+
+def _cache_key(board: chess.Board, version: str) -> str:
+    # The position without half-move and move counters: the same position is one key; spaces of the engine name go.
+    return f"engine:eval:{version.replace(' ', '_')}:{ENGINE_DEPTH}:{' '.join(board.fen().split()[:4])}"
 
 
 def engine_evaluate(board: chess.Board) -> PositionEval | None:
@@ -84,6 +101,7 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
     if not sf_path:
         return None
     with get_engine_pool(sf_path).acquire() as engine:
+        _ENGINE_VERSIONS[sf_path] = str(engine.id.get("name") or "unknown")
         info = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S))
     if isinstance(info, list):
         info = info[0]
@@ -102,21 +120,23 @@ async def evaluate_cached(board: chess.Board) -> PositionEval | None:
     or the pool is busy (EngineUnavailableError); a refusal is not written to the cache. The calculation runs in a separate
     thread.
     """
-    key = _cache_key(board)
-    try:
-        raw = await redis_module.redis_client.get(key)
-        if raw:
-            return PositionEval(**json.loads(raw))
-    except Exception as exc:  # the cache is an optimisation, not a condition of operation
-        logger.warning("Evaluation cache unavailable: %s", exc)
+    version = engine_version()
+    if version is not None:
+        try:
+            raw = await redis_module.redis_client.get(_cache_key(board, version))
+            if raw:
+                return PositionEval(**json.loads(raw))
+        except Exception as exc:  # the cache is an optimisation, not a condition of operation
+            logger.warning("Evaluation cache unavailable: %s", exc)
     try:
         result = await asyncio.to_thread(engine_evaluate, board.copy(stack=False))
     except EngineUnavailableError as exc:
         logger.warning("Stockfish unavailable for move check: %s", exc)
         return None
-    if result is not None:
+    version = engine_version()  # known now if the engine has just run
+    if result is not None and version is not None:
         try:
-            await redis_module.redis_client.set(key, json.dumps(asdict(result)), ex=CACHE_TTL_S)
+            await redis_module.redis_client.set(_cache_key(board, version), json.dumps(asdict(result)), ex=CACHE_TTL_S)
         except Exception as exc:
             logger.warning("Evaluation cache unavailable: %s", exc)
     return result

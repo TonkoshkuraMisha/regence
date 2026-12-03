@@ -35,6 +35,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "daily_limit_reached": "The free daily limit of {limit} is used up, it renews in {hours} h",
     "engine_locked_in_game": "Engine analysis and hints are unavailable during a game against a person",
     "engine_locked_guest_ip": "A game against a person is in progress from this address — log in to use the engine",
+    # The fair-play check could not run (Redis down, and no database answer or no token) - it fails closed (task 35.19).
+    "engine_check_unavailable": "The engine is temporarily unavailable, please try again in a minute",
     # --- login and registration --------------------------------------------------------------------
     "too_many_registrations": "Too many registrations from this address, please try again in {retry_after} s",
     "too_many_login_attempts": "Too many login attempts, please try again in {retry_after} s",

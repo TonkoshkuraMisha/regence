@@ -15,8 +15,13 @@ MATE_FEN = "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3"  # Wh
 STALEMATE_FEN = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"
 
 
+FAKE_VERSION = "FakeFish 1.0"
+
+
 class FakeEngine:
     """Engine stub: returns a preset analyse reply, without Stockfish."""
+
+    id = {"name": FAKE_VERSION}
 
     def __init__(self, info):
         self.info = info
@@ -70,7 +75,12 @@ def test_engine_info_is_converted_to_white_point_of_view(monkeypatch):
     assert (result.mate, result.best_uci) == (-2, None) and result.cp_white < 0
 
 
-async def test_cache_hit_miss_and_store(monkeypatch):
+@pytest.fixture
+def known_engine(monkeypatch):
+    monkeypatch.setattr(move_check, "engine_version", lambda: FAKE_VERSION)
+
+
+async def test_cache_hit_miss_and_store(monkeypatch, known_engine):
     calls = []
 
     def fake(board):
@@ -83,16 +93,16 @@ async def test_cache_hit_miss_and_store(monkeypatch):
     assert first == second == PositionEval(10, None, "e2e4") and len(calls) == 1
 
 
-async def test_unavailable_engine_is_not_cached(monkeypatch):
+async def test_unavailable_engine_is_not_cached(monkeypatch, known_engine):
     def busy(board):
         raise EngineUnavailableError("pool busy")
 
     monkeypatch.setattr(move_check, "engine_evaluate", busy)
     assert await move_check.evaluate_cached(START) is None
-    assert await redis_module.redis_client.get(move_check._cache_key(START)) is None
+    assert await redis_module.redis_client.get(move_check._cache_key(START, FAKE_VERSION)) is None
 
 
-async def test_broken_redis_does_not_break_evaluation(monkeypatch):
+async def test_broken_redis_does_not_break_evaluation(monkeypatch, known_engine):
     class BrokenRedis:
         async def get(self, *a, **k):
             raise ConnectionError("no connection")
@@ -113,3 +123,28 @@ async def test_record_dispute_validates_and_stores():
         await move_check.record_dispute(fen, "e2e5", 100, None)  # no legal move
     await move_check.record_dispute(fen, "e2e4", 120, 7)
     assert await redis_module.redis_client.llen(move_check.DISPUTES_KEY) == 1
+
+
+def test_the_engine_version_is_learned_from_the_running_engine(monkeypatch):
+    monkeypatch.setattr(move_check, "_ENGINE_VERSIONS", {})
+    _use_pool(monkeypatch, {"score": chess.engine.PovScore(chess.engine.Cp(0), chess.WHITE)})
+    assert move_check.engine_version() is None
+    move_check.engine_evaluate(START)
+    assert move_check.engine_version() == FAKE_VERSION
+
+
+def test_an_engine_upgrade_does_not_share_cached_evaluations():
+    old, new = move_check._cache_key(START, "Stockfish 17"), move_check._cache_key(START, "Stockfish 18")
+    assert old != new and old.startswith("engine:eval:Stockfish_17:") and new.startswith("engine:eval:Stockfish_18:")
+
+
+async def test_unknown_engine_version_skips_the_cache_but_still_evaluates(monkeypatch):
+    monkeypatch.setattr(move_check, "engine_version", lambda: None)
+    monkeypatch.setattr(move_check, "engine_evaluate", lambda board: PositionEval(5, None, None))
+
+    async def no_cache(*args, **kwargs):
+        pytest.fail("without a known engine version the cache is not touched")
+
+    monkeypatch.setattr(redis_module.redis_client, "get", no_cache)
+    monkeypatch.setattr(redis_module.redis_client, "set", no_cache)
+    assert await move_check.evaluate_cached(START) == PositionEval(5, None, None)
