@@ -177,3 +177,26 @@ def test_login_frees_the_db_connection_before_the_hash(client, monkeypatch):
     monkeypatch.setattr(auth_module, "check_password", spy_check)
     client.post("/api/v1/auth/login", data={"username": "anyone", "password": "whatever-123"})
     assert order[:2] == ["end_reads", "check_password"]
+
+
+async def test_a_busy_hasher_postpones_the_rehash_but_not_the_login(client, db_session, monkeypatch):
+    """Independent review of #494: the password is proven; only the bcrypt-to-Argon2id upgrade waits."""
+    import bcrypt
+    from sqlalchemy import select
+
+    from src.api import auth as auth_module
+    from src.core import security
+    from src.models.user import User
+
+    assert client.post("/api/v1/auth/register", json={
+        "username": "oldhash", "password": "an-old-password-1", "accept_terms": True}).status_code == 201
+    user = (await db_session.execute(select(User).where(User.username == "oldhash"))).scalar_one()
+    user.hashed_password = bcrypt.hashpw(b"an-old-password-1", bcrypt.gensalt(rounds=4)).decode()
+    await db_session.commit()
+
+    async def busy(*args, **kwargs):
+        raise security.PasswordHasherBusyError
+
+    monkeypatch.setattr(auth_module, "hash_password", busy)
+    response = client.post("/api/v1/auth/login", data={"username": "oldhash", "password": "an-old-password-1"})
+    assert response.status_code == 200

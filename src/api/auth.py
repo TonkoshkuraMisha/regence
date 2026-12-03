@@ -16,6 +16,7 @@ address and
   with the date, and /restore with the same name and password cancels the deletion and logs in.
 """
 
+import logging
 import secrets
 
 from fastapi import APIRouter, Depends, Form, Request, Response, status
@@ -29,7 +30,13 @@ from src.api.deps import WS_TICKET_PREFIX, get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
-from src.core.security import check_password, create_user_token, hash_password, password_needs_rehash
+from src.core.security import (
+    PasswordHasherBusyError,
+    check_password,
+    create_user_token,
+    hash_password,
+    password_needs_rehash,
+)
 from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
 from src.models.user import User
@@ -37,6 +44,7 @@ from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreat
 from src.services import account as account_service
 from src.services import auth_sessions, registration, two_factor
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 # A hash for comparison when the user does not exist: the response takes as long as with
@@ -106,8 +114,12 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
     if password_needs_rehash(user.hashed_password):
         # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
-        user.hashed_password = await hash_password(form_data.password)
-        await db.commit()
+        # Best effort: a busy hasher skips the upgrade (the next login does it) instead of refusing a correct password.
+        try:
+            user.hashed_password = await hash_password(form_data.password)
+            await db.commit()
+        except PasswordHasherBusyError:
+            logger.info("Password rehash for user %s postponed: the hasher is busy", user.id)
     if two_factor.is_on(user):
         if not otp:
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_required")

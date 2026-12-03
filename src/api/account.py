@@ -164,8 +164,7 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     """
     if payload.enabled:
         if user.kid_guardian_hash is None:
-            await _check_password(db, user, payload.password or "")
-            await end_reads(db)
+            await _check_password(db, user, payload.password or "")  # it ends the read transaction too
             kid_mode.enable(user, await hash_password(payload.guardian_code) if payload.guardian_code else None)
     elif user.kid_guardian_hash is not None:
         await _check_secret(db, user, payload.guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
