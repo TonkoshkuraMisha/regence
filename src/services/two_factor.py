@@ -44,7 +44,8 @@ from src.models.user import User
 # the look-alikes 0/o, 1/l/i).
 RECOVERY_CODES = 8
 RECOVERY_CODE_LENGTH = 10
-# How many times a recovery code is retried when another code of the same player was spent at the same moment.
+# How many times a recovery code is retried when another code of the same player was spent at the same moment; after
+# that the code is refused (fail-closed: three parallel recovery sign-ins on one account are not a real case).
 RECOVERY_RETRIES = 3
 _RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
@@ -165,7 +166,7 @@ async def consume_code(db: AsyncSession, user: User, code: str, now: datetime | 
         if step is not None:
             moved = await db.execute(update(User).where(
                 User.id == user.id, or_(User.totp_last_step.is_(None), User.totp_last_step < step),
-            ).values(totp_last_step=step))
+            ).values(totp_last_step=step).execution_options(synchronize_session=False))
             await db.commit()
             if _rowcount(moved) == 1:
                 set_committed_value(user, "totp_last_step", step)
@@ -180,7 +181,7 @@ async def consume_code(db: AsyncSession, user: User, code: str, now: datetime | 
             return False
         hashes.remove(digest)
         spent = await db.execute(update(User).where(User.id == user.id, User.totp_recovery == current)
-                                 .values(totp_recovery=json.dumps(hashes)))
+                                 .values(totp_recovery=json.dumps(hashes)).execution_options(synchronize_session=False))
         await db.commit()
         if _rowcount(spent) == 1:
             set_committed_value(user, "totp_recovery", json.dumps(hashes))
