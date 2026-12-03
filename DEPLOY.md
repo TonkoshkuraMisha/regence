@@ -495,6 +495,21 @@ in Redis (before 2026-11-19 the cookie had the name `michess_refresh` — it is 
 If the frontend and the API are on different addresses, the frontend address must be in `CORS_ORIGINS` — requests go with
 `credentials: 'include'`. Resetting Redis logs everyone out of long sessions: they must log in again.
 
+## 8i. Incidents: pausing a heavy feature, announcing maintenance
+
+Without a deploy or a restart (task 41.10, `src/services/switches.py`):
+
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py status
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py pause game_analysis
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py resume game_analysis
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py announce 2026-12-05T03:00Z
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py clear
+
+`status` lists the switches (`game_analysis`, `game_import`, `arenas`), the announced maintenance and how many tasks
+wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
+of the site keeps working. The announcement shows a banner on every page in the player's language until the moment
+passes. Before the deploy itself use the drain mode (section 3).
+
 ## 8a. Mail: e-mail confirmation and password reset
 
 > **Currently DNS forbids any sending from `regence.club`:** TXT `@` = `v=spf1 -all`, `_dmarc` = `v=DMARC1; p=reject;`.

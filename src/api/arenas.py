@@ -26,6 +26,7 @@ from src.models.user import RatingCategory, User
 from src.services import arena as service
 from src.services import arena_awards, arena_league, conferences
 from src.services.matchmaker import MatchmakingError
+from src.services.switches import switch_guard
 
 router = APIRouter()
 
@@ -136,7 +137,7 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
             "match": await service.match_view(db, arena) if arena.format == "match" else None}
 
 
-@router.post("/{arena_id}/join")
+@router.post("/{arena_id}/join", dependencies=[Depends(switch_guard("arenas"))])
 async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """
     Joining an arena - any registered player without the unfair-play flag; on overflow the player goes into
@@ -167,7 +168,7 @@ async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db), use
         raise _http(exc) from None
 
 
-@router.post("/{arena_id}/ready")
+@router.post("/{arena_id}/ready", dependencies=[Depends(switch_guard("arenas"))])
 async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """
     "Play": a pairing with another waiting player or waiting (the client repeats the request). The waiting mark in Redis is
