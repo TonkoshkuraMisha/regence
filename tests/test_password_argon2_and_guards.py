@@ -109,3 +109,94 @@ async def test_async_check_and_hash_run_off_the_loop_and_refuse_non_hashes():
     # A bot's marker, an empty value and no account are refused - after the same dummy-hash work as a wrong password.
     for marker in ("!bot", "", None):
         assert not await security.check_password("timing-equalizer-not-a-real-password", marker)
+
+
+# --- Review 2 (03.12.2026): N-12, N-03 ----------------------------------------------------------------------------
+
+def test_hashing_works_in_one_event_loop_after_another():
+    """Celery runs each task in its own loop (asyncio.run): the limit must not belong to the first loop only (N-12)."""
+    import asyncio
+
+    from src.core import security
+
+    async def contended() -> list[str]:
+        # More requests than slots: some wait, and an asyncio.Semaphore binds to the loop it first waited in.
+        return await asyncio.gather(*(security.hash_password(str(n)) for n in range(security.PASSWORD_HASH_CONCURRENCY + 2)))
+
+    first = asyncio.run(contended())
+    second = asyncio.run(contended())  # a module-level semaphore raised "bound to a different event loop" here
+    assert all(h.startswith("$argon2") for h in first + second)
+
+
+async def test_a_full_hashing_queue_answers_busy_instead_of_piling_up(monkeypatch):
+    import asyncio
+
+    from src.core import security
+
+    monkeypatch.setattr(security, "PASSWORD_HASH_QUEUE_TIMEOUT_S", 0.05)
+    slots = security._slots()
+    for _ in range(security.PASSWORD_HASH_CONCURRENCY):
+        await slots.acquire()  # every slot is taken
+    try:
+        with pytest.raises(security.PasswordHasherBusyError):
+            await security.check_password("x", security.DUMMY_PASSWORD_HASH)
+    finally:
+        for _ in range(security.PASSWORD_HASH_CONCURRENCY):
+            slots.release()
+    assert await asyncio.wait_for(security.check_password("x", security.DUMMY_PASSWORD_HASH), 5) is False
+
+
+def test_the_busy_refusal_is_a_503_with_its_code(client, monkeypatch):
+    from src.api import auth as auth_module
+    from src.core import security
+
+    async def busy(*args, **kwargs):
+        raise security.PasswordHasherBusyError
+
+    monkeypatch.setattr(auth_module, "check_password", busy)
+    response = client.post("/api/v1/auth/login", data={"username": "anyone", "password": "whatever-123"})
+    assert response.status_code == 503 and response.json()["detail"]["code"] == "password_hashing_busy"
+
+
+def test_login_frees_the_db_connection_before_the_hash(client, monkeypatch):
+    """N-03: the hash may wait for a slot; the request's read transaction ends first."""
+    from src.api import auth as auth_module
+
+    order: list[str] = []
+    real_end, real_check = auth_module.end_reads, auth_module.check_password
+
+    async def spy_end(db):
+        order.append("end_reads")
+        await real_end(db)
+
+    async def spy_check(*args, **kwargs):
+        order.append("check_password")
+        return await real_check(*args, **kwargs)
+
+    monkeypatch.setattr(auth_module, "end_reads", spy_end)
+    monkeypatch.setattr(auth_module, "check_password", spy_check)
+    client.post("/api/v1/auth/login", data={"username": "anyone", "password": "whatever-123"})
+    assert order[:2] == ["end_reads", "check_password"]
+
+
+async def test_a_busy_hasher_postpones_the_rehash_but_not_the_login(client, db_session, monkeypatch):
+    """Independent review of #494: the password is proven; only the bcrypt-to-Argon2id upgrade waits."""
+    import bcrypt
+    from sqlalchemy import select
+
+    from src.api import auth as auth_module
+    from src.core import security
+    from src.models.user import User
+
+    assert client.post("/api/v1/auth/register", json={
+        "username": "oldhash", "password": "an-old-password-1", "accept_terms": True}).status_code == 201
+    user = (await db_session.execute(select(User).where(User.username == "oldhash"))).scalar_one()
+    user.hashed_password = bcrypt.hashpw(b"an-old-password-1", bcrypt.gensalt(rounds=4)).decode()
+    await db_session.commit()
+
+    async def busy(*args, **kwargs):
+        raise security.PasswordHasherBusyError
+
+    monkeypatch.setattr(auth_module, "hash_password", busy)
+    response = client.post("/api/v1/auth/login", data={"username": "oldhash", "password": "an-old-password-1"})
+    assert response.status_code == 200
