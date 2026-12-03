@@ -438,3 +438,15 @@ def test_every_termination_has_a_standard_pgn_word():
                 "unterminated"}
     assert set(PGN_TERMINATION) == set(Termination)
     assert set(PGN_TERMINATION.values()) <= standard
+
+
+def test_built_pgn_of_bot_correspondence_and_simulated_games_has_round_and_standard_termination():
+    from src.services.pgn_export import build_pgn
+
+    pgn, _ = build_pgn(["f2f3", "e7e5", "g2g4", "d8h4"], white_name="a", black_name="b", result="0-1",
+                       termination="checkmate")
+    assert '[Round "-"]' in pgn and '[Termination "normal"]' in pgn
+    legacy, _ = build_pgn([], white_name="a", black_name="b", result="1/2-1/2", termination="agreement")
+    assert '[Termination "normal"]' in legacy  # a legacy spelling is normalised first
+    unknown, _ = build_pgn([], white_name="a", black_name="b", result="*")
+    assert "Termination" not in unknown
