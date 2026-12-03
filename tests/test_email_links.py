@@ -129,3 +129,36 @@ async def test_mail_goes_to_the_log_without_smtp(caplog):
     with caplog.at_level(logging.INFO, logger="src.services.mailer"):
         await mailer.send("a@example.com", "Subject", "Body with link")
     assert "Body with link" in caplog.text
+
+
+# --- A child's address is the guardian's (cold audit 03.12.2026, task 39.2) -----------------------------------------
+
+GUARDIAN_CODE = "guardian-code-42"
+
+
+async def _child(db_session, user) -> None:
+    """A child's account: kid mode with a guardian code, the child knows the account password."""
+    await with_password(db_session, user)
+    user.kid_mode = True
+    user.kid_guardian_hash = get_password_hash(GUARDIAN_CODE)
+    await db_session.commit()
+
+
+async def test_a_child_cannot_rebind_the_address_with_the_password(
+        client, db_session, test_user_1, token_user_1, outbox):
+    await _child(db_session, test_user_1)
+    by_password = client.post(f"{API}/email", headers=auth(token_user_1),
+                              json={"email": "kid@example.com", "password": PASSWORD})
+    assert by_password.status_code == 400 and by_password.json()["detail"]["code"] == "guardian_code_wrong"
+    assert outbox == []
+
+    by_guardian = client.post(f"{API}/email", headers=auth(token_user_1),
+                              json={"email": "parent@example.com", "guardian_code": GUARDIAN_CODE})
+    assert by_guardian.status_code == 202 and outbox[-1][0] == "parent@example.com"
+    assert client.post(f"{API}/email/verify", json={"token": link_token(outbox[-1][2])}).status_code == 200
+
+    remove = client.post(f"{API}/email/remove", headers=auth(token_user_1), json={"password": PASSWORD})
+    assert remove.status_code == 400 and remove.json()["detail"]["code"] == "guardian_code_wrong"
+    assert client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()["email"] == "parent@example.com"
+    removed = client.post(f"{API}/email/remove", headers=auth(token_user_1), json={"guardian_code": GUARDIAN_CODE})
+    assert removed.status_code == 204

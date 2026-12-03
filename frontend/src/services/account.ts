@@ -33,6 +33,9 @@ export interface SignedInDevice {
 }
 
 /** Kid mode state after a change (POST /account/kid-mode). */
+/** Who confirms an e-mail change: the account password, or the guardian code on a child's account (task 39.2). */
+export type EmailSecret = { password: string } | { guardian_code: string };
+
 export interface KidModeState {
     kid_mode: boolean;
     kid_guardian_code: boolean;
@@ -96,10 +99,11 @@ export const accountApi = {
         return data.access_token;
     },
     me: () => apiRequest<OwnAccount>('/profile/me'),
-    /** Link an email (the message with a link arrives in the player's language) or unlink it; the password is required. */
-    linkEmail: (email: string, password: string, language: Language) =>
-        apiRequest<unknown>('/account/email', post({email, password, language}), 'settings.emailFailed'),
-    removeEmail: (password: string) => apiRequest<unknown>('/account/email/remove', post({password}), 'settings.emailFailed'),
+    /** Link an email (the message with a link arrives in the player's language) or unlink it: the password, or the
+     *  guardian code on a child's account (task 39.2). */
+    linkEmail: (email: string, secret: EmailSecret, language: Language) =>
+        apiRequest<unknown>('/account/email', post({email, ...secret, language}), 'settings.emailFailed'),
+    removeEmail: (secret: EmailSecret) => apiRequest<unknown>('/account/email/remove', post(secret), 'settings.emailFailed'),
     /** Confirm the email via the link from the message; returns the confirmed address. */
     verifyEmail: (token: string) =>
         apiRequest<{ email: string }>('/account/email/verify', post({token}), 'serverErrors.email_link_invalid'),

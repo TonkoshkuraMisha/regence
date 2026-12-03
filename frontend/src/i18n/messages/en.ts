@@ -355,6 +355,8 @@ export const en = {
         },
         email: 'E-mail',
         emailNote: 'Optional. Needed to recover access if you forget your password; never shown to anyone.',
+        emailGuardianNote: 'This is a child’s account: the address is the parent’s or guardian’s - club consent letters go there - so only the guardian code changes or removes it.',
+        emailGuardianCode: 'Guardian code',
         emailCurrent: 'Linked: {email}',
         emailNone: 'No e-mail linked.',
         emailChange: 'New address',

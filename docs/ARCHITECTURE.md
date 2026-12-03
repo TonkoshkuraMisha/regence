@@ -528,7 +528,8 @@ For each section: what it does → files → where the data comes from → how i
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
   (`club_joined`). A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
-  `club`, `CLUB_CONSENT_TTL_S`), the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
+  `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
+  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
   the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
   (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
   days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the

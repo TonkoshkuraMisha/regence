@@ -281,7 +281,8 @@ A player under 16 is registered by a parent or guardian in kid mode. In kid mode
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
 follow the other player first. Only the guardian code turns kid mode off. A child joins a coaching club only after
 the guardian allows it by the link in a letter to the account's confirmed address; until then the coach does not see
-the child.
+the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+(Settings → E-mail), and signing a child up with Google does not take the child's Google address.
 
 ---
 
