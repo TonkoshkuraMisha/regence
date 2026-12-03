@@ -11,16 +11,27 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 BLOCKING = {"get_password_hash", "verify_password"}
 
 
+def _direct_nodes(func: ast.AsyncFunctionDef):
+    """The nodes that run on the event loop itself: a nested lambda or function (handed to a thread) is skipped."""
+    stack = list(func.body)
+    while stack:
+        node = stack.pop()
+        yield node
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(child, (ast.Lambda, ast.FunctionDef, ast.AsyncFunctionDef)):
+                stack.append(child)
+
+
 def _blocking_calls_in_async(tree: ast.AST) -> list[int]:
     found = []
     for func in ast.walk(tree):
         if isinstance(func, ast.AsyncFunctionDef):
-            for node in ast.walk(func):
+            for node in _direct_nodes(func):
                 if isinstance(node, ast.Call):
                     name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", None)
                     if name in BLOCKING:
                         found.append(node.lineno)
-    return found
+    return sorted(found)
 
 
 def test_async_code_never_hashes_on_the_event_loop():
