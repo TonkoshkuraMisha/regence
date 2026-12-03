@@ -115,3 +115,21 @@ def test_start_fen_is_read_from_the_pgn_header():
     assert start_fen_of(pgn_header(STANDARD_960)) == STANDARD_960
     assert start_fen_of("1. e4 e5 *") is None and start_fen_of(None) is None
 
+
+
+
+def test_a_960_game_with_castling_restores_from_its_uci_line_without_the_pgn_fallback(caplog):
+    """Review 2, C-06: the start board of a Fischer position is a 960 board, so a castling in moves_uci replays."""
+    import chess
+
+    from src.services.game_engine import board_from_start_fen, fen_of, restore_board
+
+    start = chess.Board.from_chess960_pos(518)  # the standard array under 960 rules: O-O is the king taking the h1 rook
+    start_fen = start.fen(shredder=True)
+    board = board_from_start_fen(start_fen)
+    assert board.chess960
+    for uci in ("e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "e1h1"):
+        board.push_uci(uci)
+    restored = restore_board(fen_of(board), "", start_fen=start_fen, moves_uci="e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1h1")
+    assert fen_of(restored) == fen_of(board)
+    assert "does not lead" not in caplog.text and "Cannot replay" not in caplog.text

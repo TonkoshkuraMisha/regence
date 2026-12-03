@@ -551,3 +551,26 @@ async def test_a_move_records_the_movers_remaining_clock_for_the_pgn(duo):
     (telemetry,) = await state_manager.read_all_moves(GID)
     # 3 minutes, no increment: White's clock after the move is what the server left on it (task 35.19).
     assert 170_000 < telemetry["clock_after_ms"] <= 180_000
+
+
+
+async def test_release_db_rolls_back_a_failed_transaction_instead_of_raising():
+    """Review 2, N-01: after a failed write the commit raises; the action still answers and the socket lives on."""
+    from sqlalchemy.exc import PendingRollbackError
+
+    calls: list[str] = []
+
+    class FailedSession:
+        def in_transaction(self):
+            return True
+
+        async def commit(self):
+            calls.append("commit")
+            raise PendingRollbackError("the transaction failed earlier")
+
+        async def rollback(self):
+            calls.append("rollback")
+
+    ctx = ws_module.ActionContext(user=None, db=FailedSession())  # type: ignore[arg-type]
+    await ctx.release_db()
+    assert calls == ["commit", "rollback"]
