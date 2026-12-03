@@ -236,8 +236,9 @@ class EngineLease:
     waited for an engine 2-3 times and could get EngineBusyError in the middle.
 
     The engine is taken on the first use() (if the engine is never needed the pool is not touched) and held until close().
-    UCI options are set anew on every use() on top of full strength, as in acquire(). A protocol error or a timeout
-    inside use() immediately returns the engine to the pool as broken; the next use() takes a new one.
+    UCI options are set anew on every use() on top of full strength, as in acquire(). Any error inside use() ends the
+    lease and the pool kills its engine (even a caller's own error: a fresh process is cheaper than a possibly
+    mid-command one); the next use() takes a new one.
     """
 
     def __init__(self, engine_path: str | None):

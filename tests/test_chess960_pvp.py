@@ -133,3 +133,14 @@ def test_a_960_game_with_castling_restores_from_its_uci_line_without_the_pgn_fal
     restored = restore_board(fen_of(board), "", start_fen=start_fen, moves_uci="e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1h1")
     assert fen_of(restored) == fen_of(board)
     assert "does not lead" not in caplog.text and "Cannot replay" not in caplog.text
+
+
+
+def test_a_fischer_start_keeps_its_shredder_fen_when_validated():
+    """Independent review of #491: a 960 start must stay recognisable as 960 after validation."""
+    import chess
+
+    from src.services.game_engine import is_chess960_fen, validate_start_fen
+
+    start_fen = chess.Board.from_chess960_pos(518).fen(shredder=True)
+    assert is_chess960_fen(validate_start_fen(start_fen))

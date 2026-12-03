@@ -118,7 +118,7 @@ def validate_start_fen(start_fen: str | None) -> str:
     Canonical record of a starting position: STARTING_FEN for the empty value, otherwise the FEN after
     validation. InvalidStartPositionError (a ValueError) -- for an unparsable or impossible position.
     """
-    return board_from_start_fen(start_fen).fen()
+    return fen_of(board_from_start_fen(start_fen))  # a Fischer start keeps its Shredder-FEN (is_chess960_fen)
 
 
 def is_standard_start(board: chess.Board) -> bool:

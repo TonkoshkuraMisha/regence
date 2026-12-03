@@ -237,7 +237,7 @@ class ActionContext:
                 # The transaction had already failed (a refused write, a lost connection): it is undone, so the error
                 # or the move can still be sent and the connection lives on (review 03.12.2026, N-01). Writes that
                 # matter commit in their services; this commit only closes reads and small records like notifications.
-                logger.warning("Action transaction could not be committed, rolled back: %r", exc)
+                logger.error("Action transaction could not be committed, rolled back: %r", exc)
                 await self.db.rollback()
 
     async def error(self, code: str, **params) -> None:
