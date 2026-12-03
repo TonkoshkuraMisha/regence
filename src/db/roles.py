@@ -8,7 +8,11 @@ Three roles:
 - the application role (POSTGRES_APP_USER): reads and changes rows - SELECT, INSERT, UPDATE, DELETE on every table and
   the sequences - and nothing else: it cannot create, alter or drop a table, so a flaw in the API cannot change the
   schema or drop data wholesale;
-- the read-only role (POSTGRES_READONLY_USER): SELECT only, for analytics and support queries.
+- the read-only role (POSTGRES_READONLY_USER): SELECT only, for analytics and support queries - and not on secrets
+  (cold audit, task 39.18): the tables of READONLY_HIDDEN_TABLES are closed to it, and on the tables of
+  READONLY_HIDDEN_COLUMNS it reads every column but those (a column grant built from the model's columns, passed in by
+  scripts/db_roles.py). A new column of such a table is readable after the next run of the script; a new secret column
+  must be added here (tests/test_db_roles.py fails on an unlisted one).
 
 Pure rules: role_statements builds the SQL (idempotent - a rerun updates the password and the grants), the script
 scripts/db_roles.py runs it as the owner after the migrations. Default privileges make the tables a future migration
@@ -27,6 +31,14 @@ APP_TABLE_RIGHTS = "SELECT, INSERT, UPDATE, DELETE"
 APP_SEQUENCE_RIGHTS = "USAGE, SELECT, UPDATE"
 READONLY_TABLE_RIGHTS = "SELECT"
 READONLY_SEQUENCE_RIGHTS = "SELECT"
+# Tables the read-only role does not read at all: one-time link hashes and addresses, push endpoints with their keys,
+# private messages between players.
+READONLY_HIDDEN_TABLES = ("email_tokens", "push_subscriptions", "direct_messages")
+# Columns the read-only role does not read: password and guardian-code hashes, the e-mail, the two-step secret and the
+# recovery code hashes.
+READONLY_HIDDEN_COLUMNS: dict[str, tuple[str, ...]] = {
+    "users": ("hashed_password", "kid_guardian_hash", "email", "totp_secret_enc", "totp_recovery"),
+}
 
 
 @dataclass(frozen=True)
@@ -36,6 +48,9 @@ class Role:
     password: str
     table_rights: str
     sequence_rights: str
+    # What stays closed to this role even with table_rights on every table (the read-only role's secrets).
+    hidden_tables: tuple[str, ...] = ()
+    hidden_columns: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 def _identifier(name: str) -> str:
@@ -50,8 +65,13 @@ def _literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
-def role_statements(owner: str, database: str, roles: list[Role]) -> list[str]:
-    """The SQL that creates or updates the roles and grants them their rights; run by the owner."""
+def role_statements(owner: str, database: str, roles: list[Role],
+                    table_columns: dict[str, list[str]] | None = None) -> list[str]:
+    """
+    The SQL that creates or updates the roles and grants them their rights; run by the owner. table_columns - every
+    table's column names (from the models): a role with hidden columns reads the rest of such a table through a column
+    grant; a table missing from it is a ValueError (fail-closed: no grant that might expose a secret).
+    """
     owner, database = _identifier(owner), _identifier(database)
     statements = [
         # Nobody but the owner creates objects in the schema (PostgreSQL before 15 let every role do it).
@@ -72,6 +92,14 @@ def role_statements(owner: str, database: str, roles: list[Role]) -> list[str]:
             f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT {role.table_rights} ON TABLES TO {name}",
             f"ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA public GRANT {role.sequence_rights} ON SEQUENCES TO {name}",
         ]
+        statements += [f"REVOKE ALL ON {_identifier(table)} FROM {name}" for table in role.hidden_tables]
+        for table, hidden in role.hidden_columns:
+            columns = (table_columns or {}).get(table)
+            if not columns:
+                raise ValueError(f"the columns of {table!r} are needed to hide {hidden!r}")
+            visible = ", ".join(_identifier(column) for column in columns if column not in hidden)
+            statements += [f"REVOKE ALL ON {_identifier(table)} FROM {name}",
+                           f"GRANT SELECT ({visible}) ON {_identifier(table)} TO {name}"]
     return statements
 
 
@@ -81,5 +109,6 @@ def configured_roles(app_user: str, app_password: str, readonly_user: str, reado
     if app_user and app_password:
         roles.append(Role(app_user, app_password, APP_TABLE_RIGHTS, APP_SEQUENCE_RIGHTS))
     if readonly_user and readonly_password:
-        roles.append(Role(readonly_user, readonly_password, READONLY_TABLE_RIGHTS, READONLY_SEQUENCE_RIGHTS))
+        roles.append(Role(readonly_user, readonly_password, READONLY_TABLE_RIGHTS, READONLY_SEQUENCE_RIGHTS,
+                          hidden_tables=READONLY_HIDDEN_TABLES, hidden_columns=tuple(READONLY_HIDDEN_COLUMNS.items())))
     return roles
