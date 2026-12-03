@@ -228,16 +228,6 @@ async def issue_ws_ticket(current_user: User = Depends(get_current_user)):
     return {"ticket": ticket, "expires_in": settings.WS_TICKET_TTL_S}
 
 
-async def _revoke_all_tokens(db: AsyncSession, user: User) -> None:
-    """Revokes all tokens issued to the user and closes their open WebSockets."""
-    from src.services.connection_manager import manager
-
-    user.token_version = (user.token_version or 0) + 1
-    await db.commit()
-    await manager.revoke_sessions(user.id)
-    await auth_sessions.forget_all(user.id)
-
-
 @router.get("/sessions")
 async def my_devices(request: Request, current_user: User = Depends(get_current_user)):
     """The signed-in devices of the player (task 36.12): browser and system codes, dates, which one is this."""
@@ -256,7 +246,7 @@ async def sign_device_out(session_id: str, current_user: User = Depends(get_curr
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
 async def logout_everywhere(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Logout on all devices: all issued tokens (including the current one) stop being valid."""
-    await _revoke_all_tokens(db, current_user)
+    await auth_sessions.revoke_everywhere(db, current_user)
 
 
 class PasswordChange(BaseModel):
@@ -291,7 +281,7 @@ async def change_password(
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
 
     current_user.hashed_password = await hash_password(payload.new_password)
-    await _revoke_all_tokens(db, current_user)
+    await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
     auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,
                                                                         request.headers.get("user-agent")))

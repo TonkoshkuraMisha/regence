@@ -6,7 +6,7 @@ src/services/two_factor.py; the code attempts share the failed-login counter of 
 locks like guessing the password.
 """
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,11 +14,11 @@ from src.api.deps import get_current_user
 from src.api.rate_limit import ensure_below_limit, record_attempt
 from src.core.config import settings
 from src.core.errors import ApiError, DomainError
-from src.core.security import check_password
+from src.core.security import check_password, create_user_token
 from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, username_key
-from src.services import two_factor
+from src.services import auth_sessions, two_factor
 
 router = APIRouter(prefix="/auth/2fa", tags=["Authentication"])
 
@@ -62,8 +62,14 @@ async def setup(user: User = Depends(get_current_user), db: AsyncSession = Depen
 
 
 @router.post("/enable")
-async def enable(payload: CodeIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """Turns two-step sign-in on with a code from the app; the answer holds the recovery codes, shown only now."""
+async def enable(payload: CodeIn, request: Request, response: Response, user: User = Depends(get_current_user),
+                 db: AsyncSession = Depends(get_db)):
+    """
+    Turns two-step sign-in on with a code from the app; the answer holds the recovery codes, shown only now. Every
+    earlier session is revoked (task 39.4): a 30-day session won by the password alone must not outlive the second
+    step - for a moderator it would gain the powers at this moment. This client gets a new session (the refresh cookie
+    and access_token in the answer), as after a password change.
+    """
     account = await _guarded(user)
     try:
         codes = await two_factor.confirm_setup(db, user, payload.code)
@@ -71,7 +77,10 @@ async def enable(payload: CodeIn, user: User = Depends(get_current_user), db: As
         if exc.code == "two_factor_invalid":
             await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
         raise exc.to_http(status.HTTP_400_BAD_REQUEST) from None
-    return {"recovery_codes": codes}
+    await auth_sessions.revoke_everywhere(db, user)
+    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(user.id, user.token_version,
+                                                                        request.headers.get("user-agent")))
+    return {"recovery_codes": codes, "access_token": create_user_token(user), "token_type": "bearer"}
 
 
 @router.post("/disable", status_code=status.HTTP_204_NO_CONTENT)
