@@ -144,6 +144,9 @@ class MockAsyncRedis:
     async def hgetall(self, name):
         return self.store.get(name, {})
 
+    async def hkeys(self, name):
+        return list(self.store.get(name, {}).keys())
+
     async def hdel(self, name, *keys):
         bucket = self.store.get(name, {})
         removed = sum(1 for key in keys if bucket.pop(str(key), None) is not None)
