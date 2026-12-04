@@ -191,7 +191,7 @@ def points(result_for_player: float, streak_before: int) -> int:
     Points for a game: win 2, draw 1; on "fire" (FIRE_AFTER wins in a row) — doubled. result_for_player is 1.0, 0.5 or
     0.0; streak_before is the player's win streak before this game (in Swiss 0 is passed — there is no "fire" there).
     """
-    base = {1.0: 2, 0.5: 1, 0.0: 0}[result_for_player]
+    base = arena_results.BASE_POINTS[result_for_player]
     return base * 2 if streak_before >= FIRE_AFTER else base
 
 
@@ -707,9 +707,14 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     games = await _played_games(db, arena_id)
     rows = await ranked(db, arena_id, games)
     sheets, berserk_counts = arena_results.score_sheets(games), arena_results.berserks(games)
+    fire_marks = arena_results.fire_sheets(games)
+    # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
+    # the client can tell the games actually played (games counts the bye too).
+    bye_points = points(1.0, 0)
     table = [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
               "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
-              "sheet": sheets.get(p.user_id, []), "berserks": berserk_counts.get(p.user_id, 0)}
+              "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
+              "bye_points": [bye_points] * (p.byes or 0), "berserks": berserk_counts.get(p.user_id, 0)}
              for i, (p, name, perf) in enumerate(rows)]
     numbers = arena_results.summary(games, [p.rating for p, _, _ in rows]) if with_summary else None
     return table, numbers
