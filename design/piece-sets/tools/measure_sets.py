@@ -66,6 +66,12 @@ CHESSCOM_SETS = (
     "newspaper", "ocean", "sky", "space", "tigers", "tournament", "vintage", "wood", "8_bit",
 )
 # Lichess sets that are not drawings of pieces (letters, blindfold) are kept but marked, so the medians can skip them.
+# Comments and the XML declaration before the root element.
+LEADING_COMMENTS = re.compile(r"\A\s*(?:<\?xml[^>]*\?>\s*)?(?:<!--.*?-->\s*)+", re.S)
+# The root element and its width/height in physical units, with the CSS px per unit (96 dpi).
+ROOT_TAG = re.compile(r"<svg\b[^>]*>", re.S)
+PHYSICAL_SIZE = re.compile(r'\b(width|height)="([0-9.]+)(mm|cm|in|pt|pc)"')
+PX_PER_UNIT = {"mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96.0, "pt": 96 / 72, "pc": 16.0}
 NOT_PICTORIAL = {"letter", "disguised", "mono", "shapes"}
 
 
@@ -108,10 +114,22 @@ def _fetch(url: str, path: Path) -> bytes | None:
     return data
 
 
-def _rgba_from_svg(data: bytes) -> np.ndarray:
+def _rgba_from_svg(data: bytes) -> np.ndarray | None:
+    """The SVG rendered to a SIZE square; None (reported) when resvg cannot parse it."""
     import resvg_py  # only this tool needs it (see the docstring)
 
-    png = bytes(resvg_py.svg_to_bytes(svg_string=data.decode("utf-8"), width=SIZE, height=SIZE))
+    # resvg refuses a document that opens with a comment (the licence header of some lichess sets): drop it.
+    text = LEADING_COMMENTS.sub("", data.decode("utf-8"))
+    # resvg also refuses a root sized in physical units (width="50mm" in merida, tatiana...): convert them to px.
+    root = ROOT_TAG.search(text)
+    if root:
+        fixed = PHYSICAL_SIZE.sub(lambda m: f'{m[1]}="{float(m[2]) * PX_PER_UNIT[m[3]]:.3f}"', root[0])
+        text = text[:root.start()] + fixed + text[root.end():]
+    try:
+        png = bytes(resvg_py.svg_to_bytes(svg_string=text, width=SIZE, height=SIZE))
+    except ValueError as exc:
+        print(f"  skip unparsable svg: {exc}", file=sys.stderr)
+        return None
     return _rgba_from_png(png)
 
 
@@ -133,8 +151,10 @@ def _scaled(rgba: np.ndarray, scale: float) -> np.ndarray:
     return np.asarray(canvas, dtype=np.float32) / 255.0
 
 
-def measure(rgba: np.ndarray, source: str, set_name: str, piece: str, scale: float = 1.0) -> PieceMetrics | None:
-    """The metrics of one piece image (see the module docstring); None for an empty image."""
+def measure(rgba: np.ndarray | None, source: str, set_name: str, piece: str, scale: float = 1.0) -> PieceMetrics | None:
+    """The metrics of one piece image (see the module docstring); None for an empty or unreadable image."""
+    if rgba is None:
+        return None
     rgba = _scaled(rgba, scale)
     mask = rgba[..., 3] > ALPHA_CUT
     if not mask.any():
