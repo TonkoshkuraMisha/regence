@@ -41,7 +41,7 @@ from src.models.game import Game, GameStatus
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
 from src.services.coach import comment_for_move
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import EngineUnavailableError, get_engine_pool, is_light_analysis
 from src.services.game_engine import board_from_start_fen, read_pgn_game
 
 logger = logging.getLogger(__name__)
@@ -371,9 +371,18 @@ def is_current_analysis(data: object, pgn_text: str) -> TypeGuard[dict[str, Any]
     )
 
 
+# The depth of a game review per position, and the lighter one while the analysis queue is long (the fuse, task 41.13).
+REVIEW_DEPTH = 10
+LIGHT_REVIEW_DEPTH = 7
+
+
 async def evaluate_pgn(pgn_text: str) -> dict:
-    """Full analysis of a PGN outside the games table (games from other sites, task 24.1); the engine comes from the pool."""
-    return await asyncio.to_thread(_evaluate_board_sequence_sync, pgn_text, 10)
+    """
+    Full analysis of a PGN (a played game or one from another site, task 24.1); the engine comes from the pool. Inside
+    engine_pool.light_analysis the depth is LIGHT_REVIEW_DEPTH.
+    """
+    depth = LIGHT_REVIEW_DEPTH if is_light_analysis() else REVIEW_DEPTH
+    return await asyncio.to_thread(_evaluate_board_sequence_sync, pgn_text, depth)
 
 
 class AnalysisService:

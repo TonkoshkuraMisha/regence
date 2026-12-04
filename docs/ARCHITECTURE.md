@@ -97,6 +97,7 @@ drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-store
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
 | Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
 | The drain before a restart (no new live games; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
+| Incident switches (paused heavy features) and the announced maintenance (task 41.10) | `switches:paused`, `site:maintenance_at` | `switches.py`, `scripts/site_switches.py` |
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
@@ -199,7 +200,8 @@ For each section: what it does → files → where the data comes from → how i
   and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
   `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game
   sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
-  database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`.
+  database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`; during an incident the owner pauses a heavy feature or announces
+  maintenance without a deploy (`src/services/switches.py`, `scripts/site_switches.py`, task 41.10).
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in
   `PlayerInfoBar.tsx` turns red with a named alarm sign and pulses while it runs. The status banner (the result, a draw
   offer) sits in an assertive live region, so the end of a game is spoken at once; moves are spoken by `BoardSpeech.tsx`.
@@ -255,7 +257,8 @@ For each section: what it does → files → where the data comes from → how i
 
 - **The rule.** The engine is called only through `get_engine_pool(path).acquire()` (`src/services/engine_pool.py`): no
   more than `ENGINE_POOL_SIZE` processes; a request over the limit waits and gets a "pool busy" refusal, not a new
-  process.
+  process. Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
+  hash, and the background review runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait (task 41.13).
 - **Who uses it.** A bot's move, game review, the mentor, "find the mate", tournament simulation, puzzle checking.
   Working time by kind — the metric `regence_engine_seconds_total{kind}`.
 - **There is no engine in tests and CI:** calculations are checked on mocks or on a static analyser with a fixed seed.
@@ -509,7 +512,9 @@ For each section: what it does → files → where the data comes from → how i
   in kid mode needs the child to follow the other player. Direct challenges (`direct_challenge.py`) have their own limits
   per sender and per target (`too_many_challenges`).
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
-  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). A
+  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). The
+  game chat is not stored in the database; its free text is kept two days in Redis (`game_chat_log.py`) so a report on
+  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
