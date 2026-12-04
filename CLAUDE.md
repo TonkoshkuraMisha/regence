@@ -219,4 +219,17 @@ The reviews of 03.12 found defects that green tests and task-by-task work had le
    change reads the diff against the ten bug classes and the mini-spec; its findings are answered in the pull request.
 8. **Every escaped defect gets a guard.** For each confirmed audit finding: the test that catches it, a guard for its
    class where possible, and one line in PM-001's table naming which rule should have caught it.
+9. **Never worse than before (owner decision of 04.12.2026).** What works stays working; a change may only improve
+   it. The quality of the project must not drop under any circumstances:
+   - Something players see (a piece set, a board, a page, a default) is replaced only after a side-by-side comparison
+     **by eye** with what it replaces and with the reference sites - numbers alone do not prove it looks better. The
+     owner sees that comparison before it ships; a new option goes in next to the old one before it becomes the default.
+   - Merge only on a **complete** green run of the combined tree (CI or `scripts/dev/local_ci.py`). A run cut short
+     (memory, timeout, a part skipped) is not green: finish the missing part. Parallel pull requests are checked
+     together, because each can be green alone and still break the other (04.12: #546 changed a signature a test of
+     #532 still used).
+   - A test a change breaks is fixed in the same pull request. A test is never weakened or deleted to let a change
+     through unless an owner decision changed the behaviour it checks, named in the pull request.
+   - If a result is worse in any visible or measured way, keep what was there and report it; never "ship now, fix
+     later".
 
