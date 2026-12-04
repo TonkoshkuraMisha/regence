@@ -234,6 +234,24 @@ async def test_wrong_codes_share_the_accounts_failed_login_limit(client, player,
     assert _login(client).json()["detail"]["code"] == "account_login_locked"
 
 
+async def test_clear_forgets_a_setup_committed_after_the_object_was_loaded(db_session, player):
+    """
+    Task 39.18: the account purge loaded the player while it was off; a confirmation committed before the purge wrote.
+    clear() writes every column, not only the ones the loaded object saw change, so nothing of that setup survives.
+    """
+    from sqlalchemy import update
+
+    await db_session.execute(update(User).where(User.id == player.id).values(
+        totp_enabled_at=datetime.now(UTC), totp_last_step=1, totp_recovery='["x"]', moderator_two_factor_at=None,
+    ).execution_options(synchronize_session=False))
+    assert player.totp_enabled_at is None  # the loaded object still says "off"
+    two_factor.clear(player)
+    await db_session.commit()
+    row = (await db_session.execute(select(User.totp_secret_enc, User.totp_enabled_at, User.totp_last_step,
+                                           User.totp_recovery).where(User.id == player.id))).one()
+    assert tuple(row) == (None, None, None, None)
+
+
 def _moderation_me(client, player) -> dict:
     return client.get("/api/v1/moderation/me", headers=_headers(player)).json()
 

@@ -75,7 +75,11 @@ async def test_fifty_parallel_wrong_codes_at_enable_reach_the_check_at_most_limi
         await asyncio.sleep(0.05)  # every request is in flight at the same time
         raise DomainError("two_factor_invalid")
 
+    async def no_reads(db):
+        return None
+
     monkeypatch.setattr(two_factor_api.two_factor, "confirm_setup", slow_wrong_code)
+    monkeypatch.setattr(two_factor_api, "end_reads", no_reads)
     user = _two_step_user()
     outcomes = await asyncio.gather(*(
         _refusal(two_factor_api.enable(two_factor_api.CodeIn(code=f"{i:06d}"), None, None, user, None))

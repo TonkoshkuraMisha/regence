@@ -279,8 +279,8 @@ async def change_password(
     failed logins to the account.
     """
     account = f"account:{current_user.username_key or username_key(current_user.username)}"
+    await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
     async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
-        await end_reads(db)
         if not await check_password(payload.current_password, current_user.hashed_password):
             attempt.failed()
             raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")

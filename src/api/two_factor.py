@@ -46,9 +46,8 @@ def _guard(user: User) -> FailedAttemptGuard:
                                  "too_many_password_attempts")
 
 
-async def _check_password(db: AsyncSession, user: User, password: str, attempt: FailedAttemptGuard) -> None:
+async def _check_password(user: User, password: str, attempt: FailedAttemptGuard) -> None:
     """The account password; a wrong one keeps the reserved attempt counted (400 wrong_current_password)."""
-    await end_reads(db)  # the hash may wait for a slot: not with a pool connection held
     if not await check_password(password, user.hashed_password):
         attempt.failed()
         raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
@@ -78,8 +77,9 @@ async def setup(payload: SetupIn, user: User = Depends(get_current_user), db: As
     would lock itself out for good; it sets a password first (the e-mail reset). It also keeps a stolen session alone
     from putting the thief's app on the account.
     """
+    await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
     async with _guard(user) as attempt:
-        await _check_password(db, user, payload.password, attempt)
+        await _check_password(user, payload.password, attempt)
     try:
         return await two_factor.begin_setup(db, user)
     except DomainError as exc:
@@ -95,6 +95,7 @@ async def enable(payload: CodeIn, request: Request, response: Response, user: Us
     step - for a moderator it would gain the powers at this moment. This client gets a new session (the refresh cookie
     and access_token in the answer), as after a password change.
     """
+    await end_reads(db)  # the read of get_current_user: no pool connection held across Redis
     async with _guard(user) as attempt:
         codes = await _check_code(two_factor.confirm_setup(db, user, payload.code), attempt)
     await auth_sessions.revoke_everywhere(db, user)
@@ -106,6 +107,7 @@ async def enable(payload: CodeIn, request: Request, response: Response, user: Us
 @router.post("/disable", status_code=status.HTTP_204_NO_CONTENT)
 async def disable(payload: DisableIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Turns two-step sign-in off: the password and a code (from the app or a recovery code) are both needed."""
+    await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
     async with _guard(user) as attempt:
-        await _check_password(db, user, payload.password, attempt)
+        await _check_password(user, payload.password, attempt)
         await _check_code(two_factor.disable(db, user, payload.code), attempt)
