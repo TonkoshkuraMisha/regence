@@ -174,6 +174,9 @@ class _NoDbSession:
     async def get(self, *args, **kwargs):
         return None
 
+    async def scalar(self, *args, **kwargs):
+        return None  # no row: no block between the players (task 39.9)
+
 
 def _ws_as(monkeypatch, user_id: int):
     from src.api.deps import get_current_user_ws
