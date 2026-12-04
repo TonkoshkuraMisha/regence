@@ -41,7 +41,7 @@ export function renderStatus(value: GameStatus, t: I18n['t']): string {
 const GAME_OVER_REASONS = new Set([
     'checkmate', 'stalemate', 'timeout', 'resignation', 'draw_agreement', 'repetition', 'fivefold_repetition',
     '50_move_rule', '75_move_rule', 'insufficient_material', 'timeout_vs_insufficient_material', 'abandoned',
-    'abandoned_vs_insufficient_material', 'adjudication', 'fair_play',
+    'abandoned_vs_insufficient_material', 'abandoned_draw', 'adjudication', 'fair_play',
 ] as const);
 
 type GameOverReason = typeof GAME_OVER_REASONS extends Set<infer R> ? R : never;

@@ -24,6 +24,7 @@ import {Chess} from 'chess.js';
 import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
+import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
@@ -440,7 +441,7 @@ export default function Chessboard() {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
-        handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
+        handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
         berserk, handleBerserk,
     } = useGameSocket({
         gameId, gameIdRef, myColorRef, spectatingGameId, stateVersionRef,
@@ -2176,6 +2177,7 @@ export default function Chessboard() {
 
                     {/* The game's end and a draw offer are spoken at once (task 36.9): an always-mounted live region
                         around the banner; empty, it cancels its own gap so nothing moves. */}
+                    {opponentGone && <OpponentGonePanel gone={opponentGone} onClaim={claimAbandoned}/>}
                     <div aria-live="assertive" aria-atomic="true" data-testid="board-status-live" className="shrink-0 empty:-mt-2">
                         {drawOfferStatus && (
                             <div

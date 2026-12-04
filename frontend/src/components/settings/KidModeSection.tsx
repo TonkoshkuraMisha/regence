@@ -2,7 +2,9 @@
 // Kid mode in the settings (task 23.1; rules — src/services/kid_mode.py): what it turns off, and turning it on (the account
 // password and an optional guardian code) or off (the guardian code when one is set, otherwise the password). The request is
 // POST /account/kid-mode (services/account.ts); the shared flag (services/kidMode.ts) is updated at once so menus and
-// chats follow. Rendered in Settings.tsx for a signed-in player.
+// chats follow. Rendered in Settings.tsx for a signed-in player. A forgotten guardian code (task 41.11): "Forgot the code?"
+// sends a letter with a link to the guardian's address (POST /account/guardian-code/forgot; the guardian types an address
+// only when the account has none); the link opens GuardianCodePage (EmailLinkPages.tsx).
 
 import {useState} from 'react';
 import {Baby} from 'lucide-react';
@@ -24,10 +26,60 @@ interface KidModeSectionProps {
     enabled: boolean;
     guardianCodeSet: boolean;
     onChange: (enabled: boolean, guardianCodeSet: boolean) => void;
+    /** Whether the account has a confirmed e-mail (the guardian's on a child's account) - where the letter goes. */
+    emailBound: boolean;
+}
+
+/** "Forgot the guardian code?": one button, then the note and, without a bound address, the guardian's e-mail. */
+function ForgotGuardianCode({inputClass, emailBound}: { inputClass: string; emailBound: boolean }) {
+    const {t} = useI18n();
+    const [open, setOpen] = useState(false);
+    const [email, setEmail] = useState('');
+    const [sentTo, setSentTo] = useState<string | null>(null);
+    const [error, setError] = useState<UiMessage | null>(null);
+    const [busy, setBusy] = useState(false);
+
+    const send = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setError(null);
+        setBusy(true);
+        try {
+            setSentTo((await accountApi.forgotGuardianCode(emailBound ? undefined : email.trim())).email);
+        } catch (err) {
+            setError(errorMessage(err, 'settings.kidForgotFailed'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (!open) {
+        return (
+            <button type="button" onClick={() => setOpen(true)} data-testid="settings-kid-forgot"
+                    className="self-start text-sm text-amber-400 hover:underline cursor-pointer mt-2">
+                {t('settings.kidForgotCode')}
+            </button>
+        );
+    }
+    return (
+        <form onSubmit={(e) => void send(e)} className="flex flex-col gap-2 max-w-sm mt-3" data-testid="settings-kid-forgot-form">
+            <p className="text-sm text-boxwood/80">{t(emailBound ? 'settings.kidForgotBound' : 'settings.kidForgotUnbound')}</p>
+            {!emailBound && (
+                <input type="email" autoComplete="off" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)}
+                       className={inputClass} placeholder={t('settings.kidForgotEmail')} data-testid="settings-kid-forgot-email"/>
+            )}
+            <button type="submit" disabled={busy || sentTo !== null || (!emailBound && !email.includes('@'))}
+                    data-testid="settings-kid-forgot-send"
+                    className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
+                {t('settings.kidForgotSend')}
+            </button>
+            {sentTo && <p className="text-sm text-emerald-300" role="status">{t('settings.kidForgotSent', {email: sentTo})}</p>}
+            {error && <p className="text-sm text-red-300" role="alert">{renderUiMessage(error, t)}</p>}
+        </form>
+    );
 }
 
 /** The "Kid mode" section: a note, the current state and one form to turn it on or off. */
-export function KidModeSection({sectionClass, headingClass, inputClass, enabled, guardianCodeSet, onChange}: KidModeSectionProps) {
+export function KidModeSection({sectionClass, headingClass, inputClass, enabled, guardianCodeSet, onChange, emailBound}: KidModeSectionProps) {
     const {t} = useI18n();
     const [password, setPassword] = useState('');
     const [guardianCode, setGuardianCode] = useState('');
@@ -82,6 +134,7 @@ export function KidModeSection({sectionClass, headingClass, inputClass, enabled,
                 </button>
             </form>
             {error && <p className="text-sm text-red-300 mt-2" role="alert">{renderUiMessage(error, t)}</p>}
+            {needsCodeOnly && <ForgotGuardianCode inputClass={inputClass} emailBound={emailBound}/>}
         </section>
     );
 }

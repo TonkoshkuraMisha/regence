@@ -100,7 +100,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(14);
+        expect(socket.handlers.size).toBe(16);
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -610,5 +610,40 @@ describe('useGameSocket: invitation by address', () => {
             await vi.advanceTimersByTimeAsync(500);
         });
         expect(socket.send).not.toHaveBeenCalled();
+    });
+});
+
+describe('useGameSocket: the opponent left (task 41.4)', () => {
+    it('opponent_disconnected of one\'s own game opens the panel data, a return or the result closes it', async () => {
+        const {opts, result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
+        await flush();
+        await emit('opponent_disconnected', {game_id: 6, claim_after_ms: 30000, max_wait_ms: 180000});
+        expect(result.current.opponentGone).toBeNull();  // another game
+        await emit('opponent_disconnected', {game_id: 5, claim_after_ms: 30000, max_wait_ms: 180000});
+        expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000, maxWaitMs: 180000});
+        await emit('opponent_reconnected', {game_id: 5});
+        expect(result.current.opponentGone).toBeNull();
+        await emit('opponent_disconnected', {game_id: 5, claim_after_ms: 60000, max_wait_ms: 180000});
+        await emit('game_over', {game_id: 5, result: '1-0', reason: 'abandoned'});
+        expect(result.current.opponentGone).toBeNull();
+        expect(opts.setGameOverResult).toHaveBeenCalled();
+    });
+
+    it('a reconnect snapshot of a game whose opponent is gone brings the panel back; a plain one clears it', async () => {
+        const {result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
+        await flush();
+        const before = Date.now();
+        await emit('match_found', {...MATCH, opponent_gone_ms: 40000, claim_after_ms: 30000, max_wait_ms: 140000});
+        expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000, maxWaitMs: 180000});
+        expect(result.current.opponentGone!.since).toBeLessThanOrEqual(before - 40000 + 50);
+        await emit('match_found', MATCH);
+        expect(result.current.opponentGone).toBeNull();
+    });
+
+    it('a claim goes to the server with the game and the choice', async () => {
+        const {result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
+        await flush();
+        act(() => result.current.claimAbandoned('draw'));
+        expect(socket.send).toHaveBeenCalledWith('claim_abandoned', {game_id: 5, claim: 'draw'});
     });
 });
