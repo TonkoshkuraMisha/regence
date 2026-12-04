@@ -65,7 +65,7 @@ def _codes_used_in_source() -> set[str]:
         "ApiError": 1, "error_payload": 0, "validation_error": 0, "DomainError": 0, "DomainValueError": 0,
         "MatchmakingError": 0, "GameNotFinishedError": 0, "GameDataNotFoundError": 0,
         "InvalidStartPositionError": 0, "PuzzleError": 0, "GameImportError": 0, "error": 0, "enforce_rate_limit": 4,
-        "ensure_below_limit": 4, "FailedAttemptGuard": 4,
+        "FailedAttemptGuard": 4, "account_attempt_guard": 1,
         # The game WebSocket protocol (task 35.9): a schema refusal and a whole-message refusal.
         "ProtocolError": 0, "_reject": 3,
         # Kid mode and secret checks (task 23.1): the refusal code is an argument.

@@ -272,7 +272,6 @@ async def test_try_consume_counts_and_unlimited(freeze_rate_limit_window):
 async def test_rate_limiter_fails_open_when_redis_down(monkeypatch, freeze_rate_limit_window):
     monkeypatch.setattr(rate_limit.redis_module, "redis_client", _BrokenRedis())
     assert await rate_limit.try_consume("s", "ip:1", 1, 60) is True
-    await rate_limit.ensure_below_limit("s", "ip:1", 1, 60, "code")
     await rate_limit.record_attempt("s", "ip:1", 60)
     quota = rate_limit.DailyQuota("x", "RATE_LIMIT_WINDOW_S")
     monkeypatch.setattr(settings, "FREE_TIER_LIMITS", True)
@@ -286,14 +285,11 @@ async def test_enforce_rate_limit_raises_429_with_retry_after(freeze_rate_limit_
     assert caught.value.status_code == 429 and "Retry-After" in caught.value.headers
 
 
-async def test_ensure_below_limit_and_record_attempt(freeze_rate_limit_window):
-    await rate_limit.ensure_below_limit("f", "ip:1", 0, 60, "rate_limited")  # limit disabled
-    await rate_limit.ensure_below_limit("f", "ip:1", 2, 60, "rate_limited")
-    await rate_limit.record_attempt("f", "ip:1", 60)
-    await rate_limit.record_attempt("f", "ip:1", 60)
-    with pytest.raises(HTTPException) as caught:
-        await rate_limit.ensure_below_limit("f", "ip:1", 2, 60, "rate_limited")
-    assert caught.value.status_code == 429
+async def test_account_attempt_guard_uses_the_failed_login_settings(freeze_rate_limit_window):
+    guard = rate_limit.account_attempt_guard("account:someone", "too_many_password_attempts")
+    assert (guard._scope, guard._limit, guard._window_s, guard._code) == (
+        "login_failures", settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
+        "too_many_password_attempts")
 
 
 async def test_daily_quota_off_then_on(monkeypatch, freeze_rate_limit_window):
