@@ -72,6 +72,26 @@ describe('AuthModal: age and kid mode (task 23.1)', () => {
         });
     });
 
+    it('the bot check (task 41.2): sign-up waits for the Turnstile token and sends it', async () => {
+        const render_ = vi.fn((_el: HTMLElement, options: Record<string, unknown>) => {
+            (options.callback as (token: string) => void)('cf-token');
+            return 'widget-1';
+        });
+        window.turnstile = {render: render_, remove: vi.fn()};
+        const fetchMock = vi.fn(async (url: string) => (String(url).endsWith('/auth/login')
+            ? response(200, {access_token: 'jwt'}) : response(201, {id: 3, username: 'human', blitz_rating: 1200})));
+        vi.stubGlobal('fetch', fetchMock);
+        render(<AuthModal onSuccess={vi.fn()} turnstileSiteKey="site-key"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'No account? Sign up'}));
+        expect(await screen.findByTestId('turnstile-widget')).toBeInTheDocument();
+        await vi.waitFor(() => expect(render_).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({sitekey: 'site-key'})));
+        fillAndSubmit('human', 'secret-pass', /Sign up/);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+        expect(JSON.parse(String(init.body))).toMatchObject({username: 'human', captcha_token: 'cf-token'});
+        delete window.turnstile;
+    });
+
     it('an account waiting for deletion — the date and a button that restores it and logs in', async () => {
         const fetchMock = vi.fn(async (url: string) => (String(url).endsWith('/auth/restore')
             ? response(200, {access_token: 'jwt-back'})

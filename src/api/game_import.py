@@ -31,6 +31,7 @@ from src.schemas.analysis import FullGameAnalysisResponse
 from src.services import chess960, game_import, game_import_schedule, personal_puzzles
 from src.services.engine_pool import EngineBusyError, engine_work
 from src.services.game_summary import summarize
+from src.services.switches import switch_guard
 from src.services.task_dispatch import schedule_imported_analyses_in_background
 
 router = APIRouter()
@@ -71,7 +72,8 @@ def _http(exc: game_import.GameImportError):
     return exc.to_http(exc.status_code, headers=headers)
 
 
-@router.post("/fetch", dependencies=[Depends(forbid_engine_help_during_game), Depends(import_rate_limit)])
+@router.post("/fetch", dependencies=[Depends(switch_guard("game_import")), Depends(forbid_engine_help_during_game),
+                                     Depends(import_rate_limit)])
 async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_current_user),
                            db: AsyncSession = Depends(get_db)):
     """The player's latest games from lichess or chess.com by nickname."""
@@ -82,7 +84,8 @@ async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_
     return await _finish(db, user, result)
 
 
-@router.post("/pgn", dependencies=[Depends(forbid_engine_help_during_game), Depends(import_rate_limit)])
+@router.post("/pgn", dependencies=[Depends(switch_guard("game_import")), Depends(forbid_engine_help_during_game),
+                                   Depends(import_rate_limit)])
 async def import_pgn(payload: PgnImportRequest, user: User = Depends(get_current_user),
                      db: AsyncSession = Depends(get_db)):
     """Games from the pasted PGN; the player's side is determined by the name in the headers."""
@@ -151,7 +154,7 @@ async def get_analysis(imported_id: int, user: User = Depends(get_current_user),
 
 @router.post(
     "/games/{imported_id}/analysis", response_model=FullGameAnalysisResponse,
-    dependencies=[Depends(forbid_engine_help_during_game),
+    dependencies=[Depends(switch_guard("game_analysis")), Depends(forbid_engine_help_during_game),
                   Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
 async def run_analysis(imported_id: int, http: Request, force: bool = Query(default=False),

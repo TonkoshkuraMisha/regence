@@ -32,7 +32,7 @@ import {SOUND_SETS} from '../services/soundEngine';
 import {setBoardPref, useBoardPrefs} from '../config/boardPrefs';
 import type {BoardPrefs} from '../config/boardPrefs';
 import type {SoundSetId} from '../services/soundEngine';
-import {gameSocket} from '../services/gameSocket';
+import {gameSocket, withSessionsRevoked} from '../services/gameSocket';
 import {soundEngine} from '../services/soundEngine';
 import {useI18n} from '../i18n';
 import {MIN_PASSWORD_LENGTH} from '../config/passwordRules';
@@ -259,13 +259,10 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
         setPasswordError(null);
         setIsSaving(true);
-        // A password change revokes all tokens, and the server closes the WebSocket with the code "session revoked"
-        // before the response with the new token arrives. We disconnect ourselves, otherwise this closing
-        // would sign out the player who has just changed the password.
-        gameSocket.disconnect();
         try {
-            // New refresh cookie: the previous sessions are revoked (task 17.5).
-            const accessToken = await accountApi.changePassword(currentPassword, newPassword);
+            // A password change revokes all tokens; the socket is closed first and restored if it fails
+            // (withSessionsRevoked). New refresh cookie: the previous sessions are revoked (task 17.5).
+            const accessToken = await withSessionsRevoked(() => accountApi.changePassword(currentPassword, newPassword), token);
             setToken(accessToken);
             onTokenChange(accessToken);
             setCurrentPassword('');
@@ -498,7 +495,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
             <InstallAppSection sectionClass={sectionClass} headingClass={headingClass}/>
             <PushSection sectionClass={sectionClass} headingClass={headingClass}/>
             <SignInMethodsSection sectionClass={sectionClass} headingClass={headingClass}/>
-            {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass}/>}
+            {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass} onTokenChange={onTokenChange}/>}
             {token && <DevicesSection sectionClass={sectionClass} headingClass={headingClass}/>}
             <InviteFriend/>
 
@@ -657,7 +654,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     </section>
 
                     <KidModeSection sectionClass={sectionClass} headingClass={headingClass} inputClass={inputClass}
-                                    enabled={kidMode} guardianCodeSet={guardianCodeSet}
+                                    enabled={kidMode} guardianCodeSet={guardianCodeSet} emailBound={email !== null}
                                     onChange={(enabled, codeSet) => {
                                         setKidMode(enabled);
                                         setGuardianCodeSet(codeSet);

@@ -353,3 +353,20 @@ class GameWebSocketService {
 
 /** The single instance per tab: used by the board and its hooks, the header and direct messages, Fischer chess. */
 export const gameSocket = new GameWebSocketService();
+
+/**
+ * Runs an action that revokes every session (a password change, turning two-step sign-in on): the socket is closed first,
+ * because the server closes it as "session revoked" before the answer with the new token arrives and that closing would
+ * sign the player out. If the action fails nothing was revoked, so the socket comes back with the current token (review
+ * of task 39.4: a mistyped code left the page without live moves and notifications until a reload).
+ */
+export async function withSessionsRevoked<T>(action: () => Promise<T>, currentToken: string | null): Promise<T> {
+    gameSocket.disconnect();
+    try {
+        return await action();
+    } catch (err) {
+        if (currentToken) gameSocket.connect(currentToken);
+        throw err;
+    }
+}
+

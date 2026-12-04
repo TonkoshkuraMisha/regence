@@ -66,3 +66,9 @@ async def test_join_leave_and_ownership(client, token_user_1, token_user_2):
     client.post(f"{API}/leave", headers=auth(token_user_2))
     assert client.get(f"{API}/{team['id']}").status_code == 404                    # the last member left: no team
     assert client.post(f"{API}/leave", headers=auth(token_user_2)).json()["detail"]["code"] == "team_not_member"
+
+
+def test_a_team_name_passes_the_insult_filter(client, token_user_1):
+    """Task 39.20: a team name is public in the league table - the same filter as every public text."""
+    refused = client.post(API, json={"name": "Idiot squad"}, headers={"Authorization": f"Bearer {token_user_1}"})
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "text_flagged"

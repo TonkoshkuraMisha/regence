@@ -165,7 +165,14 @@ async def test_send_without_smtp_host_only_logs(monkeypatch, caplog):
     assert called == [] and "not sent" in caplog.text
 
 
+async def _broker_down(*args):
+    return False  # the letter goes directly (task 41.1): these tests check the direct SMTP path
+
+
 async def test_send_builds_message_and_uses_smtp(monkeypatch):
+    from src.services import task_dispatch
+
+    monkeypatch.setattr(task_dispatch, "schedule_mail", _broker_down)
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
     monkeypatch.setattr(settings, "MAIL_FROM", "noreply@test")
     sent: list = []
@@ -176,6 +183,9 @@ async def test_send_builds_message_and_uses_smtp(monkeypatch):
 
 @pytest.mark.parametrize("error", [OSError("net"), smtplib.SMTPException("smtp")])
 async def test_send_swallows_transport_errors(monkeypatch, caplog, error):
+    from src.services import task_dispatch
+
+    monkeypatch.setattr(task_dispatch, "schedule_mail", _broker_down)
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
 
     def fail(_message):
