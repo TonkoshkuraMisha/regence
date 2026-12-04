@@ -41,11 +41,14 @@ def finished(monkeypatch) -> list[tuple[int, str, str]]:
     """Replaces writing the result to the DB: the test checks the loop, not finish_game."""
     calls: list[tuple[int, str, str]] = []
 
+    async def no_followup() -> None:
+        return None
+
     async def fake_finish_game(db, game_id, result, termination="unknown", final_pgn=None):
         calls.append((game_id, result, termination))
-        return {"white_delta": 0, "black_delta": 0}
+        return {"white_delta": 0, "black_delta": 0}, no_followup
 
-    monkeypatch.setattr(state_manager, "finish_game", fake_finish_game)
+    monkeypatch.setattr(state_manager, "finish_game_deferred", fake_finish_game)
     monkeypatch.setattr(game_state_module, "AsyncSessionLocal", _NoDbSession)
     monkeypatch.setattr(state_manager, "_timeout_failures", {})
     return calls

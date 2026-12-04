@@ -11,10 +11,12 @@ kind of invitation applies the same ones (they used to be four copies of the blo
   arenas, simuls) stay open to everyone, as rule 7 of CLAUDE.md requires; only blocks close them.
 
 Data: the blocks and follows tables (src/models/social.py). Callers: direct_challenge.py, correspondence.py,
-simuls.py, clubs.py.
+simuls.py, clubs.py, and the rematch offer and accept and the game chat in src/api/websockets.py (task 39.9).
 """
 
 from __future__ import annotations
+
+from collections.abc import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +31,20 @@ async def blocked_either_way(db: AsyncSession, a_id: int, b_id: int) -> bool:
         ((Block.blocker_id == a_id) & (Block.blocked_id == b_id)) | ((Block.blocker_id == b_id) & (Block.blocked_id == a_id))
     ).limit(1))
     return found is not None
+
+
+async def blocked_among(db: AsyncSession, user_id: int, others: Iterable[int]) -> set[int]:
+    """
+    Which of others have a block with user_id in either direction - one query for a whole list (the matchmaker's
+    candidates; cold audit, task 39.19: it used to ask once per candidate).
+    """
+    ids = set(others)
+    if not ids:
+        return set()
+    rows = await db.execute(select(Block.blocker_id, Block.blocked_id).where(
+        ((Block.blocker_id == user_id) & Block.blocked_id.in_(ids))
+        | ((Block.blocked_id == user_id) & Block.blocker_id.in_(ids))))
+    return {blocked if blocker == user_id else blocker for blocker, blocked in rows}
 
 
 async def follows(db: AsyncSession, follower_id: int, followee_id: int) -> bool:

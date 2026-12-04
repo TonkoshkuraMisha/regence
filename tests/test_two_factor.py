@@ -8,6 +8,7 @@ appointment (task 39.1).
 import base64
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -18,6 +19,9 @@ from src.core.errors import DomainError
 from src.core.security import create_user_token, get_password_hash
 from src.models.user import User
 from src.services import two_factor
+
+# The owner's reset script (task 39.7), loaded by path: scripts/ is not a package.
+RESET_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "reset_two_factor.py"
 
 LOGIN = "/api/v1/auth/login"
 API = "/api/v1/auth/2fa"
@@ -83,7 +87,7 @@ def _login(client, otp: str | None = None):
 
 
 async def _turn_on(client, player) -> tuple[str, list[str]]:
-    setup = client.post(f"{API}/setup", headers=_headers(player))
+    setup = client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD})
     assert setup.status_code == 200
     secret = setup.json()["secret"]
     assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
@@ -91,7 +95,91 @@ async def _turn_on(client, player) -> tuple[str, list[str]]:
     assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "two_factor_invalid"
     enabled = client.post(f"{API}/enable", headers=_headers(player), json={"code": _current_code(secret)})
     assert enabled.status_code == 200
+    # Turning it on revoked every earlier token (task 39.4): later requests use the new token version.
+    player.token_version = (player.token_version or 0) + 1
     return secret, enabled.json()["recovery_codes"]
+
+
+async def test_turning_it_on_revokes_the_sessions_won_by_the_password_alone(client, db_session, player):
+    """
+    Task 39.4: a 30-day session signed in with only the password must not outlive turning two-step sign-in on; the
+    client that turned it on gets a new session in the answer.
+    """
+    from src.services import auth_sessions
+
+    signed_in = _login(client)
+    assert signed_in.status_code == 200
+    old_device = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    old_access = signed_in.json()["access_token"]
+    setup = client.post(f"{API}/setup", headers={"Authorization": f"Bearer {old_access}"}, json={"password": PASSWORD})
+    enabled = client.post(f"{API}/enable", headers={"Authorization": f"Bearer {old_access}"},
+                          json={"code": _current_code(setup.json()["secret"])})
+    assert enabled.status_code == 200 and enabled.json()["access_token"]
+    me = client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {enabled.json()['access_token']}"})
+    assert me.status_code == 200
+    assert client.post("/api/v1/auth/refresh").status_code == 200  # this client's new cookie
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, old_device, path="/api/v1/auth")
+    assert client.post("/api/v1/auth/refresh").status_code == 401  # the session from before is gone
+    assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {old_access}"}).status_code == 401
+
+
+async def test_after_a_secret_key_rotation_a_recovery_code_leads_to_a_new_setup(client, db_session, player,
+                                                                                 monkeypatch, caplog):
+    """
+    Task 39.7: rotating SECRET_KEY makes the stored secret unreadable. That is logged, the authenticator codes fail, a
+    recovery code still signs in, and the setup can start over (before, it was refused while two-step was on).
+    """
+    import logging
+
+    secret, recovery = await _turn_on(client, player)
+    monkeypatch.setattr(settings, "SECRET_KEY", "another-key-after-rotation-0123456789abcdef0123")
+    with caplog.at_level(logging.WARNING, logger="src.core.secret_box"):
+        refused = _login(client, _current_code(secret, steps_ahead=1))
+    assert refused.status_code == 401 and refused.json()["detail"]["code"] == "two_factor_invalid"
+    assert any("cannot be opened" in record.getMessage() for record in caplog.records)
+
+    signed_in = _login(client, recovery[0])
+    assert signed_in.status_code == 200
+    headers = {"Authorization": f"Bearer {signed_in.json()['access_token']}"}
+    setup = client.post(f"{API}/setup", headers=headers, json={"password": PASSWORD})
+    assert setup.status_code == 200
+    new_secret = setup.json()["secret"]
+    # Review of #520: until the new code is confirmed the old setup stays in force - no sign-in without a second step.
+    pending = _login(client)
+    assert pending.status_code == 401 and pending.json()["detail"]["code"] == "two_factor_required"
+    assert _login(client, recovery[1]).status_code == 200
+    assert client.post(f"{API}/enable", headers=headers, json={"code": _current_code(new_secret)}).status_code == 200
+    assert _login(client, _current_code(new_secret, steps_ahead=1)).status_code == 200
+
+
+async def test_the_owner_resets_two_step_sign_in(client, db_session, player, monkeypatch):
+    """scripts/reset_two_factor.py: the owner's way out for a player locked out without recovery codes."""
+    import importlib.util
+
+    await _turn_on(client, player)
+    spec = importlib.util.spec_from_file_location("reset_two_factor", RESET_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    test_sessions = async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False)
+    monkeypatch.setattr("src.db.session.AsyncSessionLocal", test_sessions)
+    await module.main("guarded")
+    await db_session.refresh(player)
+    assert not two_factor.is_on(player) and _login(client).status_code == 200
+
+
+async def test_the_setup_asks_for_the_password_first(client, db_session, player):
+    """
+    Task 39.8: an account made with Google has a password nobody knows, and turning two-step off needs the password -
+    so turning it on asks for the password too (such an account sets one first). A wrong one counts as a failed attempt.
+    """
+    missing = client.post(f"{API}/setup", headers=_headers(player), json={})
+    assert missing.status_code == 422
+    wrong = client.post(f"{API}/setup", headers=_headers(player), json={"password": "not-the-password"})
+    assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "wrong_current_password"
+    await db_session.refresh(player)
+    assert player.totp_secret_enc is None
+    assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
 async def test_sign_in_asks_for_the_code_and_refuses_a_replayed_one(client, db_session, player):
@@ -125,7 +213,7 @@ async def test_turning_off_needs_the_password_and_a_code(client, player):
     turned_off = client.post(f"{API}/disable", headers=_headers(player), json={"password": PASSWORD, "code": recovery[1]})
     assert turned_off.status_code == 204
     assert _login(client).status_code == 200
-    assert client.post(f"{API}/setup", headers=_headers(player)).status_code == 200
+    assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
 def _moderation_me(client, player) -> dict:
@@ -199,3 +287,20 @@ def test_deletion_forgets_the_secret():
                 totp_last_step=1, totp_recovery="[]")
     two_factor.clear(user)
     assert (user.totp_secret_enc, user.totp_enabled_at, user.totp_last_step, user.totp_recovery) == (None, None, None, None)
+
+
+async def test_an_account_waiting_for_deletion_keeps_the_code_for_the_restore(client, db_session, player):
+    """
+    Cold audit, task 39.18: the login refused a pending deletion only after spending the second-step code, so the
+    "restore" that followed with the same code got two_factor_invalid. The refusal now comes right after the password.
+    """
+    from datetime import UTC, datetime
+
+    secret, _ = await _turn_on(client, player)
+    player.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+    code = _current_code(secret, steps_ahead=1)
+    pending = _login(client, code)
+    assert pending.status_code == 403 and pending.json()["detail"]["code"] == "account_deletion_pending"
+    restored = client.post("/api/v1/auth/restore", data={"username": "Guarded", "password": PASSWORD, "otp": code})
+    assert restored.status_code == 200 and restored.json()["access_token"]
