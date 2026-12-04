@@ -18,11 +18,11 @@ task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rul
 | Services | Rules and calculations that do not depend on HTTP | `src/services/` |
 | Database | PostgreSQL 16 via SQLAlchemy 2.0 (async), Alembic migrations; roles: owner (migrations), application (rows only), read-only (`src/db/roles.py`, `scripts/db_roles.py`, task 35.13) | `src/models/`, `migrations/versions/` |
 | Redis | State of games in progress, the lobby, presence, rate limits, the evaluation cache, the Celery broker | keys — in §3 |
-| Background tasks | Celery: the `analysis` queue (game review, position index, reminders) and `simulation` (bot games) | `src/worker/` |
+| Background tasks | Celery: the `analysis` queue (game review, position index, reminders), `simulation` (bot games) and `notify` (letters and Web Push, task 39.22) | `src/worker/` |
 | Engine | Stockfish, only through the process pool | `src/services/engine_pool.py` |
 
-In production these are the nine services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
-a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery schedule), `migrate`, `db`, `redis` and
+In production these are the ten services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
+a proxy to the API), `api`, `worker`, `worker-simulation`, `worker-notify` (letters and Web Push), `beat` (the Celery schedule), `migrate`, `db`, `redis` and
 `backup` (daily snapshots and base backups; `db` archives its WAL, so the database can be restored to any minute;
 a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 
@@ -216,7 +216,8 @@ For each section: what it does → files → where the data comes from → how i
   difference from the server's time (network delay) is returned to the player by the server — no more than 300 ms per
   move and 2 s per game (`LAG_PER_MOVE_MS`, `LAG_PER_GAME_MS`), and the flag falls with a delay equal to the remainder
   of the quota. Once the server has measured the player's round trip itself (task 35.9a, `lag_probe.py`: a "ping"
-  every 5 s of a live game, the client answers "pong"; smoothed into `{color}_rtt_ms`), no more than that is refunded.
+  every 5 s of a live game, the first at once, the client answers "pong"; smoothed into `{color}_rtt_ms`), no more than
+  that is refunded; before any measurement no more than 100 ms (`UNMEASURED_LAG_MS`, task 39.19).
 - **End of the game.** Every finished game carries a (result, termination) pair from one registry, `src/models/game_outcome.py` (task 35.3): services validate it before writing and a CHECK on `games` and `correspondence_games` refuses any other pair; fivefold repetition and the 75-move rule have their own reasons, and repetitions are found from the UCI move list kept in the Redis state (`moves_uci`). Checkmate, stalemate and draws by the rules are determined by `game_engine.py`; the flag, a
   no-show for the first move (30 s) and an abandoned game (the player disconnected for 3 minutes) are handled by the
   `check_timeouts_loop` cycle, run by a single leader process; before that the remaining player may claim a win or a

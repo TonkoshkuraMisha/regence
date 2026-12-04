@@ -364,16 +364,17 @@ async def _pong(ctx: ActionContext, data: dict) -> None:
 async def _rtt_pinger(user_id: int, websocket: WebSocket) -> None:
     """
     While the connection lives: every lag_probe.PING_EVERY_S, a player in a live game is pinged on this connection only
-    (task 35.9a) - each tab measures its own round trip, and N tabs send N pings, not N x N. A failed round is logged
-    and the loop goes on. Cancelled when the connection closes.
+    (task 35.9a) - each tab measures its own round trip, and N tabs send N pings, not N x N. The first ping goes out at
+    once (task 39.19): until a side is measured its lag refund is only UNMEASURED_LAG_MS. A failed round is logged and
+    the loop goes on. Cancelled when the connection closes.
     """
     while True:
-        await asyncio.sleep(lag_probe.PING_EVERY_S)
         try:
             if await state_manager.get_active_game_id(user_id) is not None:
                 await manager.send_to_socket(websocket, await lag_probe.new_ping(user_id))
         except Exception as exc:  # a Redis hiccup must not end the connection
             logger.warning("RTT ping for user %s failed: %s", user_id, exc)
+        await asyncio.sleep(lag_probe.PING_EVERY_S)
 
 
 @action("accept_challenge")

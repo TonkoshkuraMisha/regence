@@ -25,7 +25,7 @@ async def main(command: str, value: str | None) -> list[str]:
     """Runs one command; returns the lines it reports."""
     from src.db import redis as redis_module
     from src.services import switches
-    from src.worker.celery_app import ANALYSIS_QUEUE, SIMULATION_QUEUE
+    from src.worker.celery_app import QUEUES
 
     if command == "pause" and value:
         await switches.pause(value)
@@ -44,7 +44,7 @@ async def main(command: str, value: str | None) -> list[str]:
         lines = [f"{name}: {'PAUSED' if name in paused else 'on'} - {what}" for name, what in switches.SWITCHES.items()]
         moment = await switches.maintenance_at()
         lines.append(f"maintenance: {moment.isoformat() if moment else 'none announced'}")
-        for queue in (ANALYSIS_QUEUE, SIMULATION_QUEUE):
+        for queue in QUEUES:
             lines.append(f"queue {queue}: {await redis_module.redis_client.llen(queue)} waiting")
         return lines
     raise SystemExit(f"unknown command or missing value: {command} {value or ''}")

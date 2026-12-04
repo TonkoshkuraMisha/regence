@@ -3715,6 +3715,15 @@ Firebase, Mozilla, Apple, Windows; https на стандартному порт�
 `DEPLOY.md` — про ротацію ключа й відкат. Тести: `test_mail_queue.py` (повідомлення брокера не містить токена,
 воркер доставляє оригінал; лист без печатки; печатка з іншим ключем — відкинуто).
 
+### Таск 39.22. Листи й Web Push — у власній черзі `notify` (04.12.2026)
+`send_mail` і `send_web_push` ішли в чергу `analysis` і після великої арени чекали за сотнями розборів Stockfish
+(посилання скидання пароля живе годину). Тепер вони в черзі `notify` (`src/worker/celery_app.py`, `NOTIFY_QUEUE`,
+список усіх черг `QUEUES`), яку слухає окремий легкий воркер `worker-notify` (`docker-compose.prod.yml`,
+`NOTIFY_CONCURRENCY`, `NOTIFY_CPUS`); у розробці один воркер слухає всі три черги (`start_dev.ps1`). Довжина черги — у
+метриці `regence_celery_queue_length`, тривога `CeleryNotifyQueueBacklog` з інструкцією в `DEPLOY.md`;
+`scripts/site_switches.py status` показує всі черги. Тести: `test_celery_queues.py` (маршрути листів і push не в черзі
+розборів; кожна черга має воркер у продакшені й у розробці; немає маршрутів у невідомі черги).
+
 ### Таск 39.23. Заявка на перемогу при зниклому суперникові — спершу `game_over` (04.12.2026)
 `_claim_abandoned` (41.4) кликав `finish_game`, що запускав античит і наступний раунд Swiss до трансляції
 `game_over` — дефект 39.11 на шляху, злитому паралельно з ним. Тепер, як здача: `finish_game_deferred`, трансляція,
@@ -3839,6 +3848,16 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 листи згоди опікуна — не частіше ніж раз на 2 хв і до 5 на адресу за добу (`too_many_emails`, #536). Тести:
 `tests/integration/test_club_races.py` (два паралельні вступи на справжньому PostgreSQL), `test_club_guardian.py`,
 `test_league.py`.
+
+## СПРИНТ 40. Готовність до запуску
+
+### Таск 40.4. G-5: паралельність доведено на справжніх PostgreSQL і Redis (04.12.2026)
+Усі п'ять сценаріїв гейту — тести в `tests/integration` (CI запускає їх із `TEST_DATABASE_URL` і `TEST_REDIS_URL`):
+два ходи на один півхід (`test_game_races.py`, 35.12); хід проти прапорця — хто б не був першим, партія закінчується
+раз, на час, 0-1, і пізнього ходу немає в записі (`test_a_move_against_the_flag_one_end_and_no_move_after_it`);
+подвійне прийняття виклику (`test_real_backends.py`); подвійний раунд (`test_tournament_races.py`); подвійне
+бронювання — гравець одночасно приймає два різні виклики й отримує одну партію (резерв `matchmaking:reserve:<id>`,
+`test_a_player_accepting_two_challenges_at_once_is_booked_once`).
 
 ## СПРИНТ 41. Прогалини зовнішнього огляду 03.12
 

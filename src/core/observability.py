@@ -189,9 +189,9 @@ async def refresh_queue_lengths() -> None:
     from src.db import redis as redis_module
 
     # Imported here, not at the top: celery_app itself imports this module.
-    from src.worker.celery_app import ANALYSIS_QUEUE, SIMULATION_QUEUE
+    from src.worker.celery_app import QUEUES
 
-    for queue in (ANALYSIS_QUEUE, SIMULATION_QUEUE):
+    for queue in QUEUES:
         try:
             CELERY_QUEUE_LENGTH.labels(queue=queue).set(await redis_module.redis_client.llen(queue))
         except Exception as exc:  # a metric must not bring down /metrics

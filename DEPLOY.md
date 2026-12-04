@@ -10,6 +10,7 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 | `api`     | FastAPI (uvicorn, `WEB_CONCURRENCY` processes)                     | —            |
 | `worker`  | Celery, `analysis` queue: background analysis of finished games     | —            |
 | `worker-simulation` | Celery, `simulation` queue: bot-vs-bot games in tournaments, bot self-play | — |
+| `worker-notify` | Celery, `notify` queue: letters and Web Push, never behind game analysis (task 39.22) | — |
 | `beat`    | Celery beat: scheduled tasks (section 8c); exactly one process per stack | —            |
 | `migrate` | one-shot: applies Alembic migrations and loads puzzles before api and worker start | — |
 | `db`      | PostgreSQL 16                                                      | —            |
@@ -304,7 +305,7 @@ compose network (or publish the `api` port only on an internal interface):
     scrape_configs:
       - job_name: regence
         static_configs:
-          - targets: ["api:8000", "worker:9101", "worker-simulation:9101"]
+          - targets: ["api:8000", "worker:9101", "worker-simulation:9101", "worker-notify:9101"]
 
 The Celery workers serve their own metrics (port `WORKER_METRICS_PORT`, set by `docker-compose.prod.yml`): these hold the
 engine time in background analysis (`kind="analysis"`) and in bot games (`kind="simulation"`). The total engine budget is
@@ -323,7 +324,7 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_engine_seconds_total{kind}`       | time the Stockfish engines are busy: `bot_move`, `analysis`, `coach`, `simulation`, `puzzles`, `other` |
 | `regence_engine_acquire_wait_seconds{kind}`, `regence_engine_busy_total{kind}` | waiting for a free engine and "pool busy" refusals |
 | `regence_active_players_today`             | players who logged in during the UTC day (HyperLogLog in Redis) |
-| `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`) not yet taken by a worker |
+| `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`, `notify`) not yet taken by a worker |
 | `regence_moves_rejected_total{reason}`     | moves refused by the game state: `version_mismatch`, `ply_mismatch`, `not_your_turn`, `illegal_move`, `game_inactive` (task 35.17) |
 | `regence_lag_refund_ms`                    | lag refunded per accepted move, ms (quota 300 per move, capped by the measured round trip) |
 | `regence_game_record_failures_total{kind}` | failed records of a game result with its rating: `constraint` (a database constraint refused it) or `error`; should be zero |
@@ -411,6 +412,12 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** more processes for `worker-simulation`, or pause new simulated tournaments.
 - **Follow-up:** none unless it repeats.
 
+#### CeleryNotifyQueueBacklog
+- **Players:** password-reset links, guardian consents and move notifications arrive late.
+- **Check:** `logs worker-notify` (is it running; mail provider refusals and retries of `send_mail`).
+- **Mitigate:** restart `worker-notify`; if the provider refuses, check its status and the sending limits.
+- **Follow-up:** the mail queue design (task 41.1).
+
 #### RegenceDbPoolNearLimit
 - **Players:** requests start to wait and time out.
 - **Check:** slow queries (`pg_stat_activity`, `pg_stat_statements`); a request holding a session across a network call.
@@ -490,6 +497,14 @@ and finish almost simultaneously. The worker's Stockfish takes CPU away from the
   only by it. Without it a tournament will get stuck at the first round — bot games will wait in the `simulation` queue.
   The queues are separate so that a tournament of 8 (up to 28 games) does not delay the analysis of players' games
   (`SIMULATION_CONCURRENCY`, `SIMULATION_CPUS`).
+- **The notify worker** (`worker-notify`) delivers letters (`send_mail`) and Web Push. Without it confirmation and
+  password-reset letters, guardian consents and push notifications wait in the `notify` queue (alert
+  `CeleryNotifyQueueBacklog`). It has its own queue so that they never wait behind game analysis after a big arena
+  (task 39.22; `NOTIFY_CONCURRENCY`, `NOTIFY_CPUS`). Letters already queued in `analysis` by the previous release are
+  still delivered by `worker`. **After a rollback** to a release without `worker-notify`, letters and pushes left in
+  `notify` are kept (Redis list, `send_mail` acknowledges late) but nobody takes them: drain the queue once with
+  `docker compose -f docker-compose.prod.yml run --rm worker celery -A src.worker.celery_app worker -Q notify --pool=solo`
+  (stop it with Ctrl+C when `scripts/site_switches.py status` shows `queue notify: 0 waiting`).
 - **Bot strength** is shown as measured if the image contains `src/services/bots/calibration.json`. It is
   updated by `scripts/calibrate_bots.py` (section 9) — after **any** change to the bots' move choice.
 

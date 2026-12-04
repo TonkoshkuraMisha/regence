@@ -2,7 +2,8 @@
 # Prometheus alert rules for Regence (task 23.2). Included from prometheus.yml:
 #   rule_files: ["/etc/prometheus/alerts.yml"]
 # Every alert has runbook_url: its runbook is a section of DEPLOY.md ("Runbooks", task 35.17).
-# Metrics - src/core/observability.py (api:8000, worker:9101, worker-simulation:9101, job_name "regence") and the standard
+# Metrics - src/core/observability.py (api:8000, worker:9101, worker-simulation:9101, worker-notify:9101, job_name
+# "regence") and the standard
 # node_exporter (job_name "node") for CPU. Thresholds leave headroom for a single server; tune them to the load.
 # File check: docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml
 groups:
@@ -77,6 +78,17 @@ groups:
           summary: "The tournament bot-game queue is growing: {{ $value }} tasks"
           description: "The simulation worker cannot keep up: tournaments finish slowly."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celerytournamentsimulationbacklog"
+
+      - alert: CeleryNotifyQueueBacklog
+        # Letters and pushes are seconds of work each (task 39.22): a standing queue means the notify worker is down or
+        # the mail provider is refusing.
+        expr: regence_celery_queue_length{queue="notify"} > 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Letters and pushes are waiting: {{ $value }} in the notify queue"
+          description: "Password-reset links, guardian consents and move notifications are late."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celerynotifyqueuebacklog"
 
       - alert: RegenceDbPoolNearLimit
         # Limit - (DB_POOL_SIZE + DB_MAX_OVERFLOW) × WEB_CONCURRENCY = (10 + 20) × 2 = 60 connections; threshold - 80%.
