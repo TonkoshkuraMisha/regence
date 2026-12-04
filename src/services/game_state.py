@@ -504,19 +504,34 @@ class GameStateManager:
     async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
         """
         Folds a measured round trip of the player into their side's smoothed {color}_rtt_ms (src/services/lag_probe.py);
-        None - the game or the player is not there.
+        None - the game or the player is not there. Read and write are one WATCH/MULTI on the existing hash (task 39.10):
+        a plain HSET after clear_game_state recreated game:{id}:state as a one-field stub without a TTL, and every later
+        load of that game (rematch, chat, spectating) failed on the missing players.
         """
         from src.services import lag_probe
-        state = await self.get_game_state(game_id)
-        if not state:
-            return None
-        color = "white" if state.get("white_id") == user_id else "black" if state.get("black_id") == user_id else None
-        if color is None:
-            return None
-        previous = state.get(f"{color}_rtt_ms")
-        value = lag_probe.smoothed(None if previous in (None, "") else int(previous), sample_ms)
-        await self.redis.hset(self._get_key(game_id), mapping={f"{color}_rtt_ms": str(value)})
-        return value
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    raw = await pipe.hgetall(key)
+                    if not raw:
+                        await pipe.unwatch()
+                        return None
+                    state = _coerce_state(raw)
+                    color = ("white" if state.get("white_id") == user_id
+                             else "black" if state.get("black_id") == user_id else None)
+                    if color is None:
+                        await pipe.unwatch()
+                        return None
+                    previous = state.get(f"{color}_rtt_ms")
+                    value = lag_probe.smoothed(None if previous in (None, "") else int(previous), sample_ms)
+                    pipe.multi()
+                    pipe.hset(key, f"{color}_rtt_ms", str(value))
+                    await pipe.execute()
+                    return value
+                except WatchError:
+                    continue
 
     async def get_game_state(self, game_id: int) -> GameState | None:
         """The game state from Redis (numbers converted to int); if the hash is missing -- restoration from the DB or None."""
@@ -1344,10 +1359,11 @@ class GameStateManager:
         for player in (white_user, black_user):
             if player is not None and not player.is_bot:
                 await product_metrics.record_event(db, player.id, product_metrics.GAME_FINISHED)
-        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result.
+        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result. The
+        # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
+        # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        await arena_service.on_game_finished(db, game_id, result, termination=reason.value,
-                                             plies=len(moves_telemetry) if moves_telemetry else 0)
+        await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
         await db.commit()
         await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()

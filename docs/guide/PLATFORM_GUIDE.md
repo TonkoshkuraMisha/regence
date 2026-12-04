@@ -264,7 +264,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
 - **Sign-in methods:** password, Google; log out on all devices.
 - **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
-  get 8 one-time recovery codes for a lost phone. Required for moderators: after you turn it on, the site owner
+  get 8 one-time recovery codes for a lost phone. Turning it on (and off) asks for your password; an account made with
+  Google sets a password first (Sign in → Forgot password). Required for moderators: after you turn it on, the site owner
   confirms the appointment, and if you turn it off and on again the owner confirms it once more (the moderation page
   says when it waits for that).
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
@@ -283,7 +284,7 @@ messages and posts are erased; your games stay in your opponents' history under 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
 follow the other player first. Only the guardian code turns kid mode off. A child joins a coaching club only after
-the guardian allows it by the link in a letter to the account's confirmed address; until then the coach does not see
+the guardian opens the link in a letter to the account's confirmed address and presses "I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
 (Settings → E-mail), and signing a child up with Google does not take the child's Google address.
 

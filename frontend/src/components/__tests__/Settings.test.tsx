@@ -15,9 +15,22 @@ import {setEarnedForTests} from '../../config/unlocks';
 // that the call-order checks below do not expect.
 vi.mock('../settings/DevicesSection', () => ({DevicesSection: () => null}));
 
-vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
-}));
+vi.mock('../../services/gameSocket', () => {
+    const gameSocket = {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()};
+    return {
+        gameSocket,
+        // The real rule over the mocked socket: closed before the action, restored if it fails.
+        withSessionsRevoked: async <T, >(action: () => Promise<T>, token: string | null): Promise<T> => {
+            gameSocket.disconnect();
+            try {
+                return await action();
+            } catch (err) {
+                if (token) gameSocket.connect(token);
+                throw err;
+            }
+        },
+    };
+});
 
 vi.mock('../../services/soundEngine', async (importOriginal) => {
     const original = await importOriginal<typeof import('../../services/soundEngine')>();
