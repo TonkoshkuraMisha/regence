@@ -791,6 +791,9 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
     return {"blindfold": game.blindfold_level, "peeks": game.blindfold_peeks}
 
 
+# The largest games.id (a PostgreSQL integer): a numeric game link above it is answered 404, never a 500.
+MAX_GAME_ID = 2**31 - 1
+
 @router.get("/games/ref/{ref}")
 async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-9]+$"),
                            db: AsyncSession = Depends(get_db)):
@@ -799,7 +802,8 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
     loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
     """
     if ref.isdigit():
-        game = await db.get(Game, int(ref))
+        # games.id is a 32-bit integer: a longer number is no game, not a database error (cold audit, task 39.18).
+        game = await db.get(Game, int(ref)) if int(ref) <= MAX_GAME_ID else None
     elif PUBLIC_ID_RE.match(ref):
         game = await db.scalar(select(Game).where(Game.public_id == ref))
     else:

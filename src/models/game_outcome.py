@@ -26,6 +26,8 @@ class Termination(StrEnum):
     FAIR_PLAY = "fair_play"
     TIMEOUT_VS_INSUFFICIENT_MATERIAL = "timeout_vs_insufficient_material"
     ABANDONED_VS_INSUFFICIENT_MATERIAL = "abandoned_vs_insufficient_material"
+    # The remaining player chose a draw when the opponent left (task 41.4).
+    ABANDONED_DRAW = "abandoned_draw"
     STALEMATE = "stalemate"
     INSUFFICIENT_MATERIAL = "insufficient_material"
     DRAW_AGREEMENT = "draw_agreement"
@@ -50,6 +52,7 @@ ALLOWED_RESULTS: dict[Termination, tuple[str, ...]] = {
     Termination.FAIR_PLAY: DECISIVE,
     Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL: DRAW,
     Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL: DRAW,
+    Termination.ABANDONED_DRAW: DRAW,
     Termination.STALEMATE: DRAW,
     Termination.INSUFFICIENT_MATERIAL: DRAW,
     Termination.DRAW_AGREEMENT: DRAW,
@@ -71,6 +74,7 @@ PGN_TERMINATION: dict[Termination, str] = {
     Termination.FAIR_PLAY: "rules infraction",
     Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL: "time forfeit",
     Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL: "abandoned",
+    Termination.ABANDONED_DRAW: "abandoned",
     Termination.STALEMATE: "normal",
     Termination.INSUFFICIENT_MATERIAL: "normal",
     Termination.DRAW_AGREEMENT: "normal",
