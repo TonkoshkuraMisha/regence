@@ -3,7 +3,7 @@ Lifetimes past their end (task 40.5, standard G-6: "what happens in minute 16, h
 instead of waiting: the access token works in minute 14 and is refused in minute 16 (ACCESS_TOKEN_EXPIRE_MINUTES = 15);
 a password reset link works in minute 59 and is refused in minute 61 (PASSWORD_RESET_TTL_S); a guardian's consent link
 is refused on day 8 (CLUB_CONSENT_TTL_S = 7 days). The refresh session's grace is in test_auth_sessions.py; the lifetimes
-kept as Redis key expiries (the WebSocket ticket, refresh sessions) still need a real-Redis test (ToDo 40.5).
+kept as Redis key expiries (the WebSocket ticket, refresh sessions) - tests/integration/test_lifetimes_real_redis.py.
 """
 
 import re
