@@ -259,6 +259,9 @@ class MockAsyncRedis:
         self.kv[name] = str(value)
         return value
 
+    async def decr(self, name, amount=1):
+        return await self.incr(name, -amount)
+
     async def rpush(self, name, *values):
         if name not in self.lists:
             self.lists[name] = []
