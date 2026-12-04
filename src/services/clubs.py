@@ -69,6 +69,15 @@ async def _students(db: AsyncSession, club_id: int) -> list[User]:
         .order_by(func.lower(User.username)))).scalars().all())
 
 
+async def _lock_club(db: AsyncSession, club_id: int) -> None:
+    """
+    Takes the club row's lock (SELECT ... FOR UPDATE) for the rest of the transaction: two parallel admissions count the
+    students one after the other, so MAX_STUDENTS holds (task 39.20; SQLite ignores the lock, the proof is
+    tests/integration/test_club_races.py).
+    """
+    await db.execute(select(Club.id).where(Club.id == club_id).with_for_update())
+
+
 async def _member(db: AsyncSession, club_id: int, user_id: int) -> ClubMember | None:
     return await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id))
 
@@ -236,28 +245,36 @@ async def join_listed(db: AsyncSession, user: User, club_id: int) -> dict:
 
 async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
     """
-    Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode (task
+    Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode joins
+    only the club of a coach the owner has checked (club_coach_not_verified otherwise, task 41.11) and (task
     36.2b) is added as pending and a letter goes to the guardian's address instead: the answer is
     {"pending_guardian": True, "club_id", "club", "email"} (the masked address) and the coach learns nothing yet.
     """
     if club.coach_id == user.id:
         raise DomainError("own_club")
-    existing = await _member(db, club.id, user.id)
+    # Plain values: a rollback below expires the ORM objects, and touching them then fails (MissingGreenlet, task 39.20).
+    club_id, user_id = club.id, user.id
+    existing = await _member(db, club_id, user_id)
     if existing is not None and not existing.pending_guardian:
-        return await view(db, club.id, user)
-    if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
+        return await view(db, club_id, user)
+    await _lock_club(db, club_id)
+    if len(await _students(db, club_id)) >= club_rules.MAX_STUDENTS:
         raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     if await contact_rules.blocked_either_way(db, club.coach_id, user.id):
         raise DomainError("challenge_closed")
     if user.kid_mode:
+        # A child joins only the club of a coach the owner has checked (task 41.11, owner decision P4).
+        coach = await db.get(User, club.coach_id)
+        if coach is None or coach.coach_verified_at is None:
+            raise DomainError("club_coach_not_verified")
         return await _ask_guardian(db, club, user, existing)
-    db.add(ClubMember(club_id=club.id, user_id=user.id))
+    db.add(ClubMember(club_id=club_id, user_id=user_id))
     try:
         await db.flush()
     except IntegrityError:
         # The same player joined in a parallel request: the result is the same.
         await db.rollback()
-        return await view(db, club.id, user)
+        return await view(db, club_id, await db.get(User, user_id))
     sent = await notifications.record(db, club.coach_id, "club_joined",
                                       {"club_id": club.id, "club": club.name, "username": user.username}, commit=False)
     await db.commit()
@@ -269,15 +286,21 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
     """The pending membership of a child and the letter with the consent link (asked again, a new letter is sent)."""
     if not user.email:
         raise DomainError("club_guardian_email_required")
+    club_id, club_name, coach_id, user_id = club.id, club.name, club.coach_id, user.id
     if existing is None:
-        db.add(ClubMember(club_id=club.id, user_id=user.id, pending_guardian=True))
+        db.add(ClubMember(club_id=club_id, user_id=user_id, pending_guardian=True))
         try:
             await db.flush()
         except IntegrityError:
+            # A parallel request of the same child added it: reload what the rollback expired.
             await db.rollback()
-    coach = await db.get(User, club.coach_id)
-    email = await email_links.request_club_consent(db, user, club.id, club.name, coach.username if coach else "?")
-    return {"pending_guardian": True, "club_id": club.id, "club": club.name, "email": email}
+            reloaded = await db.get(User, user_id)
+            if reloaded is None:
+                raise DomainError("club_not_found") from None
+            user = reloaded
+    coach = await db.get(User, coach_id)
+    email = await email_links.request_club_consent(db, user, club_id, club_name, coach.username if coach else "?")
+    return {"pending_guardian": True, "club_id": club_id, "club": club_name, "email": email}
 
 
 async def confirm_guardian(db: AsyncSession, token: str) -> dict:
@@ -292,6 +315,11 @@ async def confirm_guardian(db: AsyncSession, token: str) -> dict:
     if member is None or club is None or child is None:
         await db.commit()  # the link is spent anyway
         raise DomainError("club_not_found")
+    # The limit counts at the guardian's answer too: the club may have filled up while the letter waited (task 39.20).
+    await _lock_club(db, club.id)
+    if len(await _students(db, club.id)) >= club_rules.MAX_STUDENTS:
+        await db.rollback()  # the link stays usable once a place frees up
+        raise DomainError("club_full", max=club_rules.MAX_STUDENTS)
     member.pending_guardian = False
     sent = await notifications.record(db, club.coach_id, "club_joined",
                                       {"club_id": club.id, "club": club.name, "username": child.username}, commit=False)

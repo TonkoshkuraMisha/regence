@@ -192,6 +192,10 @@ export function ModerationPage() {
                             )}
                             {item.reason !== 'auto' && item.kind !== 'translation' && <span>{t(`moderation.reasons.${item.reason as ReportReason}`)}</span>}
                             {item.message_text && <blockquote className="border-l-2 border-rose-600 pl-2 italic">{item.message_text}</blockquote>}
+                            {/* The server has no such message from the player (task 39.14): the quote is the reporter's word. */}
+                            {item.message_verified === false && (
+                                <span className="text-xs text-amber-300" data-testid={`mod-unverified-${item.id}`}>{t('moderation.unverified')}</span>
+                            )}
                             {item.comment && <p className="text-boxwood/85">{item.comment}</p>}
                             {item.game_id && <Link to={`/game/${item.game_id}`} className="text-amber-300 underline self-start">{t('moderation.openGame')}</Link>}
                             <input value={notes[item.id] ?? ''} onChange={(e) => setNotes((all) => ({...all, [item.id]: e.target.value}))}

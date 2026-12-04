@@ -29,7 +29,8 @@ const WREATH = {cx: 160, cy: 165, r: 132, from: 100, to: 235, leaves: 12};
  * Left laurel branch: leaves in pairs along a circle arc around the trophy - from the bottom (at the base) up to the cup rim;
  * a leaf pair is directed along the tangent. Each pair "grows" with a delay. The right branch mirrors the left.
  */
-function LaurelBranch() {
+/** One branch of the wreath; gradient - the id of the laurel gradient of this trophy (ids are unique per trophy). */
+function LaurelBranch({gradient}: { gradient: string }) {
     const {cx, cy, r, from, to, leaves} = WREATH;
     const point = (deg: number) => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)];
     const [x0, y0] = point(from);
@@ -45,8 +46,8 @@ function LaurelBranch() {
             {pairs.map((leaf, i) => (
                 <g key={i} transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.tangent}) scale(${leaf.scale})`}>
                     <g className="regence-leaf" style={{animationDelay: `${leaf.delay}s`}}>
-                        <ellipse cx={-4} cy={-9} rx={15} ry={6} fill="url(#laurel)" transform="rotate(-28)"/>
-                        <ellipse cx={-4} cy={9} rx={15} ry={6} fill="url(#laurel)" transform="rotate(28)"/>
+                        <ellipse cx={-4} cy={-9} rx={15} ry={6} fill={`url(#${gradient})`} transform="rotate(-28)"/>
+                        <ellipse cx={-4} cy={9} rx={15} ry={6} fill={`url(#${gradient})`} transform="rotate(28)"/>
                     </g>
                 </g>
             ))}
@@ -87,8 +88,8 @@ export function Trophy({place, className = 'w-[min(78vw,360px)] h-auto drop-shad
                     <path d="M95 60 H225 V120 C225 175 195 205 160 212 C125 205 95 175 95 120 Z"/>
                 </clipPath>
             </defs>
-            <LaurelBranch/>
-            <g transform="translate(320 0) scale(-1 1)"><LaurelBranch/></g>
+            <LaurelBranch gradient={`${uid}-laurel`}/>
+            <g transform="translate(320 0) scale(-1 1)"><LaurelBranch gradient={`${uid}-laurel`}/></g>
             {/* Handles */}
             <path d="M95 78 C55 78 55 140 102 150" fill="none" stroke={`url(#${uid}-cup)`} strokeWidth="12" strokeLinecap="round"/>
             <path d="M225 78 C265 78 265 140 218 150" fill="none" stroke={`url(#${uid}-cup)`} strokeWidth="12" strokeLinecap="round"/>

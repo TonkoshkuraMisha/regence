@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from src.db.roles import configured_roles, role_statements
+from src.db.roles_columns import model_columns
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -44,7 +45,7 @@ async def test_the_app_role_changes_rows_only_and_the_reader_reads_only(pg):
     suffix = uuid.uuid4().hex[:6]
     app_name, ro_name = f"it_app_{suffix}", f"it_ro_{suffix}"
     roles = configured_roles(app_name, "app-pw", ro_name, "ro-pw")
-    await _run(DATABASE_URL, *role_statements(owner_url.username, owner_url.database, roles))
+    await _run(DATABASE_URL, *role_statements(owner_url.username, owner_url.database, roles, model_columns()))
     app_url = owner_url.set(username=app_name, password="app-pw")
     ro_url = owner_url.set(username=ro_name, password="ro-pw")
     try:
@@ -57,6 +58,15 @@ async def test_the_app_role_changes_rows_only_and_the_reader_reads_only(pg):
 
         await _run(ro_url, "SELECT count(*) FROM users")
         assert await _refused(ro_url, "DELETE FROM users")
+        # Secrets stay closed to the reader (task 39.18): the hashes, the address, one-time links, private messages.
+        await _run(ro_url, "SELECT id, username, rapid_rating FROM users")
+        for secret in ("SELECT hashed_password FROM users", "SELECT email FROM users", "SELECT * FROM users",
+                       "SELECT totp_secret_enc FROM users", "SELECT count(*) FROM email_tokens",
+                       "SELECT count(*) FROM direct_messages", "SELECT count(*) FROM push_subscriptions",
+                       "SELECT code FROM invites", "SELECT subject FROM oauth_identities",
+                       "SELECT message_text FROM reports", "SELECT payload FROM notifications"):
+            assert await _refused(ro_url, secret), secret
+        await _run(app_url, "SELECT hashed_password, email FROM users")  # the application still reads them
 
         # A table of a later migration: the default privileges reach it without rerunning the script.
         await _run(DATABASE_URL, "CREATE TABLE later_table (id serial PRIMARY KEY, note text)")

@@ -95,6 +95,8 @@ class AccountFields(BaseModel):
 class UserCreate(AccountFields):
     """Registration data (POST /auth/register): the account fields and the password."""
     password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, description="Strong password")
+    # The Turnstile widget's token (task 41.2): required while the bot protection is on (src/services/turnstile.py).
+    captcha_token: str | None = Field(None, max_length=2048)
 
 
 class UserResponse(BaseModel):
