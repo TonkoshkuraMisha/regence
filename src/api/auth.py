@@ -88,11 +88,13 @@ async def _find_login_user(db: AsyncSession, username: str) -> User | None:
 
 
 async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession,
-                        otp: str | None = None) -> User:
+                        otp: str | None = None, refuse_pending_deletion: bool = False) -> User:
     """
     The player by name and password, or 401 login_failed for a wrong name or password (the same answer for both).
     With two-step sign-in on (task 35.13) the form must also carry the code: none - 401 two_factor_required (the client
     asks for it and sends the form again), a wrong or reused one - 401 two_factor_invalid, counted as a failed attempt.
+    refuse_pending_deletion (the login): an account waiting for deletion is refused right after the password - before the
+    second step, so its code is not spent and the "restore" that follows can use it (cold audit, task 39.18).
 
     Password guessing is limited twice: all attempts from one IP (brute force across many accounts)
     and failed attempts per account (brute force of one password from many addresses).
@@ -131,6 +133,9 @@ async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, o
             await db.commit()
         except PasswordHasherBusyError:
             logger.info("Password rehash for user %s postponed: the hasher is busy", user.id)
+    when = account_service.deletion_date(user)
+    if refuse_pending_deletion and when is not None and user.deleted_at is None:
+        raise ApiError(status.HTTP_403_FORBIDDEN, "account_deletion_pending", delete_after=when.date().isoformat())
     if two_factor.is_on(user):
         if not otp:
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_required")
@@ -161,10 +166,7 @@ async def login(
     the long-login refresh cookie. A wrong name or password - 401 login_failed; an account waiting for deletion -
     403 account_deletion_pending with the deletion date (the client offers /auth/restore).
     """
-    user = await _authenticate(request, form_data, db, otp)
-    when = account_service.deletion_date(user)
-    if when is not None and user.deleted_at is None:
-        raise ApiError(status.HTTP_403_FORBIDDEN, "account_deletion_pending", delete_after=when.date().isoformat())
+    user = await _authenticate(request, form_data, db, otp, refuse_pending_deletion=True)
     return await _open_session(response, user, request)
 
 
