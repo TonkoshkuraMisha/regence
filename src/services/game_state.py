@@ -35,7 +35,9 @@ remainder.
 Completion: mate and draws -- on a move (the flag also falls there if the player managed to move after the deadline); a flag
 without a move,
 a no-show for the first move (30 s) and an abandoned game (ABANDON_TIMEOUT_MS) are handled by the
-loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come.
+loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
+the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
+the WebSocket action claim_abandoned).
 Only one claimant can finish a game (claim_game_end). finish_game records the result: rating
 (src/services/rating.py), moves with telemetry into moves, the anti-cheat assessment, arena points, queuing the analysis in
 the background.
@@ -119,6 +121,15 @@ FINISHED_STATE_TTL_S = 6 * 60 * 60
 ABANDON_TIMEOUT_MS = 3 * 60 * 1000
 # The result code when a game is abandoned but the remaining player has no material to mate: a draw instead of a win.
 ABANDON_DRAW_TERMINATION = Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL
+# How long the opponent must be gone before the remaining player may claim a win or a draw at once (task 41.4, owner
+# decision P6): 30 s in bullet and blitz, 60 s in rapid and classical (rating.classify_time_control). The automatic
+# win after ABANDON_TIMEOUT_MS stays for a player who does not claim.
+CLAIM_AFTER_FAST_MS = 30 * 1000
+CLAIM_AFTER_SLOW_MS = 60 * 1000
+FAST_CATEGORIES = ("bullet", "blitz")
+# What the remaining player may claim: a win (a draw when they cannot mate, as with the automatic ending) or a draw.
+CLAIM_WIN = "win"
+CLAIM_DRAW = "draw"
 
 # The key of the timeout loop leader and its lifetime: the leader renews the key on every pass (every 0.5 s), so
 # a crashed leader loses the role in no more than TIMEOUTS_LEADER_TTL_MS.
@@ -315,6 +326,35 @@ def abandon_wait_ms(state: GameState, color: str, now_ms: int) -> int:
     if color == side_to_move(state):
         wait = min(wait, max(0, live_clock_ms(state, color, now_ms)))
     return wait
+
+
+def claim_after_ms(state: GameState) -> int:
+    """How long the opponent must be gone before a claim (CLAIM_AFTER_FAST_MS / _SLOW_MS by the game's time control)."""
+    category = classify_time_control(int(state.get("base_time_ms") or 0), int(state.get("increment_ms") or 0))
+    return CLAIM_AFTER_FAST_MS if category in FAST_CATEGORIES else CLAIM_AFTER_SLOW_MS
+
+
+def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int) -> tuple[str, str] | None:
+    """
+    Pure rule of a claim when the opponent left (task 41.4): (result, termination) if the opponent has been
+    disconnected for at least claim_after_ms, else None (too early, or they are back). A win claim by a player without
+    mating material is a draw (ABANDON_DRAW_TERMINATION), as the automatic ending would give; a draw claim is
+    Termination.ABANDONED_DRAW. A clock that has already decided the game (a flag not yet processed by the timeout loop,
+    or the automatic abandonment) comes first: no claim then. Rechecked on the fresh state inside claim_game_end.
+    """
+    if evaluate_clock_expiry(state, now_ms) is not None:
+        return None
+    gone = "black" if claimant_color == "white" else "white"
+    if state.get(f"{gone}_disconnected") != "true":
+        return None
+    started_at = int(state.get(f"{gone}_disconnect_started_at") or 0)
+    if started_at <= 0 or now_ms - started_at < claim_after_ms(state):
+        return None
+    if claim == CLAIM_DRAW:
+        return "1/2-1/2", Termination.ABANDONED_DRAW
+    if not side_has_mating_material(state.get("board_fen"), claimant_color):
+        return "1/2-1/2", ABANDON_DRAW_TERMINATION
+    return ("1-0" if claimant_color == "white" else "0-1"), Termination.ABANDONED
 
 
 def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
@@ -1454,6 +1494,8 @@ class GameStateManager:
                 "event": "opponent_disconnected",
                 "game_id": game_id,
                 "max_wait_ms": abandon_wait_ms(fresh, color, now_ms),
+                # From this moment the remaining player may claim a win or a draw (task 41.4).
+                "claim_after_ms": claim_after_ms(fresh),
             },
             opponent_id,
         )

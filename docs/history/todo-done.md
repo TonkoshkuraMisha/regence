@@ -3796,6 +3796,16 @@ totp_last_step IS NULL OR totp_last_step < :step`, код відновлення
 немає, — відмова. Нові коди `guardian_code_not_set`, `guardian_email_required`; лист `guardian_code` en/uk.
 Тести: `tests/test_guardian_code_reset.py` (зокрема посилання після закінчення строку — підмінений годинник),
 `KidModeSection.test.tsx`, `EmailLinkPages.test.tsx`. Ризик «без адреси дитина введе свою» — питання власнику.
+### Таск 41.4. Оголосити перемогу чи нічию, коли суперник зник (04.12.2026)
+Зроблено (рішення П6): подія `opponent_disconnected` несе `claim_after_ms` — 30 с у кулі й бліці, 60 с у рапіді й
+класиці (`game_state.claim_after_ms` за `classify_time_control`); дія WebSocket `claim_abandoned` (`win`/`draw`,
+схема `ClaimAbandoned`) завершує партію через `claim_game_end` зі сторожем, що перевіряє правило `abandon_claim` на
+свіжому стані (суперник, що повернувся тієї ж миті, рятує партію). Перемога без матового матеріалу — нічия
+(`abandoned_vs_insufficient_material`); нічия — нова причина `abandoned_draw` (реєстр `game_outcome.py`, міграція
+`a7c3e9d1f5b2` перебудовує CHECK на `games` і `correspondence_games`). Раніше часу — `claim_too_early`. Автоперемога
+через 3 хв лишилась. Клієнт: `OpponentGonePanel.tsx` (відлік, кнопки), `useGameSocket` (`opponentGone`,
+`claimAbandoned`). Тести: `tests/test_claim_when_opponent_left.py` (поріг 29,9 с / 30 с, 45 с / 60 с у рапіді,
+гонка з поверненням), `OpponentGonePanel.test.tsx` (фальшиві таймери), `useGameSocket.test.tsx`.
 
 ### Таск 41.12. Персональні дані поза Sentry і журналами (04.12.2026)
 Одні правила для подій і журналів — `src/core/privacy_scrub.py` (сервер) і `frontend/src/services/sentryScrub.ts`

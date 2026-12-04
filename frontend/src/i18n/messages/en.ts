@@ -1248,6 +1248,12 @@ export const en = {
             n: 'Knight',
         },
     },
+    opponentGone: {
+        waiting: 'Your opponent disconnected. In {seconds} s you may claim the game.',
+        claimable: 'Your opponent left. Claim a win or a draw now, or wait: in {seconds} s the win is yours automatically.',
+        win: 'Claim the win',
+        draw: 'Call it a draw',
+    },
     status: {
         botDrawAccepted: '{bot} accepted the draw (½-½).',
         botDrawDeclined: '{bot} declined the draw — play on.',
@@ -1285,6 +1291,7 @@ export const en = {
             timeout_vs_insufficient_material: 'time ran out, but there is no mating material',
             abandoned: 'a player left the game',
             abandoned_vs_insufficient_material: 'a player left the game, no mating material',
+            abandoned_draw: 'a player left the game, the other chose a draw',
         },
     },
     viewer: {
@@ -1680,6 +1687,7 @@ export const en = {
         game_not_in_progress: 'The game is not in progress',
         abort_too_late: 'The game can be aborted only before the second move',
         no_draw_offer: 'There is no draw offer to accept',
+        claim_too_early: 'The opponent still has time to come back',
         no_rematch_offer: 'There is no rematch offer to accept',
     },
     // Standard field validations (422 response): pydantic check type -> text.

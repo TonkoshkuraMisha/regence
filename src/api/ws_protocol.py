@@ -23,7 +23,7 @@ frontend/src/services/wsProtocol.ts.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -135,6 +135,11 @@ class MakeMove(_GameAction):
         return self
 
 
+class ClaimAbandoned(_GameAction):
+    """The opponent left: claim a win or a draw (task 41.4; when it is allowed - game_state.abandon_claim)."""
+    claim: Literal["win", "draw"]
+
+
 ACTION_SCHEMAS: dict[str, type[_Message]] = {
     "join_queue": JoinQueue,
     "leave_queue": LeaveQueue,
@@ -146,6 +151,7 @@ ACTION_SCHEMAS: dict[str, type[_Message]] = {
     "chat_message": ChatMessage,
     "make_move": MakeMove,
     "pong": Pong,
+    "claim_abandoned": ClaimAbandoned,
     **{name: _GameAction for name in (
         "abort_game", "berserk", "resign",
         "offer_draw", "accept_draw", "decline_draw",
