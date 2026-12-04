@@ -10,7 +10,7 @@ import pytest
 
 from src.api import websockets
 from src.services import lag_probe
-from src.services.game_state import LAG_PER_MOVE_MS, lag_credit_ms, state_manager
+from src.services.game_state import LAG_PER_MOVE_MS, UNMEASURED_LAG_MS, lag_credit_ms, state_manager
 
 
 def test_smoothing_starts_with_the_sample_and_mixes_later_ones():
@@ -21,8 +21,10 @@ def test_smoothing_starts_with_the_sample_and_mixes_later_ones():
 
 def test_the_refund_is_capped_by_the_measured_round_trip():
     state = {"white_lag_ms": 0}
-    # The client claims 290 ms of network delay (900 - 610): without a measurement the quota alone caps it.
-    assert lag_credit_ms(state, "white", 900, 610) == 290
+    # The client claims 290 ms of network delay (900 - 610): without a measurement only UNMEASURED_LAG_MS (task 39.19:
+    # a client that never answers "pong" got the full quota on its own word).
+    assert lag_credit_ms(state, "white", 900, 610) == UNMEASURED_LAG_MS
+    assert lag_credit_ms(state, "white", 900, 850) == 50          # a smaller claim stays as it is
     # The server measured 80 ms: no more than that is refunded.
     assert lag_credit_ms({**state, "white_rtt_ms": 80}, "white", 900, 610) == 80
     # A measured round trip above the claim does not add time, and the per-move quota still holds.
