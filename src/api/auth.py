@@ -112,11 +112,11 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "account_login_locked",
     ) as attempt:
-        return await _check_login(db, form_data, otp, attempt)
+        return await _check_login(db, form_data, otp, attempt, refuse_pending_deletion)
 
 
 async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, otp: str | None,
-                       attempt: FailedAttemptGuard) -> User:
+                       attempt: FailedAttemptGuard, refuse_pending_deletion: bool) -> User:
     """The password and the second step of _authenticate; a wrong one marks the reserved attempt failed."""
     user = await _find_login_user(db, form_data.username)
     await end_reads(db)  # the hash may wait for a slot: not with a pool connection held
