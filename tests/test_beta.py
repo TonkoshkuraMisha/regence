@@ -56,7 +56,8 @@ def invite_only(monkeypatch):
 
 def test_config_defaults_open_registration_and_no_community_link(client):
     assert client.get(f"{API}/config").json() == {
-        "invite_only": False, "community_url": None, "version": settings.VERSION, "google_sign_in": False}
+        "invite_only": False, "community_url": None, "version": settings.VERSION, "google_sign_in": False,
+        "turnstile_site_key": None}
 
 
 @pytest.mark.parametrize(("value", "shown"), [

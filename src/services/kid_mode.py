@@ -81,6 +81,15 @@ def enable(user: User, guardian_code_hash: str | None) -> None:
         user.kid_guardian_hash = guardian_code_hash
 
 
+def set_guardian_code(user: User, guardian_code_hash: str) -> None:
+    """
+    A new guardian code from the guardian's e-mail link (task 41.11, src/services/email_links.py): the code is replaced
+    and kid mode stays on (the forgotten code must not be a way out of it). The caller passes it hashed and commits.
+    """
+    user.kid_mode = True
+    user.kid_guardian_hash = guardian_code_hash
+
+
 def disable(user: User) -> None:
     """Turns kid mode off and forgets the guardian code (the caller has already checked the code or the password)."""
     user.kid_mode = False

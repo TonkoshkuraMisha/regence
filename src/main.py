@@ -59,6 +59,7 @@ from src.api import (
     puzzles,
     repertoire,
     simuls,
+    site_status,
     skills,
     social,
     study,
@@ -215,6 +216,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router, prefix="/api/v1/library", tags=["library"])
     app.include_router(game_import.router, prefix="/api/v1/imports", tags=["library"])
     app.include_router(public.router, prefix="/api/v1/public", tags=["public"])
+    app.include_router(site_status.router, prefix="/api/v1/site-status", tags=["public"])
     app.include_router(beta.router, prefix="/api/v1/beta", tags=["beta"])
     app.include_router(support.router, prefix="/api/v1/support", tags=["beta"])
     app.include_router(skills.router, prefix="/api/v1/skills", tags=["training"])

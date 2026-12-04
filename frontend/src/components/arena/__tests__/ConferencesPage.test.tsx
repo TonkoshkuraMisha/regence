@@ -32,6 +32,17 @@ afterEach(() => {
 });
 
 describe('conferences page', () => {
+    it('while no conference has gathered its players the Cup is hidden and the own count is shown (task 41.14)', async () => {
+        const me = {country: 'IN', conference: 'eastern', can_change: true};
+        const conferences = [{key: 'eastern', timezone: 'Asia/Kolkata', players: 3, open: false}];
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200,
+            json: async () => ({...PAGE, table: [], matches: [], conferences, min_players: 8, me})} as Response)));
+        page();
+        expect(await screen.findByTestId('conferences-gathering')).toHaveTextContent('once 8 players have chosen');
+        expect(screen.getByTestId('my-conference-gathering')).toHaveTextContent('Eastern conference has 3 of 8 players');
+        expect(screen.getByTestId('conference-cup').closest('section')).not.toBeVisible();
+    });
+
     it('season cup: five conferences by points, one\'s own highlighted', async () => {
         const me = {country: 'IN', conference: 'eastern', can_change: true};
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({...PAGE, me})} as Response)));

@@ -38,11 +38,15 @@ from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
+from src.services import account_state
 from src.services.arena_schedule import CONFERENCE_ZONES
 from src.services.league import season_bounds
 
 # How many of a conference's best participants count towards its standing in one arena.
 TOP_PLAYERS = 10
+# A conference shows in the Cup and its matches once this many players have chosen one of its countries (task 41.14,
+# owner decision P7): with a handful of players online an empty conference table only looks dead.
+MIN_CONFERENCE_PLAYERS = 8
 
 # Countries by conference -- 250 codes (ISO 3166-1 alpha-2 plus XK, Kosovo, which has no official code), each
 # code appears once. The rule comes from the owner's decision:
@@ -169,9 +173,13 @@ def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[dict]:
 
 
 async def arena_table(db: AsyncSession, arena_id: int) -> list[dict]:
-    """Arena conference standings -- by the conferences remembered for participants at entry."""
-    rows = (await db.execute(select(ArenaPlayer.conference, ArenaPlayer.score).where(
-        ArenaPlayer.arena_id == arena_id, ArenaPlayer.conference.is_not(None)))).all()
+    """
+    Arena conference standings -- by the conferences remembered for participants at entry; a player marked for unfair
+    play adds nothing to their conference (task 41.5).
+    """
+    rows = (await db.execute(select(ArenaPlayer.conference, ArenaPlayer.score)
+                             .join(User, User.id == ArenaPlayer.user_id).where(
+        ArenaPlayer.arena_id == arena_id, ArenaPlayer.conference.is_not(None), User.is_cheater.is_(False)))).all()
     return team_scores((conference, score) for conference, score in rows)
 
 
@@ -232,3 +240,23 @@ async def matches(db: AsyncSession, season: str | None = None, now: datetime | N
                     "status": arena_service.status(item, now), "home_score": match_rules.side_score(home[0]),
                     "guest_score": match_rules.side_score(guest[0]), "players": home[1] + guest[1]})
     return out
+
+
+async def players_by_conference(db: AsyncSession) -> dict[str, int]:
+    """
+    How many open, fair-play accounts chose a country of each conference (users.country through CONFERENCE_OF); every
+    conference is in the answer, with 0 when nobody chose it.
+    """
+    rows = await db.execute(select(User.country, func.count(User.id)).where(
+        User.country.is_not(None), User.is_cheater.is_(False), *account_state.open_account()).group_by(User.country))
+    counts = dict.fromkeys(CONFERENCE_ZONES, 0)
+    for country, count in rows:
+        conference = conference_of(country)
+        if conference in counts:
+            counts[conference] += count
+    return counts
+
+
+def open_conferences(players: Mapping[str, int]) -> set[str]:
+    """The conferences with at least MIN_CONFERENCE_PLAYERS players - the only ones the Cup and the matches show."""
+    return {conference for conference, count in players.items() if count >= MIN_CONFERENCE_PLAYERS}

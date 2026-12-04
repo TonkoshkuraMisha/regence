@@ -20,7 +20,10 @@ def test_the_header_file_isolates_the_site_and_reports_violations():
     assert 'Cross-Origin-Resource-Policy "same-origin"' in headers
     csp = next(line for line in headers.splitlines() if line.startswith("add_header Content-Security-Policy"))
     assert "upgrade-insecure-requests" in csp and "report-uri /api/v1/csp-report" in csp
-    assert "frame-ancestors 'none'" in csp and "script-src 'self';" in csp
+    # Scripts only from the site itself and Cloudflare Turnstile (the sign-up's bot check, task 41.2), never inline.
+    assert "frame-ancestors 'none'" in csp and "script-src 'self' https://challenges.cloudflare.com;" in csp
+    script_src = csp.split("script-src")[1].split(";")[0]
+    assert "frame-src https://challenges.cloudflare.com;" in csp and "'unsafe-inline'" not in script_src
 
 
 def test_hsts_lasts_a_year_without_preload():

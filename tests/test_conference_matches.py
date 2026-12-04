@@ -104,7 +104,11 @@ async def match(db_session, test_user_1, test_user_2):
 
 
 async def test_conference_match_through_the_client(client, db_session, match, token_user_1, token_user_2,
-                                                   test_user_1, test_user_2):
+                                                   test_user_1, test_user_2, monkeypatch):
+    from src.services import conferences
+
+    # The match list itself is checked here, not the "shown from 8 players" rule (test_conferences.py, task 41.14).
+    monkeypatch.setattr(conferences, "MIN_CONFERENCE_PLAYERS", 0)
     item, extra = match
     for token in (token_user_1, token_user_2):
         assert client.post(f"{API}/{item.id}/join", headers=auth(token)).status_code == 200

@@ -22,20 +22,22 @@ Tasks are queued by src/services/task_dispatch.py.
 
 import asyncio
 import logging
+import smtplib
 
+import redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from src.core.config import settings
-from src.services import game_import, personal_puzzles, position_index, tournament_simulation
+from src.services import game_import, mailer, personal_puzzles, position_index, tournament_simulation
 from src.services.analysis_service import analysis_service
 from src.services.bots import memory as bot_memory
-from src.services.engine_pool import EngineBusyError, engine_work
+from src.services.engine_pool import EngineBusyError, engine_work, light_analysis
 
 # The task is bound to our Celery application explicitly. With @shared_task an API process in which celery_app
 # was never imported published via the default application - to amqp://localhost:5672
 # instead of the Redis broker, and the background analysis never reached the worker.
-from src.worker.celery_app import celery_app
+from src.worker.celery_app import ANALYSIS_QUEUE, celery_app
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +95,21 @@ async def _prewarm_game_analysis_async(game_id: int) -> dict:
 # ignore_result: the result is written to the DB (Game.analysis_json), while the result backend, when publishing,
 # subscribes to the reply - with Redis unavailable that is ~64 s of reconnections, after which
 # the backend breaks until the process restarts ("The Celery application must be restarted").
+def analysis_queue_is_long() -> bool:
+    """
+    The fuse (task 41.13): more than ENGINE_FUSE_QUEUE reviews wait in the analysis queue, so this one runs lighter and
+    the queue drains. Read by a short synchronous Redis call (the task has no event loop yet); unknown - not long.
+    """
+    if settings.ENGINE_FUSE_QUEUE <= 0:
+        return False
+    try:
+        client = redis.Redis(host=settings.REDIS_HOST, port=settings.REDIS_PORT, db=0, socket_timeout=1,
+                             socket_connect_timeout=1)
+        return int(client.llen(ANALYSIS_QUEUE)) > settings.ENGINE_FUSE_QUEUE
+    except redis.RedisError:
+        return False
+
+
 @celery_app.task(name="analyze_game", bind=True, max_retries=5, ignore_result=True)
 def analyze_game_task(self, game_id: int):
     """
@@ -102,7 +119,7 @@ def analyze_game_task(self, game_id: int):
     is optional, it can be requested from the game page.
     """
     try:
-        with engine_work("analysis"):
+        with engine_work("analysis"), light_analysis(analysis_queue_is_long()):
             return asyncio.run(_prewarm_game_analysis_async(game_id))
     except EngineBusyError as exc:
         # All engines are busy - we do not lose the analysis but postpone it: up to five attempts with a pause of
@@ -179,6 +196,25 @@ async def _workout_reminders_async() -> int:
             return await workout.send_reminders(db, workout.utcnow())
     finally:
         await engine.dispose()
+
+
+@celery_app.task(name="send_mail", bind=True, max_retries=mailer.MAIL_MAX_RETRIES, ignore_result=True, acks_late=True)
+def send_mail_task(self, to: str, subject: str, body: str):
+    """
+    The Celery task "send_mail" (task 41.1): delivers a letter queued by mailer.send. A temporary failure (network, a 4xx
+    answer) is retried after mailer.retry_delay_s; a permanent refusal (5xx) is logged once and dropped. acks_late: a
+    worker that dies mid-delivery leaves the letter in the queue.
+    """
+    try:
+        mailer.deliver(to, subject, body)
+    except (OSError, smtplib.SMTPException) as exc:
+        if mailer.is_permanent(exc):
+            logger.error("Mail to %s refused for good: %s", to, exc)
+            return
+        if self.request.retries >= self.max_retries:
+            logger.error("Mail to %s not delivered after %s attempts: %s", to, self.request.retries + 1, exc)
+            return
+        raise self.retry(exc=exc, countdown=mailer.retry_delay_s(self.request.retries)) from exc
 
 
 @celery_app.task(name="workout_reminders", ignore_result=True)

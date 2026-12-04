@@ -47,7 +47,9 @@ export interface ConferencesData {
     /** Conference matches of the season and the nearest ones. */
     matches?: MatchRow[];
     /** The five conferences and the time zone (IANA) by whose local time the schedule of their arenas is built. */
-    conferences: { key: ConferenceKey; timezone: string }[];
+    conferences: { key: ConferenceKey; timezone: string; players: number; open: boolean }[];
+    /** A conference shows in the Cup and the matches from this many players (task 41.14). */
+    min_players: number;
     /** Country code → conference: all countries that can be chosen. */
     countries: Record<string, ConferenceKey>;
     /** Country named by the proxy in front of the server — only a hint. */
