@@ -4,10 +4,13 @@ Encryption of small secrets kept in the database (task 35.13): the two-step sign
 
 Fernet (AES-128-CBC with HMAC-SHA256, the cryptography library) with a key derived from SECRET_KEY by HKDF-SHA256 under
 its own label, so the token signing key itself is never used for encryption. Rotating SECRET_KEY makes stored secrets
-unreadable: the players then set two-step sign-in up again (DEPLOY.md, secrets rotation).
+unreadable; that is logged (a silent None made every code look like a failed attempt, task 39.7), and a player signs in
+with a recovery code and sets two-step sign-in up anew (src/services/two_factor.py, begin_setup); without recovery
+codes the owner resets it (scripts/reset_two_factor.py, DEPLOY.md).
 """
 
 import base64
+import logging
 from functools import lru_cache
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -15,6 +18,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from src.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 # The HKDF label: a key for this purpose only, unrelated to the JWT signature made with the same SECRET_KEY.
 _INFO = b"regence:secret-box:v1"
@@ -31,9 +36,15 @@ def seal(plain: str) -> str:
     return _fernet(settings.SECRET_KEY).encrypt(plain.encode()).decode()
 
 
-def open_sealed(sealed: str) -> str | None:
-    """The plain text, or None when it cannot be read (another SECRET_KEY, a damaged value)."""
+def open_sealed(sealed: str, owner: str = "") -> str | None:
+    """
+    The plain text, or None when it cannot be read (another SECRET_KEY, a damaged value) - logged as a warning naming
+    the owner (an id like "user 17", never the value), so the operator sees whose two-step sign-in needs a new setup.
+    """
     try:
         return _fernet(settings.SECRET_KEY).decrypt(sealed.encode()).decode()
     except (InvalidToken, ValueError):
+        logger.warning("A sealed secret of %s cannot be opened with the current SECRET_KEY: rotated key or damaged "
+                       "value (two-step sign-in works only with recovery codes until it is set up again)",
+                       owner or "an unnamed owner")
         return None

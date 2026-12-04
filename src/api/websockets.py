@@ -58,7 +58,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
+from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -483,7 +483,8 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     can be reported to a moderator, and free text is kept for two days in Redis (game_chat_log) so the report is
     checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
     refusal chat_banned. In a game where either player is in kid mode only quick phrases pass; free text gets
-    chat_kid_mode (src/services/kid_mode.py).
+    chat_kid_mode (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed
+    (task 39.9).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -502,6 +503,10 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
         # Only players can write to the game chat: spectators (and anyone who knows the game id)
         # must not spam or suggest moves.
         await ctx.error("chat_forbidden")
+        return
+    if await contact_rules.blocked_either_way(ctx.db, game.white_id, game.black_id):
+        # A block closes everything between the two (task 39.9), quick phrases too; the code does not say who blocked.
+        await ctx.error("chat_closed")
         return
     if preset is None:
         players = [await ctx.db.get(User, player_id) for player_id in (game.white_id, game.black_id)]
@@ -600,15 +605,21 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
     if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
         return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": Termination.RESIGNATION,
-        "winner_id": game.opponent_of(ctx.user.id),
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": Termination.RESIGNATION,
+            "winner_id": game.opponent_of(ctx.user.id),
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        # Anti-cheat, next Swiss round, analysis: after the players saw the result (task 39.11) - and even if a send
+        # failed, since the result is recorded and nothing else would run them.
+        await followup()
 
 
 @action("offer_draw")
@@ -656,14 +667,18 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
             game.game_id, game_result, Termination.DRAW_AGREEMENT, guard=_draw_offer_still_valid):
         return
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": Termination.DRAW_AGREEMENT,
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": Termination.DRAW_AGREEMENT,
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        await followup()  # after game_over, even if a send failed (task 39.11)
 
 
 @action("decline_draw")
@@ -682,10 +697,25 @@ async def _decline_draw(ctx: ActionContext, data: dict) -> None:
 
 # --- Rematch -----------------------------------------------------------------------------
 
+async def _may_invite(ctx: ActionContext, other_id: int) -> bool:
+    """The contact rules between the player and the other side of the game (blocks and kid mode, contact_rules)."""
+    me = await _fresh_current_user(ctx.db, ctx.user)
+    other = await ctx.db.get(User, other_id)
+    return other is not None and await contact_rules.may_invite(ctx.db, me, other)
+
+
 @action("offer_rematch")
 async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
-    """Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent."""
+    """
+    Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
+    is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
+    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed and the
+    opponent gets nothing.
+    """
     game = await _participant_game(ctx, data, in_progress=False)
+    if not await _may_invite(ctx, game.opponent_of(ctx.user.id)):
+        await ctx.error("challenge_closed")
+        return
     if not await state_manager.set_rematch_offer(game.game_id, str(ctx.user.id)):
         raise _Ignore  # the finished game's state has expired: there is nothing to offer a rematch on
     opponent = game.opponent_of(ctx.user.id)
@@ -707,6 +737,10 @@ async def _accept_rematch(ctx: ActionContext, data: dict) -> None:
     offerer = await state_manager.take_rematch_offer(game.game_id, ctx.user.id)
     if offerer is None:
         await ctx.error("no_rematch_offer")
+        return
+    # A block made after the offer closes it too (task 39.9): no game between blocked players.
+    if not await _may_invite(ctx, offerer):
+        await ctx.error("challenge_closed")
         return
 
     # Both players are notified inside start_pvp_game. If someone has already started another game,
@@ -871,7 +905,7 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
     # game_over: mate/stalemate/a draw by the rules - or a flag detected on a move attempt.
     game_result, termination = res["result"], res["termination"]
     try:
-        rating_updates = await state_manager.finish_game(
+        rating_updates, followup = await state_manager.finish_game_deferred(
             ctx.db, gid, game_result, termination=termination,
             final_pgn=move_data["new_pgn"] if move_data else None,
         )
@@ -881,21 +915,26 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
         if move_data:
             await ctx.broadcast(game, _move_payload(ctx, gid, command_id, res, move_data, game_over=False))
         raise
-    if move_data:
+    try:
+        if move_data:
+            await ctx.broadcast(game, {
+                **_move_payload(ctx, gid, command_id, res, move_data, game_over=True),
+                "result": game_result,
+                **rating_updates,
+            })
         await ctx.broadcast(game, {
-            **_move_payload(ctx, gid, command_id, res, move_data, game_over=True),
+            "event": "game_over",
+            "game_id": gid,
+            "reason": termination,
             "result": game_result,
+            "white_time_ms": res["white_time_ms"],
+            "black_time_ms": res["black_time_ms"],
             **rating_updates,
         })
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": gid,
-        "reason": termination,
-        "result": game_result,
-        "white_time_ms": res["white_time_ms"],
-        "black_time_ms": res["black_time_ms"],
-        **rating_updates,
-    })
+    finally:
+        # The last move and game_over are out: now the anti-cheat, the next Swiss round and the analysis (task 39.11);
+        # also after a failed send - the result is recorded and nothing else would run them.
+        await followup()
 
 
 # ---------------------------------------------------------------------------------------

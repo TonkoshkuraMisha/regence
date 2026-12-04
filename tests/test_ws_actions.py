@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import WebSocketDisconnect
+from sqlalchemy import select
 
 from src.api import websockets as ws_module
 from src.api.websockets import matchmaking_endpoint
@@ -355,6 +356,47 @@ async def test_rematch_flow(duo):
     assert started and started[-1]["color"] == "white"  # Black from the previous game is now White
 
 
+async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_session):
+    """
+    Task 39.9: a block between the players of a finished game refuses the rematch offer (no event, no bell) and the
+    chat; an offer made before the block cannot be accepted after it.
+    """
+    from src.models.social import Block, Notification
+
+    white, black, _ = duo
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])  # offered while they still get on
+    db_session.add(Block(blocker_id=black.id, blocked_id=white.id))
+    await db_session.commit()
+
+    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    await db_session.execute(Notification.__table__.delete())
+    await db_session.commit()
+    offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert offered.codes() == ["challenge_closed"] and not offered.events("rematch_offered")
+    bell = (await db_session.execute(select(Notification).where(Notification.user_id == black.id))).scalars().all()
+    assert bell == []
+    chat = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "hi"},
+                              {"action": "chat_message", "game_id": GID, "preset": next(iter(ws_module.CHAT_PRESETS))}])
+    assert chat.codes() == ["chat_closed", "chat_closed"] and not chat.events("chat_message")
+
+
+async def test_a_child_gets_a_rematch_offer_only_from_a_followed_player(duo, db_session):
+    """Kid mode (owner decision 9.1): a rematch is a personal invitation, so a child only from players it follows."""
+    from src.models.social import Follow
+
+    white, black, _ = duo
+    kid = await db_session.get(User, black.id)
+    kid.kid_mode = True
+    await db_session.commit()
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    assert (await _run(white, [{"action": "offer_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    db_session.add(Follow(follower_id=black.id, followee_id=white.id))
+    await db_session.commit()
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert (await state_manager.get_game_state(GID))["rematch_offer"] == str(white.id)
+
+
 async def test_create_rematch_for_chess960_and_hourglass(duo, monkeypatch):
     white, black, db = duo[0], duo[1], None
     from src.services import matchmaker as mm_module
@@ -415,6 +457,38 @@ async def test_move_survives_telemetry_and_sync_failures(duo, monkeypatch):
     assert len(socket.events("move_made")) == 1
 
 
+async def test_the_mate_and_game_over_go_out_before_the_follow_up_work(duo, monkeypatch, db_session):
+    """
+    Task 39.11: the anti-cheat, the next Swiss round and the analysis wait until the players got the last move and
+    game_over - before, the opponent waited for them with the clock running, and the next match_found could come first.
+    """
+    from src.models.game import Game, GameStatus
+    from src.services.connection_manager import manager
+
+    white, black, _ = duo
+    fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1"
+    db_session.add(Game(id=7004, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                        base_time_ms=180000, increment_ms=0, board_fen=fen, initial_fen=fen))
+    await db_session.commit()
+    await state_manager.initialize_game(7004, white.id, black.id, 180000, 0, start_fen=fen)
+    order: list[str] = []
+    send = manager.send_personal_message
+
+    async def recording_send(message, user_id):
+        if message.get("event") in ("move_made", "game_over"):
+            order.append(f"{message['event']}:{user_id}")
+        return await send(message, user_id)
+
+    async def follow_up(game_id, rated):
+        order.append("follow-up")
+
+    monkeypatch.setattr(manager, "send_personal_message", recording_send)
+    monkeypatch.setattr(state_manager, "_after_finish", follow_up)
+    await _run(white, [{"action": "make_move", "game_id": 7004, "move": "a1a8"}])
+    assert order[-1] == "follow-up"
+    assert f"game_over:{black.id}" in order and f"move_made:{black.id}" in order
+
+
 async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(duo, monkeypatch, db_session):
     white, black, _ = duo
     from src.models.game import Game, GameStatus
@@ -440,7 +514,7 @@ async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(d
     async def boom(*args, **kwargs):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(state_manager, "finish_game", boom)
+    monkeypatch.setattr(state_manager, "finish_game_deferred", boom)
     socket = await _run(white, [{"action": "make_move", "game_id": 7003, "move": "a1a8"}])
     assert socket.events("move_made") and socket.codes() == ["internal_error"]
 

@@ -54,7 +54,7 @@ from src.core.errors import DomainError
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import game_chat_log, notifications, rating_ledger, sponsors, two_factor
+from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, two_factor
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -342,9 +342,14 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
             # write before it would lock this player's row early and could deadlock with a finishing game (review 2).
             await rating_ledger.compensate_cheater_victims(db, target.id)
             target.is_cheater = True
+            # Their arena places go to the others (task 41.5): the podiums are written again without them.
+            await db.flush()
+            await arena_awards.revise_for_player(db, target.id)
         elif action == "clear_cheater":
             target.is_cheater = False
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)
+            await db.flush()
+            await arena_awards.revise_for_player(db, target.id)
     if item.kind in TEXT_KINDS and item.subject:
         await _apply_to_text(db, item.subject, action)
         for other in (await db.execute(select(Report).where(

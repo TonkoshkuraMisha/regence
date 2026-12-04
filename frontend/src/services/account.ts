@@ -140,9 +140,13 @@ export interface TwoStepStatus {
 /** Two-step sign-in (task 35.13, /api/v1/auth/2fa): a new secret, turning it on with a code, turning it off. */
 export const twoStepApi = {
     status: () => apiRequest<TwoStepStatus>('/auth/2fa'),
-    setup: () => apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({}), 'settings.twoStep.failed'),
+    /** The password is asked first (an account made with Google sets one before, task 39.8). */
+    setup: (password: string) =>
+        apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({password}), 'settings.twoStep.failed'),
+    /** Turning it on revokes the earlier sessions: the answer carries a new access token (and sets a new refresh cookie). */
     enable: (code: string) =>
-        apiRequest<{ recovery_codes: string[] }>('/auth/2fa/enable', post({code}), 'settings.twoStep.failed'),
+        apiRequest<{ recovery_codes: string[]; access_token: string }>('/auth/2fa/enable',
+            post({code}, {credentials: 'include'}), 'settings.twoStep.failed'),
     disable: (password: string, code: string) =>
         apiRequest<unknown>('/auth/2fa/disable', post({password, code}), 'settings.twoStep.failed'),
 };
