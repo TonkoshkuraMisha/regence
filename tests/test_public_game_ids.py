@@ -47,3 +47,10 @@ async def test_an_attachment_takes_the_public_id(db_session, test_user_1, test_u
     game = await _game(db_session, test_user_1, test_user_2)
     card = await attachments.build_attachment(db_session, "game", game.public_id, author=test_user_1)
     assert card["ref"] == str(game.id) and card["public_id"] == game.public_id and card["white"] == "player1"
+
+
+def test_a_numeric_link_beyond_the_id_range_is_404_not_500(client):
+    """Task 39.18: games.id is a 32-bit integer - a 20-digit link is simply no game."""
+    for ref in ("99999999999999999999", str(2**31)):
+        refused = client.get(f"/api/v1/profile/games/ref/{ref}")
+        assert refused.status_code == 404 and refused.json()["detail"]["code"] == "game_not_found"
