@@ -28,8 +28,8 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core.config import settings
 from src.core.errors import ApiError
@@ -236,22 +236,42 @@ async def consume_club_consent(db: AsyncSession, token: str) -> EmailToken:
     return await _consume(db, token, CLUB)
 
 
-async def request_guardian_code(db: AsyncSession, user: User, email: str | None) -> str:
+async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     """
-    A forgotten guardian code (task 41.11, owner decision P5): a letter with a one-time link to set a new one; returns the
-    masked address. It goes to the account's confirmed address (on a child's account only the guardian binds it, task
-    39.2) - an address typed in the request is then ignored. Without one the guardian types theirs (decision P5): the
-    letter goes there and the address is bound when the link is used. Refusals: no guardian code on the account -
-    guardian_code_not_set; no address bound and none typed - guardian_email_required; a typed address of another
-    player - email_taken.
+    A guardian code is set on an account for the first time (cold audit 04.12.2026, task 39.21): the address bound until
+    now was bound with the child's password, so it may be the child's own - and from now on it receives the guardian's
+    letters (a forgotten guardian code, club consent). It is forgotten, and the account's still unused
+    address-confirmation and club-consent links are spent, as migration d8a4c2e6f9b3 did once for the accounts of that
+    day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
+    guardian code. The caller commits.
+
+    Order and form matter (review of 39.21): the links are spent first - a confirmation racing this request holds its
+    link row, so it either finishes before (and its address is erased below) or finds the link used - and the address
+    is erased by a plain UPDATE of the row, not through the loaded object, which may still say None from before a
+    confirmation that committed meanwhile (the ORM would then write nothing).
+    """
+    await db.execute(update(EmailToken).where(
+        EmailToken.user_id == user.id, EmailToken.used_at.is_(None), EmailToken.purpose.in_((VERIFY, CLUB, GUARDIAN)),
+    ).values(used_at=_now()).execution_options(synchronize_session=False))
+    await db.execute(update(User).where(User.id == user.id).values(email=None)
+                     .execution_options(synchronize_session=False))
+    set_committed_value(user, "email", None)
+
+
+async def request_guardian_code(db: AsyncSession, user: User) -> str:
+    """
+    A forgotten guardian code (task 41.11): a letter with a one-time link to set a new one; returns the masked address.
+    It goes only to the account's confirmed address, which on a child's account only the guardian code binds (task 39.2).
+    An account without one is refused (guardian_email_required): a typed address let the child, signed in on their own
+    account, send the link to their own mailbox and turn kid mode off (owner decision of 04.12.2026, task 39.21, which
+    replaces decision P5). Such a code is reset by the owner (scripts/reset_guardian_code.py). No guardian code on the
+    account - guardian_code_not_set.
     """
     if user.kid_guardian_hash is None:
         raise ApiError(409, "guardian_code_not_set")
-    target = normalize(user.email) if user.email else (normalize(email) if email else None)
-    if not target:
+    if not user.email:
         raise ApiError(409, "guardian_email_required")
-    if not user.email and await _taken(db, target, user.id):
-        raise ApiError(409, "email_taken")
+    target = normalize(user.email)
     token = await _issue(db, user, GUARDIAN, target, settings.PASSWORD_RESET_TTL_S)
     subject, body = mailer.render(
         "guardian_code", user.language or "en", username=user.username,
@@ -265,8 +285,8 @@ async def request_guardian_code(db: AsyncSession, user: User, email: str | None)
 async def confirm_guardian_code(db: AsyncSession, token: str, new_code: str) -> User:
     """
     The guardian's link: the new code replaces the old one, kid mode stays on, the player's other such links are spent.
-    A link sent to a typed address binds that address (it was proved by opening the letter); a link to an address the
-    account no longer has - refusal email_link_invalid. The slow hash runs between the check and the consumption, with no
+    A link to an address the account no longer has (or never had: a letter to a typed address from before task 39.21) -
+    refusal email_link_invalid. The slow hash runs between the check and the consumption, with no
     connection held, as in confirm_reset.
     """
     await _valid_link(db, token, GUARDIAN)
@@ -276,20 +296,11 @@ async def confirm_guardian_code(db: AsyncSession, token: str, new_code: str) -> 
     user = await db.get(User, row.user_id)
     if user is None or user.deleted_at is not None or user.kid_guardian_hash is None:
         raise ApiError(400, "email_link_invalid")
-    if user.email is None:
-        if await _taken(db, row.email, user.id):
-            raise ApiError(409, "email_taken")
-        user.email = row.email
-    elif normalize(user.email) != row.email:
+    if user.email is None or normalize(user.email) != row.email:
         raise ApiError(400, "email_link_invalid")
     kid_mode.set_guardian_code(user, hashed)
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user.id, EmailToken.purpose == GUARDIAN, EmailToken.used_at.is_(None),
     ).values(used_at=_now()))
-    try:
-        await db.commit()
-    except IntegrityError:
-        # The typed address was confirmed by another player between the check and the commit (unique users.email).
-        await db.rollback()
-        raise ApiError(409, "email_taken") from None
+    await db.commit()
     return user

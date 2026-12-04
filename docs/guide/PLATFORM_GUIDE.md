@@ -291,10 +291,13 @@ follow the other player first. Only the guardian code turns kid mode off. A chil
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
-(Settings → E-mail), and signing a child up with Google does not take the child's Google address. A forgotten guardian
+(Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
+code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
+then links theirs with the code. A forgotten guardian
 code: Settings → Kid mode → "Forgot the guardian code?" sends a letter with a link (valid for an hour) to the guardian's
-address; if the account has none yet, the guardian types theirs and it is linked when the link is used. The link sets a
-new code; kid mode stays on.
+address linked with the code. Without a linked address no letter is sent (the child could otherwise type their own):
+the guardian should link their e-mail right after setting the code, and a code lost without one is reset by the site's
+support. The link sets a new code; kid mode stays on.
 
 ---
 

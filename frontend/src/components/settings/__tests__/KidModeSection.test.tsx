@@ -1,5 +1,6 @@
 // Kid mode in the settings, a forgotten guardian code (task 41.11): the "Forgot the code?" button shows only while the code
-// is needed; with a bound address the letter goes there without asking, without one the guardian types theirs.
+// is needed; with a bound address the letter goes there without asking; without one nothing can be sent (task 39.21) and
+// the section asks the guardian to link their address with the code.
 
 import {fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -32,17 +33,20 @@ describe('KidModeSection: a forgotten guardian code', () => {
         expect(JSON.parse(String(init.body))).toEqual({});
     });
 
-    it('without an address the guardian types one; a refusal shows the server text', async () => {
-        const fetchMock = vi.fn(async () => response(409, {detail: {code: 'email_taken'}}));
+    it('without a bound address nothing can be sent, and the guardian is asked to link theirs', () => {
+        const fetchMock = vi.fn(async () => response(202));
         vi.stubGlobal('fetch', fetchMock);
         renderSection({enabled: true, guardianCodeSet: true, emailBound: false});
+        expect(screen.getByTestId('settings-kid-link-email')).toHaveTextContent('Link the guardian’s e-mail with this code');
         fireEvent.click(screen.getByTestId('settings-kid-forgot'));
-        const send = screen.getByTestId('settings-kid-forgot-send');
-        expect(send).toBeDisabled();
-        fireEvent.change(screen.getByTestId('settings-kid-forgot-email'), {target: {value: ' parent@example.org '}});
-        fireEvent.click(send);
-        expect(await screen.findByRole('alert')).toBeInTheDocument();
-        expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body)))
-            .toEqual({email: 'parent@example.org'});
+        expect(screen.getByTestId('settings-kid-forgot-note')).toHaveTextContent('contact the site’s support');
+        expect(screen.queryByTestId('settings-kid-forgot-send')).toBeNull();
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('with a bound address there is no prompt to link one', () => {
+        renderSection({enabled: true, guardianCodeSet: true, emailBound: true});
+        expect(screen.queryByTestId('settings-kid-link-email')).toBeNull();
     });
 });

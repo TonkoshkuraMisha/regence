@@ -178,6 +178,43 @@ async def test_a_child_cannot_rebind_the_address_with_the_password(
     assert removed.status_code == 204
 
 
+async def test_setting_a_guardian_code_forgets_the_address_the_child_bound(
+        client, db_session, test_user_1, token_user_1, outbox):
+    """
+    Task 39.21 (P0): the child bound their own address with the password, then a guardian code was set on the account.
+    The address is forgotten and the pending links spent, so "forgot the guardian code" and the club consent cannot
+    reach the child's own mailbox - the child could otherwise set a new code and turn kid mode off.
+    """
+    await verified(client, db_session, test_user_1, token_user_1, outbox, email="kid@example.com")
+    assert client.post(f"{API}/email", headers=auth(token_user_1),
+                       json={"email": "kid2@example.com", "password": PASSWORD}).status_code == 202  # still pending
+    pending = link_token(outbox[-1][2])
+
+    on = client.post(f"{API}/kid-mode", headers=auth(token_user_1),
+                     json={"enabled": True, "password": PASSWORD, "guardian_code": GUARDIAN_CODE})
+    assert on.status_code == 200 and on.json() == {"kid_mode": True, "kid_guardian_code": True, "email": None}
+    assert client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()["email"] is None
+    late = client.post(f"{API}/email/verify", json={"token": pending})
+    assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
+    letters = len(outbox)
+    forgot = client.post(f"{API}/guardian-code/forgot", headers=auth(token_user_1), json={})
+    assert forgot.status_code == 409 and forgot.json()["detail"]["code"] == "guardian_email_required"
+    assert len(outbox) == letters
+    # The guardian binds their own address with the code; the letters go there from now on.
+    bound = client.post(f"{API}/email", headers=auth(token_user_1),
+                        json={"email": "parent@example.com", "guardian_code": GUARDIAN_CODE})
+    assert bound.status_code == 202 and outbox[-1][0] == "parent@example.com"
+
+
+async def test_kid_mode_without_a_guardian_code_keeps_the_address(
+        client, db_session, test_user_1, token_user_1, outbox):
+    """Kid mode a player turns on for themselves, with no guardian code, sends no guardian letters: the address stays."""
+    await verified(client, db_session, test_user_1, token_user_1, outbox, email="self@example.com")
+    on = client.post(f"{API}/kid-mode", headers=auth(token_user_1), json={"enabled": True, "password": PASSWORD})
+    assert on.status_code == 200 and on.json()["kid_guardian_code"] is False
+    assert client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()["email"] == "self@example.com"
+
+
 def _migration_statements(revision: str) -> tuple[str, ...]:
     """The data statements of a migration module (its STATEMENTS), loaded from migrations/versions."""
     path = next(Path("migrations/versions").glob(f"{revision}_*.py"))

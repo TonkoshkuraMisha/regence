@@ -5,10 +5,11 @@ Account (/account; tasks 17.5, 23.1, 24.3): export of one's own data and games, 
 password reset via a link from an e-mail (src/services/email_links.py, sending - src/services/mailer.py).
 
 Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set; binding
-or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's); failed
+or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's;
+setting a guardian code forgets the address bound before it, task 39.21); failed
 attempts are counted by the same counter as failed logins. E-mails
 are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation,
-password reset and a new guardian code (a forgotten one, task 41.11: the letter goes to the guardian's address) work
+password reset and a new guardian code (a forgotten one, task 41.11: the letter goes only to the guardian's bound address) work
 without logging in - by a one-time token from the e-mail (table email_tokens).
 """
 
@@ -72,10 +73,6 @@ class ResetConfirm(BaseModel):
     token: str = Field(..., min_length=10, max_length=200)
     new_password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
-
-class GuardianCodeForgotRequest(BaseModel):
-    """A forgotten guardian code: the guardian's address, needed only when the account has none bound (task 41.11)."""
-    email: str | None = Field(None, max_length=254, pattern=EMAIL_PATTERN)
 
 
 class GuardianCodeConfirm(BaseModel):
@@ -191,13 +188,18 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
                        db: AsyncSession = Depends(get_db)):
     """
     Kid mode on or off (src/services/kid_mode.py). On - with the account password and an optional guardian code; off - with
-    the guardian code when one was set (400 guardian_code_wrong), otherwise with the password. Returns the new state.
+    the guardian code when one was set (400 guardian_code_wrong), otherwise with the password. Returns the new state,
+    with the account's address (setting a code may have unlinked it).
     A set guardian code is never replaced by the password: to change it, turn the mode off with the old code first.
+    Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
+    password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(db, user, payload.password or "")  # it ends the read transaction too
             kid_mode.enable(user, await hash_password(payload.guardian_code) if payload.guardian_code else None)
+            if payload.guardian_code:
+                await email_links.forget_unguarded_address(db, user)
     elif user.kid_guardian_hash is not None:
         await _check_secret(db, user, payload.guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
         kid_mode.disable(user)
@@ -205,21 +207,21 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
         await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
     await db.commit()
-    return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None}
+    return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None, "email": user.email}
 
 
 @router.post("/guardian-code/forgot", status_code=status.HTTP_202_ACCEPTED)
-async def forgot_guardian_code(payload: GuardianCodeForgotRequest, request: Request,
-                               user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def forgot_guardian_code(request: Request, user: User = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
     """
     A forgotten guardian code (task 41.11): a letter with a link to set a new one goes to the account's confirmed
-    address, or - when there is none - to the address the guardian types. The same mail limits as other link letters.
+    address - the guardian's, bound with the code. Without one - 409 guardian_email_required (task 39.21: a typed address
+    let the child send it to themselves); the owner resets such a code. The same mail limits as other link letters.
     Returns the masked address the letter went to.
     """
-    target = user.email or payload.email
-    if user.kid_guardian_hash is not None and target:
-        await _limit_mail(request, target)
-    return {"email": await email_links.request_guardian_code(db, user, payload.email)}
+    if user.kid_guardian_hash is not None and user.email:
+        await _limit_mail(request, user.email)
+    return {"email": await email_links.request_guardian_code(db, user)}
 
 
 @router.post("/guardian-code/confirm")

@@ -109,7 +109,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "guardian_code_wrong": "The guardian code is incorrect",
     # A new guardian code by e-mail (task 41.11): the account has no guardian code, or no address to send the link to.
     "guardian_code_not_set": "This account has no guardian code",
-    "guardian_email_required": "Type the guardian's e-mail: the link to a new code is sent there",
+    "guardian_email_required": "No guardian e-mail is linked, so the code cannot be recovered by letter: contact support",
     "registration_invite_required": "Registration is by invitation only: enter your invite code",
     "registration_invite_invalid": "This invite code is invalid, expired or already used up",
     "beta_invite_not_found": "Invite not found",

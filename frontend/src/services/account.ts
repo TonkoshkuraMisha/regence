@@ -39,6 +39,8 @@ export type EmailSecret = { password: string } | { guardian_code: string };
 export interface KidModeState {
     kid_mode: boolean;
     kid_guardian_code: boolean;
+    /** The account's address after the change: setting the first guardian code unlinks it (task 39.21). */
+    email: string | null;
 }
 
 /** Strength answers at registration (task 17.8): the server derives the starting rating from them; everything is optional. */
@@ -115,8 +117,8 @@ export const accountApi = {
         apiRequest<unknown>('/account/password-reset/confirm', post({token, new_password: newPassword}),
             'serverErrors.email_link_invalid'),
     /** A forgotten guardian code (task 41.11): a letter to the guardian's address; email only when none is bound. */
-    forgotGuardianCode: (email?: string) =>
-        apiRequest<{ email: string }>('/account/guardian-code/forgot', post(email ? {email} : {}), 'settings.kidForgotFailed'),
+    forgotGuardianCode: () =>
+        apiRequest<{ email: string }>('/account/guardian-code/forgot', post({}), 'settings.kidForgotFailed'),
     /** The guardian's link from the letter: a new code (no login needed). */
     confirmGuardianCode: (token: string, newCode: string) =>
         apiRequest<{ username: string }>('/account/guardian-code/confirm', post({token, new_code: newCode}),
