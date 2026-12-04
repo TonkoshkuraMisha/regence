@@ -141,8 +141,10 @@ export interface TwoStepStatus {
 export const twoStepApi = {
     status: () => apiRequest<TwoStepStatus>('/auth/2fa'),
     setup: () => apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({}), 'settings.twoStep.failed'),
+    /** Turning it on revokes the earlier sessions: the answer carries a new access token (and sets a new refresh cookie). */
     enable: (code: string) =>
-        apiRequest<{ recovery_codes: string[] }>('/auth/2fa/enable', post({code}), 'settings.twoStep.failed'),
+        apiRequest<{ recovery_codes: string[]; access_token: string }>('/auth/2fa/enable',
+            post({code}, {credentials: 'include'}), 'settings.twoStep.failed'),
     disable: (password: string, code: string) =>
         apiRequest<unknown>('/auth/2fa/disable', post({password, code}), 'settings.twoStep.failed'),
 };
