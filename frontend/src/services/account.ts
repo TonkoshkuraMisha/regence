@@ -114,6 +114,13 @@ export const accountApi = {
     confirmPasswordReset: (token: string, newPassword: string) =>
         apiRequest<unknown>('/account/password-reset/confirm', post({token, new_password: newPassword}),
             'serverErrors.email_link_invalid'),
+    /** A forgotten guardian code (task 41.11): a letter to the guardian's address; email only when none is bound. */
+    forgotGuardianCode: (email?: string) =>
+        apiRequest<{ email: string }>('/account/guardian-code/forgot', post(email ? {email} : {}), 'settings.kidForgotFailed'),
+    /** The guardian's link from the letter: a new code (no login needed). */
+    confirmGuardianCode: (token: string, newCode: string) =>
+        apiRequest<{ username: string }>('/account/guardian-code/confirm', post({token, new_code: newCode}),
+            'serverErrors.email_link_invalid'),
     /** All of one's data as a single JSON (the right to export). */
     exportData: () => apiRequest<unknown>('/account/export', {}, 'settings.exportFailed'),
     /** Request deletion: the account closes at once and is erased after the grace period; returns that moment (ISO). */

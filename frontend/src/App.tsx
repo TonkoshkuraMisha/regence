@@ -54,6 +54,7 @@ const Leaderboard = lazy(() => import('./components/Leaderboard'));
 const About = lazy(() => import('./components/About'));
 const Settings = lazy(() => import('./components/Settings'));
 const ResetPasswordPage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.ResetPasswordPage})));
+const GuardianCodePage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.GuardianCodePage})));
 const VerifyEmailPage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.VerifyEmailPage})));
 const PuzzlesPage = lazy(() => import('./components/puzzles/PuzzlesPage'));
 const LearnPage = lazy(() => import('./components/learn/LearnPage').then((m) => ({default: m.LearnPage})));
@@ -651,6 +652,7 @@ export default function App() {
                     <Route path="/transparency" element={<TransparencyPage username={username}/>}/>
                     <Route path="/verify-email" element={<VerifyEmailPage/>}/>
                     <Route path="/reset-password" element={<ResetPasswordPage/>}/>
+                    <Route path="/guardian-code" element={<GuardianCodePage/>}/>
                     <Route
                         path="/settings"
                         element={
