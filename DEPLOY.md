@@ -24,7 +24,14 @@ You must change in `.env`:
 
 - `SECRET_KEY` — a random string of at least 32 characters. With a weak key the API in production
   **does not start** (the tokens of all users are signed with it). The two-step sign-in secrets are encrypted with a key
-  derived from it, so rotating `SECRET_KEY` also makes the players who use two-step sign-in set it up again (task 35.13):
+  derived from it, so rotating `SECRET_KEY` makes them unreadable (task 35.13; the log names each such player, task
+  39.7). Such a player signs in with one of their recovery codes and sets two-step sign-in up again in Settings (the old
+  setup stays in force until the new code is confirmed); a player without recovery codes is reset by the owner after
+  confirming who they are, outside the site (`python scripts/reset_two_factor.py <name>`, which also signs all their
+  sessions out), and a moderator is appointed again (`scripts/make_moderator.py`). The rotation ends every access token,
+  but not the refresh sessions (they are random tokens in Redis): to sign everyone out as well, also flush them
+  (`docker compose -f docker-compose.prod.yml exec redis sh -c "redis-cli --scan --pattern 'refresh:*' | xargs -r redis-cli del"`). Warn
+  the players with two-step sign-in before a rotation. A new key:
 
       python -c "import secrets; print(secrets.token_urlsafe(48))"
 
@@ -411,7 +418,9 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 #### RegenceEnginePoolBusy
 - **Players:** analysis, hints and bot moves are refused with "engine busy".
 - **Check:** `regence_engine_seconds_total` by kind — which work takes the engines.
-- **Mitigate:** `ENGINE_POOL_SIZE` if cores allow; pause the `simulation` worker.
+- **Mitigate:** `ENGINE_POOL_SIZE` if cores allow (memory: about `ENGINE_POOL_SIZE` x `ENGINE_HASH_MB` per process);
+  pause the `simulation` worker; pause full game analysis (`scripts/site_switches.py pause game_analysis`, once task
+  41.10 is deployed). The background review already runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait.
 - **Follow-up:** the engine budget (task 23.3); ADR-005.
 
 #### HostCpuHigh
@@ -490,6 +499,21 @@ in Redis (before 2026-11-19 the cookie had the name `michess_refresh` — it is 
 If the frontend and the API are on different addresses, the frontend address must be in `CORS_ORIGINS` — requests go with
 `credentials: 'include'`. Resetting Redis logs everyone out of long sessions: they must log in again.
 
+## 8i. Incidents: pausing a heavy feature, announcing maintenance
+
+Without a deploy or a restart (task 41.10, `src/services/switches.py`):
+
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py status
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py pause game_analysis
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py resume game_analysis
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py announce 2026-12-05T03:00Z
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py clear
+
+`status` lists the switches (`game_analysis`, `game_import`, `arenas`), the announced maintenance and how many tasks
+wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
+of the site keeps working. The announcement shows a banner on every page in the player's language until the moment
+passes. Before the deploy itself use the drain mode (section 3).
+
 ## 8a. Mail: e-mail confirmation and password reset
 
 > **Currently DNS forbids any sending from `regence.club`:** TXT `@` = `v=spf1 -all`, `_dmarc` = `v=DMARC1; p=reject;`.
@@ -499,7 +523,10 @@ If the frontend and the API are on different addresses, the frontend address mus
 > Receiving (`support@regence.club` → Gmail) is Cloudflare Email Routing; it will add its own MX and SPF itself.
 
 A player's e-mail is optional; it is linked via a link from an email and is needed to restore access if the password is
-forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do.
+forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is
+queued for the worker (the Celery task `send_mail`, task 41.1): a temporary failure (network, a 4xx answer) is retried
+after 1, 2, 4 ... minutes up to an hour apart, eight times; a permanent refusal (5xx: no such mailbox) is logged once and
+dropped. With Redis (the broker) down a letter goes directly. So the `worker` service must run for mail to go out.
 
 1. Choose a provider (at the start — Brevo: the free volume is enough for the beta, an EU company; later — Amazon SES
    or Postmark) and verify your domain with it: add the **SPF** and **DKIM** records it gives you to DNS, plus
@@ -602,6 +629,19 @@ No account at any push service is needed: the browsers' services (Google, Mozill
 this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
 push works only in the site installed to the home screen (iOS 16.4+).
 
+## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
+
+Task 41.2, owner decision P3. In the Cloudflare dashboard → Turnstile → Add site (`regence.club`, mode "Managed"), then
+put both keys into `.env`:
+
+    TURNSTILE_SITE_KEY=0x4AAAA...
+    TURNSTILE_SECRET_KEY=0x4AAAA...
+
+and restart `api`. The sign-up form then shows the check, and `POST /auth/register` passes only with a token Cloudflare
+confirms (an outage towards Cloudflare refuses, `captcha_failed`). Both empty - off. The page's CSP already allows
+`https://challenges.cloudflare.com` (scripts and the widget's frame). The privacy policy should name Turnstile (owner
+item 1.5).
+
 ## 8h. Sign-in with Google
 
 The "Continue with Google" button appears when both `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are in
@@ -623,6 +663,7 @@ password registration (an invite code too while registration is closed).
 | `scripts/verify_lessons.py` | Checks the answers of the school lessons against Stockfish: the answer is no worse than the best move, it has no near-equal rival, the "wrong" moves are indeed worse | After editing or adding lessons (CI checks only legality) |
 | `scripts/style_metrics.py PGN` | The bots' middlegame character from calibration games (`calibrate_bots.py --pgn`): sacrifices, trades, checks, pressure on the king, attack | After changing the style of the historical bots |
 | `scripts/product_metrics.py [--days N]` | An owner's report from our own database (the `product_events` table, no third-party trackers): registrations, activation (first game within 5 min and within a day), retention D1/D7/D30, whether players reach puzzles, lessons, tournaments | Once a week during the beta; in production — `docker compose exec api python scripts/product_metrics.py` (the same numbers are on `/moderation` for the moderators) |
+| `scripts/verify_coach.py <name> [--revoke]` | Mark a coach as checked by the owner (task 41.11): children in kid mode join only the clubs of checked coaches. Check the person outside the site first | As needed. In production: `docker compose exec api python scripts/verify_coach.py <name>` |
 | `scripts/make_moderator.py <name> [--revoke]` | Grant or revoke the moderator role (task 17.4): the report queue, review of the unfair-play flag and appeals — the `/moderation` page. Granted only once the player has turned on two-step sign-in, and it endorses that very setup (task 39.1): confirm with the person outside the site that it is theirs; after they turn it off and on again, run it again | As needed; after migration `c7f3b1d5e8a2` run it again for every existing moderator. In production: `docker compose exec api python scripts/make_moderator.py <name>` |
 | `scripts/feedback_digest.py [--days N] [--until YYYY-MM-DD] [--output file]` | A weekly summary of "Report a problem" messages (task 24.4) in a form ready for `ToDo.md`: totals by status and site section, the unhandled ones as items | Once a week during the beta. In production: `docker compose exec api python scripts/feedback_digest.py` |
 | `scripts/build_collections.py` | "Fun collections" of the archive for the "Viewer" page (task 16.3): metrics of all archive games → `collection_entries` (replaces entirely) | After migration `60ae872759c7` and after the archive is extended; 27.6 thousand games ≈ 20 s on 8 processes. In production: `docker compose exec api python scripts/build_collections.py` |
