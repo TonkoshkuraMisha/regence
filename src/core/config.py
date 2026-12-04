@@ -174,6 +174,13 @@ class Settings(BaseSettings):
     # worker; a request over the limit waits for a free engine this many seconds and then gets the engine_busy refusal.
     ENGINE_POOL_SIZE: int = 2
     ENGINE_ACQUIRE_TIMEOUT_S: float = 10.0
+    # Memory and threads of every Stockfish process, set once when it starts (task 41.13): a pool of ENGINE_POOL_SIZE
+    # processes per API process and worker needs about ENGINE_POOL_SIZE x ENGINE_HASH_MB of memory for hash tables.
+    ENGINE_HASH_MB: int = 64
+    ENGINE_THREADS: int = 1
+    # The fuse (task 41.13): with more than this many game reviews waiting in the Celery analysis queue the background
+    # review runs lighter (engine_pool.light_analysis) so the queue drains instead of growing; 0 - never.
+    ENGINE_FUSE_QUEUE: int = 50
 
     # Request limits (src/api/rate_limit.py): this many requests per RATE_LIMIT_WINDOW_S seconds window - per player, and
     # without

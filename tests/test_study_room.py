@@ -72,3 +72,44 @@ def test_materials(client, token_user_1, token_user_2):
     assert client.get(f"{API}/materials/{saved.json()['id']}", headers=auth(token_user_2)).status_code == 404
     empty = client.post(f"{API}/materials", json={"title": "x", "lesson": {"steps": []}}, headers=auth(token_user_1))
     assert empty.json()["detail"]["code"] == "study_bad_material"
+
+
+async def test_a_child_gets_no_chat_in_any_answer(client, db_session, test_user_2, token_user_1, token_user_2):
+    """Task 39.15: the replies to the host's and participants' actions carry the whole room - not the chat for a child."""
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/chat", json={"text": "hello all"}, headers=auth(token_user_1))
+    client.post(f"{API}/{code}/question", json={"kind": "choice", "options": ["a", "b"], "correct": 0, "seconds": 60},
+                headers=auth(token_user_1))
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    answered = client.post(f"{API}/{code}/answer", json={"answer": 0}, headers=auth(token_user_2))
+    assert answered.status_code == 200 and answered.json()["chat"] == []
+    assert client.get(f"{API}/{code}", headers=auth(token_user_2)).json()["chat"] == []
+    assert client.get(f"{API}/{code}", headers=auth(token_user_1)).json()["chat"][-1]["text"] == "hello all"
+
+
+async def test_room_chat_follows_the_chat_ban_and_the_insult_filter(client, db_session, test_user_2, token_user_1,
+                                                                    token_user_2):
+    from datetime import UTC, datetime, timedelta
+
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    insult = client.post(f"{API}/{code}/chat", json={"text": "you idiot"}, headers=auth(token_user_2))
+    assert insult.status_code == 400 and insult.json()["detail"]["code"] == "study_text_flagged"
+    test_user_2.chat_banned_until = datetime.now(UTC) + timedelta(days=1)
+    await db_session.commit()
+    banned = client.post(f"{API}/{code}/chat", json={"text": "hi"}, headers=auth(token_user_2))
+    assert banned.status_code == 403 and banned.json()["detail"]["code"] == "chat_banned"
+    assert client.get(f"{API}/{code}", headers=auth(token_user_1)).json()["chat"] == []
+
+
+async def test_polling_never_rewrites_the_room():
+    """Presence is a separate hash: a poll between someone's read and write cannot wipe their chat line."""
+    from src.services import study_room
+
+    created = await study_room.create(1, "host")
+    code = created["code"]
+    await study_room.say(code, 2, "guest", "first")
+    before = await study_room._load(code)
+    await study_room.poll(code, 3, "watcher", 0)
+    assert await study_room._load(code) == before
+    assert (await study_room.poll(code, 1, "host", 0))["participants"] == ["host", "watcher"]
