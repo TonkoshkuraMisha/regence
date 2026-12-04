@@ -5,7 +5,7 @@ The remaining player may claim a draw instead of a win when the opponent has bee
 CHECK of (result, termination) on games and correspondence_games is recreated with it. The SQL is frozen here.
 
 Revision ID: a7c3e9d1f5b2
-Revises: d8a4c2e6f9b3
+Revises: f3c8a1d2b4e7
 Create Date: 2026-12-04 02:00:00.000000
 
 """
@@ -15,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = 'a7c3e9d1f5b2'
-down_revision: str | Sequence[str] | None = 'd8a4c2e6f9b3'
+down_revision: str | Sequence[str] | None = 'f3c8a1d2b4e7'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
