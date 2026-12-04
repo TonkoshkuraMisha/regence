@@ -9,7 +9,7 @@ decision is also a row of the append-only audit log moderation_actions (Moderati
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -53,6 +53,10 @@ class Report(Base):
     # The reporter's text and a copy of a chat message (human input - for the moderator, not interface strings).
     comment: Mapped[str | None] = mapped_column(String(300), nullable=True)
     message_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # A game chat message report (kind "message"): whether the server's copy of the chat holds this text from the
+    # reported player (src/services/game_chat_log.py, task 39.14) - false is shown to the moderator as "not verified";
+    # null for texts the server recorded itself (held, content) and for reports filed before the check.
+    message_verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # For translation: the catalogue "language:key" and the page where it was suggested (context). For content and held subject
     # is
     # a reference to the text: "dm:id", "post:id" or "comment:id".

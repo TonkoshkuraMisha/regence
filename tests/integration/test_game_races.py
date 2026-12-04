@@ -48,6 +48,20 @@ async def test_two_moves_for_one_half_move_apply_once(real_redis, with_version):
         assert len(state["moves_uci"].split()) == 1
 
 
+async def test_a_round_trip_racing_the_clearing_never_leaves_a_stub(real_redis):
+    """
+    Task 39.10 on real Redis: record_rtt and clear_game_state run together; whatever the order, the game's hash is
+    either gone or complete - never a one-field stub without a TTL.
+    """
+    for round_ in range(ROUNDS):
+        game_id = 7300 + round_
+        await _game(game_id)
+        await asyncio.gather(state_manager.record_rtt(game_id, WHITE, 80), state_manager.clear_game_state(game_id))
+        key = state_manager._get_key(game_id)
+        state = await state_manager.redis.hgetall(key)
+        assert not state or "white_id" in state, state
+
+
 async def test_move_against_resignation_one_order_wins(real_redis):
     for round_ in range(ROUNDS):
         game_id = 7100 + round_

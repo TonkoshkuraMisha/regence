@@ -56,6 +56,7 @@ from src.services.analysis_service import (
 from src.services.engine_pool import EngineBusyError, EngineUnavailableError, engine_work
 from src.services.game_engine import InvalidStartPositionError, board_from_start_fen
 from src.services.game_summary import summarize
+from src.services.switches import switch_guard
 
 router = APIRouter(prefix="/analysis", tags=["Game Analysis"])
 
@@ -340,7 +341,8 @@ async def get_cached_game_analysis(
 @router.post(
     "/game/{game_id}",
     response_model=FullGameAnalysisResponse,
-    dependencies=[Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
+    dependencies=[Depends(switch_guard("game_analysis")),
+                  Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
 async def analyze_full_game_endpoint(
         game_id: int,
