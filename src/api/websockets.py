@@ -21,7 +21,7 @@ a refusal with an explanation goes as an error code
 (src/core/errors.py).
 The database session is opened for one action and released before sending to the network (ActionContext.release_db) - otherwise
 a slow client would hold a pool connection. Message frequency is limited by group (WS_RATE_LIMITS: moves, chat,
-offers, lobby, other), size - WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per
+offers, lobby, probe, other), size - WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per
 WS_STRIKE_WINDOW_S seconds) the connection is closed with code 1013.
 
 Game state and clocks - src/services/game_state.py, game start - src/services/matchmaker.py, broadcast across
@@ -48,6 +48,7 @@ from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
 from src.api.ws_protocol import PROTOCOL_VERSION, ProtocolError, parse_action
 from src.core import feature_flags
 from src.core import observability as obs
+from src.core.config import settings
 from src.core.errors import DomainError, error_payload
 from src.core.logging_setup import (
     bind_log_context,
@@ -1031,12 +1032,16 @@ WS_RATE_LIMITS: dict[str, tuple[int, int]] = {
     "chat": (5, 10),
     "offers": (6, 60),
     "lobby": (20, 10),
+    # Answers to the lag probe (one per PING_EVERY_S on every connection, up to WS_MAX_CONNECTIONS_PER_USER): their own
+    # bucket, so many tabs never use up "other" and a resignation or a draw acceptance is not refused (task 39.19).
+    "probe": (2 * 10 // lag_probe.PING_EVERY_S * settings.WS_MAX_CONNECTIONS_PER_USER + 4, 10),
     "other": (30, 10),
 }
 _ACTION_GROUPS = {
     "make_move": "moves",
     "chat_message": "chat",
     "offer_draw": "offers", "offer_rematch": "offers", "claim_abandoned": "offers",
+    "pong": "probe",
     "join_queue": "lobby", "leave_queue": "lobby", "accept_challenge": "lobby",
     "create_invite": "lobby", "accept_invite": "lobby",
 }
