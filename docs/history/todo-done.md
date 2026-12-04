@@ -3831,6 +3831,16 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 `tests/integration/test_club_races.py` (два паралельні вступи на справжньому PostgreSQL), `test_club_guardian.py`,
 `test_league.py`.
 
+## СПРИНТ 40. Готовність до запуску
+
+### Таск 40.4. G-5: паралельність доведено на справжніх PostgreSQL і Redis (04.12.2026)
+Усі п'ять сценаріїв гейту — тести в `tests/integration` (CI запускає їх із `TEST_DATABASE_URL` і `TEST_REDIS_URL`):
+два ходи на один півхід (`test_game_races.py`, 35.12); хід проти прапорця — хто б не був першим, партія закінчується
+раз, на час, 0-1, і пізнього ходу немає в записі (`test_a_move_against_the_flag_one_end_and_no_move_after_it`);
+подвійне прийняття виклику (`test_real_backends.py`); подвійний раунд (`test_tournament_races.py`); подвійне
+бронювання — гравець одночасно приймає два різні виклики й отримує одну партію (резерв `matchmaking:reserve:<id>`,
+`test_a_player_accepting_two_challenges_at_once_is_booked_once`).
+
 ## СПРИНТ 41. Прогалини зовнішнього огляду 03.12
 
 ### Таск 41.14. Малий онлайн на старті (04.12.2026)

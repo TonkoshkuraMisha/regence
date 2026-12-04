@@ -96,3 +96,39 @@ async def test_move_against_accepting_a_draw_exactly_one_wins(real_redis):
             assert move["reason"] == "game_inactive" and state["result"] == "1/2-1/2"
         else:
             assert state["status"] == "in_progress" and not state.get("draw_offer")
+
+
+async def test_a_move_against_the_flag_one_end_and_no_move_after_it(real_redis):
+    """
+    Launch gate G-5, move vs flag: White's flag fell (past the lag grace) and White's move reaches the server at the
+    moment the timeout loop captures the end. Whichever runs first, the game ends once, on time, 0-1, and the late move
+    is not in the record - the move path flags it itself or finds the game closed.
+    """
+    from src.services.game_state import LAG_PER_MOVE_MS, PENDING_FINISH_KEY, evaluate_clock_expiry
+
+    for round_ in range(ROUNDS):
+        game_id = 7500 + round_
+        await _game(game_id)
+        now = state_manager.clock.now_ms()
+        await state_manager.update_game_state(game_id, {
+            "white_time_ms": 1000, "last_move_at": now - 1000 - LAG_PER_MOVE_MS - 500})
+        state = await state_manager.get_game_state(game_id)
+        decision = evaluate_clock_expiry(state, now)
+        assert decision is not None
+        result, _winner, reason = decision
+
+        def still_expired(fresh, at=now, expected=decision) -> bool:
+            return evaluate_clock_expiry(fresh, at) == expected
+
+        move, claim = await asyncio.gather(
+            state_manager.process_atomic_move(game_id, WHITE, f"late{round_}", "e2e4"),
+            state_manager.claim_game_end(game_id, result, reason, guard=still_expired),
+        )
+        # Exactly one side captured the end: the timeout claim, or the move path's own flag.
+        move_flagged = move["status"] == "game_over"
+        assert move_flagged != (claim is not None)
+        assert move_flagged or move["reason"] == "game_inactive"
+        final = await state_manager.get_game_state(game_id)
+        assert (final["status"], final["result"], final["termination"]) == ("completed", "0-1", reason)
+        assert not (final.get("moves_uci") or "").split()
+        assert await state_manager.redis.zscore(PENDING_FINISH_KEY, str(game_id)) is not None
