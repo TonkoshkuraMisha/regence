@@ -48,6 +48,13 @@ RESET = "reset"
 CLUB = "club"
 # A new guardian code for a child's account (task 41.11, owner decision P5); the token's email is where it was sent.
 GUARDIAN = "guardian"
+# Consent letters are not a way to flood the guardian's mailbox (cold audit, task 39.20): asking again for the same club
+# within CLUB_CONSENT_RESEND_S sends no new letter (the last one still works; short, so a lost letter can be asked for
+# again soon), and one address gets at most CLUB_CONSENT_LETTERS_PER_DAY of them in a day, used ones too
+# (too_many_emails). Siblings sharing a guardian's address share that budget.
+CLUB_CONSENT_RESEND_S = 2 * 60
+CLUB_CONSENT_LETTERS_PER_DAY = 5
+DAY_S = 24 * 60 * 60
 
 
 def normalize(email: str) -> str:
@@ -197,10 +204,23 @@ async def request_club_consent(db: AsyncSession, user: User, club_id: int, club:
     A letter to the account's confirmed address with a one-time link (on a child's account only the guardian code binds
     or changes that address, src/api/account.py, and a child's Google address is not recorded at sign-up - task 39.2)
     that confirms the child's membership of the club; returns the masked address. No confirmed address - refusal
-    club_guardian_email_required (the guardian links and confirms it in the settings first).
+    club_guardian_email_required (the guardian links and confirms it in the settings first). A fresh letter for the same
+    club is not sent again for CLUB_CONSENT_RESEND_S, and an address gets at most CLUB_CONSENT_LETTERS_PER_DAY.
     """
     if not user.email:
         raise ApiError(409, "club_guardian_email_required")
+    # A letter's issue time is its expiry minus the lifetime (expires_at is written by this module's clock).
+    ttl = timedelta(seconds=settings.CLUB_CONSENT_TTL_S)
+    issued_after = _now() + ttl
+    recent = select(func.count(EmailToken.id)).where(EmailToken.purpose == CLUB)
+    if await db.scalar(recent.where(EmailToken.user_id == user.id, EmailToken.subject_id == club_id,
+                                    EmailToken.used_at.is_(None),
+                                    EmailToken.expires_at > issued_after - timedelta(seconds=CLUB_CONSENT_RESEND_S))):
+        return masked(user.email)
+    if (await db.scalar(recent.where(EmailToken.email == user.email,
+                                     EmailToken.expires_at > issued_after - timedelta(seconds=DAY_S)))
+            or 0) >= CLUB_CONSENT_LETTERS_PER_DAY:
+        raise ApiError(429, "too_many_emails")
     token = await _issue(db, user, CLUB, user.email, settings.CLUB_CONSENT_TTL_S, subject_id=club_id)
     subject, body = mailer.render(
         "club_consent", user.language or "en", username=user.username, club=club, coach=coach,

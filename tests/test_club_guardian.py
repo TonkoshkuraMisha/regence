@@ -138,3 +138,52 @@ async def test_a_child_joins_only_the_club_of_a_checked_coach(client, db_session
     assert "checked coach" in await script.main("player1", revoke=False)
     asked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
     assert asked.status_code == 200 and asked.json()["pending_guardian"] is True
+
+
+# --- Cold audit, task 39.20 ----------------------------------------------------------------------------------------------
+
+async def test_asking_again_sends_no_new_letter_while_the_last_one_is_fresh(
+        client, db_session, letters, token_user_1, token_user_2, test_user_2):
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    for _ in range(3):
+        asked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+        assert asked.status_code == 200 and asked.json()["pending_guardian"] is True
+    assert len(letters) == 1
+
+
+async def test_one_address_gets_a_bounded_number_of_consent_letters_a_day(db_session, letters, test_user_2):
+    from src.core.errors import ApiError
+    from src.services import email_links
+
+    await _kid(db_session, test_user_2)
+    for club_id in range(1, email_links.CLUB_CONSENT_LETTERS_PER_DAY + 1):
+        await email_links.request_club_consent(db_session, test_user_2, club_id, f"club {club_id}", "coach")
+    with pytest.raises(ApiError) as refused:
+        await email_links.request_club_consent(db_session, test_user_2, 99, "club 99", "coach")
+    assert refused.value.code == "too_many_emails"
+    assert len(letters) == email_links.CLUB_CONSENT_LETTERS_PER_DAY
+
+
+async def test_the_guardian_cannot_fill_a_club_past_its_limit(client, db_session, letters, monkeypatch, token_user_1,
+                                                              token_user_2, test_user_2):
+    from src.core.security import create_user_token
+    from src.models.user import User
+    from src.services import club_rules
+
+    third = User(username="player3", hashed_password="fakehash")
+    db_session.add(third)
+    await db_session.commit()
+    token_user_3 = create_user_token(third)
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    monkeypatch.setattr(club_rules, "MAX_STUDENTS", 1)
+    assert client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_3)).status_code == 200
+    token = re.search(r"token=([\w-]+)", letters[0][2]).group(1)
+    full = client.post(f"{API}/guardian-confirm", json={"token": token})
+    assert full.status_code == 409 and full.json()["detail"]["code"] == "club_full"
+    # A place frees up: the same link still works.
+    client.delete(f"{API}/{club['id']}/membership", headers=_auth(token_user_3))
+    assert client.post(f"{API}/guardian-confirm", json={"token": token}).status_code == 200
+
