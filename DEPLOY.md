@@ -531,8 +531,9 @@ after 1, 2, 4 ... minutes up to an hour apart, eight times; a permanent refusal 
 dropped. With Redis (the broker) down a letter goes directly. So the `worker` service must run for mail to go out.
 The letter's body waits in the queue sealed with a key derived from `SECRET_KEY` (task 39.24): Redis's append-only file
 never holds a reset or guardian link in the clear. Rotating `SECRET_KEY` drops the letters still waiting (one log line
-each; the player asks for a new link); a rollback to a release older than 39.24 would send those waiting letters
-unreadable - let the queue empty first.
+each; the player asks for a new link). Letters go to the `notify` queue, which only `worker-notify` of the same release
+reads (task 39.22), so a worker of an older release never gets a sealed letter during a deploy; a rollback to a release
+older than 39.24 would send the letters still waiting unreadable - let the queue empty first.
 
 1. Choose a provider (at the start — Brevo: the free volume is enough for the beta, an EU company; later — Amazon SES
    or Postmark) and verify your domain with it: add the **SPF** and **DKIM** records it gives you to DNS, plus

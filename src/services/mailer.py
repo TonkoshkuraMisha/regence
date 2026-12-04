@@ -150,7 +150,8 @@ def open_queued_body(queued: str) -> str | None:
         return queued
     from src.core import secret_box
 
-    return secret_box.open_sealed(queued.removeprefix(SEALED_BODY_PREFIX), owner="queued letter")
+    return secret_box.open_sealed(queued.removeprefix(SEALED_BODY_PREFIX), owner="a queued letter",
+                                  consequence="the letter is dropped; the player asks for a new link")
 
 
 def is_permanent(exc: BaseException) -> bool:
