@@ -14,6 +14,10 @@ except the scopes that guard accounts (ACCOUNT_GUARD_SCOPES: login, failed login
 standard section 10 "login protection must not disappear"). They fall back to counters in the memory of the process
 (_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps the address in front of all processes.
 
+Failed attempts (wrong passwords and codes, scope login_failures) - FailedAttemptGuard: the attempt is counted before the
+slow check and given back unless it fails, so parallel guesses cannot outrun the limit (task 39.6). ensure_below_limit
+and record_attempt (read, then count after) remain for the two-step endpoints until they move to the guard.
+
 DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they limit nothing.
 """
 
@@ -166,7 +170,10 @@ async def enforce_rate_limit(scope: str, identity: str, limit: int, window_s: in
 
 
 async def ensure_below_limit(scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
-    """Checks the counter without increasing it (for example of failed logins): 429 if the limit is exhausted."""
+    """
+    Checks the counter without increasing it: 429 if the limit is exhausted. Not safe against parallel requests (they
+    all read "not reached yet") - FailedAttemptGuard is; this stays for the two-step endpoints (src/api/two_factor.py).
+    """
     if limit <= 0:
         return
     window_id, retry_after = _window(window_s)
@@ -197,6 +204,7 @@ class FailedAttemptGuard:
         window_id, self._retry_after = _window(window_s)
         self._key = f"ratelimit:{scope}:{identity}:{window_id}"
         self._counted = False
+        self._in_local = False  # counted in the process fallback (Redis was down): given back there too
         self._failed = False
 
     def failed(self) -> None:
@@ -213,6 +221,7 @@ class FailedAttemptGuard:
             if self._scope not in ACCOUNT_GUARD_SCOPES:
                 return self
             count = _local.incr(self._key, self._window_s)
+            self._in_local = True
         self._counted = True
         if count > self._limit:
             await self._give_back()
@@ -227,6 +236,10 @@ class FailedAttemptGuard:
         if not self._counted:
             return
         self._counted = False
+        if self._in_local:
+            # Given back where it was counted: a Redis that came back meanwhile must not get a -1 (a free guess).
+            _local.decr(self._key)
+            return
         try:
             # The key keeps an expiry even if its window ended in between (a bare DECR would recreate it without one).
             await redis_module.redis_client.set(self._key, 0, ex=self._window_s + 1, nx=True)
@@ -237,7 +250,7 @@ class FailedAttemptGuard:
 
 
 async def record_attempt(scope: str, identity: str, window_s: int) -> None:
-    """Increases the counter without checking (paired with ensure_below_limit)."""
+    """Increases the counter without checking (paired with ensure_below_limit; DailyQuota counts done work with it)."""
     window_id, _ = _window(window_s)
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     try:
