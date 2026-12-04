@@ -38,7 +38,7 @@ from typing import Any
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm.attributes import set_committed_value
+from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 
 from src.core import secret_box, totp
 from src.core.errors import DomainError
@@ -55,6 +55,8 @@ PENDING_SETUP_S = 15 * 60
 # that the code is refused (fail-closed: three parallel recovery sign-ins on one account are not a real case).
 RECOVERY_RETRIES = 3
 _RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+# The columns of one two-step setup: what clear() and disable() forget together (the endorsement goes with the setup).
+SETUP_COLUMNS = ("totp_secret_enc", "totp_enabled_at", "totp_last_step", "totp_recovery", "moderator_two_factor_at")
 
 
 def is_on(user: User) -> bool:
@@ -256,19 +258,31 @@ def _rowcount(result: Any) -> int:
 
 
 async def disable(db: AsyncSession, user: User, code: str, now: datetime | None = None) -> None:
-    """Turns two-step sign-in off after a correct code (the password is checked by the route)."""
+    """
+    Turns two-step sign-in off after a correct code (the password is checked by the route). Only the setup whose code
+    was spent is forgotten (task 39.18): a renewal confirmed meanwhile, with recovery codes just shown, stays on and this
+    request gets two_factor_invalid.
+    """
     if not is_on(user):
         raise DomainError("two_factor_not_set_up")
+    read_secret = user.totp_secret_enc
     if not await consume_code(db, user, code, now):
         raise DomainError("two_factor_invalid")
-    clear(user)
+    forgotten = await db.execute(update(User).where(User.id == user.id, User.totp_secret_enc == read_secret)
+                                 .values(dict.fromkeys(SETUP_COLUMNS)).execution_options(synchronize_session=False))
     await db.commit()
+    if _rowcount(forgotten) != 1:
+        raise DomainError("two_factor_invalid")
+    for column in SETUP_COLUMNS:
+        set_committed_value(user, column, None)
 
 
 def clear(user: User) -> None:
-    """Forgets the secret, the recovery codes and the state (turning it off, deleting the account)."""
-    user.totp_secret_enc = None
-    user.totp_enabled_at = None
-    user.totp_last_step = None
-    user.totp_recovery = None
-    user.moderator_two_factor_at = None  # a new setup needs a new endorsement
+    """
+    Forgets the secret, the recovery codes, the state and the moderator endorsement (a new setup needs a new one) - the
+    account deletion and the owner's reset. Every column is written even when the loaded object already held None: a
+    confirmation that committed after this object was read must not leave its columns behind (task 39.18).
+    """
+    for column in SETUP_COLUMNS:
+        setattr(user, column, None)
+        flag_modified(user, column)

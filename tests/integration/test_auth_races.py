@@ -205,3 +205,39 @@ async def test_a_code_for_a_replaced_setup_turns_nothing_on(pg):
     assert refused == "two_factor_invalid"
     async with pg() as db:
         assert (await db.get(User, user_id)).totp_enabled_at is None
+
+
+@pytest.mark.skipif(not os.getenv("TEST_REDIS_URL"), reason="TEST_REDIS_URL not set (real Redis required)")
+async def test_a_disable_does_not_forget_a_renewal_confirmed_after_its_code(pg, real_redis, monkeypatch):
+    """
+    The disable spent a recovery code of the old setup; before it forgot the setup, a renewal was confirmed and showed
+    new recovery codes. Forgetting is conditional on the secret the disable read, so the renewal stays on.
+    """
+    async with pg() as db:
+        user = User(username="undecided", username_key="undecided", hashed_password="x", totp_secret_enc="unreadable",
+                    totp_enabled_at=datetime.now(UTC), totp_recovery=json.dumps([two_factor._hash("aaaaa-bbbbb")]))
+        db.add(user)
+        await db.commit()
+        user_id = user.id
+    await real_redis.set(two_factor._pending_key(user_id), secret_box.seal(SECRET))
+    sessions, users = await _two_sessions(pg, user_id)
+    spend = two_factor.consume_code
+    renewal: list = []
+
+    async def spend_then_renewal_wins(db, user, code, now=None):
+        spent = await spend(db, user, code, now)
+        renewal.append(await two_factor.confirm_setup(sessions[1], users[1], totp.code_at(SECRET, totp.step_of(
+            time.time()))))
+        return spent
+
+    monkeypatch.setattr(two_factor, "consume_code", spend_then_renewal_wins)
+    try:
+        refused = await _outcome(two_factor.disable(sessions[0], users[0], "aaaaa-bbbbb"))
+    finally:
+        for db in sessions:
+            await db.close()
+    assert refused == "two_factor_invalid"
+    async with pg() as db:
+        row = await db.get(User, user_id)
+    assert row.totp_enabled_at is not None and secret_box.open_sealed(row.totp_secret_enc) == SECRET
+    assert json.loads(row.totp_recovery) == [two_factor._hash(recovery) for recovery in renewal[0]]
