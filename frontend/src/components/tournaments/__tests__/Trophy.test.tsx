@@ -8,8 +8,8 @@ import {Trophy} from '../Trophy';
 describe('Trophy', () => {
     it('the laurel leaves use this trophy\'s own gradient', () => {
         const {container} = render(<Trophy place={1}/>);
-        const ids = new Set([...container.querySelectorAll('[id]')].map((el) => el.id));
-        const fills = [...container.querySelectorAll('ellipse')].map((el) => el.getAttribute('fill') ?? '');
+        const ids = new Set(Array.from(container.querySelectorAll('[id]'), (el) => el.id));
+        const fills = Array.from(container.querySelectorAll('ellipse'), (el) => el.getAttribute('fill') ?? '');
         expect(fills.length).toBeGreaterThan(0);
         for (const fill of fills) {
             const id = /^url\(#(.+)\)$/.exec(fill)?.[1];
