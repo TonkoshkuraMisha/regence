@@ -1,27 +1,33 @@
 // --- FILE: frontend/src/components/clubs/ClubGuardianPage.tsx ---
-// The guardian's link from the consent letter (task 36.2b), route /clubs/guardian?token=...: the page confirms the
-// child's club membership at once (POST /clubs/guardian-confirm, no sign-in - the one-time link is the proof) and says
-// which child joined which club, or why the link no longer works. Data: services/clubs.ts.
+// The guardian's link from the consent letter (task 36.2b), route /clubs/guardian?token=...: the page explains what the
+// consent means and confirms the child's club membership only when the guardian presses "I agree" (POST
+// /clubs/guardian-confirm, no sign-in - the one-time link is the proof), then says which child joined which club, or why
+// the link no longer works. Nothing is sent on opening (cold audit 03.12.2026, task 39.16): a mail scanner or a link
+// preview that runs scripts must not give consent in the guardian's place. Data: services/clubs.ts.
 
-import {useEffect, useState} from 'react';
+import {useState} from 'react';
 import {useSearchParams} from 'react-router-dom';
 import {School} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {clubsApi} from '../../services/clubs';
-import {Page, PageHeader} from '../ui';
+import {Button, Page, PageHeader} from '../ui';
 
 export function ClubGuardianPage() {
     const {t} = useI18n();
     const [params] = useSearchParams();
     const token = params.get('token') ?? '';
+    const [sending, setSending] = useState(false);
     const [done, setDone] = useState<{ club: string; username: string } | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
 
-    useEffect(() => {
-        clubsApi.guardianConfirm(token).then(setDone, (err) => setError(errorMessage(err, 'common.networkError')));
-    }, [token]);
+    const agree = () => {
+        setSending(true);
+        clubsApi.guardianConfirm(token)
+            .then(setDone, (err) => setError(errorMessage(err, 'common.networkError')))
+            .finally(() => setSending(false));
+    };
 
     return (
         <Page width="narrow" testId="club-guardian-page">
@@ -32,7 +38,16 @@ export function ClubGuardianPage() {
                 </p>
             )}
             {error && <p role="alert" className="text-rose-300" data-testid="club-guardian-error">{renderUiMessage(error, t)}</p>}
-            {!done && !error && <p className="text-boxwood/80">{t('clubs.guardianChecking')}</p>}
+            {!done && !error && (
+                <div className="flex flex-col gap-4">
+                    <p className="text-boxwood-light">{t('clubs.guardianAsk')}</p>
+                    <p className="text-boxwood/80 text-sm">{t('clubs.guardianDecline')}</p>
+                    <Button variant="primary" onClick={agree} disabled={sending || !token} data-testid="club-guardian-agree"
+                            className="self-start">
+                        {sending ? t('clubs.guardianChecking') : t('clubs.guardianAgree')}
+                    </Button>
+                </div>
+            )}
         </Page>
     );
 }
