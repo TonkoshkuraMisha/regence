@@ -71,6 +71,7 @@ describe('TwoStepSection', () => {
         await act(async () => {
             render(<TwoStepSection sectionClass="" headingClass="" onTokenChange={vi.fn()}/>);
         });
+        fireEvent.change(screen.getByTestId('two-step-begin-password'), {target: {value: 'my-password'}});  // task 39.8
         await act(async () => {
             fireEvent.click(screen.getByTestId('two-step-begin'));
         });
