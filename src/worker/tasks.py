@@ -203,10 +203,16 @@ def send_mail_task(self, to: str, subject: str, body: str):
     """
     The Celery task "send_mail" (task 41.1): delivers a letter queued by mailer.send. A temporary failure (network, a 4xx
     answer) is retried after mailer.retry_delay_s; a permanent refusal (5xx) is logged once and dropped. acks_late: a
-    worker that dies mid-delivery leaves the letter in the queue.
+    worker that dies mid-delivery leaves the letter in the queue. The body arrives sealed (task 39.24) and is opened only
+    here; a body that cannot be opened (SECRET_KEY rotated meanwhile) is dropped with a log line - its link is useless
+    to nobody but the reader, and a garbled letter would be worse.
     """
+    plain = mailer.open_queued_body(body)
+    if plain is None:
+        logger.error("Mail to %s dropped: its sealed body cannot be opened", to)  # the log masks the address
+        return
     try:
-        mailer.deliver(to, subject, body)
+        mailer.deliver(to, subject, plain)
     except (OSError, smtplib.SMTPException) as exc:
         if mailer.is_permanent(exc):
             logger.error("Mail to %s refused for good: %s", to, exc)

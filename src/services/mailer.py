@@ -20,6 +20,10 @@ answer - after MAIL_RETRY_BASE_S, doubling up to MAIL_RETRY_MAX_S, at most MAIL_
 (a 5xx answer: no such mailbox, refused) is not retried - only logged (the address in the log is masked, task 41.12).
 With the broker down the letter goes directly, as before. Bounces reported later by the provider (a webhook) wait for the
 provider account (owner item 2.5).
+
+The queued body is sealed (task 39.24, seal_queued_body / open_queued_body with src/core/secret_box.py): a letter carries a
+one-time link, and the broker is Redis with an append-only file on disk, where a plain body would keep the link for as
+long as the file lives. Only the worker opens it, right before delivery.
 """
 
 from __future__ import annotations
@@ -124,6 +128,29 @@ def _message(to: str, subject: str, body: str) -> EmailMessage:
     message["Subject"] = subject
     message.set_content(body)
     return message
+
+
+# Marks a sealed body in the broker message, so a letter queued unsealed by the previous release is still delivered as is.
+SEALED_BODY_PREFIX = "sealed:v1:"
+
+
+def seal_queued_body(body: str) -> str:
+    """The body as it goes into the broker (task 39.24): encrypted, so the one-time link is not on the Redis disk."""
+    from src.core import secret_box
+
+    return SEALED_BODY_PREFIX + secret_box.seal(body)
+
+
+def open_queued_body(queued: str) -> str | None:
+    """
+    The body for delivery: opens a sealed one; an unsealed one (queued by the previous release) comes back as is. None -
+    it cannot be opened (SECRET_KEY rotated while the letter waited; secret_box logs it): the letter is dropped.
+    """
+    if not queued.startswith(SEALED_BODY_PREFIX):
+        return queued
+    from src.core import secret_box
+
+    return secret_box.open_sealed(queued.removeprefix(SEALED_BODY_PREFIX), owner="queued letter")
 
 
 def is_permanent(exc: BaseException) -> bool:

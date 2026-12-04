@@ -1583,7 +1583,7 @@ UPDATE без блокування рядка чи умовного `WHERE totp_
 приходить раніше за `game_over` цієї партії, а сам `game_over` чекає на античит. Тест як у 39.11: заблокувати заглушки →
 `game_over` на заявку доставлено до їх завершення (`finish_game_deferred` + `followup` у `finally`).
 
-### - [ ] Таск 39.24. P2: секрет одноразового посилання тепер лежить у Redis і в AOF
+### - [x] Таск 39.24. P2: секрет одноразового посилання тепер лежить у Redis і в AOF
 `src/services/email_links.py:16` обіцяє «секрет існує лише в листі», але `mailer.send` → `task_dispatch.schedule_mail`
 (`src/services/task_dispatch.py:184-186`) кладе в брокер увесь текст листа з посиланням (скидання пароля, код опікуна,
 згода); Redis пише з `--appendonly yes` (`docker-compose.prod.yml:76`), тож посилання лишається у файлі AOF на диску, а

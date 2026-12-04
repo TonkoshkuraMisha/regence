@@ -182,8 +182,13 @@ def schedule_imported_analyses_in_background(imported_ids: list[int]) -> asyncio
 
 
 def _publish_mail(to: str, subject: str, body: str) -> None:
-    """Synchronous publishing of a letter; called in a thread, without publish retries (the task retries delivery)."""
-    send_mail_task.apply_async(args=(to, subject, body), retry=False)
+    """
+    Synchronous publishing of a letter; called in a thread, without publish retries (the task retries delivery). The body
+    is sealed (task 39.24): the broker's append-only file must not keep the one-time link in the clear.
+    """
+    from src.services import mailer
+
+    send_mail_task.apply_async(args=(to, subject, mailer.seal_queued_body(body)), retry=False)
 
 
 async def schedule_mail(to: str, subject: str, body: str) -> bool:
