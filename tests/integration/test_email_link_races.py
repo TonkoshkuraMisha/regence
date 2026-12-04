@@ -33,7 +33,7 @@ async def test_a_guardian_link_used_twice_at_once_sets_one_code(pg, monkeypatch)
         kid_mode.enable(kid, get_password_hash("4711"))
         db.add(kid)
         await db.commit()
-        await email_links.request_guardian_code(db, kid, None)
+        await email_links.request_guardian_code(db, kid)
     token = letters[0].split("token=")[1].split()[0]
 
     async def use(code: str) -> str:
