@@ -196,6 +196,13 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
+- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_CONNECTIONS_PER_USER` sockets;
+  every event of the game goes to all of them, and a move may come from any - the server applies the first for a
+  half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
+  player's tabs (`usePremoves`, a `BroadcastChannel` per game): a change in any tab shows in all, only the tab that
+  changed it last executes it, and closing that tab clears it everywhere. Another device has its own queue (no shared
+  channel); its premove for a half-move already played is refused by the server. A bot game lives in one tab (its
+  snapshot in `localStorage` is not shared yet - `ToDo.md`, 41.8).
 - **Deploy without losing games (task 35.10).** Before a restart the server drains (`src/services/drain.py`): matchmaker
   and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
   `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game

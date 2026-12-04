@@ -778,6 +778,8 @@ export default function Chessboard() {
             setPendingPromotion(null);
         }, []),
         openPromotionDialog: useCallback((p) => setPendingPromotion(p), []),
+        // One queue per live game across the player's tabs (task 41.8); a bot game lives in one tab only.
+        syncKey: gameId ? String(gameId) : null,
     });
 
     // Piece dragging: movement and release are caught on window. The square under the pointer is found by the data-square
