@@ -16,7 +16,7 @@ Here the publishing:
 
 Called by: src/services/game_state.py and src/api/bots.py (game analysis), src/api/bots.py and src/api/tournaments.py
 (tournament bot games), src/api/game_import.py (review of imported games), src/services/notifications.py (Web Push,
-task 24.2). The tasks themselves are in src/worker/tasks.py.
+task 24.2), src/services/mailer.py (letters with retries, task 41.1). The tasks themselves are in src/worker/tasks.py.
 Settings: CELERY_PUBLISH_TIMEOUT_S, CELERY_BROKER_COOLDOWN_S (src/core/config.py).
 """
 
@@ -28,6 +28,7 @@ from src.core.config import settings
 from src.worker.tasks import (
     analyze_game_task,
     analyze_imported_game_task,
+    send_mail_task,
     send_web_push_task,
     simulate_tournament_game_task,
 )
@@ -178,3 +179,24 @@ def schedule_imported_analyses_in_background(imported_ids: list[int]) -> asyncio
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return task
+
+
+def _publish_mail(to: str, subject: str, body: str) -> None:
+    """Synchronous publishing of a letter; called in a thread, without publish retries (the task retries delivery)."""
+    send_mail_task.apply_async(args=(to, subject, body), retry=False)
+
+
+async def schedule_mail(to: str, subject: str, body: str) -> bool:
+    """Queues a letter for the worker (task 41.1). Awaited by the caller; False - not published (send it directly)."""
+    global _broker_down_until
+
+    if time.monotonic() < _broker_down_until:
+        return False
+    try:
+        await asyncio.wait_for(asyncio.to_thread(_publish_mail, to, subject, body),
+                               timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
+        return True
+    except Exception as exc:  # including asyncio.TimeoutError
+        _broker_down_until = time.monotonic() + settings.CELERY_BROKER_COOLDOWN_S
+        logger.error("Could not queue a letter (%s); it goes directly", exc.__class__.__name__)
+        return False

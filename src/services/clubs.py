@@ -236,7 +236,8 @@ async def join_listed(db: AsyncSession, user: User, club_id: int) -> dict:
 
 async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
     """
-    Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode (task
+    Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode joins
+    only the club of a coach the owner has checked (club_coach_not_verified otherwise, task 41.11) and (task
     36.2b) is added as pending and a letter goes to the guardian's address instead: the answer is
     {"pending_guardian": True, "club_id", "club", "email"} (the masked address) and the coach learns nothing yet.
     """
@@ -250,6 +251,10 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
     if await contact_rules.blocked_either_way(db, club.coach_id, user.id):
         raise DomainError("challenge_closed")
     if user.kid_mode:
+        # A child joins only the club of a coach the owner has checked (task 41.11, owner decision P4).
+        coach = await db.get(User, club.coach_id)
+        if coach is None or coach.coach_verified_at is None:
+            raise DomainError("club_coach_not_verified")
         return await _ask_guardian(db, club, user, existing)
     db.add(ClubMember(club_id=club.id, user_id=user.id))
     try:

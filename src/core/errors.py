@@ -40,6 +40,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # The fair-play check could not run (Redis down, and no database answer or no token) - it fails closed (task 35.19).
     "engine_check_unavailable": "The engine is temporarily unavailable, please try again in a minute",
     # --- login and registration --------------------------------------------------------------------
+    "captcha_failed": "The check that you are not a bot did not pass - please try again",
     "too_many_registrations": "Too many registrations from this address, please try again in {retry_after} s",
     "too_many_login_attempts": "Too many login attempts, please try again in {retry_after} s",
     "account_login_locked": "Too many failed login attempts for this account, please try again in {retry_after} s",
@@ -84,6 +85,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "dm_kid_mode": "Messages are turned off in kid mode",
     "feed_kid_mode": "Posts and comments are turned off in kid mode",
     "chat_kid_mode": "Only quick phrases can be sent here: a player in this chat is in kid mode",
+    "chat_closed": "You cannot write to this player",
     "dm_empty": "The message is empty",
     "attachment_invalid": "This game, position or material cannot be attached",
     "posting_banned": "A moderator has suspended your posts and comments for now",
@@ -105,6 +107,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "terms_not_accepted": "Accept the community rules and privacy summary to register",
     "guardian_consent_required": "A parent or guardian must agree and set a guardian code to register a player under 16",
     "guardian_code_wrong": "The guardian code is incorrect",
+    # A new guardian code by e-mail (task 41.11): the account has no guardian code, or no address to send the link to.
+    "guardian_code_not_set": "This account has no guardian code",
+    "guardian_email_required": "Type the guardian's e-mail: the link to a new code is sent there",
     "registration_invite_required": "Registration is by invitation only: enter your invite code",
     "registration_invite_invalid": "This invite code is invalid, expired or already used up",
     "beta_invite_not_found": "Invite not found",
@@ -149,6 +154,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "study_host_only": "Only the host can do this",
     "study_bad_position": "This position is not possible",
     "study_empty_message": "The message is empty",
+    "study_text_flagged": "This message looks insulting - please rewrite it",
+    "study_busy": "The room is busy right now - try again",
+    "feature_paused": "This part of the site is paused for a short while - please try again later",
     "study_bad_question": "The question needs correct answers",
     "study_question_closed": "The question is closed",
     "study_bad_material": "A lesson needs 1 to {max} steps",
@@ -269,6 +277,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "push_subscription_invalid": "The browser gave an invalid push subscription",
     # --- coaching clubs (task 25.3) --------------------------------------------------------------------------
     "club_guardian_email_required": "A child joins with a guardian's consent: confirm their e-mail in the settings first",
+    "club_coach_not_verified": "A child can join only the club of a coach the site has checked",
     "club_not_found": "There is no such club, or you are not in it",
     "club_name_invalid": "A club name must be {min} to {max} characters long",
     "club_limit": "You already lead {max} clubs",

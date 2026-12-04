@@ -5,6 +5,7 @@ the guardian opens the link; a child account without a confirmed address is refu
 """
 
 import re
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -29,6 +30,20 @@ def letters(monkeypatch):
 
     monkeypatch.setattr(mailer, "send", capture)
     return sent
+
+
+# The owner's script that checks a coach (task 41.11), loaded by path: scripts/ is not a package.
+VERIFY_COACH_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "verify_coach.py"
+
+
+@pytest.fixture(autouse=True)
+async def checked_coach(db_session, test_user_1):
+    """player1 coaches the clubs of these tests and is a coach the owner has checked (task 41.11)."""
+    from datetime import UTC, datetime
+
+    test_user_1.coach_verified_at = datetime.now(UTC)
+    await db_session.commit()
+    return test_user_1
 
 
 def _club(client, token: str) -> dict:
@@ -98,3 +113,28 @@ async def test_an_adult_joins_at_once_without_a_letter(client, letters, token_us
     club = _club(client, token_user_1)
     joined = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2)).json()
     assert joined["members"] == ["player2"] and letters == []
+
+
+async def test_a_child_joins_only_the_club_of_a_checked_coach(client, db_session, letters, checked_coach, token_user_1,
+                                                              token_user_2, test_user_2, monkeypatch):
+    """Task 41.11 (owner decision P4): anyone may coach, but a child joins only a coach the owner has checked."""
+    import importlib.util
+
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    checked_coach.coach_verified_at = None
+    await db_session.commit()
+    await _kid(db_session, test_user_2)
+    club = _club(client, token_user_1)
+    refused = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "club_coach_not_verified"
+    assert letters == []
+
+    spec = importlib.util.spec_from_file_location("verify_coach", VERIFY_COACH_SCRIPT)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr("src.db.session.AsyncSessionLocal",
+                        async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
+    assert "checked coach" in await script.main("player1", revoke=False)
+    asked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
+    assert asked.status_code == 200 and asked.json()["pending_guardian"] is True
