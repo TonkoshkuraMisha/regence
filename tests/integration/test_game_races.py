@@ -98,6 +98,25 @@ async def test_move_against_accepting_a_draw_exactly_one_wins(real_redis):
             assert state["status"] == "in_progress" and not state.get("draw_offer")
 
 
+async def test_every_accepted_move_has_exactly_one_telemetry_row(real_redis):
+    """
+    Task 39.19 on real Redis: the telemetry row is part of the move's MULTI, so two competing moves for one half-move
+    and a resent command leave exactly one row per accepted move - never a move without its row.
+    """
+    for round_ in range(ROUNDS):
+        game_id = 7400 + round_
+        await _game(game_id)
+        results = await asyncio.gather(
+            state_manager.process_atomic_move(game_id, WHITE, f"x{round_}", "e2e4", client_facts={"time_taken_ms": 10}),
+            state_manager.process_atomic_move(game_id, WHITE, f"y{round_}", "d2d4", client_facts={"time_taken_ms": 10}),
+            state_manager.process_atomic_move(game_id, WHITE, f"x{round_}", "e2e4", client_facts={"time_taken_ms": 10}),
+        )
+        accepted = [r for r in results if r["status"] == "success"]
+        rows = await state_manager.read_all_moves(game_id)
+        assert len(accepted) == 1 and len(rows) == 1
+        assert rows[0]["notation"] == accepted[0]["move_data"]["uci"]
+
+
 async def test_a_move_against_the_flag_one_end_and_no_move_after_it(real_redis):
     """
     Launch gate G-5, move vs flag: White's flag fell (past the lag grace) and White's move reaches the server at the

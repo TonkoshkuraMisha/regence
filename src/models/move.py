@@ -27,7 +27,7 @@ class Move(Base):
 
     # The game's move number (fullmove, as in the record "12. Nf3"): for White's move and Black's reply it is the same. This is
     # not the
-    # ply number - it is written by src/api/websockets._save_move_telemetry from move_data["fullmove_number"].
+    # ply number - it is written from move_data["fullmove_number"] by src/services/game_state.move_telemetry_row (task 39.19).
     move_number: Mapped[int] = mapped_column(Integer)
 
     # --- Move ---
