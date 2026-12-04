@@ -13,7 +13,9 @@ hash. Errors are study_* codes (src/core/errors.py). Called by src/api/study.py,
 moderator's chat ban and the insult filter to the room chat.
 """
 
+import asyncio
 import json
+import random
 import secrets
 import time
 from collections.abc import Callable
@@ -41,7 +43,10 @@ TONES = ("light", "dark")
 # A participant counts as present if they polled the state no more than this many seconds ago.
 PRESENCE_S = 15
 # How many times a change is retried when other writes keep changing the room; then study_busy (never an endless loop).
-MUTATE_RETRIES = 10
+MUTATE_RETRIES = 40
+# A pause before a retry grows with the attempt and is random, so writers that collided do not collide again in lock-step
+# (20 participants writing at the same moment all get through - tests/integration/test_study_room_races.py), seconds.
+MUTATE_BACKOFF_S = 0.002
 
 
 def _key(code: str) -> str:
@@ -75,7 +80,7 @@ async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
     """
     key = _key(code)
     async with redis_module.redis_client.pipeline(transaction=True) as pipe:
-        for _ in range(MUTATE_RETRIES):
+        for attempt in range(MUTATE_RETRIES):
             try:
                 await pipe.watch(key)
                 raw = await pipe.get(key)
@@ -89,6 +94,7 @@ async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
                 await pipe.execute()
                 return room
             except WatchError:
+                await asyncio.sleep(random.uniform(0, MUTATE_BACKOFF_S * (attempt + 1)))  # noqa: S311 - jitter, not a secret
                 continue
             except DomainError:
                 await pipe.unwatch()
