@@ -15,6 +15,8 @@ Rules:
 - Setup is two steps: begin_setup stores a new secret (encrypted, src/core/secret_box.py) and returns it with the
   otpauth:// link; confirm_setup turns it on only after a correct code, so a mistyped secret never locks the player out.
 - A code is accepted once: the last accepted time step is kept (users.totp_last_step) and an older or equal one is refused.
+  The acceptance is a conditional UPDATE in the database (consume_code, task 39.5): two parallel sign-ins with the same
+  code, or the same recovery code, get exactly one success - the row's current value decides, not what each request read.
 - RECOVERY_CODES codes of RECOVERY_CODE_LENGTH characters; only their SHA-256 hashes are stored (users.totp_recovery,
   a JSON list); a used one is removed.
 - Turning it off needs the password and a code (the route checks the password).
@@ -28,8 +30,11 @@ import hashlib
 import json
 import secrets
 from datetime import UTC, datetime
+from typing import Any
 
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core import secret_box, totp
 from src.core.errors import DomainError
@@ -42,6 +47,9 @@ RECOVERY_CODES = 8
 RECOVERY_CODE_LENGTH = 10
 # How long a new setup started after a key rotation waits for its confirming code (begin_setup), seconds.
 PENDING_SETUP_S = 15 * 60
+# How many times a recovery code is retried when another code of the same player was spent at the same moment; after
+# that the code is refused (fail-closed: three parallel recovery sign-ins on one account are not a real case).
+RECOVERY_RETRIES = 3
 _RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
@@ -181,31 +189,52 @@ async def confirm_setup(db: AsyncSession, user: User, code: str, now: datetime |
     return codes
 
 
-def check_code(user: User, code: str, now: datetime | None = None) -> bool:
+async def consume_code(db: AsyncSession, user: User, code: str, now: datetime | None = None) -> bool:
     """
-    Whether the second step passes: an authenticator code of a step later than the last accepted one, or an unused
-    recovery code (then spent). Changes the user row; the caller commits.
+    Whether the second step passes, spending the code atomically (task 39.5): an authenticator code moves
+    users.totp_last_step forward only if the row still holds an earlier step; a recovery code is removed only if the
+    row's list is still the one read (compare-and-swap, re-read and retried when another code was spent meanwhile).
+    A request that loses the race gets False. Commits the spent code.
     """
     secret = _secret_of(user)
     if secret is not None:
         step = totp.matching_step(secret, code, (now or datetime.now(UTC)).timestamp())
-        if step is not None and (user.totp_last_step is None or step > user.totp_last_step):
-            user.totp_last_step = step
-            return True
-    hashes = _recovery_hashes(user)
+        if step is not None:
+            moved = await db.execute(update(User).where(
+                User.id == user.id, or_(User.totp_last_step.is_(None), User.totp_last_step < step),
+            ).values(totp_last_step=step).execution_options(synchronize_session=False))
+            await db.commit()
+            if _rowcount(moved) == 1:
+                set_committed_value(user, "totp_last_step", step)
+                return True
+            return False
     digest = _hash(code)
-    if digest in hashes:
+    for _ in range(RECOVERY_RETRIES):
+        current = await db.scalar(select(User.totp_recovery).where(User.id == user.id))
+        hashes = json.loads(current) if current else []
+        if digest not in hashes:
+            await db.commit()
+            return False
         hashes.remove(digest)
-        user.totp_recovery = json.dumps(hashes)
-        return True
+        spent = await db.execute(update(User).where(User.id == user.id, User.totp_recovery == current)
+                                 .values(totp_recovery=json.dumps(hashes)).execution_options(synchronize_session=False))
+        await db.commit()
+        if _rowcount(spent) == 1:
+            set_committed_value(user, "totp_recovery", json.dumps(hashes))
+            return True
     return False
+
+
+def _rowcount(result: Any) -> int:
+    """The rows an UPDATE changed (the async Result exposes it on the cursor result)."""
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def disable(db: AsyncSession, user: User, code: str, now: datetime | None = None) -> None:
     """Turns two-step sign-in off after a correct code (the password is checked by the route)."""
     if not is_on(user):
         raise DomainError("two_factor_not_set_up")
-    if not check_code(user, code, now):
+    if not await consume_code(db, user, code, now):
         raise DomainError("two_factor_invalid")
     clear(user)
     await db.commit()

@@ -76,6 +76,12 @@ class MockPipeline:
     async def unwatch(self):
         pass
 
+    async def get(self, name):
+        return await self.redis.get(name)
+
+    def set(self, name, value, ex=None):
+        self.commands.append(("set", name, value, ex))
+
     def multi(self):
         self.commands = []
 
@@ -94,6 +100,12 @@ class MockPipeline:
     def zrem(self, name, *values):
         self.commands.append(("zrem", name, values))
 
+    def rpush(self, name, *values):
+        self.commands.append(("rpush", name, values))
+
+    def ltrim(self, name, start, end):
+        self.commands.append(("ltrim", name, start, end))
+
     async def execute(self):
         for cmd in self.commands:
             if cmd[0] == "hset":
@@ -107,6 +119,14 @@ class MockPipeline:
                 await self.redis.zadd(cmd[1], cmd[2])
             elif cmd[0] == "zrem":
                 await self.redis.zrem(cmd[1], *cmd[2])
+            elif cmd[0] == "set":
+                await self.redis.set(cmd[1], cmd[2], ex=cmd[3])
+            elif cmd[0] == "rpush":
+                await self.redis.rpush(cmd[1], *cmd[2])
+            elif cmd[0] == "ltrim":
+                await self.redis.ltrim(cmd[1], cmd[2], cmd[3])
+            elif cmd[0] == "expire":
+                await self.redis.expire(cmd[1], cmd[2])
         self.commands = []
 
     async def sismember(self, name, value):

@@ -33,6 +33,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, cast
 
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
@@ -48,6 +49,9 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from src.core.config import settings
+
+if TYPE_CHECKING:
+    from sentry_sdk.types import Event, Hint
 
 logger = logging.getLogger(__name__)
 
@@ -314,11 +318,19 @@ def instrument_engine(engine) -> None:
 
 # --- Sentry -------------------------------------------------------------------------------------
 
+def _scrubbed(event: Event, hint: Hint) -> Event | None:
+    """Sentry's before_send hook: the event with personal data removed (src/core/privacy_scrub.py, task 41.12)."""
+    from src.core.privacy_scrub import scrub_event
+
+    return cast("Event", scrub_event(dict(event), hint))
+
+
 def init_sentry(component: str) -> bool:
     """
     Connects Sentry if SENTRY_DSN is set; returns whether it is connected. component is "api" (called in src/main.py) or
     "worker" (src/worker/celery_app.py), it goes into the event tag. The release is regence@VERSION, personal data is not
-    sent (send_default_pii=False).
+    sent (send_default_pii=False), and every event and transaction passes src/core/privacy_scrub.scrub_event (task 41.12):
+    no request body, cookies or auth headers, the user only as a numeric id, e-mails, IPs and tokens masked in all text.
     """
     if not settings.SENTRY_DSN:
         return False
@@ -331,6 +343,8 @@ def init_sentry(component: str) -> bool:
         release=f"regence@{settings.VERSION}",
         traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
         send_default_pii=False,
+        before_send=_scrubbed,
+        before_send_transaction=_scrubbed,
     )
     sentry_sdk.set_tag("component", component)
     logger.info("Sentry enabled for %s (%s)", component, settings.ENVIRONMENT)

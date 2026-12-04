@@ -280,7 +280,9 @@ The chain for a complaint: find the `client_error`, take `related_request_ids` a
 **Errors — Sentry.** Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
 GlitchTip) and restart `api` and `worker`. Sentry receives unhandled exceptions and everything that
 is logged as an error: failures of WS actions, of the timeout loop, of background analysis. Cookies, authorization
-headers and IPs are not sent. `SENTRY_TRACES_SAMPLE_RATE` (for example, `0.05`) enables
+headers, request bodies and IPs are not sent; the user is only a numeric id, and e-mail addresses, IPs, tokens and
+link tokens are masked in every message, stack and breadcrumb (`src/core/privacy_scrub.py`, on the page
+`frontend/src/services/sentryScrub.ts`). Log lines pass the same masking. `SENTRY_TRACES_SAMPLE_RATE` (for example, `0.05`) enables
 sampled performance tracing. For the page (project `regence-web`) the DSN is set at image build time:
 `VITE_SENTRY_DSN` in `.env` next to compose (passed as a build argument of the `web` service; in development — `frontend/.env`).
 **Page source maps** (readable traces instead of `index-4f3a.js:1:20431`): when the `web` image is built with a token, the maps

@@ -29,6 +29,11 @@ export interface QueueItem {
     comment: string | null;
     /** Copy of the text being reported (saved at the moment of the report). */
     message_text: string | null;
+    /**
+     * A game chat message report: true - the server's copy of the chat holds this text from the reported player, false -
+     * it does not (the reporter's words only, task 39.14); null - a text the server recorded itself or an older report.
+     */
+    message_verified?: boolean | null;
     /** For translation: "language:key" and page. */
     subject?: string | null;
     context?: string | null;
