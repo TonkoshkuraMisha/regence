@@ -6,8 +6,12 @@ How: while a player has a live game, every connection gets a "ping" event every 
 nonce (src/api/websockets.py starts the loop); the client answers "pong" with the nonce at once
 (frontend/src/services/gameSocket.ts). The send time waits in Redis under rtt:ping:{user}:{nonce} for PING_TTL_S, so
 the answer is measured on whichever worker it lands. The sample is smoothed (RTT_WEIGHT of the new sample) and stored in
-the game state as {color}_rtt_ms; src/services/game_state.lag_credit_ms then refunds at most that much per move. A game
-without a measurement keeps the old rule (the client's statement within the lag quota).
+the game state as {color}_rtt_ms; src/services/game_state.lag_credit_ms then refunds at most that much per move. A side
+not measured yet gets at most UNMEASURED_LAG_MS per move (task 39.19: a client that never answers "pong" used to get the
+full quota on its word); a ping goes out as the socket connects (src/api/websockets._rtt_pinger) and to both players as
+a game starts (src/services/matchmaker._notify_match_found), so an honest client is measured within a round trip. A
+client that delays its "pong" can raise its own measurement, but never past the per-move and per-game quota (an
+accepted residual risk).
 """
 
 import secrets

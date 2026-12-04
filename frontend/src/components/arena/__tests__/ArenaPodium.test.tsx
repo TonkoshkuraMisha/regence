@@ -36,6 +36,24 @@ describe('ArenaPodium', () => {
         }
     });
 
+    it('counts the shares over the games played, not the byes (task 39.19)', () => {
+        const withBye = {...row(1, 'Gold', 5, 3, 1), bye_points: [2]};   // 4 games and one bye
+        render(<ArenaPodium standings={[withBye]} summary={SUMMARY}/>);
+        const gold = screen.getByTestId('arena-podium-1');
+        expect(gold).toHaveTextContent('75%');   // 3 wins of 4 games
+        expect(gold).toHaveTextContent('25%');   // berserk 1 of 4
+    });
+
+    it('marks a doubled draw by the server marks and shows a bye apart (task 39.19)', () => {
+        render(<ScoreLine sheet={[2, 2, 0]} fire={[true, false, false]} byes={[2]}/>);
+        const line = screen.getByTestId('arena-score-line');
+        const games = Array.from(line.querySelectorAll('span')).filter((s) => !s.dataset.testid);
+        expect(games.map((d) => d.className.includes('text-orange-400'))).toEqual([true, false, false]);
+        const bye = screen.getByTestId('arena-score-bye');
+        expect(bye).toHaveTextContent('2');
+        expect(bye.getAttribute('aria-label')).toMatch(/bye/i);
+    });
+
     it('marks the doubled games in the score line', () => {
         render(<ScoreLine sheet={[2, 0, 4, 5, 1]}/>);
         const digits = Array.from(screen.getByTestId('arena-score-line').querySelectorAll('span'));

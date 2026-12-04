@@ -72,8 +72,12 @@ export interface ArenaStanding {
     performance?: number | null;
     /** The player's conference at the moment of joining the arena (33.6); null — no country in the profile. */
     conference?: string | null;
-    /** The points of each finished game in turn (33.7): 4 and more - a doubled «fire» game. */
+    /** The points of each finished game in turn (33.7). */
     sheet?: number[];
+    /** For each game of sheet: whether its points were doubled by «fire» (39.19; a doubled draw is 2, like a plain win). */
+    fire_sheet?: boolean[];
+    /** The points of each Swiss bye (39.19): a round without a game; games counts byes too. */
+    bye_points?: number[];
     /** How many games the player started with berserk (33.7). */
     berserks?: number;
 }

@@ -3042,6 +3042,7 @@ export const en = {
     arenas: {
         scoreLine: 'Game by game',
         podium: {wins: 'Wins', berserk: 'Berserk'},
+        scoreLineBye: 'Bye: {points} points without a game',
         summary: {title: 'Tournament over', players: 'Players', averageRating: 'Average rating', games: 'Games played', moves: 'Moves made', whiteWins: 'White wins', blackWins: 'Black wins', draws: 'Draws', berserk: 'Berserk'},
         title: 'Arenas',
         intro: 'Tournaments against live opponents: an arena runs for a set time and you play game after game with whoever else is waiting. Games are rated.',
