@@ -209,7 +209,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   draws, berserks) and, in the table, each player's points game by game.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
-  conferences play a match. Your conference can be changed once a season.
+  conferences play a match. Your conference can be changed once a season. A conference shows in the Cup and its matches
+  once 8 players have chosen one of its countries; until then the page tells you how many your conference has.
 - **Monthly league** (on `/arenas`): arena points of the month per time control.
 - **Tournaments against bots** (`/tournaments`): round-robin and knockout, and a career of tournaments of rising
   strength.

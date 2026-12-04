@@ -34,7 +34,8 @@ class CountryIn(BaseModel):
 async def conferences_page(request: Request, season: str | None = Query(None, pattern=SEASON),
                            db: AsyncSession = Depends(get_db)):
     """
-    The season Conference Cup (the current month by default), the season's conference matches and upcoming ones, the
+    The season Conference Cup (the current month by default), the season's conference matches and upcoming ones - only
+    of conferences with MIN_CONFERENCE_PLAYERS players (the rest are listed with their player counts, task 41.14), the
     "country -> conference" table for selection in the profile and - for a logged-in player - their country and conference.
     suggested_country -
     the country named by the proxy (only a hint): taken from the header set by the
@@ -43,10 +44,17 @@ async def conferences_page(request: Request, season: str | None = Query(None, pa
     user_id = await optional_user_id(request, db)
     user = await db.get(User, user_id) if user_id is not None else None
     await arena_service.ensure_schedule(db)  # the nearest conference match is created in advance - for signing up
+    # Only conferences with MIN_CONFERENCE_PLAYERS players show in the Cup and the matches (task 41.14).
+    players = await service.players_by_conference(db)
+    shown = service.open_conferences(players)
+    cup = await service.cup(db, season)
+    cup["table"] = [row for row in cup["table"] if row["conference"] in shown]
     return {
-        **await service.cup(db, season),
-        "matches": await service.matches(db, season),
-        "conferences": [{"key": key, "timezone": zone} for key, zone in CONFERENCE_ZONES.items()],
+        **cup,
+        "matches": [m for m in await service.matches(db, season) if m["home"] in shown and m["guest"] in shown],
+        "conferences": [{"key": key, "timezone": zone, "players": players[key], "open": key in shown}
+                        for key, zone in CONFERENCE_ZONES.items()],
+        "min_players": service.MIN_CONFERENCE_PLAYERS,
         "countries": service.CONFERENCE_OF,
         "suggested_country": service.suggested_country(request.headers),
         "me": service.membership(user) if user else None,

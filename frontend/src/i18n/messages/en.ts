@@ -3085,6 +3085,8 @@ export const en = {
     },
     conferences: {
         title: 'Conferences',
+        gathering: 'The Cup starts as conferences gather players: a conference appears here once {min} players have chosen one of its countries.',
+        yoursGathering: '{conference} has {n} of {min} players so far. Invite friends from your region!',
         cta: 'Conferences and the Cup of the month →',
         intro: 'Five world conferences compete in the arenas: pairings are still made by strength across the whole world, but every point you score also counts for your conference.',
         rules: 'An arena counts the points of the {n} best players of a conference, so a bigger audience does not win by numbers alone. The Conference Cup is the sum of all arena standings of the month. You may play in the arena of any conference: the points still go to yours.',
