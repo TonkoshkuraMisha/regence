@@ -170,3 +170,25 @@ def test_the_claim_is_a_known_action_with_a_closed_choice():
     assert schema.model_validate({"game_id": 1, "claim": "win"}).claim == "win"
     with pytest.raises(ValueError):
         schema.model_validate({"game_id": 1, "claim": "everything"})
+
+
+def test_the_reconnect_snapshot_carries_the_opponent_gone_state():
+    """A page reload of the remaining player keeps the claim panel (review of #533)."""
+    from src.services.game_state import ABANDON_TIMEOUT_MS, opponent_gone_fields
+
+    state = _state(gone_for_ms=40_000, turn="white")  # white (the claimant) to move: black's clock is not running
+    assert opponent_gone_fields(state, "white", START) == {
+        "opponent_gone_ms": 40_000, "claim_after_ms": CLAIM_AFTER_FAST_MS, "max_wait_ms": ABANDON_TIMEOUT_MS - 40_000}
+    assert opponent_gone_fields(state, "black", START) == {}  # the one who left sees nothing
+    assert opponent_gone_fields(_state(), "white", START) == {}
+    own_clock = _state(gone_for_ms=40_000, turn="black", black_time_ms=20_000, last_move_at=START - 5_000)
+    assert opponent_gone_fields(own_clock, "white", START)["max_wait_ms"] == 15_000  # black's clock ends it first
+
+
+async def test_a_reconnect_snapshot_has_the_opponent_gone_fields(duo, clock):  # noqa: F811
+    white, _, _ = duo
+    await _black_left(45)
+    await state_manager.redis.set(f"user:{white.id}:current_game", str(GID))
+    socket = await _run(white, [])
+    snapshot = socket.events("match_found")[0]
+    assert snapshot["opponent_gone_ms"] == 45_000 and snapshot["claim_after_ms"] == CLAIM_AFTER_FAST_MS

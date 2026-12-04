@@ -431,8 +431,13 @@ export function useGameSocket({
         gameSocket.connect(token);
 
         const handleMatchFound = (data: any) => {
-            setOpponentGone(null);
             applyMatchFoundSnapshot(data);
+            // A reconnect snapshot of a game whose opponent is gone (task 41.4) brings the claim panel back.
+            const goneMs = Number(data.opponent_gone_ms);
+            setOpponentGone(data.game_id != null && Number.isFinite(goneMs) && data.opponent_gone_ms != null ? {
+                gameId: Number(data.game_id), since: Date.now() - goneMs,
+                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
+            } : null);
         };
 
         // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
