@@ -501,7 +501,10 @@ and finish almost simultaneously. The worker's Stockfish takes CPU away from the
   password-reset letters, guardian consents and push notifications wait in the `notify` queue (alert
   `CeleryNotifyQueueBacklog`). It has its own queue so that they never wait behind game analysis after a big arena
   (task 39.22; `NOTIFY_CONCURRENCY`, `NOTIFY_CPUS`). Letters already queued in `analysis` by the previous release are
-  still delivered by `worker`.
+  still delivered by `worker`. **After a rollback** to a release without `worker-notify`, letters and pushes left in
+  `notify` are kept (Redis list, `send_mail` acknowledges late) but nobody takes them: drain the queue once with
+  `docker compose -f docker-compose.prod.yml run --rm worker celery -A src.worker.celery_app worker -Q notify --pool=solo`
+  (stop it with Ctrl+C when `scripts/site_switches.py status` shows `queue notify: 0 waiting`).
 - **Bot strength** is shown as measured if the image contains `src/services/bots/calibration.json`. It is
   updated by `scripts/calibrate_bots.py` (section 9) — after **any** change to the bots' move choice.
 

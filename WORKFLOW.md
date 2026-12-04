@@ -285,13 +285,14 @@ To stop the background servers:
     alembic upgrade head
     python -m uvicorn src.main:app --host 127.0.0.1 --port 8000 --reload
 
-**Terminal 3 — Celery worker (game analysis and bot games in tournaments):**
+**Terminal 3 — Celery worker (game analysis, bot games in tournaments, letters and Web Push):**
 
     .\.venv\Scripts\Activate.ps1
-    celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo -Q analysis,simulation
+    celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo -Q analysis,simulation,notify
 
-`--pool=solo` is needed on Windows: Celery's prefork pool does not work there. There are two queues: `analysis` (game
-analysis, position index, reminders) and `simulation` (bot-versus-bot games) — in development one worker listens to both.
+`--pool=solo` is needed on Windows: Celery's prefork pool does not work there. There are three queues: `analysis` (game
+analysis, position index, reminders), `simulation` (bot-versus-bot games) and `notify` (letters and Web Push, task
+39.22) — in development one worker listens to all of them.
 
 Scheduled tasks (warm-up and arena-start reminders, bot self-play) are run by a separate process; in ordinary
 development it is not needed, and `start_dev.ps1` does not start it:

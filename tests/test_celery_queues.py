@@ -39,6 +39,7 @@ def test_every_queue_has_a_worker_in_production_and_development():
     compose = (ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8")
     listened = set(re.findall(r'"-Q", "([\w,]+)"', compose))
     assert {queue for entry in listened for queue in entry.split(",")} == set(QUEUES)
-    dev = (ROOT / "start_dev.ps1").read_text(encoding="utf-8")
-    dev_queues = re.search(r"-Q ([\w,]+)", dev)
-    assert dev_queues and set(dev_queues.group(1).split(",")) == set(QUEUES)
+    for guide in ("start_dev.ps1", "WORKFLOW.md"):  # the script and the manual instructions for a developer
+        dev = (ROOT / guide).read_text(encoding="utf-8")
+        dev_queues = re.search(r"--pool=solo -Q ([\w,]+)", dev)
+        assert dev_queues and set(dev_queues.group(1).split(",")) == set(QUEUES), guide

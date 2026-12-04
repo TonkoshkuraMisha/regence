@@ -108,8 +108,9 @@ celery_app.conf.update(
     task_publish_retry=False,
     # The worker at start still waits for the broker (that is a separate setting).
     broker_connection_retry_on_startup=True,
-    # Two queues (task A.4): the review of a just-played player game does not wait until the bot games are finished
-    # in a tournament (in an 8-participant round-robin - 28 games, 21 of them bots play among themselves).
+    # Separate queues (task A.4, task 39.22): the review of a just-played player game does not wait until the bot games
+    # are finished in a tournament (in an 8-participant round-robin - 28 games, 21 of them bots play among themselves),
+    # and a letter or a push does not wait behind either.
     # In production they are listened to by different workers (docker-compose.prod.yml), in development by one
     # (start_dev.ps1, -Q analysis,simulation,notify).
     task_default_queue=ANALYSIS_QUEUE,
