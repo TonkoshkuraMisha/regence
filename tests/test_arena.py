@@ -103,7 +103,7 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
         await db_session.flush()
         await arena.on_game_finished(db_session, game.id, "1-0")
     await db_session.commit()
-    table = await arena.standings(db_session, running.id)
+    table, _ = await arena.results(db_session, running.id, with_summary=False)
     assert (table[0]["score"], table[0]["wins"], table[0]["fire"]) == (2 + 2 + 4, 3, True)
     assert await arena.on_game_finished(db_session, 999_999, "1-0") is False
 

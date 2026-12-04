@@ -5,6 +5,8 @@ src/services/arena_results.py and the arena page over HTTP after real game finis
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import event
+
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
 from src.models.game import Game, GameStatus
 from src.services import arena
@@ -66,9 +68,27 @@ async def test_the_arena_page_shows_score_lines_and_the_summary(client, db_sessi
     await arena.on_game_finished(db_session, game_ids[1], "1/2-1/2", plies=90)
     await db_session.commit()
 
-    page = client.get(f"{API}/{item.id}").json()
+    statements: list[str] = []
+
+    def count(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    engine = db_session.bind.sync_engine  # the test database the API uses too
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        page = client.get(f"{API}/{item.id}").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
     rows = {r["username"]: r for r in page["standings"]}
     assert rows["player1"]["sheet"] == [3, 1] and rows["player1"]["berserks"] == 1
     assert rows["player2"]["sheet"] == [0, 1] and rows["player2"]["berserks"] == 0
+    # Task 39.13: the polled page reads the arena's games once, and a running arena gets no summary.
+    assert sum("FROM arena_games" in s and "white_berserk" in s for s in statements) == 1
+    assert page["status"] != "finished" and page["summary"] is None
+
+    item.ends_at = now - timedelta(minutes=1)  # the arena is over: the numbers under the podium appear
+    await db_session.commit()
+    page = client.get(f"{API}/{item.id}").json()
+    assert page["status"] == "finished"
     assert page["summary"] == {"players": 2, "average_rating": 1500, "games": 2, "moves": 141,
                                "white_wins": 50, "black_wins": 0, "draws": 50, "berserk_rate": 25}

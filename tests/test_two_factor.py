@@ -91,7 +91,32 @@ async def _turn_on(client, player) -> tuple[str, list[str]]:
     assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "two_factor_invalid"
     enabled = client.post(f"{API}/enable", headers=_headers(player), json={"code": _current_code(secret)})
     assert enabled.status_code == 200
+    # Turning it on revoked every earlier token (task 39.4): later requests use the new token version.
+    player.token_version = (player.token_version or 0) + 1
     return secret, enabled.json()["recovery_codes"]
+
+
+async def test_turning_it_on_revokes_the_sessions_won_by_the_password_alone(client, db_session, player):
+    """
+    Task 39.4: a 30-day session signed in with only the password must not outlive turning two-step sign-in on; the
+    client that turned it on gets a new session in the answer.
+    """
+    from src.services import auth_sessions
+
+    signed_in = _login(client)
+    assert signed_in.status_code == 200
+    old_device = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    old_access = signed_in.json()["access_token"]
+    setup = client.post(f"{API}/setup", headers={"Authorization": f"Bearer {old_access}"})
+    enabled = client.post(f"{API}/enable", headers={"Authorization": f"Bearer {old_access}"},
+                          json={"code": _current_code(setup.json()["secret"])})
+    assert enabled.status_code == 200 and enabled.json()["access_token"]
+    me = client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {enabled.json()['access_token']}"})
+    assert me.status_code == 200
+    assert client.post("/api/v1/auth/refresh").status_code == 200  # this client's new cookie
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, old_device, path="/api/v1/auth")
+    assert client.post("/api/v1/auth/refresh").status_code == 401  # the session from before is gone
+    assert client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {old_access}"}).status_code == 401
 
 
 async def test_sign_in_asks_for_the_code_and_refuses_a_replayed_one(client, db_session, player):
