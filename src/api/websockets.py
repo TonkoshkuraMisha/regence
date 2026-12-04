@@ -58,7 +58,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import contact_rules, drain, kid_mode, lag_probe, moderation, notifications, player_marks
+from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -480,9 +480,11 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     A message to the game chat: own text (truncated to 140 characters) or a quick phrase code (preset). Only the players
     of the game can write; both players and spectators receive the message - free text skips spectators in kid mode. The
     chat is not stored in the database, the insult filter (src/services/civility.py) is not applied to it - a message
-    can be reported to a moderator. A player whose chat was disabled by a moderator gets the refusal chat_banned. In a
-    game where either player is in kid mode only quick phrases pass; free text gets chat_kid_mode
-    (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed (task 39.9).
+    can be reported to a moderator, and free text is kept for two days in Redis (game_chat_log) so the report is
+    checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
+    refusal chat_banned. In a game where either player is in kid mode only quick phrases pass; free text gets
+    chat_kid_mode (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed
+    (task 39.9).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -529,6 +531,8 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
+    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
     for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
         await manager.send_personal_message(message, user_id)

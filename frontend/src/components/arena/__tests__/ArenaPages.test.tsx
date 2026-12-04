@@ -295,6 +295,20 @@ describe('podium celebration', () => {
         expect(screen.queryByTestId('tournament-celebration')).not.toBeInTheDocument();
     });
 
+    it('a finished arena is loaded once and no longer polled (task 39.13)', async () => {
+        const body = {...RUNNING, id: 11, status: 'finished', standings: [], summary: null,
+            me: {username: 'me', joined: false, waiting: false, current_game_id: null, podium_place: null}};
+        const fetchMock = vi.fn(async () => ({ok: true, status: 200, json: async () => body} as Response));
+        vi.stubGlobal('fetch', fetchMock);
+        routes('/arenas/11');
+        expect(await screen.findByTestId('arena-page')).toBeInTheDocument();
+        const calls = fetchMock.mock.calls.length;
+        await act(async () => {
+            vi.advanceTimersByTime(30_000);
+        });
+        expect(fetchMock.mock.calls.length).toBe(calls);
+    });
+
     it('did not play a single game — no results screen', async () => {
         const body = {...RUNNING, id: 10, status: 'finished', standings: [],
             me: {username: 'me', joined: true, waiting: false, current_game_id: null, podium_place: null}};
