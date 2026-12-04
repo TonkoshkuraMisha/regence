@@ -291,7 +291,7 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
             await db.rollback()
             reloaded = await db.get(User, user_id)
             if reloaded is None:
-                raise DomainError("club_not_found")
+                raise DomainError("club_not_found") from None
             user = reloaded
     coach = await db.get(User, coach_id)
     email = await email_links.request_club_consent(db, user, club_id, club_name, coach.username if coach else "?")
