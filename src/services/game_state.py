@@ -334,6 +334,23 @@ def claim_after_ms(state: GameState) -> int:
     return CLAIM_AFTER_FAST_MS if category in FAST_CATEGORIES else CLAIM_AFTER_SLOW_MS
 
 
+def opponent_gone_fields(state: GameState, color: str, now_ms: int) -> JsonObject:
+    """
+    For the reconnect snapshot of the player of color (task 41.4): when their opponent is disconnected - how long ago
+    (opponent_gone_ms), when a claim opens (claim_after_ms, from the disconnect) and how much longer until the automatic
+    ending (max_wait_ms, from now); otherwise nothing. A page reload of the remaining player keeps the claim panel.
+    """
+    gone = "black" if color == "white" else "white"
+    started_at = int(state.get(f"{gone}_disconnect_started_at") or 0)
+    if state.get(f"{gone}_disconnected") != "true" or started_at <= 0:
+        return {}
+    away = max(0, now_ms - started_at)
+    remaining = ABANDON_TIMEOUT_MS - away
+    if gone == side_to_move(state):  # their own clock may end it sooner (as in abandon_wait_ms)
+        remaining = min(remaining, live_clock_ms(state, gone, now_ms))
+    return {"opponent_gone_ms": away, "claim_after_ms": claim_after_ms(state), "max_wait_ms": max(0, remaining)}
+
+
 def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int) -> tuple[str, str] | None:
     """
     Pure rule of a claim when the opponent left (task 41.4): (result, termination) if the opponent has been

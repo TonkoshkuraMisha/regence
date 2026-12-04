@@ -629,6 +629,17 @@ describe('useGameSocket: the opponent left (task 41.4)', () => {
         expect(opts.setGameOverResult).toHaveBeenCalled();
     });
 
+    it('a reconnect snapshot of a game whose opponent is gone brings the panel back; a plain one clears it', async () => {
+        const {result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
+        await flush();
+        const before = Date.now();
+        await emit('match_found', {...MATCH, opponent_gone_ms: 40000, claim_after_ms: 30000, max_wait_ms: 140000});
+        expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000, maxWaitMs: 180000});
+        expect(result.current.opponentGone!.since).toBeLessThanOrEqual(before - 40000 + 50);
+        await emit('match_found', MATCH);
+        expect(result.current.opponentGone).toBeNull();
+    });
+
     it('a claim goes to the server with the game and the choice', async () => {
         const {result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
         await flush();

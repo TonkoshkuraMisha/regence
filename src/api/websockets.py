@@ -69,6 +69,7 @@ from src.services.game_state import (
     is_hourglass,
     is_rated_state,
     live_clock_ms,
+    opponent_gone_fields,
     pending_draw_offer,
     state_manager,
 )
@@ -136,6 +137,8 @@ async def _active_game_snapshot(db: AsyncSession, user: User) -> dict | None:
         "draw_offer_from": pending_draw_offer(state),
         "hourglass": is_hourglass(state),
         **berserk_fields(state),
+        # The opponent dropped out before this reconnect: the claim panel comes back (task 41.4).
+        **opponent_gone_fields(state, "white" if user.id == white_id else "black", state_manager.clock.now_ms()),
     }
     if state.get("arena_id"):
         payload["arena_id"] = int(state["arena_id"])
