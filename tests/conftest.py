@@ -384,6 +384,8 @@ def published_simulations() -> list[int]:
 
 
 _PUBLISHED_PUSHES: list[tuple[int, dict]] = []
+# Addresses of the letters queued for the worker in a test (task 41.1).
+_PUBLISHED_MAIL: list[str] = []
 
 
 @pytest.fixture
@@ -406,6 +408,9 @@ def no_celery_publish(monkeypatch):
     # Web Push (task 24.2): the queued (user id, notification) pairs - the published_pushes fixture.
     monkeypatch.setattr(task_dispatch, "_publish_web_push",
                         lambda user_id, notification: _PUBLISHED_PUSHES.append((user_id, notification)))
+    # Letters (task 41.1) never reach a real broker from a test: a local Redis would otherwise take them.
+    monkeypatch.setattr(task_dispatch, "_publish_mail", lambda to, subject, body: _PUBLISHED_MAIL.append(to))
+    _PUBLISHED_MAIL.clear()
     _PUBLISHED_PUSHES.clear()
     _PUBLISHED_SIMULATIONS.clear()
     task_dispatch.reset_broker_cooldown()
