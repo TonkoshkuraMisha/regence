@@ -82,7 +82,11 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Beta | `invites`, `feedback`, `users.invite_id` (partner links: who came and started to play) | `beta.py` |
 
 The schema is changed only by migrations (`migrations/versions/`); CI applies them to an empty database and checks them
-against the models with the `alembic check` command. The report on the state of the schema and the open decisions about
+against the models with the `alembic check` command. **Expand, then contract (task 40.10):** a rollback runs the previous
+release on the newer schema, so a release only expands it (new tables and indexes, nullable columns or columns with a
+server default, wider CHECK constraints); dropping, renaming, NOT NULL, a type change or a new unique constraint ship a
+release later, with a `CONTRACT` note saying why it is safe (guard `tests/test_migrations_expand_only.py`). Readers of
+Redis hashes and JSON ignore fields they do not know (`game_state.move_rows`). The report on the state of the schema and the open decisions about
 it — `docs/RESEARCH.md#database-audit-task-291-2026-11-17`. How games, positions and players are stored, the growth plan and the restore
 drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-stored-task-292`: a game of any table is read as one `GameRecord`
 (`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
@@ -686,6 +690,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 | Engine endpoints are closed during a game | `tests/test_fair_play.py`, `test_engine_endpoints.py` |
 | The engine only through the pool, with a process limit | `tests/test_engine_endpoints.py`, `test_engine_budget.py` |
 | Models and migrations match | `alembic check` in CI |
+| A migration only expands the schema in its release (rollback-safe) | `tests/test_migrations_expand_only.py` |
 | Assets have a free licence and an entry in `ATTRIBUTION.md` | `tests/test_assets_licensing.py` |
 | The layout does not break on a phone and in two languages (en, uk) | `frontend/e2e/layout.e2e.ts` |
 | Entry to an arena is open to any registered player (no selection by strength) | `tests/test_arena_groups.py` |
