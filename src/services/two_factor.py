@@ -14,6 +14,10 @@ the owner appoints again (moderator_appointment_required).
 Rules:
 - Setup is two steps: begin_setup stores a new secret (encrypted, src/core/secret_box.py) and returns it with the
   otpauth:// link; confirm_setup turns it on only after a correct code, so a mistyped secret never locks the player out.
+  Both write conditionally on the state the request read (task 39.18): two parallel confirmations turn it on once and the
+  stored recovery codes are the ones the winner shows; a setup racing a confirmation cannot overwrite the secret of a
+  setup that is already on. The loser gets two_factor_already_on (or two_factor_invalid when the setup it checked the
+  code against was replaced meanwhile).
 - A code is accepted once: the last accepted time step is kept (users.totp_last_step) and an older or equal one is refused.
   The acceptance is a conditional UPDATE in the database (consume_code, task 39.5): two parallel sign-ins with the same
   code, or the same recovery code, get exactly one success - the row's current value decides, not what each request read.
@@ -152,8 +156,15 @@ async def begin_setup(db: AsyncSession, user: User) -> dict:
             raise DomainError("two_factor_already_on")
         await redis_module.redis_client.set(_pending_key(user.id), secret_box.seal(secret), ex=PENDING_SETUP_S)
     else:
-        user.totp_secret_enc = secret_box.seal(secret)
+        # Only while it is still off in the row, not just in the object this request loaded: a confirmation that won
+        # meanwhile keeps its secret (otherwise the player's app no longer matches and only a recovery code gets in).
+        sealed = secret_box.seal(secret)
+        written = await db.execute(update(User).where(User.id == user.id, User.totp_enabled_at.is_(None))
+                                   .values(totp_secret_enc=sealed).execution_options(synchronize_session=False))
         await db.commit()
+        if _rowcount(written) != 1:
+            raise DomainError("two_factor_already_on")
+        set_committed_value(user, "totp_secret_enc", sealed)
     return {"secret": secret, "otpauth_uri": totp.otpauth_uri(secret, user.username)}
 
 
@@ -164,6 +175,7 @@ async def confirm_setup(db: AsyncSession, user: User, code: str, now: datetime |
     setup is cleared at this moment (a moderator is appointed again), never before.
     """
     renewing = is_on(user)
+    read_secret = user.totp_secret_enc
     if renewing:
         pending = await redis_module.redis_client.get(_pending_key(user.id)) if _secret_of(user) is None else None
         if pending is None:
@@ -177,15 +189,28 @@ async def confirm_setup(db: AsyncSession, user: User, code: str, now: datetime |
     step = totp.matching_step(secret, code, moment.timestamp())
     if step is None:
         raise DomainError("two_factor_invalid")
-    if renewing:
-        clear(user)
-        user.totp_secret_enc = secret_box.seal(secret)
-        await redis_module.redis_client.delete(_pending_key(user.id))
     codes = _new_recovery_codes()
-    user.totp_enabled_at = moment
-    user.totp_last_step = step
-    user.totp_recovery = json.dumps([_hash(c) for c in codes])
+    values: dict[str, Any] = {"totp_enabled_at": moment, "totp_last_step": step,
+                              "totp_recovery": json.dumps([_hash(c) for c in codes])}
+    if renewing:
+        # The new secret replaces the unreadable one; the old endorsement goes with it (as clear() does).
+        values |= {"totp_secret_enc": secret_box.seal(secret), "moderator_two_factor_at": None}
+    # Compare-and-swap on what this request read (task 39.18): the secret it checked the code against, and the on/off
+    # state. Of two parallel confirmations one writes; the other's recovery codes would otherwise be shown but not kept.
+    was_on = User.totp_enabled_at.is_not(None) if renewing else User.totp_enabled_at.is_(None)
+    written = await db.execute(update(User).where(User.id == user.id, User.totp_secret_enc == read_secret, was_on)
+                               .values(**values).execution_options(synchronize_session=False))
     await db.commit()
+    if _rowcount(written) != 1:
+        now_on = await db.scalar(select(User.totp_enabled_at.is_not(None)).where(User.id == user.id))
+        await db.commit()
+        # On now: another request turned it on (or renewed it) first. Still off: the setup this code was checked against
+        # was replaced by a newer begin_setup, so for the current secret the code is wrong.
+        raise DomainError("two_factor_already_on" if now_on else "two_factor_invalid")
+    if renewing:
+        await redis_module.redis_client.delete(_pending_key(user.id))
+    for column, value in values.items():
+        set_committed_value(user, column, value)
     return codes
 
 
