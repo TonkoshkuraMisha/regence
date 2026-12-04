@@ -79,3 +79,22 @@ def test_a_malformed_pong_is_refused_by_the_protocol(payload):
     from src.api.ws_protocol import ProtocolError, parse_action
     with pytest.raises(ProtocolError):
         parse_action({"action": "pong", "v": 2, **payload})
+
+
+async def test_both_players_are_pinged_as_the_game_starts():
+    """
+    Task 39.19: a new game usually starts after the socket connected, so the connection's own pinger could be up to
+    PING_EVERY_S away - and an unmeasured side gets only UNMEASURED_LAG_MS. match_found is followed by a ping to each.
+    """
+    from src.services.matchmaker import matchmaker
+
+    sent: list[tuple[str, int]] = []
+
+    class Manager:
+        async def send_personal_message(self, message, user_id):
+            sent.append((message["event"], user_id))
+
+    created = {"game_id": 5151, "white_id": 31, "black_id": 32, "white_username": "w", "white_rating": 1500,
+               "black_username": "b", "black_rating": 1500, "start_fen": None}
+    await matchmaker._notify_match_found(Manager(), created, 180_000, 0)
+    assert sent == [("match_found", 31), ("match_found", 32), ("ping", 31), ("ping", 32)]

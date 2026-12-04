@@ -8,8 +8,10 @@ nonce (src/api/websockets.py starts the loop); the client answers "pong" with th
 the answer is measured on whichever worker it lands. The sample is smoothed (RTT_WEIGHT of the new sample) and stored in
 the game state as {color}_rtt_ms; src/services/game_state.lag_credit_ms then refunds at most that much per move. A side
 not measured yet gets at most UNMEASURED_LAG_MS per move (task 39.19: a client that never answers "pong" used to get the
-full quota on its word); the first ping goes out as the socket connects. A client that delays its "pong" can raise its
-own measurement, but never past the per-move and per-game quota (an accepted residual risk).
+full quota on its word); a ping goes out as the socket connects (src/api/websockets._rtt_pinger) and to both players as
+a game starts (src/services/matchmaker._notify_match_found), so an honest client is measured within a round trip. A
+client that delays its "pong" can raise its own measurement, but never past the per-move and per-game quota (an
+accepted residual risk).
 """
 
 import secrets
