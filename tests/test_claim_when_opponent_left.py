@@ -98,9 +98,12 @@ def finished(monkeypatch):
 
     async def record(db, game_id, result, termination, **kwargs):
         calls.append((result, termination))
-        return {}
 
-    monkeypatch.setattr(state_manager, "finish_game", record)
+        async def nothing_to_follow() -> None:
+            return None
+        return {}, nothing_to_follow
+
+    monkeypatch.setattr(state_manager, "finish_game_deferred", record)
     return calls
 
 
@@ -192,3 +195,34 @@ async def test_a_reconnect_snapshot_has_the_opponent_gone_fields(duo, clock):  #
     socket = await _run(white, [])
     snapshot = socket.events("match_found")[0]
     assert snapshot["opponent_gone_ms"] == 45_000 and snapshot["claim_after_ms"] == CLAIM_AFTER_FAST_MS
+
+
+async def test_game_over_of_a_claim_goes_out_before_the_follow_up_work(duo, clock, monkeypatch):  # noqa: F811
+    """
+    Task 39.23 (the defect of 39.11 on the claim path): the anti-cheat and the next Swiss round ran before game_over
+    was broadcast, so in a Swiss between humans the next round's match_found could arrive before this game's end.
+    """
+    from src.services.connection_manager import manager
+
+    white, black, _ = duo
+    await _black_left(30)
+    order: list[str] = []
+    send = manager.send_personal_message
+
+    async def recording_send(message, user_id):
+        if message.get("event") == "game_over":
+            order.append(f"game_over:{user_id}")
+        return await send(message, user_id)
+
+    async def recorded(db, game_id, result, termination, final_pgn=None):
+        return {"_rated": True, "_recorded": True}
+
+    async def follow_up(game_id, rated):
+        order.append("follow-up")
+
+    monkeypatch.setattr(manager, "send_personal_message", recording_send)
+    monkeypatch.setattr(state_manager, "_record_finish", recorded)
+    monkeypatch.setattr(state_manager, "_after_finish", follow_up)
+    await _run(white, [{"action": "claim_abandoned", "game_id": GID, "claim": "win"}])
+    assert order[-1] == "follow-up"
+    assert f"game_over:{black.id}" in order and order.index(f"game_over:{black.id}") < order.index("follow-up")

@@ -3715,6 +3715,13 @@ Firebase, Mozilla, Apple, Windows; https на стандартному порт�
 `scripts/site_switches.py status` показує всі черги. Тести: `test_celery_queues.py` (маршрути листів і push не в черзі
 розборів; кожна черга має воркер у продакшені й у розробці; немає маршрутів у невідомі черги).
 
+### Таск 39.23. Заявка на перемогу при зниклому суперникові — спершу `game_over` (04.12.2026)
+`_claim_abandoned` (41.4) кликав `finish_game`, що запускав античит і наступний раунд Swiss до трансляції
+`game_over` — дефект 39.11 на шляху, злитому паралельно з ним. Тепер, як здача: `finish_game_deferred`, трансляція,
+подальша робота у `finally`. Тести: `test_claim_when_opponent_left.py` (`game_over` обом гравцям раніше за подальшу
+роботу); страж `tests/test_finish_before_broadcast_guard.py` — у `src/api/websockets.py` немає жодного виклику
+`finish_game` (лише `finish_game_deferred`).
+
 ### Таск 39.21. Перший код опікуна відв'язує адресу, прив'язану до нього (04.12.2026, P0 холодного аудиту)
 `POST /account/kid-mode`, що вперше задає код опікуна на наявному акаунті, тепер кличе
 `email_links.forget_unguarded_address`: адресу, прив'язану паролем дитини до появи коду, стерто, а невикористані
