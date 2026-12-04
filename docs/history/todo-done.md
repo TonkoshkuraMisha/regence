@@ -3806,6 +3806,14 @@ totp_last_step IS NULL OR totp_last_step < :step`, код відновлення
 через 3 хв лишилась. Клієнт: `OpponentGonePanel.tsx` (відлік, кнопки), `useGameSocket` (`opponentGone`,
 `claimAbandoned`). Тести: `tests/test_claim_when_opponent_left.py` (поріг 29,9 с / 30 с, 45 с / 60 с у рапіді,
 гонка з поверненням), `OpponentGonePanel.test.tsx` (фальшиві таймери), `useGameSocket.test.tsx`.
+### Таск 41.14. Малий онлайн на старті (04.12.2026)
+Зроблено (рішення П7): (а) лобі відкритих викликів уже було (`LobbyPanel.tsx`); (б) картка власного виклику через 30 с
+без суперника пропонує бота (`OwnChallengeCard.BOT_OFFER_AFTER_MS`, кнопка знімає виклик і відкриває вибір суперника);
+(в) конференція з'являється в Кубку й матчах, щойно `MIN_CONFERENCE_PLAYERS` = 8 гравців (відкриті акаунти, не читери)
+оберуть одну з її країн (`conferences.players_by_conference`, `open_conferences`; фільтр на сервері в
+`GET /api/v1/conferences`), доти сторінка показує «N з 8» для своєї конференції; дивізіони вже приховані — другий
+відкривається лише тоді, коли перший повний. Тести: `OwnChallengeCard.test.tsx`, `test_conferences.py`,
+`ConferencesPage.test.tsx`.
 
 ### Таск 41.12. Персональні дані поза Sentry і журналами (04.12.2026)
 Одні правила для подій і журналів — `src/core/privacy_scrub.py` (сервер) і `frontend/src/services/sentryScrub.ts`
