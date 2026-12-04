@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.core.config import settings  # noqa: E402
 from src.db.roles import configured_roles, role_statements  # noqa: E402
+from src.db.roles_columns import model_columns  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,7 @@ async def apply(database_url: str, owner: str, database: str) -> list[str]:
     engine = create_async_engine(database_url)
     try:
         async with engine.begin() as conn:
-            for statement in role_statements(owner, database, roles):
+            for statement in role_statements(owner, database, roles, model_columns()):
                 await conn.execute(text(statement))
     finally:
         await engine.dispose()

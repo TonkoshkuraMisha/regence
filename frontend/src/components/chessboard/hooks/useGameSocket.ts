@@ -8,9 +8,10 @@
 // Where the data comes from. WebSocket (services/gameSocket.ts, the server is src/api/websockets.py), events: connected,
 // match_found (game start or restore), move_made (a move: position, clocks, state version), game_over (the result
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
-// spectate_started, chat_message, error (a refusal with a code from src/core/errors.py). Actions the hook sends:
+// spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
+// refusal with a code from src/core/errors.py). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
-// chat_message, offer_draw, accept_draw, decline_draw, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
+// chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
 // the lists, polled every 1.5 s: GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
@@ -40,6 +41,17 @@ import {quietFailure, showFailure} from '../../../services/failures';
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
 const DRAW_OFFER_OUTGOING = status('status.drawOfferSent');
 const DRAW_DECLINED = status('status.drawDeclined');
+
+/**
+ * The opponent dropped out of one's own game (task 41.4): when it was seen (Date.now()), after how long a claim opens and
+ * how long until the automatic win - both from the opponent_disconnected event (game_state.claim_after_ms, abandon_wait_ms).
+ */
+export interface OpponentGone {
+    gameId: number;
+    since: number;
+    claimAfterMs: number;
+    maxWaitMs: number;
+}
 
 /** How many polls in a row the server must answer "no active game" for the game to be considered finished. */
 const MISSING_GAME_POLLS = 2;
@@ -161,6 +173,10 @@ export interface UseGameSocketResult {
     handleOfferDraw: () => void;
     acceptDraw: () => void;
     declineDraw: () => void;
+    /** The opponent is disconnected from one's own game; null while they are here (task 41.4). */
+    opponentGone: OpponentGone | null;
+    /** Claims a win or a draw once the opponent has been gone long enough (claim_abandoned). */
+    claimAbandoned: (claim: 'win' | 'draw') => void;
 }
 
 /**
@@ -180,6 +196,7 @@ export function useGameSocket({
     exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
 }: UseGameSocketOptions): UseGameSocketResult {
     const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
+    const [opponentGone, setOpponentGone] = useState<OpponentGone | null>(null);
     const [chatInput, setChatInput] = useState('');
     const [liveGames, setLiveGames] = useState<LiveGameItem[]>([]);
     const [queuePlayers, setQueuePlayers] = useState<QueuePlayer[]>([]);
@@ -415,6 +432,24 @@ export function useGameSocket({
 
         const handleMatchFound = (data: any) => {
             applyMatchFoundSnapshot(data);
+            // A reconnect snapshot of a game whose opponent is gone (task 41.4) brings the claim panel back.
+            const goneMs = Number(data.opponent_gone_ms);
+            setOpponentGone(data.game_id != null && Number.isFinite(goneMs) && data.opponent_gone_ms != null ? {
+                gameId: Number(data.game_id), since: Date.now() - goneMs,
+                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
+            } : null);
+        };
+
+        // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
+        const handleOpponentDisconnected = (data: any) => {
+            if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
+            setOpponentGone({
+                gameId: Number(data.game_id), since: Date.now(),
+                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
+            });
+        };
+        const handleOpponentReconnected = (data: any) => {
+            if (isOwnGameEvent(data)) setOpponentGone(null);
         };
 
         const handleMoveMade = (data: any) => {
@@ -424,6 +459,7 @@ export function useGameSocket({
 
         const handleGameOver = (data: any) => {
             if (!isCurrentGameEvent(data)) return;
+            setOpponentGone(null);
             concludeGame(data);
             if (data.white_time_ms !== undefined) setWhiteTimeMs(data.white_time_ms);
             if (data.black_time_ms !== undefined) setBlackTimeMs(data.black_time_ms);
@@ -614,6 +650,8 @@ export function useGameSocket({
         gameSocket.on('spectate_started', handleSpectateStarted);
         gameSocket.on('queue_joined', handleQueueJoined);
         gameSocket.on('chat_message', handleChatMessage);
+        gameSocket.on('opponent_disconnected', handleOpponentDisconnected);
+        gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
 
         return () => {
@@ -630,6 +668,8 @@ export function useGameSocket({
             gameSocket.off('spectate_started', handleSpectateStarted);
             gameSocket.off('queue_joined', handleQueueJoined);
             gameSocket.off('chat_message', handleChatMessage);
+            gameSocket.off('opponent_disconnected', handleOpponentDisconnected);
+            gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
@@ -947,6 +987,11 @@ export function useGameSocket({
         setDrawOfferStatus(null);
     }, [gameId, setDrawOfferStatus]);
 
+    const claimAbandoned = useCallback((claim: 'win' | 'draw') => {
+        if (!gameId || gameOverResult) return;
+        gameSocket.send('claim_abandoned', {game_id: gameId, claim});
+    }, [gameId, gameOverResult]);
+
     const declineDraw = useCallback(() => {
         if (!gameId) return;
         gameSocket.send('decline_draw', {game_id: gameId});
@@ -960,5 +1005,7 @@ export function useGameSocket({
         handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
         berserk, handleBerserk,
+        opponentGone: opponentGone && opponentGone.gameId === gameId && !gameOverResult ? opponentGone : null,
+        claimAbandoned,
     };
 }
