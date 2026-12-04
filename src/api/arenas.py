@@ -125,10 +125,11 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
               "reminder": await service.has_reminder(db, arena.id, user_id),
               # Prize place (33.5) - only when awards are handed out, i.e. the results are final.
               "podium_place": await arena_awards.place_of(db, arena.id, user_id) if joined else None}
-    return {**service.view(arena, None, await service.open_games(db, arena.id)),
-            "standings": await service.standings(db, arena.id),
-            # The tournament's numbers under the podium (task 33.7, src/services/arena_results.py).
-            "summary": await service.summary(db, arena.id),
+    card = service.view(arena, None, await service.open_games(db, arena.id))
+    # One read of the arena's games for the table and, once the arena is over, the numbers under the podium (task 33.7,
+    # src/services/arena_results.py); a running arena gets none - the page polls it every few seconds (task 39.13).
+    table, numbers = await service.results(db, arena.id, with_summary=card["status"] == "finished")
+    return {**card, "standings": table, "summary": numbers,
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
