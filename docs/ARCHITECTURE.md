@@ -18,11 +18,11 @@ task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rul
 | Services | Rules and calculations that do not depend on HTTP | `src/services/` |
 | Database | PostgreSQL 16 via SQLAlchemy 2.0 (async), Alembic migrations; roles: owner (migrations), application (rows only), read-only (`src/db/roles.py`, `scripts/db_roles.py`, task 35.13) | `src/models/`, `migrations/versions/` |
 | Redis | State of games in progress, the lobby, presence, rate limits, the evaluation cache, the Celery broker | keys — in §3 |
-| Background tasks | Celery: the `analysis` queue (game review, position index, reminders) and `simulation` (bot games) | `src/worker/` |
+| Background tasks | Celery: the `analysis` queue (game review, position index, reminders), `simulation` (bot games) and `notify` (letters and Web Push, task 39.22) | `src/worker/` |
 | Engine | Stockfish, only through the process pool | `src/services/engine_pool.py` |
 
-In production these are the nine services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
-a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery schedule), `migrate`, `db`, `redis` and
+In production these are the ten services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
+a proxy to the API), `api`, `worker`, `worker-simulation`, `worker-notify` (letters and Web Push), `beat` (the Celery schedule), `migrate`, `db`, `redis` and
 `backup` (daily snapshots and base backups; `db` archives its WAL, so the database can be restored to any minute;
 a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 

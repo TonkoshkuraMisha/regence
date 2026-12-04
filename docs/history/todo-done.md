@@ -3706,6 +3706,15 @@ Firebase, Mozilla, Apple, Windows; https на стандартному порт�
 Тести: `tests/integration/test_auth_races.py` на справжніх PostgreSQL і Redis (два підтвердження, налаштування проти
 підтвердження, два оновлення після ротації ключа, обидва порядки детерміновано; на старому коді три падали).
 
+### Таск 39.22. Листи й Web Push — у власній черзі `notify` (04.12.2026)
+`send_mail` і `send_web_push` ішли в чергу `analysis` і після великої арени чекали за сотнями розборів Stockfish
+(посилання скидання пароля живе годину). Тепер вони в черзі `notify` (`src/worker/celery_app.py`, `NOTIFY_QUEUE`,
+список усіх черг `QUEUES`), яку слухає окремий легкий воркер `worker-notify` (`docker-compose.prod.yml`,
+`NOTIFY_CONCURRENCY`, `NOTIFY_CPUS`); у розробці один воркер слухає всі три черги (`start_dev.ps1`). Довжина черги — у
+метриці `regence_celery_queue_length`, тривога `CeleryNotifyQueueBacklog` з інструкцією в `DEPLOY.md`;
+`scripts/site_switches.py status` показує всі черги. Тести: `test_celery_queues.py` (маршрути листів і push не в черзі
+розборів; кожна черга має воркер у продакшені й у розробці; немає маршрутів у невідомі черги).
+
 ### Таск 39.23. Заявка на перемогу при зниклому суперникові — спершу `game_over` (04.12.2026)
 `_claim_abandoned` (41.4) кликав `finish_game`, що запускав античит і наступний раунд Swiss до трансляції
 `game_over` — дефект 39.11 на шляху, злитому паралельно з ним. Тепер, як здача: `finish_game_deferred`, трансляція,
