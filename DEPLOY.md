@@ -39,7 +39,9 @@ You must change in `.env`:
 - `POSTGRES_APP_USER` / `POSTGRES_APP_PASSWORD` and `POSTGRES_READONLY_USER` / `POSTGRES_READONLY_PASSWORD` — the
   database roles (task 35.13, least privilege): the API and the workers then connect as the application role, which
   reads and changes rows but cannot create, alter or drop a table; the read-only role is for analytics and support
-  queries. `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
+  queries and does not read secrets - password and guardian-code hashes, e-mail addresses, the two-step secret, one-time
+  links, push keys, private messages, invitation codes, payment events, Google account ids, the message quoted in a
+  report and notification payloads (`src/db/roles.py`, task 39.18). `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
   deploy; migrations and backups stay the owner (`POSTGRES_USER`). Left empty, everything connects as the owner, as
   before. To switch an existing server: set the four values, `docker compose -f docker-compose.prod.yml up -d`.
 - `AC_THRESHOLDS` — the server's own anti-cheat thresholds (task 41.17). The defaults in the code were public until
