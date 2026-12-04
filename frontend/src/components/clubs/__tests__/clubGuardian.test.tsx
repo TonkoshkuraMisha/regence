@@ -56,13 +56,27 @@ describe('club guardian consent', () => {
         expect(screen.queryByTestId('club-join-confirm')).toBeNull();
     });
 
-    it('the guardian link confirms and names the child and the club', async () => {
+    it('opening the link sends nothing: a mail scanner or a link preview must not consent (task 39.16)', async () => {
         setToken(null);
         const calls = stub(() => ({body: {club: 'Kyiv juniors', username: 'kid'}}));
         await act(async () => {
             renderAt('/clubs/guardian?token=abcdefghijklmnop');
         });
+        expect(screen.getByTestId('club-guardian-agree')).toBeInTheDocument();
+        expect(calls).toEqual([]);
+    });
+
+    it('"I agree" confirms and names the child and the club', async () => {
+        setToken(null);
+        const calls = stub(() => ({body: {club: 'Kyiv juniors', username: 'kid'}}));
+        await act(async () => {
+            renderAt('/clubs/guardian?token=abcdefghijklmnop');
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-guardian-agree'));
+        });
         expect(await screen.findByTestId('club-guardian-done')).toHaveTextContent('kid');
+        expect(calls).toHaveLength(1);
         expect(calls[0].body).toEqual({token: 'abcdefghijklmnop'});
     });
 
@@ -71,6 +85,9 @@ describe('club guardian consent', () => {
         stub(() => ({status: 400, body: {detail: {code: 'email_link_invalid', params: {}, message: 'x'}}}));
         await act(async () => {
             renderAt('/clubs/guardian?token=abcdefghijklmnop');
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('club-guardian-agree'));
         });
         expect(await screen.findByTestId('club-guardian-error')).toBeInTheDocument();
     });
