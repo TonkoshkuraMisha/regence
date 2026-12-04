@@ -509,7 +509,9 @@ For each section: what it does → files → where the data comes from → how i
   in kid mode needs the child to follow the other player. Direct challenges (`direct_challenge.py`) have their own limits
   per sender and per target (`too_many_challenges`).
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
-  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). A
+  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). The
+  game chat is not stored in the database; its free text is kept two days in Redis (`game_chat_log.py`) so a report on
+  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
@@ -594,7 +596,9 @@ For each section: what it does → files → where the data comes from → how i
   `services/breadcrumbs.ts`, `services/clientErrors.ts`): JSON lines with the context `request_id` / `user_id` /
   `game_id`, an end-to-end request number client ↔ API ↔ worker, page reports of errors and reloads with a trail of
   events.
-- **Errors and metrics** (`src/core/observability.py`): Sentry when `SENTRY_DSN` is set, Prometheus metrics at
+- **Errors and metrics** (`src/core/observability.py`): Sentry when `SENTRY_DSN` is set (every event first passes
+  `src/core/privacy_scrub.py`, the page's — `services/sentryScrub.ts`; the log lines are masked by the same rules,
+  task 41.12), Prometheus metrics at
   `/metrics` (not published externally). **Product metrics** without third-party trackers (`product_metrics.py`, the
   report — `scripts/product_metrics.py` and, for the moderators, the panel on `/moderation`, `GET /moderation/metrics`;
   both take the same `product_metrics.summary`). **Transparency:** the bot calibration logs and the open API

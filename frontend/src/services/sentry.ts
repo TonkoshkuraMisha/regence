@@ -7,9 +7,13 @@
 // the "Privacy" summary (components/PrivacyPage.tsx). Our own investigation of "the page suddenly reloaded" —
 // reports and the event trail in clientErrors.ts / breadcrumbs.ts (they go to our server log, not to Sentry).
 // The X-Request-ID request number sent by http.ts is visible in the trace and links a Sentry event to the server log.
+// Every event, transaction and breadcrumb passes services/sentryScrub.ts first (task 41.12): e-mails, IPs and tokens
+// masked, the user only as an id, no cookies or auth headers.
 
 // The Sentry library is a separate chunk loaded only when a DSN is set (task 36.6: it was a third of the first bundle on
 // every page, even in builds without Sentry). Render errors caught before it arrives wait in a short queue.
+
+import {scrubEvent, scrubValue} from './sentryScrub';
 
 type SentryModule = typeof import('@sentry/react');
 
@@ -42,6 +46,9 @@ export function initSentry(dsn: string | undefined = import.meta.env.VITE_SENTRY
             environment: import.meta.env.MODE,
             tracesSampleRate: import.meta.env.PROD ? TRACES_SAMPLE_RATE_PROD : 1.0,
             integrations: [module.browserTracingIntegration()],
+            beforeSend: (event) => scrubEvent(event),
+            beforeSendTransaction: (event) => scrubEvent(event),
+            beforeBreadcrumb: (crumb) => scrubValue(crumb),
         });
         sentry = module;
         for (const [error, stack] of early.splice(0)) send(module, error, stack);

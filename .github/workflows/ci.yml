@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [ "master", "dev" ]
 
+# A newer push to the same branch or pull request cancels the run still going for the older commit: only the newest
+# commit decides a merge, and the repository is private with a monthly budget of Actions minutes (03.12.2026).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-test:
     name: Backend Tests and Linters

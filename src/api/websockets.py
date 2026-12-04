@@ -58,7 +58,7 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import drain, kid_mode, lag_probe, moderation, notifications, player_marks
+from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
 from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
@@ -480,9 +480,11 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     A message to the game chat: own text (truncated to 140 characters) or a quick phrase code (preset). Only the players
     of the game can write; both players and spectators receive the message - free text skips spectators in kid mode. The
     chat is not stored in the database, the insult filter (src/services/civility.py) is not applied to it - a message
-    can be reported to a moderator. A player whose chat was disabled by a moderator gets the refusal chat_banned. In a
-    game where either player is in kid mode only quick phrases pass; free text gets chat_kid_mode
-    (src/services/kid_mode.py).
+    can be reported to a moderator, and free text is kept for two days in Redis (game_chat_log) so the report is
+    checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
+    refusal chat_banned. In a game where either player is in kid mode only quick phrases pass; free text gets
+    chat_kid_mode (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed
+    (task 39.9).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -501,6 +503,10 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
         # Only players can write to the game chat: spectators (and anyone who knows the game id)
         # must not spam or suggest moves.
         await ctx.error("chat_forbidden")
+        return
+    if await contact_rules.blocked_either_way(ctx.db, game.white_id, game.black_id):
+        # A block closes everything between the two (task 39.9), quick phrases too; the code does not say who blocked.
+        await ctx.error("chat_closed")
         return
     if preset is None:
         players = [await ctx.db.get(User, player_id) for player_id in (game.white_id, game.black_id)]
@@ -525,6 +531,8 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
+    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
     for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
         await manager.send_personal_message(message, user_id)
@@ -679,10 +687,25 @@ async def _decline_draw(ctx: ActionContext, data: dict) -> None:
 
 # --- Rematch -----------------------------------------------------------------------------
 
+async def _may_invite(ctx: ActionContext, other_id: int) -> bool:
+    """The contact rules between the player and the other side of the game (blocks and kid mode, contact_rules)."""
+    me = await _fresh_current_user(ctx.db, ctx.user)
+    other = await ctx.db.get(User, other_id)
+    return other is not None and await contact_rules.may_invite(ctx.db, me, other)
+
+
 @action("offer_rematch")
 async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
-    """Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent."""
+    """
+    Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
+    is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
+    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed and the
+    opponent gets nothing.
+    """
     game = await _participant_game(ctx, data, in_progress=False)
+    if not await _may_invite(ctx, game.opponent_of(ctx.user.id)):
+        await ctx.error("challenge_closed")
+        return
     if not await state_manager.set_rematch_offer(game.game_id, str(ctx.user.id)):
         raise _Ignore  # the finished game's state has expired: there is nothing to offer a rematch on
     opponent = game.opponent_of(ctx.user.id)
@@ -704,6 +727,10 @@ async def _accept_rematch(ctx: ActionContext, data: dict) -> None:
     offerer = await state_manager.take_rematch_offer(game.game_id, ctx.user.id)
     if offerer is None:
         await ctx.error("no_rematch_offer")
+        return
+    # A block made after the offer closes it too (task 39.9): no game between blocked players.
+    if not await _may_invite(ctx, offerer):
+        await ctx.error("challenge_closed")
         return
 
     # Both players are notified inside start_pvp_game. If someone has already started another game,
