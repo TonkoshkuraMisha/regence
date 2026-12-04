@@ -1434,7 +1434,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
 | TD-10 | Base images pinned by tag, not digest; images built on the server, no staging | audit | not planned (one server, ADR-008) |
-| TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | not planned |
+| TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); a CI run of release N-1 on N's schema - task 40.10 |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
 | TD-14 | A distributed server image would carry Stockfish's GPL duties (today it is only run, not shipped) | audit | watch |
