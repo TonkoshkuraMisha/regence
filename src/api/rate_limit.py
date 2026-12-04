@@ -241,15 +241,16 @@ def account_attempt_guard(account: str, code: str) -> FailedAttemptGuard:
 
 
 async def record_attempt(scope: str, identity: str, window_s: int) -> None:
-    """Increases the counter without checking (DailyQuota counts done work with it)."""
+    """
+    Increases the counter without checking (DailyQuota counts done work with it). Its scopes do not guard accounts, so a
+    Redis failure just skips the count; account secrets are counted by FailedAttemptGuard.
+    """
     window_id, _ = _window(window_s)
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     try:
         await _count_in_window(redis_module.redis_client, key, window_s)
     except Exception as exc:
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
-        if scope in ACCOUNT_GUARD_SCOPES:
-            _local.incr(key, window_s)
 
 
 DAY_S = 86400
