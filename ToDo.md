@@ -6,8 +6,11 @@
 - **На новій машині:** `git pull` у `dev`; `uv sync`; `cd frontend && npm ci`; `uv run alembic upgrade head`;
   `bash scripts/dev/lost_work_report.sh`; `gh pr list --state all --search "audit: cold audit" --limit 3`.
 - **Хвилин Actions немає:** зливати за зеленим `uv run python scripts/dev/local_ci.py` (зведення — у PR).
-- **Далі:** 39.6 — `FailedAttemptGuard` і для `/2fa/*` (`two_factor.py`); залишки 39.18/39.19 (вільне коло Swiss у
-  таблиці, паралельний `/2fa/enable`); 41.8 — партія на кількох вкладках; 41.1 — провайдер пошти; 41.3; 41.18.
+- **04.12, Містер Ворк:** 39.6 закрито — `/2fa/setup|enable|disable` теж під `FailedAttemptGuard` (спільна фабрика
+  `account_attempt_guard`), `ensure_below_limit` видалено, страж `tests/test_no_unguarded_secret_check.py` (PR
+  `fix/2fa-attempt-guard`).
+- **Далі:** залишки 39.18/39.19 (вільне коло Swiss у таблиці, паралельний `/2fa/enable`); 41.8 — партія на кількох
+  вкладках; 41.1 — провайдер пошти; 41.3; 41.18. Холодний аудит за 04.12 не з'явився — перевірити розклад.
 - **Після оновлення сервера:** `alembic upgrade head`; `python -m scripts.db_roles`; `AC_THRESHOLDS` у `.env`; ключі
   Turnstile (`DEPLOY.md` 8j); `scripts/verify_coach.py`; заново призначити модераторів.
 - **Чекають власника:** набір фігур (`design/piece-sets/drafts/preview.html`); адреса опікуна при реєстрації дитини
@@ -1451,14 +1454,11 @@ UPDATE без блокування рядка чи умовного `WHERE totp_
 отримують сесію; код відновлення витрачається двічі. Тест на справжньому PostgreSQL (`tests/integration`): два паралельні
 `/auth/login` з одним кодом → рівно один 200.
 
-### - [ ] Таск 39.6. P1: ліміт невдалих входів пробивається паралельними запитами
+### - [x] Таск 39.6. P1: ліміт невдалих входів пробивається паралельними запитами
 `src/api/auth.py` (`ensure_below_limit` лише читає лічильник перед повільною перевіркою пароля, `record_attempt` — після),
 так само `_guarded` у `src/api/two_factor.py:41-46`. N паралельних запитів з N адрес проходять «10 за 15 хв» — тепер це
 єдиний бар'єр перед підбором TOTP. Тест: 50 паралельних входів з хибним кодом при повільному `check_password` → до
 `check_code` доходять ≤ 10. Ідея: атомарно списати спробу наперед і повернути при успіху.
-**Зроблено 04.12 (PR fix/login-limit-reserved-attempts):** `FailedAttemptGuard` — вхід, зміна пароля, перевірка
-пароля/коду опікуна; тест на справжньому Redis (50 паралельних → 10). **Залишилось:** `_guarded` у
-`src/api/two_factor.py` — після злиття #516/#517/#520/#521 (там відкриті зміни).
 
 ### - [x] Таск 39.7. P1: ротація `SECRET_KEY` мовчки замикає всіх із 2FA
 `src/core/secret_box.py:34-39` повертає None без запису в журнал, тож кожен код — невдала спроба; `begin_setup`

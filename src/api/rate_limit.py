@@ -15,8 +15,9 @@ standard section 10 "login protection must not disappear"). They fall back to co
 (_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps the address in front of all processes.
 
 Failed attempts (wrong passwords and codes, scope login_failures) - FailedAttemptGuard: the attempt is counted before the
-slow check and given back unless it fails, so parallel guesses cannot outrun the limit (task 39.6). ensure_below_limit
-and record_attempt (read, then count after) remain for the two-step endpoints until they move to the guard.
+slow check and given back unless it fails, so parallel guesses cannot outrun the limit (task 39.6). Every check of an
+account's secret - the sign-in, a password confirmation, a guardian code, a second-step code - takes the account's guard
+from account_attempt_guard, so they all share one counter.
 
 DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they limit nothing.
 """
@@ -169,26 +170,6 @@ async def enforce_rate_limit(scope: str, identity: str, limit: int, window_s: in
         raise _too_many(code, _window(window_s)[1])
 
 
-async def ensure_below_limit(scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
-    """
-    Checks the counter without increasing it: 429 if the limit is exhausted. Not safe against parallel requests (they
-    all read "not reached yet") - FailedAttemptGuard is; this stays for the two-step endpoints (src/api/two_factor.py).
-    """
-    if limit <= 0:
-        return
-    window_id, retry_after = _window(window_s)
-    key = f"ratelimit:{scope}:{identity}:{window_id}"
-    try:
-        count = int(await redis_module.redis_client.get(key) or 0)
-    except Exception as exc:
-        logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
-        if scope not in ACCOUNT_GUARD_SCOPES:
-            return
-        count = _local.get(key)
-    if count >= limit:
-        raise _too_many(code, retry_after)
-
-
 class FailedAttemptGuard:
     """
     A failed-attempt limit that parallel requests cannot outrun (cold audit, task 39.6): the attempt is counted BEFORE
@@ -249,8 +230,18 @@ class FailedAttemptGuard:
             _local.decr(self._key)
 
 
+def account_attempt_guard(account: str, code: str) -> FailedAttemptGuard:
+    """
+    The failed-attempt guard of one account (scope login_failures, RATE_LIMIT_LOGIN_FAILURES_* settings): a wrong
+    password, guardian code or second-step code all count against the same per-account limit, so guessing one secret
+    cannot go around the limit of another. account is "account:<username key>"; code is the 429 refusal.
+    """
+    return FailedAttemptGuard("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT,
+                              settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S, code)
+
+
 async def record_attempt(scope: str, identity: str, window_s: int) -> None:
-    """Increases the counter without checking (paired with ensure_below_limit; DailyQuota counts done work with it)."""
+    """Increases the counter without checking (DailyQuota counts done work with it)."""
     window_id, _ = _window(window_s)
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     try:

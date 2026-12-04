@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import FailedAttemptGuard, client_ip, enforce_rate_limit
+from src.api.rate_limit import account_attempt_guard, client_ip, enforce_rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.security import check_password, hash_password
@@ -102,11 +102,7 @@ async def _check_secret(db: AsyncSession, user: User, secret: str, hashed: str, 
     """
     account = f"account:{user.username_key or username_key(user.username)}"
     # Counted before the slow hash, given back on success (task 39.6): parallel guesses cannot outrun the limit.
-    async with FailedAttemptGuard(
-        "login_failures", account,
-        settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
-        "too_many_password_attempts",
-    ) as attempt:
+    async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
         await end_reads(db)
         if not await check_password(secret, hashed):
             attempt.failed()

@@ -216,6 +216,24 @@ async def test_turning_off_needs_the_password_and_a_code(client, player):
     assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
 
 
+async def test_wrong_codes_share_the_accounts_failed_login_limit(client, player, freeze_rate_limit_window):
+    """
+    Task 39.6: a wrong second-step code counts against the account's failed-login limit, a right password gives its
+    reserved attempt back. Once the limit is spent, even the right code is refused with 429 until the window ends.
+    """
+    for _ in range(3 * settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT):  # right passwords spend nothing
+        assert client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).status_code == 200
+    secret = client.post(f"{API}/setup", headers=_headers(player), json={"password": PASSWORD}).json()["secret"]
+    for _ in range(settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT):
+        wrong = client.post(f"{API}/enable", headers=_headers(player), json={"code": "000000"})
+        assert wrong.json()["detail"]["code"] == "two_factor_invalid"
+    locked = client.post(f"{API}/enable", headers=_headers(player), json={"code": _current_code(secret)})
+    assert locked.status_code == 429 and locked.json()["detail"]["code"] == "too_many_password_attempts"
+    assert "Retry-After" in locked.headers
+    # The same counter guards the sign-in: the password alone no longer gets in either.
+    assert _login(client).json()["detail"]["code"] == "account_login_locked"
+
+
 def _moderation_me(client, player) -> dict:
     return client.get("/api/v1/moderation/me", headers=_headers(player)).json()
 

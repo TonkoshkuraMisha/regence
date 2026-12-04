@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
-from src.api.rate_limit import FailedAttemptGuard, client_ip, enforce_rate_limit
+from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, client_ip, enforce_rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
 from src.core.security import (
@@ -107,11 +107,7 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     account_key = f"account:{username_key(form_data.username)}"
     # The attempt is counted before the slow checks and given back unless they fail (task 39.6): parallel guesses
     # from many addresses can no longer all pass "the limit is not reached yet".
-    async with FailedAttemptGuard(
-        "login_failures", account_key,
-        settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
-        "account_login_locked",
-    ) as attempt:
+    async with account_attempt_guard(account_key, "account_login_locked") as attempt:
         return await _check_login(db, form_data, otp, attempt, refuse_pending_deletion)
 
 
@@ -283,11 +279,7 @@ async def change_password(
     failed logins to the account.
     """
     account = f"account:{current_user.username_key or username_key(current_user.username)}"
-    async with FailedAttemptGuard(
-        "login_failures", account,
-        settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
-        "too_many_password_attempts",
-    ) as attempt:
+    async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
         await end_reads(db)
         if not await check_password(payload.current_password, current_user.hashed_password):
             attempt.failed()
