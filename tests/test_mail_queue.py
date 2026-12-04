@@ -11,6 +11,9 @@ from src.core.config import settings
 from src.services import mailer, task_dispatch
 from src.worker import tasks
 
+# The real publisher: an autouse fixture of conftest replaces task_dispatch._publish_mail in every test.
+_REAL_PUBLISH_MAIL = task_dispatch._publish_mail
+
 
 @pytest.mark.parametrize(("exc", "permanent"), [
     (smtplib.SMTPRecipientsRefused({"a@example.org": (550, b"no such mailbox")}), True),
@@ -74,3 +77,46 @@ def test_the_task_drops_a_permanent_refusal_without_retrying(monkeypatch):
 def test_the_task_delivers(monkeypatch):
     result, calls = _run_task(monkeypatch, None)
     assert result.state == "SUCCESS" and calls == ["a@example.org"]
+
+
+async def test_the_one_time_link_never_reaches_the_broker_in_the_clear(monkeypatch):
+    """
+    Task 39.24: the broker is Redis with an append-only file on disk; a plain body kept the reset link there for as long
+    as the file lived. The published message carries the body sealed, and the worker delivers the original text.
+    """
+    from src.core.config import settings as config
+
+    published: list[tuple] = []
+    monkeypatch.setattr(tasks.send_mail_task, "apply_async", lambda args, retry: published.append(args))
+    body = "Reset your password: https://regence.example/reset?token=Sx9-very-secret-token"
+    _REAL_PUBLISH_MAIL("a@example.org", "Reset", body)
+    (to, subject, queued), = published
+    assert "very-secret-token" not in repr(published) and queued.startswith(mailer.SEALED_BODY_PREFIX)
+
+    delivered: list[str] = []
+    monkeypatch.setattr(mailer, "deliver", lambda to, subject, text: delivered.append(text))
+    monkeypatch.setattr(config, "SMTP_HOST", "smtp.example.org")
+    tasks.send_mail_task.apply(args=(to, subject, queued))
+    assert delivered == [body]
+
+
+def test_a_letter_queued_unsealed_by_the_previous_release_is_still_delivered(monkeypatch):
+    delivered: list[str] = []
+    monkeypatch.setattr(mailer, "deliver", lambda to, subject, text: delivered.append(text))
+    tasks.send_mail_task.apply(args=("a@example.org", "s", "plain body from the previous release"))
+    assert delivered == ["plain body from the previous release"]
+
+
+def test_a_sealed_body_that_cannot_be_opened_is_dropped_not_sent_garbled(monkeypatch, caplog):
+    """SECRET_KEY rotated while the letter waited: nothing is delivered, one error line is logged."""
+    import logging
+
+    from src.core.config import settings as config
+
+    queued = mailer.seal_queued_body("a link")
+    monkeypatch.setattr(config, "SECRET_KEY", "another-key-after-rotation-0123456789abcdef0123")
+    delivered: list[str] = []
+    monkeypatch.setattr(mailer, "deliver", lambda to, subject, text: delivered.append(text))
+    with caplog.at_level(logging.ERROR):
+        tasks.send_mail_task.apply(args=("a@example.org", "s", queued))
+    assert delivered == [] and any("cannot be opened" in record.getMessage() for record in caplog.records)

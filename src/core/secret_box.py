@@ -36,15 +36,18 @@ def seal(plain: str) -> str:
     return _fernet(settings.SECRET_KEY).encrypt(plain.encode()).decode()
 
 
-def open_sealed(sealed: str, owner: str = "") -> str | None:
+# What a value that cannot be opened means for its owner, by default (the two-step secret, the first use of the box).
+TWO_STEP_CONSEQUENCE = "two-step sign-in works only with recovery codes until it is set up again"
+
+
+def open_sealed(sealed: str, owner: str = "", consequence: str = TWO_STEP_CONSEQUENCE) -> str | None:
     """
     The plain text, or None when it cannot be read (another SECRET_KEY, a damaged value) - logged as a warning naming
-    the owner (an id like "user 17", never the value), so the operator sees whose two-step sign-in needs a new setup.
+    the owner (an id like "user 17", never the value) and what it means (consequence), so the operator sees what to do.
     """
     try:
         return _fernet(settings.SECRET_KEY).decrypt(sealed.encode()).decode()
     except (InvalidToken, ValueError):
         logger.warning("A sealed secret of %s cannot be opened with the current SECRET_KEY: rotated key or damaged "
-                       "value (two-step sign-in works only with recovery codes until it is set up again)",
-                       owner or "an unnamed owner")
+                       "value (%s)", owner or "an unnamed owner", consequence)
         return None
