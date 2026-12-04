@@ -5138,6 +5138,8 @@ export const uk: Messages = {
         next: 'Далі',
         ownChallenge: 'Ваш виклик',
         ownChallengeLobby: 'у лобі — його бачать усі гравці',
+        botOffer: 'Суперника поки немає. Зіграти з ботом? Ваш виклик буде знято.',
+        botOfferPlay: 'Зіграти з ботом',
         ownChallengeTo: 'викликає {name}',
     },
     summary: {

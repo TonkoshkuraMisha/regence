@@ -1713,7 +1713,11 @@ export default function Chessboard() {
                             rated: ownLobbyEntry?.rated ?? ratedChoice,
                             since: searchSince,
                         }}
-                        onCancel={cancelMatchmaking}/>
+                        onCancel={cancelMatchmaking}
+                        onPlayBot={() => {
+                            void cancelMatchmaking();
+                            setNewGameOpen(true);
+                        }}/>
                 )}
 
                 {challengeSent && !gameId && (

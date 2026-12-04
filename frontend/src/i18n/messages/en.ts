@@ -5092,6 +5092,8 @@ export const en = {
         next: 'Next',
         ownChallenge: 'Your challenge',
         ownChallengeLobby: 'in the lobby - every player sees it',
+        botOffer: 'No opponent yet. Play a bot instead? Your challenge will be withdrawn.',
+        botOfferPlay: 'Play a bot',
         ownChallengeTo: 'challenges {name}',
     },
     summary: {
