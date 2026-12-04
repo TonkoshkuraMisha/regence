@@ -300,7 +300,8 @@ class Matchmaker:
                 candidates.append((abs(cand_rating - rating), cand_id))
         if candidates:
             async with self._session(db) as session:
-                candidates = [c for c in candidates if not await contact_rules.blocked_either_way(session, uid, c[1])]
+                blocked = await contact_rules.blocked_among(session, uid, (c[1] for c in candidates))
+            candidates = [c for c in candidates if c[1] not in blocked]
 
         from src.services.connection_manager import manager
         for _, cand_id in sorted(candidates):

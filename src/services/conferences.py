@@ -173,9 +173,13 @@ def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[dict]:
 
 
 async def arena_table(db: AsyncSession, arena_id: int) -> list[dict]:
-    """Arena conference standings -- by the conferences remembered for participants at entry."""
-    rows = (await db.execute(select(ArenaPlayer.conference, ArenaPlayer.score).where(
-        ArenaPlayer.arena_id == arena_id, ArenaPlayer.conference.is_not(None)))).all()
+    """
+    Arena conference standings -- by the conferences remembered for participants at entry; a player marked for unfair
+    play adds nothing to their conference (task 41.5).
+    """
+    rows = (await db.execute(select(ArenaPlayer.conference, ArenaPlayer.score)
+                             .join(User, User.id == ArenaPlayer.user_id).where(
+        ArenaPlayer.arena_id == arena_id, ArenaPlayer.conference.is_not(None), User.is_cheater.is_(False)))).all()
     return team_scores((conference, score) for conference, score in rows)
 
 

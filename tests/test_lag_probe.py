@@ -55,6 +55,17 @@ async def test_a_ping_is_measured_once_and_lands_in_the_live_game(monkeypatch):
     assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == round(0.7 * 140 + 0.3 * 40)
 
 
+async def test_a_cleared_game_is_not_recreated_as_a_stub_by_a_late_round_trip():
+    """Task 39.10: the round trip of a game whose state was just cleared writes nothing - no one-field hash without TTL."""
+    await state_manager.initialize_game(4343, 11, 12, 180_000, 0)
+    await state_manager.redis.delete(state_manager._get_key(4343))
+    assert await state_manager.record_rtt(4343, 11, 90) is None
+    assert await state_manager.redis.hgetall(state_manager._get_key(4343)) == {}
+    # A stranger's round trip on a live game is ignored as well.
+    await state_manager.initialize_game(4344, 11, 12, 180_000, 0)
+    assert await state_manager.record_rtt(4344, 99, 90) is None
+
+
 def _active(game_id: int):
     async def active(user_id: int) -> int | None:
         return game_id

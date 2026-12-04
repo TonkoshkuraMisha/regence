@@ -14,6 +14,7 @@ import AuthModal from './components/AuthModal';
 import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
 import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
+import {MaintenanceBanner} from './components/MaintenanceBanner';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
@@ -53,6 +54,7 @@ const Leaderboard = lazy(() => import('./components/Leaderboard'));
 const About = lazy(() => import('./components/About'));
 const Settings = lazy(() => import('./components/Settings'));
 const ResetPasswordPage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.ResetPasswordPage})));
+const GuardianCodePage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.GuardianCodePage})));
 const VerifyEmailPage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.VerifyEmailPage})));
 const PuzzlesPage = lazy(() => import('./components/puzzles/PuzzlesPage'));
 const LearnPage = lazy(() => import('./components/learn/LearnPage').then((m) => ({default: m.LearnPage})));
@@ -650,6 +652,7 @@ export default function App() {
                     <Route path="/transparency" element={<TransparencyPage username={username}/>}/>
                     <Route path="/verify-email" element={<VerifyEmailPage/>}/>
                     <Route path="/reset-password" element={<ResetPasswordPage/>}/>
+                    <Route path="/guardian-code" element={<GuardianCodePage/>}/>
                     <Route
                         path="/settings"
                         element={
@@ -684,6 +687,7 @@ export default function App() {
                     }}
                     notice={authNotice}
                     googleSignIn={siteConfig.googleSignIn}
+                    turnstileSiteKey={siteConfig.turnstileSiteKey}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
                     inviteOnly={siteConfig.inviteOnly}
@@ -691,6 +695,7 @@ export default function App() {
                 />
             )}
             <ServerDrainBanner/>
+            <MaintenanceBanner/>
             {userProfile?.consent_outdated && userProfile.terms_version && !TERMS_WINDOW_FREE_PATHS.has(location.pathname) && (
                 <TermsUpdateModal version={userProfile.terms_version}
                                   onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
