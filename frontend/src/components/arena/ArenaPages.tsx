@@ -273,7 +273,7 @@ export function ArenaPage() {
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
                                         {s.performance ?? '—'}
                                     </td>
-                                    <td className="text-right hidden sm:table-cell"><ScoreLine sheet={s.sheet ?? []}/></td>
+                                    <td className="text-right hidden sm:table-cell"><ScoreLine sheet={s.sheet ?? []} fire={s.fire_sheet} byes={s.bye_points}/></td>
                                 </tr>
                             ))}
                         </tbody>
