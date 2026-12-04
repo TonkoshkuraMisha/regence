@@ -13,7 +13,8 @@ Player e-mail and password reset (task 17.5).
   request_guardian_code).
 
 Where it is stored: links -- the email_tokens table (purpose, address, expiry, used mark); the database holds only the
-sha256 of the link secret, the secret itself exists only in the e-mail. Lifetimes are the settings EMAIL_VERIFY_TTL_S (a day)
+sha256 of the link secret, the secret itself exists only in the e-mail (while the letter waits in the mail queue its body
+is sealed, task 39.24, src/services/mailer.py). Lifetimes are the settings EMAIL_VERIFY_TTL_S (a day)
 and
 PASSWORD_RESET_TTL_S (an hour), the site address in the link is PUBLIC_BASE_URL. E-mails are composed and sent by
 src/services/mailer.py (without SMTP_HOST the e-mail is not sent but written to the log). Request limits for e-mails (per
