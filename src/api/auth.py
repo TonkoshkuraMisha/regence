@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
-from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
+from src.api.rate_limit import FailedAttemptGuard, client_ip, enforce_rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
 from src.core.security import (
@@ -99,18 +99,25 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         "too_many_login_attempts",
     )
     account_key = f"account:{username_key(form_data.username)}"
-    await ensure_below_limit(
+    # The attempt is counted before the slow checks and given back unless they fail (task 39.6): parallel guesses
+    # from many addresses can no longer all pass "the limit is not reached yet".
+    async with FailedAttemptGuard(
         "login_failures", account_key,
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "account_login_locked",
-    )
+    ) as attempt:
+        return await _check_login(db, form_data, otp, attempt)
 
+
+async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, otp: str | None,
+                       attempt: FailedAttemptGuard) -> User:
+    """The password and the second step of _authenticate; a wrong one marks the reserved attempt failed."""
     user = await _find_login_user(db, form_data.username)
     await end_reads(db)  # the hash may wait for a slot: not with a pool connection held
     password_ok = await check_password(form_data.password, user.hashed_password if user else None)
 
     if user is None or not password_ok:
-        await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
+        attempt.failed()
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
     if password_needs_rehash(user.hashed_password):
         # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
@@ -124,7 +131,7 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         if not otp:
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_required")
         if not two_factor.check_code(user, otp):
-            await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
+            attempt.failed()
             raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_invalid")
         await db.commit()  # the accepted step or the spent recovery code
     return user
@@ -280,15 +287,15 @@ async def change_password(
     failed logins to the account.
     """
     account = f"account:{current_user.username_key or username_key(current_user.username)}"
-    await ensure_below_limit(
+    async with FailedAttemptGuard(
         "login_failures", account,
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "too_many_password_attempts",
-    )
-    await end_reads(db)
-    if not await check_password(payload.current_password, current_user.hashed_password):
-        await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
+    ) as attempt:
+        await end_reads(db)
+        if not await check_password(payload.current_password, current_user.hashed_password):
+            attempt.failed()
+            raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
 
     current_user.hashed_password = await hash_password(payload.new_password)
     await _revoke_all_tokens(db, current_user)

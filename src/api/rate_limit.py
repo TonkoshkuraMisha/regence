@@ -66,6 +66,12 @@ class _LocalCounters:
         self._counts[key] = (count + 1, expires)
         return count + 1
 
+    def decr(self, key: str) -> None:
+        """Gives one counted attempt back (a reserved attempt that turned out not to be a failure)."""
+        count, expires = self._counts.get(key, (0, 0.0))
+        if count > 0:
+            self._counts[key] = (count - 1, expires)
+
     def get(self, key: str) -> int:
         """The attempts counted under key, 0 once its window has passed."""
         count, expires = self._counts.get(key, (0, 0.0))
@@ -174,6 +180,60 @@ async def ensure_below_limit(scope: str, identity: str, limit: int, window_s: in
         count = _local.get(key)
     if count >= limit:
         raise _too_many(code, retry_after)
+
+
+class FailedAttemptGuard:
+    """
+    A failed-attempt limit that parallel requests cannot outrun (cold audit, task 39.6): the attempt is counted BEFORE
+    the slow check (one INCR - of N parallel guesses at most `limit` get past it), and given back when the check did not
+    fail. Use as `async with FailedAttemptGuard(...) as attempt:`; call attempt.failed() on a wrong password or code -
+    then the attempt stays counted; any other way out (success, a missing second step, an error) gives it back.
+    Over the limit - 429 with Retry-After, the attempt not counted. Redis down: the in-process fallback of
+    ACCOUNT_GUARD_SCOPES, like try_consume.
+    """
+
+    def __init__(self, scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
+        self._scope, self._limit, self._window_s, self._code = scope, limit, window_s, code
+        window_id, self._retry_after = _window(window_s)
+        self._key = f"ratelimit:{scope}:{identity}:{window_id}"
+        self._counted = False
+        self._failed = False
+
+    def failed(self) -> None:
+        """The check failed: the reserved attempt stays counted."""
+        self._failed = True
+
+    async def __aenter__(self) -> FailedAttemptGuard:
+        if self._limit <= 0:
+            return self
+        try:
+            count = await _count_in_window(redis_module.redis_client, self._key, self._window_s)
+        except Exception as exc:
+            logger.warning("Rate limiter unavailable for %s: %s", self._scope, exc)
+            if self._scope not in ACCOUNT_GUARD_SCOPES:
+                return self
+            count = _local.incr(self._key, self._window_s)
+        self._counted = True
+        if count > self._limit:
+            await self._give_back()
+            raise _too_many(self._code, self._retry_after)
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        if not self._failed:
+            await self._give_back()
+
+    async def _give_back(self) -> None:
+        if not self._counted:
+            return
+        self._counted = False
+        try:
+            # The key keeps an expiry even if its window ended in between (a bare DECR would recreate it without one).
+            await redis_module.redis_client.set(self._key, 0, ex=self._window_s + 1, nx=True)
+            await redis_module.redis_client.decr(self._key)
+        except Exception as exc:
+            logger.warning("Rate limiter unavailable for %s: %s", self._scope, exc)
+            _local.decr(self._key)
 
 
 async def record_attempt(scope: str, identity: str, window_s: int) -> None:
