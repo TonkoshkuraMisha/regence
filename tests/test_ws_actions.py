@@ -445,16 +445,34 @@ async def test_move_input_validation_and_error_replies(duo):
     assert len(socket.events("move_made")) == 1 and len(socket.events("move_ack")) == 1
 
 
-async def test_move_survives_telemetry_and_sync_failures(duo, monkeypatch):
+async def test_move_survives_a_database_sync_failure(duo, monkeypatch):
     white, _, _ = duo
 
     async def boom(*args, **kwargs):
-        raise RuntimeError("redis/db hiccup")
+        raise RuntimeError("db hiccup")
 
-    monkeypatch.setattr(state_manager, "save_move_telemetry", boom)
     monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", boom)
     socket = await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4"}])
     assert len(socket.events("move_made")) == 1
+
+
+async def test_a_move_writes_its_telemetry_row_in_its_own_transaction(duo):
+    """
+    Task 39.19: the telemetry row was a separate RPUSH after the move, so a failure lost it - the Moves record and the
+    [%clk] of the PGN. It is now written with the move; the client's facts give the lag estimate and the blur flag, the
+    time per move is the server's, and a premove claim counts only for an instant move.
+    """
+    white, _, _ = duo
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "t1",
+                        "time_taken_ms": 0, "window_blurred": True, "is_premove": True}])
+    rows = await state_manager.read_all_moves(GID)
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["player_id"], row["notation"], row["window_blurred_before_move"]) == (white.id, "e2e4", True)
+    assert row["network_lag_ms"] == row["time_taken_ms"] >= 0 and row["clock_after_ms"] > 0
+    # A repeat of the same command is applied once - and gets no second row.
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "t1"}])
+    assert len(await state_manager.read_all_moves(GID)) == 1
 
 
 async def test_the_mate_and_game_over_go_out_before_the_follow_up_work(duo, monkeypatch, db_session):

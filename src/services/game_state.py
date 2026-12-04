@@ -83,7 +83,7 @@ from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
 from src.services import openings, product_metrics, rating_ledger
-from src.services.anticheat import evaluate_game_telemetry
+from src.services.anticheat import evaluate_game_telemetry, trusted_premove
 from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-exported for tests)
     FLAG_DRAW_TERMINATION,
     STARTING_FEN,
@@ -304,6 +304,33 @@ def lag_credit_ms(state: GameState, color: str, elapsed_ms: int, client_elapsed_
     if measured is not None and measured != "":
         claimed = min(claimed, int(measured))
     return max(0, min(claimed, lag_allowance_ms(state, color)))
+
+
+def move_telemetry_row(player_id: int, move_data: JsonObject, move_str: str, elapsed_ms: int, clock_after_ms: int,
+                       client: JsonObject | None) -> JsonObject:
+    """
+    The telemetry row of an applied move (a pure rule), written in the move's own transaction (task 39.19): a separate
+    RPUSH after the move could fail and lose the row - the Moves record and every [%clk] of the PGN. The time per move
+    is by the server clock; the client's own figure (client["time_taken_ms"]) only gives the network delay estimate; a
+    premove flag counts only for an almost instant move (anticheat.trusted_premove). move_number is the fullmove number.
+    """
+    client = client or {}
+    try:
+        client_time_ms = int(client.get("time_taken_ms", elapsed_ms))
+    except (TypeError, ValueError):
+        client_time_ms = elapsed_ms
+    return {
+        "player_id": player_id,
+        "move_number": move_data.get("fullmove_number", 1),
+        "notation": move_data.get("uci", move_str),
+        "san": move_data.get("san", move_str),
+        "fen_after": move_data.get("new_fen", ""),
+        "time_taken_ms": elapsed_ms,
+        "window_blurred_before_move": bool(client.get("window_blurred", False)),
+        "is_premove": trusted_premove(client.get("is_premove", False), elapsed_ms),
+        "network_lag_ms": max(0, elapsed_ms - client_time_ms),
+        "clock_after_ms": clock_after_ms,
+    }
 
 
 def is_berserk(state: GameState, color: str) -> bool:
@@ -780,7 +807,11 @@ class GameStateManager:
         await self.redis.zrem(GAME_DEADLINES_KEY, str(game_id))
 
     async def save_move_telemetry(self, game_id: int, move_data: JsonObject) -> None:
-        """Appends move telemetry to the game:{id}:moves log; it reaches the moves table in finish_game."""
+        """
+        Appends a telemetry row to the game:{id}:moves log; it reaches the moves table in finish_game. A move applied by
+        process_atomic_move writes its row in its own transaction; this is for rows made outside a move (fixtures,
+        imports).
+        """
         key = f"game:{game_id}:moves"
         await self.redis.rpush(key, json.dumps(move_data))
 
@@ -814,13 +845,15 @@ class GameStateManager:
             expected_version: int | None = None,
             client_elapsed_ms: int | None = None,
             expected_ply: int | None = None,
+            client_facts: JsonObject | None = None,
     ) -> JsonObject:
         """
         Applies a player's move (_apply_move) and records its metrics in one place (task 35.17): a refusal by its
-        reason, an accepted move by the lag refunded to the mover.
+        reason, an accepted move by the lag refunded to the mover. client_facts - what the client says about the move
+        (time_taken_ms, window_blurred, is_premove) for its telemetry row (move_telemetry_row).
         """
         res = await self._apply_move(game_id, user_id, command_id, move_str, expected_version, client_elapsed_ms,
-                                     expected_ply)
+                                     expected_ply, client_facts)
         if res.get("status") == "error":
             MOVES_REJECTED.labels(bounded_label(res.get("reason"))).inc()
         elif "lag_credit_ms" in res:
@@ -836,10 +869,12 @@ class GameStateManager:
             expected_version: int | None = None,
             client_elapsed_ms: int | None = None,
             expected_ply: int | None = None,
+            client_facts: JsonObject | None = None,
     ) -> JsonObject:
         """
         Atomically (WATCH/MULTI) applies a player's move: command_id repeat, version, move order, legality,
-        time deduction and the lag quota, the position change, removal of the opponent's draw offer.
+        time deduction and the lag quota, the position change, removal of the opponent's draw offer, and the move's
+        telemetry row (game:{id}:moves, task 39.19) - all in one transaction, so an accepted move always has its row.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
         closed in Redis but not in the DB), "ignored" (a command repeat) or "error" with a code in reason; on a player refusal
         the current position is put into the response.
@@ -850,6 +885,7 @@ class GameStateManager:
         """
         game_key = self._get_key(game_id)
         cmd_key = f"game:{game_id}:commands"
+        moves_key = f"game:{game_id}:moves"
 
         async with self.redis.pipeline(transaction=True) as pipe:
             while True:
@@ -958,8 +994,12 @@ class GameStateManager:
 
                     new_version = current_version + 1
                     new_turn = "black" if is_white_turn else "white"
+                    telemetry_row = move_telemetry_row(
+                        user_id, move_data, move_str, elapsed_ms,
+                        new_white_time if is_white_turn else new_black_time, client_facts)
 
                     pipe.multi()
+                    pipe.rpush(moves_key, json.dumps(telemetry_row))
 
                     if move_data["is_game_over"]:
                         updates = {

@@ -61,7 +61,6 @@ from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
 from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
-from src.services.anticheat import trusted_premove
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
@@ -825,42 +824,6 @@ def _move_payload(ctx: ActionContext, gid: int, command_id: str, res: dict, move
     }
 
 
-async def _save_move_telemetry(
-        ctx: ActionContext, gid: int, data: dict, res: dict, move_data: dict, move_str: str,
-) -> None:
-    """
-    Telemetry of an already applied move; the copy of the state in the DB is _sync_move_to_db.
-
-    By this point the move is fixed in Redis and cannot be undone, so a failure here must not
-    interfere with broadcasting move_made: otherwise the opponent would not learn about the move, and the mover would get
-    an "internal error" although the move is counted.
-
-    Telemetry accumulates in the Redis list game:{id}:moves and is moved to the moves table when the game ends. The time
-    per move is by the server clock; the time named by the client goes only into the network delay estimate (network_lag_ms).
-    The move_number field records the game's move number (fullmove), not the ply number.
-    """
-    server_elapsed_ms = res.get("elapsed_ms", 0)
-    try:
-        client_time_ms = int(data.get("time_taken_ms", server_elapsed_ms))
-    except (TypeError, ValueError):
-        client_time_ms = server_elapsed_ms
-    try:
-        await state_manager.save_move_telemetry(gid, {
-            "player_id": ctx.user.id,
-            "move_number": move_data.get("fullmove_number", 1),
-            "notation": move_data.get("uci", move_str),
-            "san": move_data.get("san", move_str),
-            "fen_after": move_data.get("new_fen", ""),
-            "time_taken_ms": server_elapsed_ms,
-            "window_blurred_before_move": bool(data.get("window_blurred", False)),
-            "is_premove": trusted_premove(data.get("is_premove", False), server_elapsed_ms),
-            "network_lag_ms": max(0, server_elapsed_ms - client_time_ms),
-            "clock_after_ms": res.get("white_time_ms" if ctx.user.id == res.get("white_id") else "black_time_ms"),
-        })
-    except Exception:
-        logger.exception("Could not save move telemetry for game %s", gid)
-
-
 async def _sync_move_to_db(ctx: ActionContext, gid: int, res: dict) -> None:
     """
     The copy of the state in the games table after an applied move, written after the move is broadcast. A failure is
@@ -916,6 +879,8 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
         expected_version=data.get("state_version"),
         client_elapsed_ms=int(client_elapsed_ms) if client_elapsed_ms is not None else None,
         expected_ply=data.get("ply"),
+        # For the move's telemetry row, written in the move's own transaction (task 39.19).
+        client_facts={key: data[key] for key in ("time_taken_ms", "window_blurred", "is_premove") if key in data},
     )
     if res["status"] == "ignored":
         # The same command came again (a resend after a reconnect): it was applied once; the sender gets an
@@ -930,17 +895,13 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
     move_data: dict = res.get("move_data") or {}
 
     if res["status"] == "success":
-        # The move is durable in Redis already (ADR-001): the opponent's clock is running, so they get the move before
-        # the database copy is written. The telemetry (a Redis list) still goes first - a premove reply arriving at
-        # once must find this move's entry before its own.
-        if move_data:
-            await _save_move_telemetry(ctx, gid, data, res, move_data, move_str)
+        # The move and its telemetry row are durable in Redis already (ADR-001, task 39.19): the opponent's clock is
+        # running, so they get the move before the database copy is written.
         await ctx.broadcast(game, _move_payload(ctx, gid, command_id, res, move_data, game_over=False))
         await _sync_move_to_db(ctx, gid, res)
         return
 
     if move_data:
-        await _save_move_telemetry(ctx, gid, data, res, move_data, move_str)
         await _sync_move_to_db(ctx, gid, res)
 
     # game_over: mate/stalemate/a draw by the rules - or a flag detected on a move attempt.
