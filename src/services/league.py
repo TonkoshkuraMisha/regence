@@ -25,6 +25,7 @@ from src.core.errors import DomainError
 from src.models.game import Game, GameStatus
 from src.models.team import Team, TeamMember
 from src.models.user import User
+from src.services import civility
 
 # A draw against an opponent stronger by this many rating points or more brings 2 points instead of 1.
 DRAW_BONUS_GAP = 200
@@ -74,12 +75,15 @@ async def team_of(db: AsyncSession, user_id: int) -> Team | None:
 
 async def create_team(db: AsyncSession, user: User, name: str) -> Team:
     """
-    Creates a team: a name from NAME_MIN to NAME_MAX characters, unique case-insensitively; the player must not belong to
-    another team. The creator becomes the owner and the first member.
+    Creates a team: a name from NAME_MIN to NAME_MAX characters, unique case-insensitively, without insults (text_flagged);
+    the player must not belong to another team. The creator becomes the owner and the first member.
     """
     clean = " ".join(name.split())
     if not NAME_MIN <= len(clean) <= NAME_MAX:
         raise DomainError("team_name_invalid", min=NAME_MIN, max=NAME_MAX)
+    # A team name is shown to everyone in the league table: the same insult filter as other public texts (task 39.20).
+    if civility.offensive(clean):
+        raise DomainError("text_flagged")
     if await team_of(db, user.id) is not None:
         raise DomainError("team_already_member")
     if await db.scalar(select(Team.id).where(func.lower(Team.name) == clean.lower())) is not None:

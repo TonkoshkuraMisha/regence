@@ -32,4 +32,16 @@ describe('OwnChallengeCard', () => {
         fireEvent.click(screen.getByTestId('own-challenge-cancel'));
         expect(onCancel).toHaveBeenCalledTimes(1);
     });
+
+    it('a bot is offered only after 30 s of an open lobby challenge, never for a direct one (task 41.14)', () => {
+        vi.setSystemTime(29_000);
+        const onPlayBot = vi.fn();
+        const {rerender} = render(<OwnChallengeCard username="Kosh" rating={null} challenge={LOBBY} onPlayBot={onPlayBot}/>);
+        expect(screen.queryByTestId('own-challenge-play-bot')).toBeNull();
+        act(() => { vi.advanceTimersByTime(1_000); });
+        fireEvent.click(screen.getByTestId('own-challenge-play-bot'));
+        expect(onPlayBot).toHaveBeenCalledTimes(1);
+        rerender(<OwnChallengeCard username="Kosh" rating={null} challenge={{...LOBBY, target: 'friend'}} onPlayBot={onPlayBot}/>);
+        expect(screen.queryByTestId('own-challenge-bot-offer')).toBeNull();
+    });
 });

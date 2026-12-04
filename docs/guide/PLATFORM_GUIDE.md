@@ -113,7 +113,8 @@ On **Play → New game** (`/`):
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
   rated or casual. Click a challenge to accept it.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
-  lobby.
+  lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
+  withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
 - **Challenge a player** from their profile.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
@@ -131,7 +132,9 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 - **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
   up to 0.3 s per move and 2 s per game of network delay is given back.
 - **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect for
-  3 minutes, you lose the game. A lost connection does not stop your clock.
+  3 minutes, you lose the game. A lost connection does not stop your clock. When your opponent disconnects, the board
+  says so; after 30 seconds in bullet and blitz (60 seconds in rapid and classical) you may claim the win or call it a
+  draw at once, or keep waiting for the automatic win. If they come back first, the game goes on.
 
 **After the game:** rematch, the game summary (accuracy, mistakes, evaluation graph), the full review, and up to
 three "club coach" cards: a puzzle from your costliest mistake, the place you left your repertoire, a lesson on the
@@ -209,7 +212,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   draws, berserks) and, in the table, each player's points game by game.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
-  conferences play a match. Your conference can be changed once a season.
+  conferences play a match. Your conference can be changed once a season. A conference shows in the Cup and its matches
+  once 8 players have chosen one of its countries; until then the page tells you how many your conference has.
 - **Monthly league** (on `/arenas`): arena points of the month per time control.
 - **Tournaments against bots** (`/tournaments`): round-robin and knockout, and a career of tournaments of rising
   strength.
@@ -264,7 +268,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
 - **Sign-in methods:** password, Google; log out on all devices.
 - **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
-  get 8 one-time recovery codes for a lost phone. Required for moderators: after you turn it on, the site owner
+  get 8 one-time recovery codes for a lost phone. Turning it on (and off) asks for your password; an account made with
+  Google sets a password first (Sign in → Forgot password). Required for moderators: after you turn it on, the site owner
   confirms the appointment, and if you turn it off and on again the owner confirms it once more (the moderation page
   says when it waits for that).
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
@@ -282,10 +287,14 @@ messages and posts are erased; your games stay in your opponents' history under 
 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
-follow the other player first. Only the guardian code turns kid mode off. A child joins a coaching club only after
-the guardian opens the link in a letter to the account's confirmed address and presses "I agree"; until then the coach does not see
+follow the other player first. Only the guardian code turns kid mode off. A child joins only the club of a coach the
+site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
+"I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
-(Settings → E-mail), and signing a child up with Google does not take the child's Google address.
+(Settings → E-mail), and signing a child up with Google does not take the child's Google address. A forgotten guardian
+code: Settings → Kid mode → "Forgot the guardian code?" sends a letter with a link (valid for an hour) to the guardian's
+address; if the account has none yet, the guardian types theirs and it is linked when the link is used. The link sets a
+new code; kid mode stays on.
 
 ---
 

@@ -5,16 +5,20 @@
 // player), the time control with its category, rated or casual, and how long it has been waiting. A lobby challenge
 // can be cancelled here. The values come from the server's lobby entry of the player when it is there (GET
 // /profile/matchmaking/queue, the same row other players get), otherwise from what the client has just sent.
+// When nobody takes an open lobby challenge for BOT_OFFER_AFTER_MS, the card offers a bot instead (task 41.14, owner
+// decision P7 - only an offer: the button withdraws the challenge and opens the choice of opponent).
 // Texts: the newGame.* and common.* catalog keys.
 
 import {useEffect, useState} from 'react';
-import {Clock, Swords} from 'lucide-react';
+import {Bot, Clock, Swords} from 'lucide-react';
 import {timeControlCategory, timeControlLabel} from '../../config/timeControls';
 import {useI18n} from '../../i18n';
 import {Button} from '../ui';
 
 // How often the waiting time is redrawn, ms.
 const TICK_MS = 1000;
+/** How long an open lobby challenge waits before the card offers a bot (owner decision P7). */
+export const BOT_OFFER_AFTER_MS = 30_000;
 
 export interface OwnChallenge {
     /** The opponent of a direct challenge; null - an open challenge in the lobby. */
@@ -33,6 +37,8 @@ interface Props {
     rating: number | null;
     /** Cancels a lobby challenge; without it the card has no cancel button. */
     onCancel?: () => void;
+    /** Withdraws the challenge and opens the choice of a bot; without it no bot is offered. */
+    onPlayBot?: () => void;
 }
 
 /** Waiting time as m:ss. */
@@ -41,7 +47,7 @@ function waited(ms: number): string {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-export function OwnChallengeCard({challenge, username, rating, onCancel}: Props) {
+export function OwnChallengeCard({challenge, username, rating, onCancel, onPlayBot}: Props) {
     const {t} = useI18n();
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
@@ -69,6 +75,13 @@ export function OwnChallengeCard({challenge, username, rating, onCancel}: Props)
             <div className="text-xs text-emerald-100/85" data-testid="own-challenge-terms">
                 {timeControlLabel(minutes, seconds)} · {t(`ratingCategory.${category}`)} · {t(challenge.rated ? 'common.rated' : 'common.casual')}
             </div>
+            {onPlayBot && !challenge.target && now - challenge.since >= BOT_OFFER_AFTER_MS && (
+                <div className="flex flex-col gap-1 border-t border-emerald-600/30 pt-1.5" data-testid="own-challenge-bot-offer">
+                    <span className="text-xs">{t('newGame.botOffer')}</span>
+                    <Button size="sm" className="self-start" icon={<Bot size={14}/>} onClick={onPlayBot}
+                            data-testid="own-challenge-play-bot">{t('newGame.botOfferPlay')}</Button>
+                </div>
+            )}
             {onCancel && <Button size="sm" className="self-end" onClick={onCancel} data-testid="own-challenge-cancel">{t('common.cancel')}</Button>}
         </div>
     );

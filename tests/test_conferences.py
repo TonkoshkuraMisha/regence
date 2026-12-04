@@ -173,3 +173,31 @@ async def test_cup_sums_the_arenas_of_the_season(client, db_session):
     past = client.get(f"{API}?season=2026-10").json()
     assert past["season"] == "2026-10" and past["table"][0] == {"conference": "central", "score": 50, "arenas": 1}
     assert client.get(f"{API}?season=2026-13").status_code == 422
+
+
+async def test_only_conferences_with_eight_players_show_in_the_cup(client, db_session):
+    """Task 41.14 (owner decision P7): a conference shows once MIN_CONFERENCE_PLAYERS players chose one of its countries."""
+    from src.models.user import User
+    from src.services import conferences as service
+
+    by_conference: dict[str, list[str]] = {}
+    for country, conference in service.CONFERENCE_OF.items():
+        by_conference.setdefault(conference, []).append(country)
+    full, gathering = sorted(by_conference)[:2]
+    players = [User(username=f"conf_full_{i}", hashed_password="pw", country=by_conference[full][i % len(by_conference[full])])
+               for i in range(service.MIN_CONFERENCE_PLAYERS)]
+    players += [User(username="conf_alone", hashed_password="pw", country=by_conference[gathering][0]),
+                User(username="conf_cheater", hashed_password="pw", country=by_conference[gathering][0], is_cheater=True)]
+    db_session.add_all(players)
+    await db_session.commit()
+
+    counts = await service.players_by_conference(db_session)
+    assert counts[full] == service.MIN_CONFERENCE_PLAYERS and counts[gathering] == 1  # a cheater does not count
+    assert service.open_conferences(counts) == {full}
+
+    page = client.get("/api/v1/conferences").json()
+    assert {row["conference"] for row in page["table"]} <= {full}
+    assert all(m["home"] == full and m["guest"] == full for m in page["matches"])
+    listed = {c["key"]: c for c in page["conferences"]}
+    assert listed[full]["open"] and not listed[gathering]["open"] and listed[gathering]["players"] == 1
+    assert page["min_players"] == service.MIN_CONFERENCE_PLAYERS

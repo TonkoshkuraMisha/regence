@@ -11,15 +11,16 @@ From the arena_awards records the profile trophies (gold, silver, bronze) and th
 arena_awards
 (src/worker/tasks.py, schedule — beat_schedule in celery_app.py); an arena is checked until LOOKBACK has passed after its
 announced end, and awarded once (an arena that already has records is skipped). place_of is the player's place from
-the same records: the arena page uses it to show the podium celebration.
+the same records: the arena page uses it to show the podium celebration. When a moderator marks a player for unfair
+play, or clears the mark, the podiums of that player's finished arenas are written again (revise_for_player, task 41.5).
 """
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.arena import Arena, ArenaAward
+from src.models.arena import Arena, ArenaAward, ArenaPlayer
 from src.services import arena as arena_service
 from src.services import notifications
 from src.services.rating import classify_time_control
@@ -46,15 +47,45 @@ async def award_finished(db: AsyncSession, now: datetime | None = None) -> int:
         open_games = await arena_service.open_games(db, arena.id)
         if arena_service.status(arena, now, open_games) != "finished":
             continue
-        category = classify_time_control(arena.base_time_ms, arena.increment_ms)
-        winners = [p for p, _, _ in await arena_service.ranked(db, arena.id) if p.games > 0][:PODIUM]
-        for place, player in enumerate(winners, 1):
-            db.add(ArenaAward(arena_id=arena.id, place=str(place), user_id=player.user_id, category=category))
-            await notifications.record(db, player.user_id, "arena_podium",
-                                       {"arena_id": arena.id, "place": place, "category": category}, commit=False)
-            added += 1
+        added += await _award(db, arena, {})
     await db.commit()
     return added
+
+
+async def _award(db: AsyncSession, arena: Arena, before: dict[int, str]) -> int:
+    """
+    Writes the podium of a finished arena from its ranked table; a player whose place is new or changed (against
+    before: user id -> place) gets the arena_podium notification. Returns the number of places written.
+    """
+    category = classify_time_control(arena.base_time_ms, arena.increment_ms)
+    winners = [p for p, _, _ in await arena_service.ranked(db, arena.id) if p.games > 0][:PODIUM]
+    for place, player in enumerate(winners, 1):
+        db.add(ArenaAward(arena_id=arena.id, place=str(place), user_id=player.user_id, category=category))
+        if before.get(player.user_id) != str(place):
+            await notifications.record(db, player.user_id, "arena_podium",
+                                       {"arena_id": arena.id, "place": place, "category": category}, commit=False)
+    return len(winners)
+
+
+async def revise_for_player(db: AsyncSession, user_id: int) -> int:
+    """
+    Re-awards the finished arenas this player took part in, after a moderator marked them for unfair play or cleared
+    the mark (task 41.5): the podium is written again from the ranked table, which leaves marked players out, so the
+    others move up (and the profile trophies and the day cups of src/services/player_marks.py follow). Only a player
+    whose place is new or changed is notified. Returns how many arenas were revised; the caller commits.
+    """
+    arena_ids = (await db.execute(select(ArenaPlayer.arena_id).where(
+        ArenaPlayer.user_id == user_id, ArenaPlayer.games > 0,
+        exists().where(ArenaAward.arena_id == ArenaPlayer.arena_id)))).scalars().all()
+    for arena_id in arena_ids:
+        arena = await db.get(Arena, arena_id)
+        if arena is None:
+            continue
+        before = {uid: place for uid, place in (await db.execute(
+            select(ArenaAward.user_id, ArenaAward.place).where(ArenaAward.arena_id == arena_id))).all()}
+        await db.execute(delete(ArenaAward).where(ArenaAward.arena_id == arena_id))
+        await _award(db, arena, before)
+    return len(arena_ids)
 
 
 async def trophies(db: AsyncSession, user_id: int) -> dict[str, int]:

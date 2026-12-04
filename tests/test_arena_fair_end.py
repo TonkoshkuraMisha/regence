@@ -144,6 +144,6 @@ async def test_equal_points_ranked_by_performance(db_session, test_user_1, test_
     g2 = await _game(db_session, item, test_user_2, weak)
     await arena.on_game_finished(db_session, g2, "1-0", termination="resignation", plies=50)
     await db_session.commit()
-    table = await arena.standings(db_session, item.id)
+    table, _ = await arena.results(db_session, item.id, with_summary=False)
     assert [row["username"] for row in table[:2]] == ["player1", "player2"]
     assert table[0]["performance"] > table[1]["performance"]

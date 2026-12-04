@@ -7,9 +7,9 @@ password reset via a link from an e-mail (src/services/email_links.py, sending -
 Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set; binding
 or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's); failed
 attempts are counted by the same counter as failed logins. E-mails
-are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation and
-password
-reset work without logging in - by a one-time token from the e-mail (table email_tokens).
+are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation,
+password reset and a new guardian code (a forgotten one, task 41.11: the letter goes to the guardian's address) work
+without logging in - by a one-time token from the e-mail (table email_tokens).
 """
 
 from typing import Literal
@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
+from src.api.rate_limit import FailedAttemptGuard, client_ip, enforce_rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.security import check_password, hash_password
@@ -73,6 +73,17 @@ class ResetConfirm(BaseModel):
     new_password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
 
+class GuardianCodeForgotRequest(BaseModel):
+    """A forgotten guardian code: the guardian's address, needed only when the account has none bound (task 41.11)."""
+    email: str | None = Field(None, max_length=254, pattern=EMAIL_PATTERN)
+
+
+class GuardianCodeConfirm(BaseModel):
+    """The guardian's link from the letter and the new code."""
+    token: str = Field(..., min_length=10, max_length=200)
+    new_code: str = Field(..., min_length=kid_mode.GUARDIAN_CODE_MIN_LENGTH, max_length=kid_mode.GUARDIAN_CODE_MAX_LENGTH)
+
+
 class KidModeRequest(BaseModel):
     """
     Turning kid mode on or off (src/services/kid_mode.py). On: the account password, and optionally a guardian code that
@@ -90,15 +101,16 @@ async def _check_secret(db: AsyncSession, user: User, secret: str, hashed: str, 
     request's read transaction ends first: the hash may wait for its slot, and it must not hold a pool connection.
     """
     account = f"account:{user.username_key or username_key(user.username)}"
-    await ensure_below_limit(
+    # Counted before the slow hash, given back on success (task 39.6): parallel guesses cannot outrun the limit.
+    async with FailedAttemptGuard(
         "login_failures", account,
         settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
         "too_many_password_attempts",
-    )
-    await end_reads(db)
-    if not await check_password(secret, hashed):
-        await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
-        raise ApiError(status.HTTP_400_BAD_REQUEST, wrong_code)
+    ) as attempt:
+        await end_reads(db)
+        if not await check_password(secret, hashed):
+            attempt.failed()
+            raise ApiError(status.HTTP_400_BAD_REQUEST, wrong_code)
 
 
 async def _check_password(db: AsyncSession, user: User, password: str) -> None:
@@ -198,6 +210,27 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
         kid_mode.disable(user)
     await db.commit()
     return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None}
+
+
+@router.post("/guardian-code/forgot", status_code=status.HTTP_202_ACCEPTED)
+async def forgot_guardian_code(payload: GuardianCodeForgotRequest, request: Request,
+                               user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """
+    A forgotten guardian code (task 41.11): a letter with a link to set a new one goes to the account's confirmed
+    address, or - when there is none - to the address the guardian types. The same mail limits as other link letters.
+    Returns the masked address the letter went to.
+    """
+    target = user.email or payload.email
+    if user.kid_guardian_hash is not None and target:
+        await _limit_mail(request, target)
+    return {"email": await email_links.request_guardian_code(db, user, payload.email)}
+
+
+@router.post("/guardian-code/confirm")
+async def confirm_guardian_code(payload: GuardianCodeConfirm, db: AsyncSession = Depends(get_db)):
+    """The guardian's link from the letter (no login - the guardian may open it on their own device): the new code."""
+    user = await email_links.confirm_guardian_code(db, payload.token, payload.new_code)
+    return {"username": user.username}
 
 
 @router.post("/email", status_code=status.HTTP_202_ACCEPTED)
