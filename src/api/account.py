@@ -9,7 +9,7 @@ or unbinding the e-mail of an account with a guardian code - that code, task 39.
 setting a guardian code forgets the address bound before it, task 39.21); failed
 attempts are counted by the same counter as failed logins. E-mails
 are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation,
-password reset and a new guardian code (a forgotten one, task 41.11: the letter goes to the guardian's address) work
+password reset and a new guardian code (a forgotten one, task 41.11: the letter goes only to the guardian's bound address) work
 without logging in - by a one-time token from the e-mail (table email_tokens).
 """
 
@@ -73,10 +73,6 @@ class ResetConfirm(BaseModel):
     token: str = Field(..., min_length=10, max_length=200)
     new_password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
-
-class GuardianCodeForgotRequest(BaseModel):
-    """A forgotten guardian code: the guardian's address, needed only when the account has none bound (task 41.11)."""
-    email: str | None = Field(None, max_length=254, pattern=EMAIL_PATTERN)
 
 
 class GuardianCodeConfirm(BaseModel):
@@ -215,17 +211,17 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
 
 
 @router.post("/guardian-code/forgot", status_code=status.HTTP_202_ACCEPTED)
-async def forgot_guardian_code(payload: GuardianCodeForgotRequest, request: Request,
-                               user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def forgot_guardian_code(request: Request, user: User = Depends(get_current_user),
+                               db: AsyncSession = Depends(get_db)):
     """
     A forgotten guardian code (task 41.11): a letter with a link to set a new one goes to the account's confirmed
-    address, or - when there is none - to the address the guardian types. The same mail limits as other link letters.
+    address - the guardian's, bound with the code. Without one - 409 guardian_email_required (task 39.21: a typed address
+    let the child send it to themselves); the owner resets such a code. The same mail limits as other link letters.
     Returns the masked address the letter went to.
     """
-    target = user.email or payload.email
-    if user.kid_guardian_hash is not None and target:
-        await _limit_mail(request, target)
-    return {"email": await email_links.request_guardian_code(db, user, payload.email)}
+    if user.kid_guardian_hash is not None and user.email:
+        await _limit_mail(request, user.email)
+    return {"email": await email_links.request_guardian_code(db, user)}
 
 
 @router.post("/guardian-code/confirm")

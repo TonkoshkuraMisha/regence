@@ -31,11 +31,13 @@ interface KidModeSectionProps {
     emailBound: boolean;
 }
 
-/** "Forgot the guardian code?": one button, then the note and, without a bound address, the guardian's e-mail. */
-function ForgotGuardianCode({inputClass, emailBound}: { inputClass: string; emailBound: boolean }) {
+/**
+ * "Forgot the guardian code?": one button, then the note. The letter goes only to the guardian's bound address; without
+ * one the note says so and there is nothing to send (task 39.21: a typed address let the child mail it to themselves).
+ */
+function ForgotGuardianCode({emailBound}: { emailBound: boolean }) {
     const {t} = useI18n();
     const [open, setOpen] = useState(false);
-    const [email, setEmail] = useState('');
     const [sentTo, setSentTo] = useState<string | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState(false);
@@ -45,7 +47,7 @@ function ForgotGuardianCode({inputClass, emailBound}: { inputClass: string; emai
         setError(null);
         setBusy(true);
         try {
-            setSentTo((await accountApi.forgotGuardianCode(emailBound ? undefined : email.trim())).email);
+            setSentTo((await accountApi.forgotGuardianCode()).email);
         } catch (err) {
             setError(errorMessage(err, 'settings.kidForgotFailed'));
         } finally {
@@ -63,16 +65,15 @@ function ForgotGuardianCode({inputClass, emailBound}: { inputClass: string; emai
     }
     return (
         <form onSubmit={(e) => void send(e)} className="flex flex-col gap-2 max-w-sm mt-3" data-testid="settings-kid-forgot-form">
-            <p className="text-sm text-boxwood/80">{t(emailBound ? 'settings.kidForgotBound' : 'settings.kidForgotUnbound')}</p>
-            {!emailBound && (
-                <input type="email" autoComplete="off" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)}
-                       className={inputClass} placeholder={t('settings.kidForgotEmail')} data-testid="settings-kid-forgot-email"/>
+            <p className="text-sm text-boxwood/80" data-testid="settings-kid-forgot-note">
+                {t(emailBound ? 'settings.kidForgotBound' : 'settings.kidForgotUnbound')}
+            </p>
+            {emailBound && (
+                <button type="submit" disabled={busy || sentTo !== null} data-testid="settings-kid-forgot-send"
+                        className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
+                    {t('settings.kidForgotSend')}
+                </button>
             )}
-            <button type="submit" disabled={busy || sentTo !== null || (!emailBound && !email.includes('@'))}
-                    data-testid="settings-kid-forgot-send"
-                    className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
-                {t('settings.kidForgotSend')}
-            </button>
             {sentTo && <p className="text-sm text-emerald-300" role="status">{t('settings.kidForgotSent', {email: sentTo})}</p>}
             {error && <p className="text-sm text-red-300" role="alert">{renderUiMessage(error, t)}</p>}
         </form>
@@ -135,7 +136,10 @@ export function KidModeSection({sectionClass, headingClass, inputClass, enabled,
                 </button>
             </form>
             {error && <p className="text-sm text-red-300 mt-2" role="alert">{renderUiMessage(error, t)}</p>}
-            {needsCodeOnly && <ForgotGuardianCode inputClass={inputClass} emailBound={emailBound}/>}
+            {needsCodeOnly && !emailBound && (
+                <p className="text-sm text-amber-300 mt-2" data-testid="settings-kid-link-email">{t('settings.kidLinkGuardianEmail')}</p>
+            )}
+            {needsCodeOnly && <ForgotGuardianCode emailBound={emailBound}/>}
         </section>
     );
 }

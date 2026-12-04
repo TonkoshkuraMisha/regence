@@ -1,18 +1,23 @@
 """
-A forgotten guardian code (task 41.11, owner decision P5): a letter with a one-time link goes to the account's confirmed
-address (an address typed by the child is then ignored) or, when the account has none, to the address the guardian types
-- bound once the link is used. The link sets a new code, kid mode stays on, the old code stops working; a used, expired
-or re-addressed link is refused.
+A forgotten guardian code (task 41.11): a letter with a one-time link goes only to the account's confirmed address, the
+guardian's (an address typed by the child is ignored). Without one the request is refused (task 39.21, owner decision of
+04.12.2026 replacing P5: a typed address let the child mail the link to themselves) and the owner resets the code
+(scripts/reset_guardian_code.py). The link sets a new code, kid mode stays on, the old code stops working; a used,
+expired or re-addressed link is refused.
 """
 
+import importlib.util
 import re
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
 from src.core.security import get_password_hash
 from src.services import email_links, kid_mode, mailer
 
+# The owner's reset script, loaded by path: scripts/ is not a package.
+RESET_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "reset_guardian_code.py"
 FORGOT = "/api/v1/account/guardian-code/forgot"
 CONFIRM = "/api/v1/account/guardian-code/confirm"
 KID_MODE = "/api/v1/account/kid-mode"
@@ -69,31 +74,48 @@ async def test_the_letter_goes_to_the_bound_address_and_sets_a_new_code(client, 
     assert _turn_off(client, token_user_1, NEW_CODE).status_code == 200
 
 
-async def test_without_an_address_the_guardian_types_one_and_it_is_bound(client, db_session, letters, token_user_1,
-                                                                         test_user_1):
+async def test_without_a_bound_address_a_typed_one_is_refused(client, db_session, letters, token_user_1, test_user_1):
+    """Task 39.21 (P0): the child, signed in on their own account, types their own address - no letter goes anywhere."""
     await _kid(db_session, test_user_1, email=None)
-    missing = client.post(FORGOT, json={}, headers=_auth(token_user_1))
-    assert missing.status_code == 409 and missing.json()["detail"]["code"] == "guardian_email_required"
+    for body in ({}, {"email": "kid@example.org"}):
+        refused = client.post(FORGOT, json=body, headers=_auth(token_user_1))
+        assert refused.status_code == 409 and refused.json()["detail"]["code"] == "guardian_email_required"
     assert letters == []
 
-    asked = client.post(FORGOT, json={"email": "Guardian@Example.org"}, headers=_auth(token_user_1))
-    assert asked.status_code == 202 and letters[0][0] == "guardian@example.org"
-    assert client.post(CONFIRM, json={"token": _token(letters[0]), "new_code": NEW_CODE}).status_code == 200
+
+async def test_a_letter_to_a_typed_address_from_before_the_fix_binds_nothing(client, db_session, letters, token_user_1,
+                                                                              test_user_1):
+    """A link mailed to a typed address before task 39.21 (still within its hour) neither binds it nor sets a code."""
+    await _kid(db_session, test_user_1, email=None)
+    token = await email_links._issue(db_session, test_user_1, email_links.GUARDIAN, "kid@example.org", 3600)
+    old = client.post(CONFIRM, json={"token": token, "new_code": NEW_CODE})
+    assert old.status_code == 400 and old.json()["detail"]["code"] == "email_link_invalid"
     await db_session.refresh(test_user_1)
-    assert test_user_1.email == "guardian@example.org"
+    assert test_user_1.email is None
+    assert _turn_off(client, token_user_1, OLD_CODE).status_code == 200
 
 
-async def test_refusals_before_any_letter(client, db_session, letters, token_user_1, test_user_1, test_user_2):
+async def test_refusals_before_any_letter(client, db_session, letters, token_user_1, test_user_1):
     await _kid(db_session, test_user_1, email=None, code=None)
-    no_code = client.post(FORGOT, json={"email": "parent@example.org"}, headers=_auth(token_user_1))
+    no_code = client.post(FORGOT, json={}, headers=_auth(token_user_1))
     assert no_code.status_code == 409 and no_code.json()["detail"]["code"] == "guardian_code_not_set"
-
-    await _kid(db_session, test_user_1, email=None)
-    test_user_2.email = "taken@example.org"
-    await db_session.commit()
-    taken = client.post(FORGOT, json={"email": "taken@example.org"}, headers=_auth(token_user_1))
-    assert taken.status_code == 409 and taken.json()["detail"]["code"] == "email_taken"
     assert letters == []
+
+
+async def test_the_owner_resets_a_code_of_an_account_without_an_address(client, db_session, token_user_1, test_user_1,
+                                                                         monkeypatch):
+    await _kid(db_session, test_user_1, email=None)
+    spec = importlib.util.spec_from_file_location("reset_guardian_code", RESET_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+    monkeypatch.setattr("src.db.session.AsyncSessionLocal",
+                        async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
+    await module.main("player1", NEW_CODE)
+    await db_session.refresh(test_user_1)
+    assert test_user_1.kid_mode
+    assert _turn_off(client, token_user_1, OLD_CODE).json()["detail"]["code"] == "guardian_code_wrong"
+    assert _turn_off(client, token_user_1, NEW_CODE).status_code == 200
 
 
 async def test_an_expired_or_re_addressed_link_is_refused(client, db_session, letters, token_user_1, test_user_1,
