@@ -5,7 +5,8 @@ Account (/account; tasks 17.5, 23.1, 24.3): export of one's own data and games, 
 password reset via a link from an e-mail (src/services/email_links.py, sending - src/services/mailer.py).
 
 Binding, deletion and kid mode require the password (turning kid mode off - the guardian code when one is set; binding
-or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's); failed
+or unbinding the e-mail of an account with a guardian code - that code, task 39.2: the address is the guardian's;
+setting a guardian code forgets the address bound before it, task 39.21); failed
 attempts are counted by the same counter as failed logins. E-mails
 are limited by the recipient address and by the address of the request sender (RATE_LIMIT_EMAIL_*). Address confirmation,
 password reset and a new guardian code (a forgotten one, task 41.11: the letter goes to the guardian's address) work
@@ -193,11 +194,15 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     Kid mode on or off (src/services/kid_mode.py). On - with the account password and an optional guardian code; off - with
     the guardian code when one was set (400 guardian_code_wrong), otherwise with the password. Returns the new state.
     A set guardian code is never replaced by the password: to change it, turn the mode off with the old code first.
+    Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
+    password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(db, user, payload.password or "")  # it ends the read transaction too
             kid_mode.enable(user, await hash_password(payload.guardian_code) if payload.guardian_code else None)
+            if payload.guardian_code:
+                await email_links.forget_unguarded_address(db, user)
     elif user.kid_guardian_hash is not None:
         await _check_secret(db, user, payload.guardian_code or "", user.kid_guardian_hash, "guardian_code_wrong")
         kid_mode.disable(user)
