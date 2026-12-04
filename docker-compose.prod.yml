@@ -162,6 +162,22 @@ services:
       redis:
         condition: service_healthy
 
+  # Letters and Web Push (task 39.22): their own light worker, so a password-reset link or a guardian's consent never
+  # waits behind Stockfish reviews in the analysis queue. No engine here: a small CPU share is enough.
+  worker-notify:
+    <<: *backend
+    command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
+              "--concurrency=${NOTIFY_CONCURRENCY:-2}", "-Q", "notify", "-n", "notify@%h"]
+    environment: *worker-metrics
+    tmpfs:
+      - /tmp/prometheus:mode=1777
+    cpus: ${NOTIFY_CPUS:-0.25}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   # Celery scheduled tasks (DEPLOY.md, section 8c): a daily warm-up reminder, bot self-play every
   # 6 hours, arena start reminders every minute. One beat process for the whole stack.
   beat:
