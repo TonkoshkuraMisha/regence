@@ -113,7 +113,8 @@ On **Play → New game** (`/`):
 - **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
   rated or casual. Click a challenge to accept it.
 - **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
-  lobby.
+  lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
+  withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
 - **Challenge a player** from their profile.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
