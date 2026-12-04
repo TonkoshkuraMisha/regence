@@ -114,6 +114,10 @@ _INT_STATE_KEYS = (
 # and once the server has measured the side's round trip (src/services/lag_probe.py, task 35.9a) no more than that.
 LAG_PER_MOVE_MS = 300
 LAG_PER_GAME_MS = 2000
+# The most refunded per move while the server has not measured the side's round trip (task 39.19): a client that never
+# answers "pong" used to get the full per-move quota on its own word. The first ping goes out as the socket connects,
+# so an honest client is measured within a round trip; until then a typical delay is refunded, not the quota.
+UNMEASURED_LAG_MS = 100
 
 # How many seconds the hash of an already finished game stays in Redis after restoration from the DB (for a rematch and chat).
 FINISHED_STATE_TTL_S = 6 * 60 * 60
@@ -294,15 +298,16 @@ def lag_allowance_ms(state: GameState, color: str) -> int:
 
 def lag_credit_ms(state: GameState, color: str, elapsed_ms: int, client_elapsed_ms: int | None) -> int:
     """
-    Time refund for a move: lag (the server counted more than the client thought) within the quota and, when the server
-    has measured this side's round trip ({color}_rtt_ms, task 35.9a), no more than it; without the client's data -- 0.
+    Time refund for a move: lag (the server counted more than the client thought) within the quota and no more than this
+    side's round trip as the server measured it ({color}_rtt_ms, task 35.9a) - or, before any measurement, no more than
+    UNMEASURED_LAG_MS (task 39.19); without the client's data -- 0. A client that delays its "pong" can still raise its
+    measured round trip, but never past the per-move and per-game quota.
     """
     if client_elapsed_ms is None:
         return 0
     claimed = elapsed_ms - max(0, client_elapsed_ms)
     measured = state.get(f"{color}_rtt_ms")
-    if measured is not None and measured != "":
-        claimed = min(claimed, int(measured))
+    claimed = min(claimed, UNMEASURED_LAG_MS if measured is None or measured == "" else int(measured))
     return max(0, min(claimed, lag_allowance_ms(state, color)))
 
 

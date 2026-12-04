@@ -3706,6 +3706,13 @@ Firebase, Mozilla, Apple, Windows; https на стандартному порт�
 Тести: `tests/integration/test_auth_races.py` на справжніх PostgreSQL і Redis (два підтвердження, налаштування проти
 підтвердження, два оновлення після ротації ключа, обидва порядки детерміновано; на старому коді три падали).
 
+### Таск 39.23. Заявка на перемогу при зниклому суперникові — спершу `game_over` (04.12.2026)
+`_claim_abandoned` (41.4) кликав `finish_game`, що запускав античит і наступний раунд Swiss до трансляції
+`game_over` — дефект 39.11 на шляху, злитому паралельно з ним. Тепер, як здача: `finish_game_deferred`, трансляція,
+подальша робота у `finally`. Тести: `test_claim_when_opponent_left.py` (`game_over` обом гравцям раніше за подальшу
+роботу); страж `tests/test_finish_before_broadcast_guard.py` — у `src/api/websockets.py` немає жодного виклику
+`finish_game` (лише `finish_game_deferred`).
+
 ### Таск 39.21. Перший код опікуна відв'язує адресу, прив'язану до нього (04.12.2026, P0 холодного аудиту)
 `POST /account/kid-mode`, що вперше задає код опікуна на наявному акаунті, тепер кличе
 `email_links.forget_unguarded_address`: адресу, прив'язану паролем дитини до появи коду, стерто, а невикористані
@@ -3823,6 +3830,16 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 листи згоди опікуна — не частіше ніж раз на 2 хв і до 5 на адресу за добу (`too_many_emails`, #536). Тести:
 `tests/integration/test_club_races.py` (два паралельні вступи на справжньому PostgreSQL), `test_club_guardian.py`,
 `test_league.py`.
+
+## СПРИНТ 40. Готовність до запуску
+
+### Таск 40.4. G-5: паралельність доведено на справжніх PostgreSQL і Redis (04.12.2026)
+Усі п'ять сценаріїв гейту — тести в `tests/integration` (CI запускає їх із `TEST_DATABASE_URL` і `TEST_REDIS_URL`):
+два ходи на один півхід (`test_game_races.py`, 35.12); хід проти прапорця — хто б не був першим, партія закінчується
+раз, на час, 0-1, і пізнього ходу немає в записі (`test_a_move_against_the_flag_one_end_and_no_move_after_it`);
+подвійне прийняття виклику (`test_real_backends.py`); подвійний раунд (`test_tournament_races.py`); подвійне
+бронювання — гравець одночасно приймає два різні виклики й отримує одну партію (резерв `matchmaking:reserve:<id>`,
+`test_a_player_accepting_two_challenges_at_once_is_booked_once`).
 
 ## СПРИНТ 41. Прогалини зовнішнього огляду 03.12
 

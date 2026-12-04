@@ -363,16 +363,17 @@ async def _pong(ctx: ActionContext, data: dict) -> None:
 async def _rtt_pinger(user_id: int, websocket: WebSocket) -> None:
     """
     While the connection lives: every lag_probe.PING_EVERY_S, a player in a live game is pinged on this connection only
-    (task 35.9a) - each tab measures its own round trip, and N tabs send N pings, not N x N. A failed round is logged
-    and the loop goes on. Cancelled when the connection closes.
+    (task 35.9a) - each tab measures its own round trip, and N tabs send N pings, not N x N. The first ping goes out at
+    once (task 39.19): until a side is measured its lag refund is only UNMEASURED_LAG_MS. A failed round is logged and
+    the loop goes on. Cancelled when the connection closes.
     """
     while True:
-        await asyncio.sleep(lag_probe.PING_EVERY_S)
         try:
             if await state_manager.get_active_game_id(user_id) is not None:
                 await manager.send_to_socket(websocket, await lag_probe.new_ping(user_id))
         except Exception as exc:  # a Redis hiccup must not end the connection
             logger.warning("RTT ping for user %s failed: %s", user_id, exc)
+        await asyncio.sleep(lag_probe.PING_EVERY_S)
 
 
 @action("accept_challenge")
@@ -633,7 +634,7 @@ async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
     The opponent left mid-game (task 41.4): after claim_after_ms the remaining player claims a win or a draw at once
     instead of waiting for the automatic ending. The rule (game_state.abandon_claim) is rechecked on the fresh state
     inside claim_game_end, so an opponent who reconnects or moves at the same moment keeps the game going; a claim
-    before the time - refusal claim_too_early.
+    before the time - refusal claim_too_early. game_over goes out before the follow-up work (task 39.23).
     """
     game = await _participant_game(ctx, data, in_progress=True)
     color = "white" if ctx.user.id == game.white_id else "black"
@@ -651,15 +652,21 @@ async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
     if not await state_manager.claim_game_end(game.game_id, game_result, termination, guard=_still_gone):
         await ctx.error("claim_too_early")
         return
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=termination)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": termination,
-        "winner_id": None if game_result == "1/2-1/2" else ctx.user.id,
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=termination)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": termination,
+            "winner_id": None if game_result == "1/2-1/2" else ctx.user.id,
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        # As for a resignation (task 39.11, task 39.23): the anti-cheat and the next Swiss round run after the players
+        # saw the result, and even if a send failed.
+        await followup()
 
 
 @action("offer_draw")

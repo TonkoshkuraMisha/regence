@@ -626,6 +626,28 @@ async def test_the_rtt_ping_goes_to_this_connection_only(monkeypatch):
     assert json.loads(sent[0])["event"] == "ping"
 
 
+async def test_the_first_rtt_ping_goes_out_as_the_socket_connects(monkeypatch):
+    """Task 39.19: the side is measured at once - until then its lag refund is only UNMEASURED_LAG_MS."""
+    sent: list[str] = []
+
+    class Socket:
+        async def send_text(self, text):
+            sent.append(text)
+
+    async def in_game(user_id):
+        return GID
+
+    async def stop(seconds):
+        raise asyncio.CancelledError  # the first wait: by now the first ping must have gone
+
+    monkeypatch.setattr(ws_module.lag_probe, "PING_EVERY_S", 3600)
+    monkeypatch.setattr(state_manager, "get_active_game_id", in_game)
+    monkeypatch.setattr(ws_module.asyncio, "sleep", stop)
+    with pytest.raises(asyncio.CancelledError):
+        await ws_module._rtt_pinger(1, Socket())  # type: ignore[arg-type]
+    assert [json.loads(text)["event"] for text in sent] == ["ping"]
+
+
 async def test_free_chat_text_skips_a_spectator_in_kid_mode(duo, db_session, monkeypatch):
     white, black, watcher = duo
     kid = await db_session.get(User, watcher.id)
