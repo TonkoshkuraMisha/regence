@@ -199,3 +199,20 @@ def test_deletion_forgets_the_secret():
                 totp_last_step=1, totp_recovery="[]")
     two_factor.clear(user)
     assert (user.totp_secret_enc, user.totp_enabled_at, user.totp_last_step, user.totp_recovery) == (None, None, None, None)
+
+
+async def test_an_account_waiting_for_deletion_keeps_the_code_for_the_restore(client, db_session, player):
+    """
+    Cold audit, task 39.18: the login refused a pending deletion only after spending the second-step code, so the
+    "restore" that followed with the same code got two_factor_invalid. The refusal now comes right after the password.
+    """
+    from datetime import UTC, datetime
+
+    secret, _ = await _turn_on(client, player)
+    player.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+    code = _current_code(secret, steps_ahead=1)
+    pending = _login(client, code)
+    assert pending.status_code == 403 and pending.json()["detail"]["code"] == "account_deletion_pending"
+    restored = client.post("/api/v1/auth/restore", data={"username": "Guarded", "password": PASSWORD, "otp": code})
+    assert restored.status_code == 200 and restored.json()["access_token"]
