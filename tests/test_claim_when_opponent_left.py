@@ -160,7 +160,7 @@ async def test_the_disconnect_event_tells_when_a_claim_opens(duo, clock):  # noq
     message, to = notifier.sent[0]
     assert to == white.id and message["event"] == "opponent_disconnected"
     assert message["claim_after_ms"] == CLAIM_AFTER_FAST_MS
-    assert game_state.ABANDON_TIMEOUT_MS > message["claim_after_ms"]
+    assert message["claim_after_ms"] < game_state.ABANDON_TIMEOUT_MS
 
 
 def test_the_claim_is_a_known_action_with_a_closed_choice():
