@@ -30,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core.config import settings
 from src.core.errors import ApiError
@@ -242,12 +243,20 @@ async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
     now was bound with the child's password, so it may be the child's own - and from now on it receives the guardian's
     letters (a forgotten guardian code, club consent). It is forgotten, and the account's still unused
     address-confirmation and club-consent links are spent, as migration d8a4c2e6f9b3 did once for the accounts of that
-    day. The guardian binds their own address in Settings with the guardian code. The caller commits.
+    day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
+    guardian code. The caller commits.
+
+    Order and form matter (review of 39.21): the links are spent first - a confirmation racing this request holds its
+    link row, so it either finishes before (and its address is erased below) or finds the link used - and the address
+    is erased by a plain UPDATE of the row, not through the loaded object, which may still say None from before a
+    confirmation that committed meanwhile (the ORM would then write nothing).
     """
     await db.execute(update(EmailToken).where(
-        EmailToken.user_id == user.id, EmailToken.used_at.is_(None), EmailToken.purpose.in_((VERIFY, CLUB)),
-    ).values(used_at=_now()))
-    user.email = None
+        EmailToken.user_id == user.id, EmailToken.used_at.is_(None), EmailToken.purpose.in_((VERIFY, CLUB, GUARDIAN)),
+    ).values(used_at=_now()).execution_options(synchronize_session=False))
+    await db.execute(update(User).where(User.id == user.id).values(email=None)
+                     .execution_options(synchronize_session=False))
+    set_committed_value(user, "email", None)
 
 
 async def request_guardian_code(db: AsyncSession, user: User, email: str | None) -> str:

@@ -39,6 +39,8 @@ export type EmailSecret = { password: string } | { guardian_code: string };
 export interface KidModeState {
     kid_mode: boolean;
     kid_guardian_code: boolean;
+    /** The account's address after the change: setting the first guardian code unlinks it (task 39.21). */
+    email: string | null;
 }
 
 /** Strength answers at registration (task 17.8): the server derives the starting rating from them; everything is optional. */

@@ -25,7 +25,8 @@ interface KidModeSectionProps {
     /** State from the profile (GET /profile/me). */
     enabled: boolean;
     guardianCodeSet: boolean;
-    onChange: (enabled: boolean, guardianCodeSet: boolean) => void;
+    /** The new state from the server, with the account's address (the first guardian code unlinks it). */
+    onChange: (enabled: boolean, guardianCodeSet: boolean, email: string | null) => void;
     /** Whether the account has a confirmed e-mail (the guardian's on a child's account) - where the letter goes. */
     emailBound: boolean;
 }
@@ -99,7 +100,7 @@ export function KidModeSection({sectionClass, headingClass, inputClass, enabled,
                 : {password, ...(!enabled && guardianCode ? {guardian_code: guardianCode} : {})};
             const state = await accountApi.setKidMode(!enabled, secret);
             setKidModeOn(state.kid_mode);
-            onChange(state.kid_mode, state.kid_guardian_code);
+            onChange(state.kid_mode, state.kid_guardian_code, state.email);
             setPassword('');
             setGuardianCode('');
         } catch (err) {

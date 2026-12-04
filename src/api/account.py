@@ -192,7 +192,8 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
                        db: AsyncSession = Depends(get_db)):
     """
     Kid mode on or off (src/services/kid_mode.py). On - with the account password and an optional guardian code; off - with
-    the guardian code when one was set (400 guardian_code_wrong), otherwise with the password. Returns the new state.
+    the guardian code when one was set (400 guardian_code_wrong), otherwise with the password. Returns the new state,
+    with the account's address (setting a code may have unlinked it).
     A set guardian code is never replaced by the password: to change it, turn the mode off with the old code first.
     Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
     password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
@@ -210,7 +211,7 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
         await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
     await db.commit()
-    return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None}
+    return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None, "email": user.email}
 
 
 @router.post("/guardian-code/forgot", status_code=status.HTTP_202_ACCEPTED)

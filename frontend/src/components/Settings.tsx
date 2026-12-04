@@ -655,9 +655,10 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
                     <KidModeSection sectionClass={sectionClass} headingClass={headingClass} inputClass={inputClass}
                                     enabled={kidMode} guardianCodeSet={guardianCodeSet} emailBound={email !== null}
-                                    onChange={(enabled, codeSet) => {
+                                    onChange={(enabled, codeSet, boundEmail) => {
                                         setKidMode(enabled);
                                         setGuardianCodeSet(codeSet);
+                                        setEmail(boundEmail);
                                     }}/>
 
                     <section className={sectionClass} data-testid="settings-my-data">

@@ -192,7 +192,7 @@ async def test_setting_a_guardian_code_forgets_the_address_the_child_bound(
 
     on = client.post(f"{API}/kid-mode", headers=auth(token_user_1),
                      json={"enabled": True, "password": PASSWORD, "guardian_code": GUARDIAN_CODE})
-    assert on.status_code == 200 and on.json() == {"kid_mode": True, "kid_guardian_code": True}
+    assert on.status_code == 200 and on.json() == {"kid_mode": True, "kid_guardian_code": True, "email": None}
     assert client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()["email"] is None
     late = client.post(f"{API}/email/verify", json={"token": pending})
     assert late.status_code == 400 and late.json()["detail"]["code"] == "email_link_invalid"
