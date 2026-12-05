@@ -47,6 +47,7 @@ import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
 import {ALL_TIME_CONTROLS, DEFAULT_TIME_CONTROL, TIME_CONTROLS, timeControlCategory} from '../config/timeControls';
 import {clearBotGameSnapshot, loadBotGameSnapshot, saveBotGameSnapshot} from '../services/botGameSnapshot';
+import {botGameHeldElsewhere, holdBotGame} from '../services/botGameTabs';
 import type {TournamentGameStart} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
@@ -1346,6 +1347,9 @@ export default function Chessboard() {
             clearBotGameSnapshot();
         }
     }, [activeBot, gameId, gameOverResult, game, botPaused]);
+    // While this tab plays a bot game it answers the other tabs, so they do not resume the same game (task 41.8).
+    const botGameLive = Boolean(activeBot) && !gameId && !gameOverResult;
+    useEffect(() => (botGameLive ? holdBotGame() : undefined), [botGameLive]);
     useEffect(() => {
         const save = () => writeBotSnapshotRef.current();
         window.addEventListener('pagehide', save);
@@ -1364,16 +1368,32 @@ export default function Chessboard() {
         resumedBotGameRef.current = true;
         const snapshot = loadBotGameSnapshot(currentUsername);
         if (!snapshot) return;
-        const manual = ALL_TIME_CONTROLS.find((o) => o.isManual
-            && o.category === timeControlCategory(snapshot.baseMinutes * 60000, snapshot.incrementSeconds * 1000));
-        if (manual) setSelectedTimeControl(manual);
-        setManualBaseMinutes(snapshot.baseMinutes);
-        setManualIncSeconds(snapshot.incrementSeconds);
-        setActiveOdds(snapshot.odds as OddsChoice | null);
-        setTournamentLinkId(snapshot.tournamentId);
-        setTournamentGameRefId(snapshot.tournamentGameId);
-        setBotPaused(snapshot.paused === true);
-        resumeBotGame(snapshot);
+        let cancelled = false;
+        let answered = false;
+        // The same game open in another tab goes on there only (task 41.8): two copies could report its result twice.
+        void botGameHeldElsewhere().then((elsewhere) => {
+            if (cancelled) return;
+            answered = true;
+            if (elsewhere) {
+                setDrawOfferStatus(status('status.botGameInOtherTab'));
+                return;
+            }
+            const manual = ALL_TIME_CONTROLS.find((o) => o.isManual
+                && o.category === timeControlCategory(snapshot.baseMinutes * 60000, snapshot.incrementSeconds * 1000));
+            if (manual) setSelectedTimeControl(manual);
+            setManualBaseMinutes(snapshot.baseMinutes);
+            setManualIncSeconds(snapshot.incrementSeconds);
+            setActiveOdds(snapshot.odds as OddsChoice | null);
+            setTournamentLinkId(snapshot.tournamentId);
+            setTournamentGameRefId(snapshot.tournamentGameId);
+            setBotPaused(snapshot.paused === true);
+            resumeBotGame(snapshot);
+        });
+        return () => {
+            cancelled = true;
+            // Cancelled before the answer (a re-render, StrictMode's double effect): the next run asks again.
+            if (!answered) resumedBotGameRef.current = false;
+        };
     }, [currentUsername, gameId, activeBot, spectatingGameId, routeLocation.state, resumeBotGame]);
     useEffect(() => {
         if (!tournamentStart || gameId || (activeBot && !gameOverResult)) return;
