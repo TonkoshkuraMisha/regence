@@ -51,6 +51,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.moderation import OWNER_ACTIONS, ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
@@ -266,7 +267,7 @@ async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> 
     decision.action = "overturn"
 
 
-async def queue(db: AsyncSession) -> list[dict]:
+async def queue(db: AsyncSession) -> list[JsonObject]:
     """
     Open requests, oldest first; each with the names and the total number of reports against that player: reports against
     the player, against a message and against a text over all time, open and closed (automation requests about unfair play,
@@ -391,7 +392,7 @@ def log_owner_action(db: AsyncSession, action: str, target: User, script: str) -
                               note=f"owner: {script}"))
 
 
-async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list[dict]:
+async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list[JsonObject]:
     """
     The latest rows of the audit log, newest first (at most LOG_LIMIT): who decided, what, on which request and
     player, when, and the moderator's note. Moderators only (moderator_only); names of deleted accounts are None.

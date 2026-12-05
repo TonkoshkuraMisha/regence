@@ -14,10 +14,11 @@ bots/__init__.py registry (BOT_INSTANCES) and into the src/api/bots.py routes (M
 """
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import chess
 
+from src.core.types import JsonObject
 from src.services.bots.base import BookEntry, HistoricalBot, load_bot_opening_book
 from src.services.bots.personality import BotPersonalityConfig, PersonalityBot
 
@@ -42,7 +43,7 @@ class Master:
     exclude: tuple[str, ...] = ()
 
 
-def _cfg(target_elo: int, **fields) -> BotPersonalityConfig:
+def _cfg(target_elo: int, **fields: Any) -> BotPersonalityConfig:
     """Shorthand for the table: a personality with a given target_elo and the other slider fields."""
     return BotPersonalityConfig(target_elo=target_elo, **fields)
 
@@ -124,7 +125,7 @@ class MasterBot(PersonalityBot):
         self.engine_source_name = f"{self.master.id}_style_engine"
         self.opening_book: dict[str, list[BookEntry]] = load_bot_opening_book(self.master.id)
 
-    def _book_move(self, board: chess.Board) -> tuple[chess.Move, dict] | None:
+    def _book_move(self, board: chess.Board) -> tuple[chess.Move, JsonObject] | None:
         # Own book with the remark "... games in the archive", not the workshop's favourite openings.
         return HistoricalBot._book_move(self, board)
 

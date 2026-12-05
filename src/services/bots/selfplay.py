@@ -150,7 +150,7 @@ def pairings(rng: random.Random, games: int = GAMES_PER_RUN) -> list[tuple[Arche
     return [(a, b) if rng.random() < 0.5 else (b, a) for a, b in chosen]
 
 
-async def run(db: AsyncSession, games: int = GAMES_PER_RUN, play: Callable | None = None,
+async def run(db: AsyncSession, games: int = GAMES_PER_RUN, play: Callable[..., tuple[list[str], str, str]] | None = None,
               rng: random.Random | None = None) -> int:
     """Play self-play games and record the results; returns the number of games played."""
     # Import inside the function: tournament_simulation itself imports selfplay.

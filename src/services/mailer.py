@@ -165,7 +165,7 @@ def is_permanent(exc: BaseException) -> bool:
 
 def retry_delay_s(attempt: int) -> int:
     """The pause before retry number attempt (0-based): MAIL_RETRY_BASE_S doubling, capped at MAIL_RETRY_MAX_S."""
-    return min(MAIL_RETRY_BASE_S * (2 ** attempt), MAIL_RETRY_MAX_S)
+    return min(MAIL_RETRY_BASE_S << attempt, MAIL_RETRY_MAX_S)
 
 
 def deliver(to: str, subject: str, body: str) -> None:

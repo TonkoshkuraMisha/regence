@@ -14,6 +14,7 @@ import logging
 import re
 from functools import lru_cache
 
+from src.core.types import JsonObject
 from src.services.engine_pool import get_engine_pool
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,7 @@ def engine_name(path: str) -> str | None:
         return None
 
 
-def describe(path: str | None) -> dict:
+def describe(path: str | None) -> JsonObject:
     """
     Engine information for the "About" page: the version name, the licence and a link to the source of exactly this version.
     """

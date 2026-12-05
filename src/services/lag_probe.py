@@ -17,6 +17,7 @@ accepted residual risk).
 
 import secrets
 
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 
 # How often a player in a live game is pinged, how long a ping waits for its answer, and the share of a new sample
@@ -51,7 +52,7 @@ def _now_ms() -> int:
     return state_manager.clock.now_ms()
 
 
-async def new_ping(user_id: int) -> dict:
+async def new_ping(user_id: int) -> JsonObject:
     """The ping event for the player's connection; its send time waits in Redis for the answer."""
     nonce = secrets.token_hex(6)
     await redis_module.redis_client.set(_key(user_id, nonce), str(_now_ms()), ex=PING_TTL_S)

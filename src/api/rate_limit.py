@@ -24,6 +24,7 @@ DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they 
 
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import jwt
@@ -300,7 +301,7 @@ class DailyQuota:
 
 
 def rate_limit(scope: str, limit_setting: str, guest_limit_setting: str | None = None,
-               code: str = "engine_rate_limited"):
+               code: str = "engine_rate_limited") -> Callable[[Request], Awaitable[None]]:
     """
     A FastAPI dependency factory for engine endpoints. limit_setting is the name of the Settings field
     with the per-window limit, read on every request (convenient to override in tests and via .env).

@@ -42,6 +42,7 @@ from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 
 from src.core import secret_box, totp
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.user import User
 
@@ -104,7 +105,7 @@ def dismiss_moderator(user: User) -> None:
     user.moderator_two_factor_at = None
 
 
-def status(user: User) -> dict:
+def status(user: User) -> JsonObject:
     """What the settings page shows: on or off, whether the role requires it, recovery codes left."""
     return {
         "enabled": is_on(user),
@@ -144,7 +145,7 @@ def _pending_key(user_id: int) -> str:
     return f"two_factor:pending:{user_id}"
 
 
-async def begin_setup(db: AsyncSession, user: User) -> dict:
+async def begin_setup(db: AsyncSession, user: User) -> JsonObject:
     """
     A new secret for the authenticator app: the secret itself (to type in) and the otpauth:// link (to open or scan).
     Refused while two-step sign-in is on - unless its secret can no longer be read (SECRET_KEY rotated, task 39.7). Then

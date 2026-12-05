@@ -83,7 +83,7 @@ async def note_ladder_analysis(request: Request, db: AsyncSession = Depends(get_
 
 
 @router.get("", response_model=LadderState)
-async def get_ladder(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def get_ladder(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> LadderState:
     """The player's progress on the ladder and the opponent of the open game, if there is one."""
     session = await ladder.get_session(user.id)
     return await _state(db, user, session.rung_key if session else None)
@@ -92,7 +92,7 @@ async def get_ladder(db: AsyncSession = Depends(get_db), user: User = Depends(ge
 @router.post("/start", response_model=LadderStartResponse)
 async def start_ladder_game(
         payload: LadderStartRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> LadderStartResponse:
     """Opens a game with the next opponent. An abandoned started game counts as a loss."""
     forfeited = None
     previous = await ladder.get_session(user.id)

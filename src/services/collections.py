@@ -18,6 +18,7 @@ games, and it is served by the "Browse" section (src/api/watch.py).
 
 import io
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import chess
@@ -100,7 +101,8 @@ def rank_collections(metrics: dict[int, Metrics], size: int = PER_COLLECTION) ->
     """
     items = list(metrics.items())
 
-    def top(candidates, key, value) -> list[tuple[int, int]]:
+    def top(candidates: list[tuple[int, Metrics]], key: Callable[[Metrics], int | tuple[int, int]],
+            value: Callable[[Metrics], int]) -> list[tuple[int, int]]:
         """The first size games by the sort key; one and the same game (the archive has duplicates) is taken once."""
         chosen: list[tuple[int, int]] = []
         seen: set[int] = set()
