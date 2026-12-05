@@ -16,11 +16,13 @@ src/services/attachments.py, filter and quotas -- src/services/civility.py, chat
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.social import Block, Follow, Post, PostComment, PostLike
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, notifications, player_marks, two_factor
@@ -34,11 +36,11 @@ PAGE = 20
 COMMENTS_PAGE = 100
 
 
-def _iso(value) -> str | None:
+def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
-async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -> list[dict]:
+async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -> list[JsonObject]:
     """
     Posts for the client: author, text, card, the number of "likes" and comments (without held-back ones),
     whether the viewer themselves liked it, whether it is their own post, whether it is hidden or held back.
@@ -71,7 +73,7 @@ async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -
     return out
 
 
-def _visible(viewer: User | None):
+def _visible(viewer: User | None) -> ColumnElement[bool]:
     """Posts hidden by a moderator and held back by the filter -- only to the author."""
     public = and_(Post.hidden_at.is_(None), Post.held.is_(False))
     if viewer is None:
@@ -79,13 +81,13 @@ def _visible(viewer: User | None):
     return or_(public, Post.author_id == viewer.id)
 
 
-def _not_deleted_author():
+def _not_deleted_author() -> Select[tuple[int]]:
     """Authors whose posts others see: open accounts not in kid mode (a kid's posts stay with the kid)."""
     return select(User.id).where(*account_state.open_account(), User.kid_mode.is_(False))
 
 
 async def create(db: AsyncSession, author: User, body: str | None, attachment: tuple[str, str] | None,
-                 send_anyway: bool = False) -> dict:
+                 send_anyway: bool = False) -> JsonObject:
     """
     A new post: text and/or a card attachment. Forbidden when chat is disabled; the quota and the abuse filter
     apply (if triggered -- without send_anyway the refusal text_flagged, with it the post is held back until the
@@ -110,7 +112,8 @@ async def create(db: AsyncSession, author: User, body: str | None, attachment: t
     return (await _views(db, [post], author))[0]
 
 
-async def _page(db: AsyncSession, query, viewer: User | None, before_id: int | None) -> list[dict]:
+async def _page(db: AsyncSession, query: Select[tuple[Post]], viewer: User | None,
+                before_id: int | None) -> list[JsonObject]:
     """A feed page: PAGE posts visible to the viewer, newest first; before_id -- posts older than this."""
     if before_id:
         query = query.where(Post.id < before_id)
@@ -119,7 +122,7 @@ async def _page(db: AsyncSession, query, viewer: User | None, before_id: int | N
     return await _views(db, rows, viewer)
 
 
-async def following_feed(db: AsyncSession, viewer: User, before_id: int | None = None) -> list[dict]:
+async def following_feed(db: AsyncSession, viewer: User, before_id: int | None = None) -> list[JsonObject]:
     """The subscription feed: own posts and posts of those the viewer follows, except those blocked by them."""
     followed = select(Follow.followee_id).where(Follow.follower_id == viewer.id)
     blocked = select(Block.blocked_id).where(Block.blocker_id == viewer.id)
@@ -128,7 +131,7 @@ async def following_feed(db: AsyncSession, viewer: User, before_id: int | None =
     return await _page(db, query, viewer, before_id)
 
 
-async def user_feed(db: AsyncSession, author: User, viewer: User | None, before_id: int | None = None) -> list[dict]:
+async def user_feed(db: AsyncSession, author: User, viewer: User | None, before_id: int | None = None) -> list[JsonObject]:
     """One player's feed -- for their profile; the viewer may be a guest (viewer=None)."""
     return await _page(db, select(Post).where(Post.author_id == author.id), viewer, before_id)
 
@@ -142,7 +145,7 @@ async def _post(db: AsyncSession, post_id: int, viewer: User | None) -> Post:
     return post
 
 
-async def get(db: AsyncSession, post_id: int, viewer: User | None) -> dict:
+async def get(db: AsyncSession, post_id: int, viewer: User | None) -> JsonObject:
     return (await _views(db, [await _post(db, post_id, viewer)], viewer))[0]
 
 
@@ -155,7 +158,7 @@ async def remove(db: AsyncSession, post_id: int, viewer: User) -> None:
     await db.commit()
 
 
-async def set_like(db: AsyncSession, post_id: int, viewer: User, liked: bool) -> dict:
+async def set_like(db: AsyncSession, post_id: int, viewer: User, liked: bool) -> JsonObject:
     """Set or remove a "like"; a repeat changes nothing. Returns the post with the new counter."""
     post = await _post(db, post_id, viewer)
     exists = await db.scalar(select(PostLike.id).where(PostLike.post_id == post.id, PostLike.user_id == viewer.id))
@@ -168,7 +171,7 @@ async def set_like(db: AsyncSession, post_id: int, viewer: User, liked: bool) ->
     return (await _views(db, [post], viewer))[0]
 
 
-def _comment_view(c: PostComment, author: User | None, viewer: User | None, post: Post) -> dict:
+def _comment_view(c: PostComment, author: User | None, viewer: User | None, post: Post) -> JsonObject:
     can_delete = viewer is not None and (
         c.author_id == viewer.id or post.author_id == viewer.id or two_factor.acts_as_moderator(viewer))
     return {"id": c.id, "author": author.username if author else None, "body": c.body,
@@ -176,7 +179,7 @@ def _comment_view(c: PostComment, author: User | None, viewer: User | None, post
             "can_delete": can_delete, "held": c.held}
 
 
-async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[dict]:
+async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[JsonObject]:
     """
     Comments on a post from oldest to newest, no more than COMMENTS_PAGE. A comment held back by the filter is visible only to
     its author; comments of deleted accounts are not shown.
@@ -191,7 +194,7 @@ async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[
 
 
 async def add_comment(db: AsyncSession, post_id: int, viewer: User, body: str | None,
-                      send_anyway: bool = False) -> tuple[dict, tuple[int, dict] | None]:
+                      send_anyway: bool = False) -> tuple[JsonObject, tuple[int, JsonObject] | None]:
     """
     The comment and (if the writer is not the author) (the author, the recorded notification) -- delivery is done by the API
     after the commit.

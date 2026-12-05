@@ -41,6 +41,7 @@ from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.personalities import get_owned_personality, personality_config, validate_personality_name
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError, DomainValueError, validation_error
+from src.core.types import JsonObject
 from src.db import session as db_session
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import InvalidOutcome, Termination
@@ -432,7 +433,7 @@ def _prepare_game_kwargs(
         pgn_text: str,
         final_fen: str,
         payload: BotGameSaveRequest,
-) -> dict:
+) -> JsonObject:
     """Builds the dictionary of Game model fields for a finished game with a bot."""
     now_utc = datetime.now(UTC)
     return {
@@ -472,8 +473,8 @@ def _playable_board(fen: str) -> chess.Board:
     return board
 
 
-@router.get("/engine")
-async def get_engine_info():
+@router.get("/engine", response_model=None)
+async def get_engine_info() -> JsonObject:
     """
     The engine of this installation for "About" (task 23.1): version, GPL-3.0 licence and the sources of exactly this version.
     Information that is harmless to fair play - no evaluations, no moves.
@@ -484,14 +485,14 @@ async def get_engine_info():
 PUBLIC_LIMIT = Depends(rate_limit("public_api", "RATE_LIMIT_PUBLIC_API", code="public_api_rate_limited"))
 
 
-@router.get("/calibration/runs", dependencies=[PUBLIC_LIMIT])
-async def get_calibration_runs():
+@router.get("/calibration/runs", response_model=None, dependencies=[PUBLIC_LIMIT])
+async def get_calibration_runs() -> JsonObject:
     """Calibration run logs (task 24.3): match protocols and games - as recorded during the run."""
     return {"calibration": bot_calibration.load_calibration().get("meta"), "runs": bot_calibration.runs()}
 
 
-@router.get("/calibration/runs/{name}", response_class=PlainTextResponse, dependencies=[PUBLIC_LIMIT])
-async def get_calibration_run(name: str = Path(..., max_length=80)):
+@router.get("/calibration/runs/{name}", response_model=None, response_class=PlainTextResponse, dependencies=[PUBLIC_LIMIT])
+async def get_calibration_run(name: str = Path(..., max_length=80)) -> PlainTextResponse:
     """
     One calibration run log as text (PGN of games or a match protocol) - the file written by
     scripts/calibrate_bots.py; 404 if there is no such log. Open to everyone, under the open API limit.
@@ -502,15 +503,15 @@ async def get_calibration_run(name: str = Path(..., max_length=80)):
     return PlainTextResponse(text, media_type="application/x-chess-pgn" if name.endswith(".pgn") else "text/plain")
 
 
-@router.get("/catalog")
-async def get_bot_catalog(db: AsyncSession = Depends(get_db)):
+@router.get("/catalog", response_model=None)
+async def get_bot_catalog(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Bot strength and workshop archetypes: the declared rating and the one measured by matches with Stockfish anchors
     (scripts/calibrate_bots.py), if calibration has already been run. Historical bots also have live: the rating from games
     with
     humans, their number and the engine strength correction (task 32.1).
     """
-    def strength(key: str, declared: int) -> dict:
+    def strength(key: str, declared: int) -> JsonObject:
         s = bot_calibration.strength_of(key, declared)
         return {"declared_rating": declared, "rating": s.rating, "measured": s.measured,
                 "games": s.games, "ci95": s.ci95}
@@ -519,7 +520,7 @@ async def get_bot_catalog(db: AsyncSession = Depends(get_db)):
     # Archetypes - with strength sliders tuned by self-play (task 32.3).
     await bot_selfplay.refresh(db)
 
-    def live_of(key: str) -> dict | None:
+    def live_of(key: str) -> JsonObject | None:
         row = live.get(key)
         return {"rating": round(row.rating), "games": row.games, "offset": row.offset} if row else None
 
@@ -534,8 +535,8 @@ async def get_bot_catalog(db: AsyncSession = Depends(get_db)):
     }
 
 
-@router.get("/tuning-log", dependencies=[PUBLIC_LIMIT])
-async def get_tuning_log(db: AsyncSession = Depends(get_db)):
+@router.get("/tuning-log", response_model=None, dependencies=[PUBLIC_LIMIT])
+async def get_tuning_log(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Open log of character tuning by self-play (task 32.3): what was measured and how the strength sliders were shifted."""
     rows = await bot_selfplay.journal(db)
     return {"entries": [{
@@ -545,16 +546,16 @@ async def get_tuning_log(db: AsyncSession = Depends(get_db)):
     } for r in rows], "rules": {"games": bot_selfplay.TUNE_GAMES, "drift": bot_selfplay.DRIFT}}
 
 
-@router.get("/rivalry")
-async def get_rivalry(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+@router.get("/rivalry", response_model=None)
+async def get_rivalry(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)) -> JsonObject:
     """Which historical bots remember the player (task 32.2): how many games and how many points the bot scored in them."""
     rivals = await bot_memory.rivals_of(db, current_user.id)
     return {"rivals": [{"bot_id": r.bot_id, "games": r.games, "bot_points": r.points,
                         "remembers": r.games >= bot_memory.RIVAL_MIN_GAMES} for r in rivals]}
 
 
-@router.get("/guests", dependencies=[PUBLIC_LIMIT])
-async def get_guests():
+@router.get("/guests", response_model=None, dependencies=[PUBLIC_LIMIT])
+async def get_guests() -> JsonObject:
     """
     Masters of the past - a catalogue of opponents (task 28.5): participants of the "Time Machine" tournaments, each can be
     played in
@@ -578,8 +579,8 @@ async def get_guests():
     return {"guests": guests}
 
 
-@router.get("/guests/{guest_id}", dependencies=[PUBLIC_LIMIT])
-async def get_guest(guest_id: str = Path(..., max_length=40)):
+@router.get("/guests/{guest_id}", response_model=None, dependencies=[PUBLIC_LIMIT])
+async def get_guest(guest_id: str = Path(..., max_length=40)) -> JsonObject:
     """The character of a master of the past - to start a game with him: the same one he plays with in the historical
     tournament."""
     guest = GUESTS_BY_ID.get(guest_id)
@@ -604,11 +605,11 @@ class DrawOfferRequest(BaseModel):
 HISTORICAL_DRAW_ATTITUDE = {"labourdonnais": -40, "anderssen": -60, "morphy": -40, "zukertort": -20}
 
 
-@router.post("/draw-offer", dependencies=[
+@router.post("/draw-offer", response_model=None, dependencies=[
     Depends(rate_limit("bot_move", "RATE_LIMIT_BOT_MOVE")),
     Depends(forbid_engine_help_during_game),
 ])
-async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The bot's reply to a draw offer (task 21.4): by the evaluation of the position for the bot and its attitude to a draw. In
     the opening
@@ -639,8 +640,9 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
     return {"accepted": accepted, "comment": comment}
 
 
-@router.get("/openings")
-async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Query(default_factory=list, max_length=120)):
+@router.get("/openings", response_model=None)
+async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Query(default_factory=list,
+                          max_length=120)) -> JsonObject:
     """
     Openings for the workshop (task 21.2): search by name or ECO code, or entries by positions (EPD) - to
     show the names of the already chosen ones. The names are English proper names from the open table.
@@ -650,8 +652,8 @@ async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Qu
     return {"openings": [{"eco": o.eco, "name": o.name, "epd": o.epd, "moves": list(o.moves)} for o in found]}
 
 
-@router.get("/list")
-async def get_available_bots():
+@router.get("/list", response_model=None)
+async def get_available_bots() -> JsonObject:
     """
     Returns the list of available historical bots (AVAILABLE_BOTS) and the Stockfish engine status: whether its
     binary is found on this server. Open to everyone.
@@ -671,7 +673,7 @@ async def get_available_bots():
         Depends(forbid_engine_help_during_game),
     ],
 )
-async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSession = Depends(get_db)) -> BotMoveResponse:
     """
     Takes the FEN of a position and returns the reply move of the chosen historical bot. Available to a guest too. Before the
     move:
@@ -721,7 +723,7 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
 )
 async def get_custom_bot_move(
         payload: CustomBotMoveRequest, request: Request, db: AsyncSession = Depends(get_db),
-):
+) -> BotMoveResponse:
     """
     The move of an opponent built from character sliders (src/services/bots/personality.py): the character is sent in
     the request (available to a guest) or taken from the player's saved personality (login required, someone else's - 404). The
@@ -860,7 +862,7 @@ async def save_bot_game(
         payload: BotGameSaveRequest,
         db: AsyncSession = Depends(get_db),
         current_user: User = Depends(get_current_user),
-):
+) -> BotGameSaveResponse:
     """
     Saves a finished game against a historical bot or a personality from the workshop. Only for logged-in users.
 

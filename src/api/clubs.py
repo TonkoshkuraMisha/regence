@@ -8,13 +8,14 @@ The other routes need sign-in; the rules are src/services/clubs.py and src/servi
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, HTTPException, Path, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import club_rules
@@ -35,7 +36,7 @@ _CODES = {
 CODE = r"^[A-Za-z0-9 -]{4,20}$"
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
 
 
@@ -61,35 +62,35 @@ class AssignmentIn(BaseModel):
     items: list[ItemIn] = Field(..., max_length=club_rules.MAX_ITEMS * 2)
 
 
-@router.get("")
-async def mine(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("", response_model=None)
+async def mine(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return {**await service.mine(db, user), "max_clubs": club_rules.MAX_CLUBS_COACHED}
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
-async def create(payload: ClubIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("", response_model=None, status_code=status.HTTP_201_CREATED)
+async def create(payload: ClubIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.create(db, user, name=payload.name, about=payload.about)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.get("/catalog")
-async def catalog(user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)):
+@router.get("/catalog", response_model=None)
+async def catalog(user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return {"clubs": await service.catalog(db, user)}
 
 
-@router.get("/join/{code}")
+@router.get("/join/{code}", response_model=None)
 async def preview(code: str = Path(..., pattern=CODE), user: User = Depends(get_current_user),
-                  db: AsyncSession = Depends(get_db)):
+                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.preview(db, code, user)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/join")
-async def join(payload: JoinIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/join", response_model=None)
+async def join(payload: JoinIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.join(db, user, payload.code)
     except DomainError as exc:
@@ -100,8 +101,8 @@ class GuardianIn(BaseModel):
     token: str = Field(..., min_length=10, max_length=100)
 
 
-@router.post("/guardian-confirm")
-async def guardian_confirm(payload: GuardianIn, db: AsyncSession = Depends(get_db)):
+@router.post("/guardian-confirm", response_model=None)
+async def guardian_confirm(payload: GuardianIn, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     A guardian confirms a child's club membership with the link from the letter (task 36.2b). No sign-in: the one-time
     link is the proof; a used or expired one - 400 email_link_invalid.
@@ -112,25 +113,25 @@ async def guardian_confirm(payload: GuardianIn, db: AsyncSession = Depends(get_d
         raise _http(exc) from exc
 
 
-@router.get("/{club_id}")
-async def get_club(club_id: int, user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)):
+@router.get("/{club_id}", response_model=None)
+async def get_club(club_id: int, user: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.view(db, club_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/{club_id}/join")
-async def join_listed(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/{club_id}/join", response_model=None)
+async def join_listed(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.join_listed(db, user, club_id)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.patch("/{club_id}")
+@router.patch("/{club_id}", response_model=None)
 async def update(club_id: int, payload: ClubIn, user: User = Depends(get_current_user),
-                 db: AsyncSession = Depends(get_db)):
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.update(db, user, club_id, name=payload.name, about=payload.about, listed=payload.listed)
     except DomainError as exc:
@@ -138,15 +139,15 @@ async def update(club_id: int, payload: ClubIn, user: User = Depends(get_current
 
 
 @router.delete("/{club_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def disband(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def disband(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.disband(db, user, club_id)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/{club_id}/code")
-async def new_code(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/{club_id}/code", response_model=None)
+async def new_code(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.new_code(db, user, club_id)
     except DomainError as exc:
@@ -154,25 +155,25 @@ async def new_code(club_id: int, user: User = Depends(get_current_user), db: Asy
 
 
 @router.delete("/{club_id}/membership", status_code=status.HTTP_204_NO_CONTENT)
-async def leave(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def leave(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.leave(db, user, club_id)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.delete("/{club_id}/members/{username}")
+@router.delete("/{club_id}/members/{username}", response_model=None)
 async def remove(club_id: int, username: str = Path(..., max_length=40), user: User = Depends(get_current_user),
-                 db: AsyncSession = Depends(get_db)):
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.remove(db, user, club_id, username)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/{club_id}/assignments", status_code=status.HTTP_201_CREATED)
+@router.post("/{club_id}/assignments", response_model=None, status_code=status.HTTP_201_CREATED)
 async def assign(club_id: int, payload: AssignmentIn, user: User = Depends(get_current_user),
-                 db: AsyncSession = Depends(get_db)):
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.assign(db, user, club_id, title=payload.title, note=payload.note, due_at=payload.due_at,
                                     items=[item.model_dump() for item in payload.items])
@@ -182,15 +183,15 @@ async def assign(club_id: int, payload: AssignmentIn, user: User = Depends(get_c
 
 @router.delete("/{club_id}/assignments/{assignment_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def unassign(club_id: int, assignment_id: int, user: User = Depends(get_current_user),
-                   db: AsyncSession = Depends(get_db)):
+                   db: AsyncSession = Depends(get_db)) -> None:
     try:
         await service.unassign(db, user, club_id, assignment_id)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.get("/{club_id}/progress")
-async def progress(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/{club_id}/progress", response_model=None)
+async def progress(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.progress(db, user, club_id)
     except DomainError as exc:

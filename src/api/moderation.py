@@ -9,7 +9,7 @@ moderation.REPORTS_PER_WINDOW).
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
 from src.core.errors import ApiError, DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.moderation import Report
 from src.models.user import User
@@ -31,7 +32,7 @@ _CODES = {"report_not_found": status.HTTP_404_NOT_FOUND, "moderator_only": statu
           "report_duplicate": status.HTTP_409_CONFLICT, "appeal_same_moderator": status.HTTP_409_CONFLICT}
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST))
 
 
@@ -82,8 +83,8 @@ def _moderator(user: User) -> None:
         raise exc.to_http(status.HTTP_403_FORBIDDEN) from None
 
 
-@router.get("/me")
-async def my_status(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/me", response_model=None)
+async def my_status(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """The role, whether chat is disabled, whether there is a flag and an open appeal - for the interface."""
     open_appeal = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "appeal", Report.status == "open")) is not None
@@ -104,9 +105,9 @@ async def _report_limit(user: User) -> None:
                              "too_many_reports")
 
 
-@router.get("/transparency")
+@router.get("/transparency", response_model=None)
 async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_PERIODS[0]),
-                              db: AsyncSession = Depends(get_db)):
+                              db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The anonymous moderation report (DSA arts. 15, 24) for one of moderation_report.TRANSPARENCY_PERIODS (30 or 365
     days, otherwise 422 transparency_period_invalid); open without sign-in.
@@ -116,8 +117,9 @@ async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_P
     return await moderation_report.transparency(db, days)
 
 
-@router.post("/reports", status_code=status.HTTP_201_CREATED)
-async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/reports", response_model=None, status_code=status.HTTP_201_CREATED)
+async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)) -> JsonObject:
     """A report about a player or about a message in a game chat."""
     await _report_limit(user)
     target = (await db.execute(select(User).where(func.lower(User.username) == payload.target.lower()))).scalar_one_or_none()
@@ -131,8 +133,9 @@ async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db), u
     return {"id": item.id}
 
 
-@router.post("/reports/text", status_code=status.HTTP_201_CREATED)
-async def report_text(payload: TextReportIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/reports/text", response_model=None, status_code=status.HTTP_201_CREATED)
+async def report_text(payload: TextReportIn, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_user)) -> JsonObject:
     """A report about a direct message, a post or a comment."""
     await _report_limit(user)
     try:
@@ -142,9 +145,9 @@ async def report_text(payload: TextReportIn, db: AsyncSession = Depends(get_db),
     return {"id": item.id}
 
 
-@router.post("/translations", status_code=status.HTTP_201_CREATED)
+@router.post("/translations", response_model=None, status_code=status.HTTP_201_CREATED)
 async def suggest_translation(payload: TranslationIn, db: AsyncSession = Depends(get_db),
-                              user: User = Depends(get_current_user)):
+                              user: User = Depends(get_current_user)) -> JsonObject:
     try:
         item = await moderation.suggest_translation(db, user, payload.language, payload.key, payload.current,
                                                     payload.suggestion, payload.context)
@@ -153,8 +156,9 @@ async def suggest_translation(payload: TranslationIn, db: AsyncSession = Depends
     return {"id": item.id}
 
 
-@router.post("/appeal", status_code=status.HTTP_201_CREATED)
-async def create_appeal(payload: AppealIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/appeal", response_model=None, status_code=status.HTTP_201_CREATED)
+async def create_appeal(payload: AppealIn, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)) -> JsonObject:
     try:
         item = await moderation.appeal(db, user, payload.comment)
     except DomainError as exc:
@@ -162,9 +166,9 @@ async def create_appeal(payload: AppealIn, db: AsyncSession = Depends(get_db), u
     return {"id": item.id}
 
 
-@router.post("/decision-appeal", status_code=status.HTTP_201_CREATED)
+@router.post("/decision-appeal", response_model=None, status_code=status.HTTP_201_CREATED)
 async def create_decision_appeal(payload: DecisionAppealIn, db: AsyncSession = Depends(get_db),
-                                 user: User = Depends(get_current_user)):
+                                 user: User = Depends(get_current_user)) -> JsonObject:
     """The player disagrees with a moderator's decision against them (DSA; src/services/moderation.py)."""
     try:
         item = await moderation.decision_appeal(db, user, payload.report_id, payload.comment)
@@ -173,14 +177,14 @@ async def create_decision_appeal(payload: DecisionAppealIn, db: AsyncSession = D
     return {"id": item.id}
 
 
-@router.get("/queue")
-async def review_queue(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/queue", response_model=None)
+async def review_queue(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     _moderator(user)
     return {"reports": await moderation.queue(db)}
 
 
-@router.get("/log")
-async def audit_log(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/log", response_model=None)
+async def audit_log(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """The latest moderator decisions with their reasons (task 35.5, src/services/moderation.log) - moderators only."""
     try:
         return {"entries": await moderation.log(db, user)}
@@ -188,8 +192,8 @@ async def audit_log(db: AsyncSession = Depends(get_db), user: User = Depends(get
         raise _http(exc) from None
 
 
-@router.get("/summary")
-async def violations_summary(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/summary", response_model=None)
+async def violations_summary(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """A summary of violations over 30 days (src/services/moderation_report.py) - for the moderator only."""
     _moderator(user)
     return await moderation_report.summary(db)
@@ -199,9 +203,9 @@ async def violations_summary(db: AsyncSession = Depends(get_db), user: User = De
 METRICS_MAX_DAYS = 365
 
 
-@router.get("/metrics")
+@router.get("/metrics", response_model=None)
 async def product_report(days: int = Query(30, ge=1, le=METRICS_MAX_DAYS), db: AsyncSession = Depends(get_db),
-                         user: User = Depends(get_current_user)):
+                         user: User = Depends(get_current_user)) -> JsonObject:
     """Product metrics (task 23.5, src/services/product_metrics.py): cohorts of the last days and section reach."""
     _moderator(user)
     today = product_metrics.utc_today()
@@ -209,9 +213,9 @@ async def product_report(days: int = Query(30, ge=1, le=METRICS_MAX_DAYS), db: A
     return product_metrics.summary(report, today)
 
 
-@router.post("/reports/{report_id}/resolve")
+@router.post("/reports/{report_id}/resolve", response_model=None)
 async def resolve_report(report_id: int, payload: ResolveIn, db: AsyncSession = Depends(get_db),
-                         user: User = Depends(get_current_user)):
+                         user: User = Depends(get_current_user)) -> JsonObject:
     try:
         item = await moderation.resolve(db, user, report_id, payload.action, payload.note)
     except DomainError as exc:
