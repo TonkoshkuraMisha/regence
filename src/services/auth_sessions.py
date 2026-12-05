@@ -32,6 +32,7 @@ from fastapi import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.user import User
 
@@ -104,13 +105,13 @@ def _sessions_key(user_id: int) -> str:
 
 def _record(user_id: int, version: int, sid: str, grace_until: int | None = None) -> str:
     """A token record: the player, the token version, the session; a replaced token also carries its grace deadline."""
-    record: dict = {"u": user_id, "v": version, "s": sid}
+    record: JsonObject = {"u": user_id, "v": version, "s": sid}
     if grace_until is not None:
         record["g"] = grace_until
     return json.dumps(record)
 
 
-def _parse(value: object) -> dict | None:
+def _parse(value: object) -> JsonObject | None:
     """A token record, also the old "<user_id>:<version>" form (sessions issued before rotation, no session id)."""
     if value is None:
         return None
@@ -194,7 +195,7 @@ async def rotate(token: str | None, user_agent: str | None = None) -> tuple[int,
         return None
 
 
-async def _replaced(record: dict, now: int) -> tuple[int, int, str | None] | None:
+async def _replaced(record: JsonObject, now: int) -> tuple[int, int, str | None] | None:
     """A replaced token: valid without a new cookie within its grace; after it - theft, the device's session closes."""
     if record["g"] >= now:
         return record["u"], record["v"], None
@@ -204,7 +205,7 @@ async def _replaced(record: dict, now: int) -> tuple[int, int, str | None] | Non
     return None
 
 
-async def _device_entry(user_id: int, sid: str) -> dict | None:
+async def _device_entry(user_id: int, sid: str) -> JsonObject | None:
     raw = (await redis_module.redis_client.hgetall(_sessions_key(user_id))).get(sid)
     try:
         return json.loads(raw) if raw else None
@@ -255,7 +256,7 @@ async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     await forget_all(user.id)
 
 
-async def devices(user_id: int, current_token: str | None) -> list[dict]:
+async def devices(user_id: int, current_token: str | None) -> list[JsonObject]:
     """
     The player's signed-in devices, the latest used first: id, browser and system codes, when signed in and last used,
     and whether it is this one. A device whose token has expired is dropped from the list on the way.

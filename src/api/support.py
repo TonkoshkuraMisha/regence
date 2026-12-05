@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import patreon, sponsors
@@ -27,17 +28,18 @@ class ClaimRequest(BaseModel):
                            description="The transaction id or the platform name")
 
 
-@router.get("")
-async def support(viewer: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)):
+@router.get("", response_model=None)
+async def support(viewer: User | None = Depends(optional_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The ways to support; for a signed-in player also the badge and their claims."""
     return {"methods": sponsors.methods(), "sponsor": sponsors.badge(viewer),
             "claims": await sponsors.my_claims(db, viewer) if viewer is not None else []}
 
 
 # A claim is a request to a moderator: limited like feedback (one open claim per player besides).
-@router.post("/claims", status_code=status.HTTP_201_CREATED,
+@router.post("/claims", response_model=None, status_code=status.HTTP_201_CREATED,
              dependencies=[Depends(rate_limit("sponsor_claim", "RATE_LIMIT_FEEDBACK", code="rate_limited"))])
-async def claim(payload: ClaimRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def claim(payload: ClaimRequest, user: User = Depends(get_current_user),
+                db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         item = await sponsors.claim(db, user, payload.method, payload.reference)
     except DomainError as exc:
@@ -46,8 +48,8 @@ async def claim(payload: ClaimRequest, user: User = Depends(get_current_user), d
     return {"id": item.id}
 
 
-@router.post("/patreon")
-async def patreon_webhook(request: Request, db: AsyncSession = Depends(get_db)):
+@router.post("/patreon", response_model=None)
+async def patreon_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Patreon's member events (task 25.4): 404 while PATREON_WEBHOOK_SECRET is empty, 403 for a body not signed with it,
     400 for a body that is not JSON, 429 too_many_webhooks above the per-address limit; otherwise 200 with what happened

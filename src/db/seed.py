@@ -39,6 +39,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.db.session import AsyncSessionLocal
 from src.models.archive_load import ArchiveLoad
 from src.models.game import Game, GameStatus
@@ -62,7 +63,7 @@ PGN_MENTOR_BASE_URL = "https://www.pgnmentor.com/players"
 # canonical is the record name in users and on the page, rating is a nominal historical rating (set in all four
 # categories), exclude is parts of names of namesakes whose games occur in the same file and are not attributed to the
 # champion.
-CHAMPIONS_META: dict[str, dict] = {
+CHAMPIONS_META: dict[str, JsonObject] = {
     "steinitz": {"id": "Steinitz", "canonical": "Steinitz, Wilhelm", "rating": 2650, "exclude": ()},
     "lasker": {"id": "Lasker", "canonical": "Lasker, Emanuel", "rating": 2720,
                "exclude": ("edward", "berthold", "alfred")},
@@ -160,7 +161,7 @@ def extract_pgn_metadata(raw_pgn: str, fallback_result: str = "*") -> dict[str, 
     }
 
 
-def get_champion_meta(username_or_id: str) -> dict | None:
+def get_champion_meta(username_or_id: str) -> JsonObject | None:
     """
     A CHAMPIONS_META record by the surname key ("tal") or by the canonical name ("Tal, Mikhail"), case-insensitively;
     None - this is not a champion. The same function is used by registration to check that a champion's name cannot be taken
@@ -237,7 +238,7 @@ def _download_champion_pgn_sync(champ_id: str) -> Path | None:
     return None
 
 
-def _is_target_champion_name(raw_name: str, champ_key: str, meta: dict) -> bool:
+def _is_target_champion_name(raw_name: str, champ_key: str, meta: JsonObject) -> bool:
     """Is the name from the PGN header the champion themselves (and not a namesake from the exclude list)?"""
     low = raw_name.lower()
     if any(ex in low for ex in meta.get("exclude", ())):
@@ -316,7 +317,7 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
             return champ_user
 
         new_opponents: dict[str, User] = {}
-        parsed_entries: list[tuple[str, str, dict, str]] = []
+        parsed_entries: list[tuple[str, str, JsonObject, str]] = []
 
         for raw_pgn in raw_games:
             w_match = WHITE_TAG_RE.search(raw_pgn)

@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.social import Notification
 
 logger = logging.getLogger(__name__)
@@ -38,13 +39,13 @@ KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_r
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
 
 
-def view(n: Notification) -> dict:
+def view(n: Notification) -> JsonObject:
     """A notification in the form the client receives (both in the API response and in the WebSocket event)."""
     created = n.created_at.isoformat() if n.created_at else None
     return {"id": n.id, "kind": n.kind, "payload": n.payload or {}, "created_at": created, "read": n.read_at is not None}
 
 
-async def record(db: AsyncSession, user_id: int, kind: str, payload: dict, *, commit: bool = True) -> dict:
+async def record(db: AsyncSession, user_id: int, kind: str, payload: JsonObject, *, commit: bool = True) -> JsonObject:
     """
     Records a notification (without delivery); returns its form for the client. commit=False - the record stays in the
     caller's transaction (the caller commits together with its own changes).
@@ -59,7 +60,7 @@ async def record(db: AsyncSession, user_id: int, kind: str, payload: dict, *, co
     return view(notification)
 
 
-async def deliver(user_id: int, notification: dict) -> None:
+async def deliver(user_id: int, notification: JsonObject) -> None:
     """Sending to open tabs - after the record and after releasing the database session (the WebSocket rule)."""
     try:
         from src.services.connection_manager import manager
@@ -74,14 +75,14 @@ async def deliver(user_id: int, notification: dict) -> None:
         await task_dispatch.schedule_web_push(user_id, notification)
 
 
-async def push(db: AsyncSession, user_id: int, kind: str, payload: dict) -> dict:
+async def push(db: AsyncSession, user_id: int, kind: str, payload: JsonObject) -> JsonObject:
     """Record (with commit) and deliver at once; the database session is not released meanwhile - see the module docstring."""
     notification = await record(db, user_id, kind, payload)
     await deliver(user_id, notification)
     return notification
 
 
-async def latest(db: AsyncSession, user_id: int) -> dict:
+async def latest(db: AsyncSession, user_id: int) -> JsonObject:
     """The player's last KEEP notifications (newest first) and the number of unread (all of them, not only shown)."""
     rows = (await db.execute(
         select(Notification).where(Notification.user_id == user_id)

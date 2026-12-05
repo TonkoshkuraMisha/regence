@@ -22,6 +22,7 @@ import datetime as dt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.social import Notification
 from src.models.tournament import Tournament, TournamentPlayer
 from src.models.user import User
@@ -49,16 +50,16 @@ def week_window(today: dt.date | None = None) -> tuple[dt.date, dt.date]:
     return monday, monday + WEEK
 
 
-def _ranked(rows: list[tuple[int, str, int]]) -> list[dict]:
+def _ranked(rows: list[tuple[int, str, int]]) -> list[JsonObject]:
     """Places by ascending tournament place; players with the same place share it (1, 2, 2, 4)."""
-    out: list[dict] = []
+    out: list[JsonObject] = []
     for index, (user_id, username, place) in enumerate(rows):
         shared = out[-1]["place"] if out and out[-1]["score"] == place else index + 1
         out.append({"place": shared, "user_id": user_id, "username": username, "score": place})
     return out
 
 
-async def week_ranking(db: AsyncSession, monday: dt.date) -> list[dict]:
+async def week_ranking(db: AsyncSession, monday: dt.date) -> list[JsonObject]:
     """
     The whole table of the week starting on this Monday: [{place, user_id, username, score}] where score is the player's best
     tournament place in a finished run of the week's event; also used by the season table (legends_season.py).
@@ -80,7 +81,7 @@ async def week_ranking(db: AsyncSession, monday: dt.date) -> list[dict]:
     return _ranked(sorted(best.values(), key=lambda row: (row[2], row[1])))
 
 
-async def standings(db: AsyncSession, user_id: int | None = None, today: dt.date | None = None) -> dict:
+async def standings(db: AsyncSession, user_id: int | None = None, today: dt.date | None = None) -> JsonObject:
     """
     The announcement and the table of the week: {event_key, starts_on, ends_on, rows: [{place, username, tournament_place,
     me}], me: the player's own row or None}. `rows` has the TOP best; `me` is filled when the player has a finished run, even

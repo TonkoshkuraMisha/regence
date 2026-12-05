@@ -51,6 +51,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.bot_memory import BotOpeningStat, BotRating, BotRival, BotRivalStat
 from src.models.game import Game, GameStatus
 from src.models.user import User
@@ -176,13 +177,13 @@ def bot_points(result: str, bot_color: chess.Color) -> float:
     return 1.0 if white_won == (bot_color == chess.WHITE) else 0.0
 
 
-def book_moves_played(opening_book: dict, moves_uci: list[str], bot_color: chess.Color) -> list[tuple[str, str]]:
+def book_moves_played(opening_book: JsonObject, moves_uci: list[str], bot_color: chess.Color) -> list[tuple[str, str]]:
     """The bot's moves from its book from the start of the game — up to the first exit from the book (by either side) or
     BOOK_PLIES."""
     return [(key, uci) for _, key, uci in book_plies(opening_book, moves_uci, bot_color)]
 
 
-def book_plies(opening_book: dict, moves_uci: list[str], bot_color: chess.Color) -> list[tuple[int, str, str]]:
+def book_plies(opening_book: JsonObject, moves_uci: list[str], bot_color: chess.Color) -> list[tuple[int, str, str]]:
     """The same as book_moves_played, with the half-move number of each move (1 — the first move of the game, like ply in
     the analysis)."""
     from src.services.bots.base import normalize_fen_key
@@ -203,7 +204,7 @@ def book_plies(opening_book: dict, moves_uci: list[str], bot_color: chess.Color)
     return played
 
 
-def erred_after(book: list[tuple[int, str, str]], report_moves: list[dict], player_color: str) -> set[tuple[str, str]]:
+def erred_after(book: list[tuple[int, str, str]], report_moves: list[JsonObject], player_color: str) -> set[tuple[str, str]]:
     """
     Book moves of the bot after which the player erred: in the analysis (moves from analysis_json) the player's move has a
     class from
@@ -215,7 +216,7 @@ def erred_after(book: list[tuple[int, str, str]], report_moves: list[dict], play
             if any(ply < error <= ply + ERROR_WINDOW for error in error_plies)}
 
 
-async def record_book(db: AsyncSession, bot_id: str, opening_book: dict, moves_uci: list[str],
+async def record_book(db: AsyncSession, bot_id: str, opening_book: JsonObject, moves_uci: list[str],
                       bot_color: chess.Color, result: str) -> int:
     """Record the game result for the bot's book moves; returns how many moves were counted. The commit is here."""
     played = book_moves_played(opening_book, moves_uci, bot_color)
@@ -296,7 +297,7 @@ async def load_rival(db: AsyncSession, bot_id: str, user_id: int | None) -> Riva
                  {(r.fen_key, r.uci): r.errors for r in rows if r.errors})
 
 
-async def record_rival(db: AsyncSession, bot_id: str, user_id: int, opening_book: dict, moves_uci: list[str],
+async def record_rival(db: AsyncSession, bot_id: str, user_id: int, opening_book: JsonObject, moves_uci: list[str],
                        bot_color: chess.Color, result: str) -> None:
     """A finished game with a player: the result goes into the opponent summary and the bot's book moves against him. The
     commit is here."""

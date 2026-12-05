@@ -42,6 +42,7 @@ from sqlalchemy.orm import defer
 
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaReminder
 from src.models.bot_memory import BotRival, BotRivalStat
@@ -98,7 +99,7 @@ def _plain(value: Any) -> Any:
     return getattr(value, "value", value)
 
 
-def _row(obj: Any) -> dict:
+def _row(obj: Any) -> JsonObject:
     """Every column of a row except SECRET_COLUMNS."""
     return {column.key: _plain(getattr(obj, column.key)) for column in obj.__table__.columns
             if column.key not in SECRET_COLUMNS}
@@ -146,15 +147,15 @@ HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, Puzzle
 NOT_EXPORTED = {EmailToken: "one-time link secrets (confirmation and password reset), hashed"}
 
 
-async def _generic_sections(db: AsyncSession, user: User) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
+async def _generic_sections(db: AsyncSession, user: User) -> dict[str, list[JsonObject]]:
+    out: dict[str, list[JsonObject]] = {}
     for section, (model, owned) in GENERIC_SECTIONS.items():
         rows = (await db.execute(select(model).where(owned(user.id)))).scalars().all()
         out[section] = [_row(row) for row in rows]
     return out
 
 
-async def export_data(db: AsyncSession, user: User) -> dict:
+async def export_data(db: AsyncSession, user: User) -> JsonObject:
     """
     The player's data as one JSON document (GDPR access and portability): profile with ratings, settings and the consent
     record, games (with PGN and opponent name), bot personas, lesson and theme progress, puzzle attempts, personal

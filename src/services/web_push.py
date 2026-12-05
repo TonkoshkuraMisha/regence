@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.push import PushSubscription
 from src.models.user import User
 
@@ -80,7 +81,7 @@ def public_key() -> str | None:
     return _public_key_of(settings.WEB_PUSH_PRIVATE_KEY) if settings.WEB_PUSH_PRIVATE_KEY else None
 
 
-def wanted(notification: dict) -> bool:
+def wanted(notification: JsonObject) -> bool:
     """Whether a delivered notification goes out as a push: push is on and the kind is one of PUSH_KINDS."""
     return bool(settings.WEB_PUSH_PRIVATE_KEY) and notification.get("kind") in PUSH_KINDS
 
@@ -133,7 +134,7 @@ async def unsubscribe(db: AsyncSession, user: User, endpoint: str) -> None:
     await db.commit()
 
 
-def message(notification: dict) -> str:
+def message(notification: JsonObject) -> str:
     """The push message: the notification without any text - id, kind and payload (the service worker builds the text)."""
     return json.dumps({"id": notification.get("id"), "kind": notification.get("kind"),
                        "payload": notification.get("payload") or {}}, ensure_ascii=False)
@@ -151,7 +152,7 @@ def _status(exc: WebPushException) -> int | None:
     return getattr(response, "status_code", None)
 
 
-async def send(db: AsyncSession, user_id: int, notification: dict,
+async def send(db: AsyncSession, user_id: int, notification: JsonObject,
                sender: Callable[[PushSubscription, str], None] = _send) -> int:
     """
     Send the notification to every subscription of the player (called by the Celery task, so the blocking request is
@@ -180,7 +181,7 @@ async def send(db: AsyncSession, user_id: int, notification: dict,
     return sent
 
 
-async def export(db: AsyncSession, user: User) -> list[dict]:
+async def export(db: AsyncSession, user: User) -> list[JsonObject]:
     """The account export part: which push services hold a subscription of the player and since when (no keys)."""
     rows = (await db.execute(select(PushSubscription).where(PushSubscription.user_id == user.id)
                              .order_by(PushSubscription.id))).scalars().all()

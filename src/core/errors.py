@@ -362,15 +362,18 @@ class DomainError(Exception):
 
     @property
     def code(self) -> str:
-        return self.payload["code"]
+        code: str = self.payload["code"]
+        return code
 
     @property
     def params(self) -> dict[str, Any]:
-        return self.payload["params"]
+        params: dict[str, Any] = self.payload["params"]
+        return params
 
     @property
     def message(self) -> str:
-        return self.payload["message"]
+        message: str = self.payload["message"]
+        return message
 
     def to_http(self, status_code: int, headers: dict[str, str] | None = None) -> HTTPException:
         return ApiError(status_code, self.code, headers=headers, **self.params)

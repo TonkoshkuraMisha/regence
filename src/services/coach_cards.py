@@ -22,6 +22,7 @@ analysed — the game analysis is ready (games.analysis_json). Personal puzzles 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.puzzle import PersonalPuzzle
 from src.services import personal_puzzles, repertoire_deviations
@@ -32,7 +33,7 @@ from src.services import personal_puzzles, repertoire_deviations
 ACTIONABLE_DEVIATIONS = ("you_left", "opponent_new")
 
 
-def pick_deviation(results: list[dict]) -> dict | None:
+def pick_deviation(results: list[JsonObject]) -> JsonObject | None:
     """
     One deviation for a card from the for_game results: first the kind by ACTIONABLE_DEVIATIONS, within a kind — the
     earliest in the game (leaving preparation earlier matters more). None — nothing to act on.
@@ -45,13 +46,14 @@ def pick_deviation(results: list[dict]) -> dict | None:
 
 async def costliest_puzzle(db: AsyncSession, game_id: int, user_id: int) -> PersonalPuzzle | None:
     """The player's personal puzzle from this game with the largest move loss; on equal loss — the earlier one."""
-    return await db.scalar(
+    puzzle: PersonalPuzzle | None = await db.scalar(
         select(PersonalPuzzle).where(PersonalPuzzle.game_id == game_id, PersonalPuzzle.user_id == user_id)
         .order_by(PersonalPuzzle.cp_loss.desc(), PersonalPuzzle.ply).limit(1)
     )
+    return puzzle
 
 
-async def for_game(db: AsyncSession, game: Game, user_id: int) -> dict:
+async def for_game(db: AsyncSession, game: Game, user_id: int) -> JsonObject:
     """
     The player's cards for their finished game (the "own and finished" check is done by the route):
     {game_id, analysed, puzzle (personal_puzzles.view) | None, deviation | None, lesson_themes: [theme codes]}.

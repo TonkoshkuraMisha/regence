@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from src.core.types import JsonObject
+
 # The result of the latest calibration (written by scripts/calibrate_bots.py).
 CALIBRATION_PATH = Path(__file__).resolve().parent / "calibration.json"
 # Calibration run logs (task 24.3, the page "How we measure bot strength"): who played whom and how it ended.
@@ -36,10 +38,11 @@ class Strength:
 
 
 @lru_cache(maxsize=1)
-def load_calibration() -> dict:
+def load_calibration() -> JsonObject:
     """Contents of calibration.json, cached per process; file missing or corrupt — an empty set {meta: None, players: {}}."""
     try:
-        return json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
+        loaded: JsonObject = json.loads(CALIBRATION_PATH.read_text(encoding="utf-8"))
+        return loaded
     except (OSError, ValueError):
         return {"meta": None, "players": {}}
 
@@ -54,7 +57,7 @@ def strength_of(key: str, declared: int) -> Strength:
     )
 
 
-def runs() -> list[dict]:
+def runs() -> list[JsonObject]:
     """Run logs, newest to oldest: file name, date, kind (log — protocol, pgn — games) and size."""
     if not RUNS_DIR.is_dir():
         return []
