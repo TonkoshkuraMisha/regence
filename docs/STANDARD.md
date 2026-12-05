@@ -1164,7 +1164,7 @@ The gaps cluster in five places:
 | Expand-and-contract migrations | 🟡 | CI tests upgrade/downgrade; policy not written down |
 | Backups, RPO/RTO, restore drills | 🟡 | daily `pg_dump` + weekly verified restore; no WAL/PITR, off-site optional, no RPO/RTO |
 | Deletion, anonymisation, export | ✅ | 10-day grace then anonymisation; export misses DMs, posts, reports |
-| `mypy --strict` | 🟡 | staged (ADR-009): `game_engine`, `game_state`, `rating`, `connection_manager`, `ws_protocol`, `deps`, `security` strict (`pyproject.toml` overrides); the rest `check_untyped_defs` |
+| `mypy --strict` | 🟡 | the default since 05.12.2026 (ADR-009): 105 of 248 modules pass, the other 143 are listed in `pyproject.toml` with the strict checks off - the list only shrinks (`tests/test_strict_typing_list.py`) |
 | Value objects / enums for results and terminations | ❌ | plain `int` ids, string tuples |
 | Pydantic `extra="forbid"` at boundaries | ❌ | not used; WS messages hand-parsed |
 | No swallowed exceptions | ✅ | no catch-all handler only passes (guard `tests/test_no_silent_except.py`) |
@@ -1352,6 +1352,9 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   `game_state`, `rating`); a module is added once it passes and never removed.
 - **Trade-offs:** two typing levels live side by side for a while.
 - **Review triggers:** when most of `src/` is on the list, turn on `strict` globally.
+- **Revised 05.12.2026:** inverted early - strict is the default for every module, and the modules that do not pass
+  yet (143 of 248) are listed with the strict checks off. Nothing is relaxed (the same two levels), but a new module
+  can no longer start untyped; the list may only shrink (`tests/test_strict_typing_list.py`).
 
 #### ADR-010: Swiss pairing is a recorded simplification, not FIDE Dutch
 - **Status:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
