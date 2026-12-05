@@ -263,7 +263,7 @@ jobs:
       # websockets, httpx and chess are already there. Full run - DEPLOY.md, section 7.
       - name: WebSocket load test (small)
         run: |
-          docker compose -f docker-compose.prod.yml exec -T api sh -c             "python -m scripts.loadtest.seed_users --count 40 > /tmp/tokens.json &&              python scripts/loadtest/ws_load.py --base-url http://web --tokens /tmp/tokens.json                --games 20 --moves 20 --think-min 0.1 --think-max 0.3 --max-p95-ms 1000"
+          docker compose -f docker-compose.prod.yml exec -T api sh -c             "python -m scripts.loadtest.slo_check --save /tmp/before.prom &&              python -m scripts.loadtest.seed_users --count 40 > /tmp/tokens.json &&              python scripts/loadtest/ws_load.py --base-url http://web --tokens /tmp/tokens.json                --games 20 --moves 20 --think-min 0.1 --think-max 0.3 --max-p95-ms 1000 &&              python -m scripts.loadtest.slo_check --before /tmp/before.prom --report-only"
 
       - name: Logs on failure
         if: failure()
