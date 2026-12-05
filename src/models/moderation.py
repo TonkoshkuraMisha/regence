@@ -23,6 +23,11 @@ REPORT_STATUSES = ("open", "resolved")
 # Moderator decisions (moderation.ACTIONS); NULL - the request has not been reviewed yet.
 REPORT_ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
                   "grant_sponsor", "overturn")
+# The owner's actions through the server scripts (gate G-9: admin actions leave an audit row): appointing or dismissing a
+# moderator, a two-step or guardian-code reset, checking or unchecking a coach. They have no request and no moderator.
+OWNER_ACTIONS = ("appoint_mod", "revoke_mod", "reset_2fa", "reset_guardian", "verify_coach", "unverify_coach")
+# Everything the audit log may record.
+LOG_ACTIONS = REPORT_ACTIONS + OWNER_ACTIONS
 
 
 class Report(Base):
@@ -80,11 +85,12 @@ class ModerationLogEntry(Base):
     one row per decision - who (moderator_id), what (action on report_id about target_id), when (created_at) and why
     (note, the moderator's own words). Rows are only ever added: the report row keeps just its latest state (an upheld
     decision appeal rewrites the decision's action to overturn), the log keeps every step. Written by
-    src/services/moderation.resolve in the same transaction as the decision; read by GET /moderation/log.
+    src/services/moderation.resolve in the same transaction as the decision, and by the owner's scripts (OWNER_ACTIONS,
+    moderation.log_owner_action: no moderator, no request); read by GET /moderation/log.
     A deleted account leaves its rows with the id set to NULL, so the history of decisions stays complete.
     """
     __tablename__ = "moderation_actions"
-    __table_args__ = (one_of("moderation_actions", "action", REPORT_ACTIONS),)
+    __table_args__ = (one_of("moderation_actions", "action", LOG_ACTIONS),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     moderator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)

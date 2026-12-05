@@ -323,3 +323,16 @@ async def test_mark_cheater_needs_a_reason_and_every_decision_is_logged(
     assert [(e["action"], e["note"]) for e in entries] == [("dismiss", None), ("mark_cheater", "engine rhythm in 5 games")]
     rows = (await db_session.execute(select(ModerationLogEntry))).scalars().all()
     assert {r.moderator_id for r in rows} == {mod.id}
+
+
+async def test_the_owners_script_actions_are_in_the_audit_log(client, db_session, test_user_1, moderator):
+    """Gate G-9: the owner's actions through server scripts leave an audit row, shown as the owner's, not a moderator's."""
+    _mod, mod_token = moderator
+    moderation.log_owner_action(db_session, "reset_2fa", test_user_1, "reset_two_factor.py")
+    await db_session.commit()
+    entry = client.get(f"{API}/log", headers=auth(mod_token)).json()["entries"][0]
+    assert (entry["action"], entry["target"], entry["by_owner"], entry["moderator"]) == ("reset_2fa", "player1", True,
+                                                                                         None)
+    assert entry["note"] == "owner: reset_two_factor.py"
+    with pytest.raises(ValueError):
+        moderation.log_owner_action(db_session, "chat_ban", test_user_1, "x")  # a moderator's decision is not the owner's

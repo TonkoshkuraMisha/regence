@@ -51,7 +51,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
-from src.models.moderation import ModerationLogEntry, Report
+from src.models.moderation import OWNER_ACTIONS, ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
 from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, two_factor
@@ -380,6 +380,17 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     return item
 
 
+def log_owner_action(db: AsyncSession, action: str, target: User, script: str) -> None:
+    """
+    An audit row for the owner's action through a server script (gate G-9): no moderator, no request, the script's name
+    as the note. Added to the caller's session, so it is committed - or rolled back - with the action itself.
+    """
+    if action not in OWNER_ACTIONS:
+        raise ValueError(f"not an owner action: {action}")
+    db.add(ModerationLogEntry(moderator_id=None, report_id=None, target_id=target.id, action=action,
+                              note=f"owner: {script}"))
+
+
 async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list[dict]:
     """
     The latest rows of the audit log, newest first (at most LOG_LIMIT): who decided, what, on which request and
@@ -393,6 +404,7 @@ async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list
     return [{
         "id": r.id, "report_id": r.report_id, "action": r.action, "note": r.note,
         "moderator": names.get(r.moderator_id) if r.moderator_id else None,
+        "by_owner": r.action in OWNER_ACTIONS,
         "target": names.get(r.target_id) if r.target_id else None,
         "created_at": r.created_at.isoformat() if r.created_at else None,
     } for r in rows]

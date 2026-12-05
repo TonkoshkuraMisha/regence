@@ -22,12 +22,14 @@ async def main(username: str, revoke: bool) -> str:
 
     from src.db.session import AsyncSessionLocal
     from src.models.user import User
+    from src.services import moderation
 
     async with AsyncSessionLocal() as db:
         user = (await db.execute(select(User).where(func.lower(User.username) == username.lower()))).scalar_one_or_none()
         if user is None:
             raise SystemExit(f"Player {username} not found")
         user.coach_verified_at = None if revoke else datetime.now(UTC)
+        moderation.log_owner_action(db, "unverify_coach" if revoke else "verify_coach", user, "verify_coach.py")
         await db.commit()
         return f"{user.username}: {'no longer a checked coach' if revoke else 'checked coach - children may join'}"
 

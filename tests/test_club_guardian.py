@@ -136,6 +136,12 @@ async def test_a_child_joins_only_the_club_of_a_checked_coach(client, db_session
     monkeypatch.setattr("src.db.session.AsyncSessionLocal",
                         async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
     assert "checked coach" in await script.main("player1", revoke=False)
+    from sqlalchemy import select as _select
+
+    from src.models.moderation import ModerationLogEntry
+    logged = (await db_session.execute(_select(ModerationLogEntry.action).where(
+        ModerationLogEntry.target_id == checked_coach.id, ModerationLogEntry.moderator_id.is_(None)))).scalars().all()
+    assert logged == ["verify_coach"]  # the owner's action is in the audit log (gate G-9)
     asked = client.post(f"{API}/join", json={"code": club["invite_code"]}, headers=_auth(token_user_2))
     assert asked.status_code == 200 and asked.json()["pending_guardian"] is True
 

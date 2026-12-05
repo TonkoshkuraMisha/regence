@@ -25,7 +25,7 @@ async def main(username: str, revoke: bool) -> None:
     from src.core.errors import DomainError
     from src.db.session import AsyncSessionLocal
     from src.models.user import User
-    from src.services import two_factor
+    from src.services import moderation, two_factor
 
     async with AsyncSessionLocal() as db:
         user = (await db.execute(select(User).where(func.lower(User.username) == username.lower()))).scalar_one_or_none()
@@ -39,6 +39,7 @@ async def main(username: str, revoke: bool) -> None:
             except DomainError:
                 raise SystemExit(f"{user.username} has not turned on two-step sign-in: ask them to turn it on in "
                                  "Settings, confirm it is theirs, then run this again") from None
+        moderation.log_owner_action(db, "revoke_mod" if revoke else "appoint_mod", user, "make_moderator.py")
         await db.commit()
         print(f"{user.username}: moderator = {user.is_moderator}")
 

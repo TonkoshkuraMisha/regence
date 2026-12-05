@@ -708,6 +708,9 @@ password registration (an invite code too while registration is closed).
 
 ## 9. Utility scripts
 
+The owner's account scripts - `make_moderator.py`, `reset_two_factor.py`, `reset_guardian_code.py`, `verify_coach.py` -
+each add a row to the moderation audit log (gate G-9): moderators see it on `/moderation` as "by the site owner".
+
 | Script | What it does | When to run |
 |---|---|---|
 | `scripts/calibrate_bots.py` | Bot matches against Stockfish references (fixed `UCI_Elo`) and among themselves, ratings of all bots at once with ±95%; writes `calibration.json` and a log into `scripts/calibration_runs/` | After changing the bots, their style or strength; ~1 h, needs Stockfish |

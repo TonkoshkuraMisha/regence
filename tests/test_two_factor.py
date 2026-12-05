@@ -22,6 +22,7 @@ from src.services import two_factor
 
 # The owner's reset script (task 39.7), loaded by path: scripts/ is not a package.
 RESET_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "reset_two_factor.py"
+MAKE_MODERATOR_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "make_moderator.py"
 
 LOGIN = "/api/v1/auth/login"
 API = "/api/v1/auth/2fa"
@@ -166,6 +167,12 @@ async def test_the_owner_resets_two_step_sign_in(client, db_session, player, mon
     await module.main("guarded")
     await db_session.refresh(player)
     assert not two_factor.is_on(player) and _login(client).status_code == 200
+    from sqlalchemy import select as _select
+
+    from src.models.moderation import ModerationLogEntry
+    logged = (await db_session.execute(_select(ModerationLogEntry.action).where(
+        ModerationLogEntry.target_id == player.id, ModerationLogEntry.moderator_id.is_(None)))).scalars().all()
+    assert logged == ["reset_2fa"]  # the owner's action is in the audit log (gate G-9)
 
 
 async def test_the_setup_asks_for_the_password_first(client, db_session, player):
@@ -340,3 +347,29 @@ async def test_an_account_waiting_for_deletion_keeps_the_code_for_the_restore(cl
     assert pending.status_code == 403 and pending.json()["detail"]["code"] == "account_deletion_pending"
     restored = client.post("/api/v1/auth/restore", data={"username": "Guarded", "password": PASSWORD, "otp": code})
     assert restored.status_code == 200 and restored.json()["access_token"]
+
+
+async def test_the_owner_appoints_and_dismisses_a_moderator_with_an_audit_row(client, db_session, player, monkeypatch):
+    """scripts/make_moderator.py: an appointment needs two-step sign-in on; both steps leave a row (gate G-9)."""
+    import importlib.util
+
+    from sqlalchemy import select as _select
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from src.models.moderation import ModerationLogEntry
+
+    spec = importlib.util.spec_from_file_location("make_moderator", MAKE_MODERATOR_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr("src.db.session.AsyncSessionLocal",
+                        async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
+    with pytest.raises(SystemExit):
+        await module.main("guarded", revoke=False)  # two-step sign-in is off: refused, nothing logged
+    await _turn_on(client, player)
+    await module.main("guarded", revoke=False)
+    await module.main("guarded", revoke=True)
+    await db_session.refresh(player)
+    assert not player.is_moderator
+    logged = (await db_session.execute(_select(ModerationLogEntry.action).where(
+        ModerationLogEntry.target_id == player.id).order_by(ModerationLogEntry.id))).scalars().all()
+    assert logged == ["appoint_mod", "revoke_mod"]
