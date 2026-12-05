@@ -24,6 +24,7 @@ import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.puzzle import DrillRecord
 from src.models.user import User
@@ -66,7 +67,7 @@ def _color(fen: str) -> str:
     return "white" if fen.split()[1] == "w" else "black"
 
 
-def view(drill: gen.Drill) -> dict:
+def view(drill: gen.Drill) -> JsonObject:
     """
     An exercise for the client: position, whose move, which piece to solve with and how many moves are in the solution. The
     answer is not given.
@@ -129,7 +130,7 @@ def _mates(board: chess.Board, move: chess.Move) -> bool:
     return mate
 
 
-def check(key: str, moves: list[str]) -> dict:
+def check(key: str, moves: list[str]) -> JsonObject:
     """
     An answer to an exercise: moves -- the solver's moves and the opponent's replies in order (in mate in 2 -- first one move,
     then all three). Returns whether correct, whether finished, the opponent's reply (mate in 2) and the solution on a
@@ -165,29 +166,29 @@ def _run_key(user_id: int) -> str:
     return f"drills:run:{user_id}"
 
 
-async def _load_run(user_id: int) -> dict | None:
+async def _load_run(user_id: int) -> JsonObject | None:
     raw = await redis_module.redis_client.get(_run_key(user_id))
     return json.loads(raw) if raw else None
 
 
-async def _save_run(user_id: int, run: dict) -> None:
+async def _save_run(user_id: int, run: JsonObject) -> None:
     """
     Saves the run in Redis; the record lives 10 minutes longer than the run so that the result can be collected (finish_run).
     """
     await redis_module.redis_client.set(_run_key(user_id), json.dumps(run), ex=RUN_SECONDS + 600)
 
 
-def _run_over(run: dict) -> bool:
+def _run_over(run: JsonObject) -> bool:
     """The run is over: RUN_MISTAKES mistakes reached or time is out (with the RUN_GRACE_S margin)."""
-    return run["mistakes"] >= RUN_MISTAKES or time.time() > run["ends_at"] + RUN_GRACE_S
+    return bool(run["mistakes"] >= RUN_MISTAKES or time.time() > run["ends_at"] + RUN_GRACE_S)
 
 
-def run_view(run: dict) -> dict:
+def run_view(run: JsonObject) -> JsonObject:
     return {"combo": run["combo"], "solved": run["solved"], "mistakes": run["mistakes"],
             "seconds_left": max(0, round(run["ends_at"] - time.time())), "over": _run_over(run)}
 
 
-async def start_run(user: User, kind: str, piece: str, level: int) -> dict:
+async def start_run(user: User, kind: str, piece: str, level: int) -> JsonObject:
     """Starts a timed run for a combination; the player's previous run, if any, is replaced."""
     run = {"combo": combo(kind, piece, level), "ends_at": time.time() + RUN_SECONDS,
            "solved": 0, "mistakes": 0, "current": None}
@@ -195,7 +196,7 @@ async def start_run(user: User, kind: str, piece: str, level: int) -> dict:
     return run_view(run)
 
 
-async def next_in_run(user: User) -> tuple[gen.Drill, dict]:
+async def next_in_run(user: User) -> tuple[gen.Drill, JsonObject]:
     """The next exercise of the timed run. No run or it has ended -- a refusal."""
     run = await _load_run(user.id)
     if run is None:
@@ -209,7 +210,7 @@ async def next_in_run(user: User) -> tuple[gen.Drill, dict]:
     return drill, run_view(run)
 
 
-async def answer(user: User, key: str, moves: list[str], *, in_run: bool) -> dict:
+async def answer(user: User, key: str, moves: list[str], *, in_run: bool) -> JsonObject:
     """
     Answer checking; in a run a finished exercise (the one issued by the run) changes the score. An answer to an exercise
     that the run did not issue -- a refusal timed_run_not_active; an answer after the run ends is checked but does not change
@@ -229,7 +230,7 @@ async def answer(user: User, key: str, moves: list[str], *, in_run: bool) -> dic
     return result
 
 
-async def finish_run(db: AsyncSession, user: User) -> dict:
+async def finish_run(db: AsyncSession, user: User) -> JsonObject:
     """End of the run: score, mistakes and the personal record for the "kind.piece.level" combination (updated if beaten)."""
     run = await _load_run(user.id)
     if run is None:
