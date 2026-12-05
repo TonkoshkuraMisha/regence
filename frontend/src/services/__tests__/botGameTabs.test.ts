@@ -60,22 +60,35 @@ describe('bot game across tabs (41.8)', () => {
 
 describe('the snapshot owner with Web Locks (41.8)', () => {
     it('of two tabs asking at the same moment exactly one owns the snapshot', async () => {
-        const locks = asLocks(new FakeLocks());
-        const [first, second] = await Promise.all([claimBotGame(locks), claimBotGame(locks)]);
+        const browser = new FakeLocks();
+        const [first, second] = await Promise.all([claimBotGame(asLocks(browser.tab())), claimBotGame(asLocks(browser.tab()))]);
         expect([first, second].filter(Boolean)).toHaveLength(1);
         (first ?? second)!();
     });
 
-    it('a released snapshot can be taken by another tab', async () => {
+    it('a tab that gives the snapshot back and takes it again at once gets it, not its own old lock', async () => {
         const locks = asLocks(new FakeLocks());
         const owner = await claimBotGame(locks);
-        expect(await claimBotGame(locks)).toBeNull();
         owner!();
-        await Promise.resolve();   // the lock is freed when the holder's promise settles
-        await Promise.resolve();
-        const next = await claimBotGame(locks);
-        expect(next).toBeTypeOf('function');
-        next!();
+        const again = await claimBotGame(locks);   // no waiting in between: the claim waits for the lock to be free
+        expect(again).toBeTypeOf('function');
+        again!();
+    });
+
+    it('while one tab owns it, another gets nothing', async () => {
+        const fake = new FakeLocks();
+        fake.held.add('regence-bot-game');   // another tab holds the lock
+        expect(await claimBotGame(asLocks(fake))).toBeNull();
+    });
+
+    it('where Web Locks refuse to work (a sandboxed frame) the tab owns the snapshot as before', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const throwing = {request: () => { throw new DOMException('denied', 'SecurityError'); }};
+        expect(await claimBotGame(throwing as unknown as Pick<LockManager, 'request'>)).toBeTypeOf('function');
+        const rejecting = {request: () => Promise.reject(new DOMException('denied', 'SecurityError'))};
+        expect(await claimBotGame(rejecting as unknown as Pick<LockManager, 'request'>)).toBeTypeOf('function');
+        expect(await claimBotGame(asLocks(new FakeLocks()))).toBeTypeOf('function');   // later claims are not stuck
+        warn.mockRestore();
     });
 
     it('without Web Locks the fallback asks the other tabs', async () => {

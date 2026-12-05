@@ -7,7 +7,8 @@
 // Ownership is the exclusive Web Lock BOT_GAME_LOCK (navigator.locks): taking it is atomic across tabs, so of two tabs
 // opened at once (a browser restoring its session) exactly one gets it, and the browser frees it when the owner tab
 // closes. Without Web Locks (an old browser) a weaker fallback asks the other tabs on a BroadcastChannel and waits
-// ASK_WAIT_MS for an owner's answer; without either, the tab simply owns the snapshot as before.
+// ASK_WAIT_MS for an owner's answer; without either, or where Web Locks refuse to work (a sandboxed frame), the tab
+// simply owns the snapshot as before.
 
 /** The Web Lock and the BroadcastChannel name: one per origin, shared by all the player's tabs. */
 export const BOT_GAME_LOCK = 'regence-bot-game';
@@ -55,20 +56,48 @@ export async function botGameHeldElsewhere(open: ChannelFactory = defaultChannel
     }
 }
 
+/** The owner without a lock: where Web Locks refuse to work (a sandboxed frame) the tab owns the snapshot, as before. */
+const OWN_WITHOUT_LOCK: Release = () => undefined;
+
+// A tab's claims run one after another: a claim waits until the lock of the previous one is really free (the browser
+// frees it asynchronously after the release), or a re-claim right after a release would find this tab's own lock held.
+// Keyed by the lock manager - one per tab (navigator.locks); tests give each simulated tab its own.
+const previousFreed = new WeakMap<object, Promise<void>>();
+
 /**
  * Takes the snapshot for this tab: the release when it is free, null when another tab owns it. With Web Locks the
- * answer is immediate and atomic; the fallback asks the other tabs first.
+ * answer is atomic across tabs; the fallback asks the other tabs first.
  */
 export async function claimBotGame(locks: Locks | null = defaultLocks(), open: ChannelFactory = defaultChannel): Promise<Release | null> {
     if (!locks) return (await botGameHeldElsewhere(open)) ? null : holdBotGame(open);
+    const previous = previousFreed.get(locks) ?? Promise.resolve();
+    let markFreed: () => void = () => undefined;
+    previousFreed.set(locks, new Promise<void>((resolve) => {
+        markFreed = resolve;
+    }));
+    await previous;
     return new Promise<Release | null>((resolve) => {
-        void locks.request(BOT_GAME_LOCK, {ifAvailable: true}, (lock) => {
-            if (!lock) {
-                resolve(null);
-                return undefined;
-            }
-            // The lock is held while this promise is pending; the release settles it.
-            return new Promise<void>((done) => resolve(() => done()));
+        let request: Promise<unknown>;
+        try {
+            request = locks.request(BOT_GAME_LOCK, {ifAvailable: true}, (lock) => {
+                if (!lock) {
+                    resolve(null);
+                    return undefined;
+                }
+                // The lock is held while this promise is pending; the release settles it.
+                return new Promise<void>((done) => resolve(() => done()));
+            });
+        } catch (error) {
+            console.warn('Bot game lock unavailable, this tab keeps the snapshot', error);
+            markFreed();
+            resolve(OWN_WITHOUT_LOCK);
+            return;
+        }
+        // Settles when the lock is free again (or was never granted).
+        request.then(markFreed, (error: unknown) => {
+            console.warn('Bot game lock request failed, this tab keeps the snapshot', error);
+            markFreed();
+            resolve(OWN_WITHOUT_LOCK);
         });
     });
 }

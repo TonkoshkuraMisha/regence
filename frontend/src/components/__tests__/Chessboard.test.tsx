@@ -1145,12 +1145,45 @@ describe('continuing a game with a bot after a reload', () => {
             renderChessboard();
             await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
             expect(locks.held.has('regence-bot-game')).toBe(true);
-            expect(await claimBotGame(asLocks(locks))).toBeNull();   // a second tab now gets nothing
+            expect(await claimBotGame(asLocks(locks.tab()))).toBeNull();   // a second tab now gets nothing
+        });
+
+        it('a damaged snapshot is not resumed and the lock is not kept', async () => {
+            vi.stubGlobal('fetch', mockFetchRouter({
+                '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+                '/profile/matchmaking/queue': () => [],
+                '/profile/games/live': () => [],
+                '/profile/games/my-active': () => ({active: false}),
+            }));
+            saveBotGameSnapshot({...SNAPSHOT, pgn: '1. e4 e5 2. Ke9'});
+            renderChessboard();
+            await screen.findByTestId('new-game-open');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            expect(locks.held.has('regence-bot-game')).toBe(false);
+            const other = await claimBotGame(asLocks(locks.tab()));
+            expect(other).toBeTypeOf('function');   // another tab may take it
+            other!();
+        });
+
+        it("a finished game gives the snapshot back: another tab may take it", async () => {
+            await startBotGame('white');
+            await waitFor(() => expect(locks.held.has('regence-bot-game')).toBe(true));
+            vi.spyOn(window, 'confirm').mockReturnValue(true);
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', {name: /Resign/}));
+            });
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            expect(locks.held.has('regence-bot-game')).toBe(false);
+            expect(loadBotGameSnapshot('TestPlayer')).toBeNull();   // the owner cleared it
         });
 
         it("a tab that plays its own bot game while another tab owns the snapshot leaves that snapshot alone", async () => {
             saveBotGameSnapshot(SNAPSHOT);
-            const otherTab = await claimBotGame(asLocks(locks));   // another tab plays the snapshot's game
+            const otherTab = await claimBotGame(asLocks(locks.tab()));   // another tab plays the snapshot's game
             try {
                 await startBotGame('white');   // this tab's own game: the snapshot stays the other tab's
                 await playMove('d2', 'd4');

@@ -1388,6 +1388,12 @@ export default function Chessboard() {
             if (release && botGameLiveRef.current) writeBotSnapshotRef.current();
         });
     }, [botGameLive, claimSnapshot]);
+    // Ownership without a game to play (a resume overtaken by a PvP or tournament start, a claim that came back after
+    // its game ended) is given back at the next render, so other tabs are not told the game is open here.
+    const resumeWaitingRef = useRef(false);
+    useEffect(() => {
+        if (!botGameLive && !resumeWaitingRef.current && snapshotOwnerRef.current) releaseSnapshot();
+    });
     useEffect(() => {
         const save = () => writeBotSnapshotRef.current();
         window.addEventListener('pagehide', save);
@@ -1409,10 +1415,12 @@ export default function Chessboard() {
         if (!snapshot) return;
         let cancelled = false;
         let answered = false;
+        resumeWaitingRef.current = true;
         // The same game open in another tab goes on there only (task 41.8): two copies could report its result twice.
         void claimSnapshot().then((release) => {
             if (cancelled) return;
             answered = true;
+            resumeWaitingRef.current = false;
             if (!release) {
                 setDrawOfferStatus(status('status.botGameInOtherTab'));
                 return;
@@ -1426,14 +1434,15 @@ export default function Chessboard() {
             setTournamentLinkId(snapshot.tournamentId);
             setTournamentGameRefId(snapshot.tournamentGameId);
             setBotPaused(snapshot.paused === true);
-            resumeBotGame(snapshot);
+            if (!resumeBotGame(snapshot)) releaseSnapshot();   // a damaged snapshot: nothing to own
         });
         return () => {
             cancelled = true;
+            resumeWaitingRef.current = false;   // a re-run sets it again; otherwise the idle check may give it back
             // Cancelled before the answer (a re-render, StrictMode's double effect): the next run asks again.
             if (!answered) resumedBotGameRef.current = false;
         };
-    }, [currentUsername, gameId, activeBot, spectatingGameId, routeLocation.state, resumeBotGame, claimSnapshot]);
+    }, [currentUsername, gameId, activeBot, spectatingGameId, routeLocation.state, resumeBotGame, claimSnapshot, releaseSnapshot]);
     useEffect(() => {
         if (!tournamentStart || gameId || (activeBot && !gameOverResult)) return;
         const category = timeControlCategory(tournamentStart.baseTimeMs, tournamentStart.incrementMs);
