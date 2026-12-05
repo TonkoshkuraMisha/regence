@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.fair_play import forbid_engine_help_during_game
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.services import chess960 as c960
@@ -37,7 +38,7 @@ class MoveIn(GameIn):
     move: str = Field(..., min_length=4, max_length=5)
 
 
-def _state(game: c960.Game, bot_uci: str | None = None) -> dict:
+def _state(game: c960.Game, bot_uci: str | None = None) -> JsonObject:
     """Game state for the client: the position, moves, the result (if the game ended) and the bot move, if it has just been
     made."""
     result, termination = c960.outcome(game.board)
@@ -46,7 +47,7 @@ def _state(game: c960.Game, bot_uci: str | None = None) -> dict:
             "check": game.board.is_check()}
 
 
-async def _bot_reply(game: c960.Game, level: int) -> dict:
+async def _bot_reply(game: c960.Game, level: int) -> JsonObject:
     """The bot's move in the current position (if the game has not ended) and the new state; engine busy or unavailable -
     503."""
     if c960.outcome(game.board)[0] is not None:
@@ -68,15 +69,15 @@ def _replay(payload: GameIn) -> c960.Game:
         raise exc.to_http(status.HTTP_400_BAD_REQUEST) from None
 
 
-@router.get("/new")
-async def new_game(number: int | None = Query(None, ge=0, le=959)):
+@router.get("/new", response_model=None)
+async def new_game(number: int | None = Query(None, ge=0, le=959)) -> JsonObject:
     """A setup: a number (0-959; 518 is the standard one) or a random one."""
     game = c960.replay(c960.random_number() if number is None else number, [])
     return _state(game)
 
 
-@router.post("/move", dependencies=BOT_DEPENDENCIES)
-async def move(payload: MoveIn):
+@router.post("/move", response_model=None, dependencies=BOT_DEPENDENCIES)
+async def move(payload: MoveIn) -> JsonObject:
     """The player's move and the bot's reply: the game is replayed from the submitted moves, an illegal move or setup - 400."""
     game = _replay(payload)
     try:
@@ -86,8 +87,8 @@ async def move(payload: MoveIn):
     return await _bot_reply(game, payload.level)
 
 
-@router.post("/bot-move", dependencies=BOT_DEPENDENCIES)
-async def bot_turn(payload: GameIn):
+@router.post("/bot-move", response_model=None, dependencies=BOT_DEPENDENCIES)
+async def bot_turn(payload: GameIn) -> JsonObject:
     """The bot's move in the current position - when the player has Black (the bot starts)."""
     return await _bot_reply(_replay(payload), payload.level)
 
@@ -103,14 +104,14 @@ async def _archive_record(game_id: int, db: AsyncSession) -> c960.Record:
         raise exc.to_http(status.HTTP_400_BAD_REQUEST) from None
 
 
-@router.get("/archive/{game_id}")
-async def archive_game(game_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/archive/{game_id}", response_model=None)
+async def archive_game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A finished Fischer game for the archive viewer: positions after every ply (Shredder-FEN), moves and the result."""
     return (await _archive_record(game_id, db)).view(game_id)
 
 
-@router.get("/archive/{game_id}/analysis", dependencies=BOT_DEPENDENCIES)
-async def archive_analysis(game_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/archive/{game_id}/analysis", response_model=None, dependencies=BOT_DEPENDENCIES)
+async def archive_analysis(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Engine evaluation of every position of a finished Fischer game (centipawns for White). Engine work: the same limit as
     /bots/move and the fair-play rule; engine busy or unavailable - 503.

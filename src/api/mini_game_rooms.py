@@ -7,7 +7,7 @@ logged-in users (limit - as for puzzles); anyone can watch the room (GET, the cl
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,7 @@ from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import mini_game_rooms as service
@@ -29,7 +30,7 @@ _CODES = {
 }
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
 
 
@@ -44,8 +45,8 @@ class MoveIn(BaseModel):
     version: int = Field(..., ge=0)
 
 
-@router.post("", dependencies=[_LIMIT])
-async def create_room(payload: CreateIn, user: User = Depends(get_current_user)):
+@router.post("", response_model=None, dependencies=[_LIMIT])
+async def create_room(payload: CreateIn, user: User = Depends(get_current_user)) -> JsonObject:
     """A new room: the creator takes the chosen colour, and sends the link /train/games/room/{code} to the opponent."""
     try:
         return await service.create(user, payload.game_id, payload.color)
@@ -53,8 +54,8 @@ async def create_room(payload: CreateIn, user: User = Depends(get_current_user))
         raise _http(exc) from None
 
 
-@router.get("/{code}")
-async def get_room(code: str, request: Request, db: AsyncSession = Depends(get_db)):
+@router.get("/{code}", response_model=None)
+async def get_room(code: str, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The room: position, moves, players, result and the requester's colour. Open to everyone - the page follows the game
     through it too."""
     try:
@@ -63,32 +64,32 @@ async def get_room(code: str, request: Request, db: AsyncSession = Depends(get_d
         raise _http(exc) from None
 
 
-@router.post("/{code}/join", dependencies=[_LIMIT])
-async def join_room(code: str, user: User = Depends(get_current_user)):
+@router.post("/{code}/join", response_model=None, dependencies=[_LIMIT])
+async def join_room(code: str, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await service.join(user, code)
     except DomainError as exc:
         raise _http(exc) from None
 
 
-@router.post("/{code}/move", dependencies=[_LIMIT])
-async def move(code: str, payload: MoveIn, user: User = Depends(get_current_user)):
+@router.post("/{code}/move", response_model=None, dependencies=[_LIMIT])
+async def move(code: str, payload: MoveIn, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await service.move(user, code, payload.move, payload.version)
     except DomainError as exc:
         raise _http(exc) from None
 
 
-@router.post("/{code}/resign", dependencies=[_LIMIT])
-async def resign(code: str, user: User = Depends(get_current_user)):
+@router.post("/{code}/resign", response_model=None, dependencies=[_LIMIT])
+async def resign(code: str, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await service.resign(user, code)
     except DomainError as exc:
         raise _http(exc) from None
 
 
-@router.post("/{code}/rematch", dependencies=[_LIMIT])
-async def rematch(code: str, user: User = Depends(get_current_user)):
+@router.post("/{code}/rematch", response_model=None, dependencies=[_LIMIT])
+async def rematch(code: str, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await service.rematch(user, code)
     except DomainError as exc:

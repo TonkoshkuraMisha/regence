@@ -19,11 +19,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.beta import Feedback, Invite
 from src.models.game import Game, GameStatus
 from src.models.user import User
@@ -97,7 +98,7 @@ def invite_state(invite: Invite, now: datetime | None = None) -> str:
     return "active"
 
 
-def _invite_view(invite: Invite, now: datetime, active: int = 0) -> dict:
+def _invite_view(invite: Invite, now: datetime, active: int = 0) -> JsonObject:
     return {
         "id": invite.id, "code": invite.code, "note": invite.note, "max_uses": invite.max_uses, "uses": invite.uses,
         "active": active,
@@ -107,7 +108,7 @@ def _invite_view(invite: Invite, now: datetime, active: int = 0) -> dict:
 
 
 async def create_invite(db: AsyncSession, moderator: User, note: str | None, max_uses: int | None,
-                        expires_in_days: int | None) -> dict:
+                        expires_in_days: int | None) -> JsonObject:
     """
     New code: CODE_LENGTH random characters from CODE_ALPHABET. The bounds of max_uses and expires_in_days are checked by the
     request
@@ -126,7 +127,7 @@ async def create_invite(db: AsyncSession, moderator: User, note: str | None, max
     return _invite_view(invite, now)
 
 
-async def my_invite(db: AsyncSession, user: User) -> dict:
+async def my_invite(db: AsyncSession, user: User) -> JsonObject:
     """
     The player's personal code for inviting friends (created on first access, the same afterwards): the code, how many people
     registered through it and its state. The same Invite as the moderator's — registration and the counter are shared.
@@ -143,7 +144,7 @@ async def my_invite(db: AsyncSession, user: User) -> dict:
     return {"code": invite.code, "uses": invite.uses, "max_uses": invite.max_uses, "state": invite_state(invite)}
 
 
-async def list_invites(db: AsyncSession, moderator: User) -> list[dict]:
+async def list_invites(db: AsyncSession, moderator: User) -> list[JsonObject]:
     """All invitations, newest first: how many people came through each and whether it is valid."""
     two_factor.require_moderator(moderator)
     now = _now()
@@ -168,7 +169,7 @@ async def active_counts(db: AsyncSession, invite_ids: list[int]) -> dict[int, in
     return {invite_id: count for invite_id, count in rows.all()}
 
 
-async def revoke_invite(db: AsyncSession, moderator: User, invite_id: int) -> dict:
+async def revoke_invite(db: AsyncSession, moderator: User, invite_id: int) -> JsonObject:
     """Revocation of an invitation code by a moderator: the code stops being accepted. Revoking again changes nothing."""
     two_factor.require_moderator(moderator)
     invite = await db.get(Invite, invite_id)
@@ -181,7 +182,7 @@ async def revoke_invite(db: AsyncSession, moderator: User, invite_id: int) -> di
     return _invite_view(invite, now)
 
 
-def _usable(now: datetime) -> tuple:
+def _usable(now: datetime) -> tuple[ColumnElement[bool], ...]:
     """SQL condition "the code is valid": not revoked, not expired, not used up — the same as invite_state == "active"."""
     return (
         Invite.revoked_at.is_(None),
@@ -239,7 +240,7 @@ async def submit_feedback(db: AsyncSession, user_id: int | None, message: str, p
     return item
 
 
-def _feedback_view(item: Feedback, username: str | None) -> dict:
+def _feedback_view(item: Feedback, username: str | None) -> JsonObject:
     return {
         "id": item.id, "message": item.message, "page": item.page, "app_version": item.app_version,
         "language": item.language, "screen": item.screen, "status": item.status, "author": username,
@@ -247,7 +248,7 @@ def _feedback_view(item: Feedback, username: str | None) -> dict:
     }
 
 
-async def feedback_queue(db: AsyncSession, moderator: User, status: str | None = None) -> dict:
+async def feedback_queue(db: AsyncSession, moderator: User, status: str | None = None) -> JsonObject:
     """
     Reports for the moderator: without status — the unhandled ones (new and in_progress), oldest first; with status — only
     that one, newest first. At most FEEDBACK_PAGE_SIZE reports. counts is how many reports there are in total in each status.

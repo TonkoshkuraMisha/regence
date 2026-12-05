@@ -33,11 +33,13 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from types import TracebackType
 
 import chess.engine
 from prometheus_client import Counter, Histogram
 
 from src.core.config import settings
+from src.core.types import JsonObject
 
 logger = logging.getLogger(__name__)
 
@@ -168,14 +170,14 @@ class EnginePool:
             return False
 
     @staticmethod
-    def _configure(engine: chess.engine.SimpleEngine, options: dict) -> None:
+    def _configure(engine: chess.engine.SimpleEngine, options: JsonObject) -> None:
         """
         Configures the engine before hand-out: full-strength values (_DEFAULT_OPTIONS), with the caller's options on top.
         Options that this engine build does not have are skipped; numeric ones are clamped to its allowed range
         (for example, UCI_Elo below the build's minimum becomes the minimum).
         """
         merged = {**_DEFAULT_OPTIONS, **options}
-        supported: dict = {}
+        supported: JsonObject = {}
         for name, value in merged.items():
             option = engine.options.get(name)
             if option is None:
@@ -192,7 +194,8 @@ class EnginePool:
             engine.configure(supported)
 
     @contextmanager
-    def acquire(self, options: dict | None = None, timeout_s: float | None = None) -> Iterator[chess.engine.SimpleEngine]:
+    def acquire(self, options: JsonObject | None = None,
+                timeout_s: float | None = None) -> Iterator[chess.engine.SimpleEngine]:
         """
         Hands out an engine for exclusive use for the duration of the with block.
 
@@ -277,7 +280,7 @@ class EngineLease:
         self._engine: chess.engine.SimpleEngine | None = None
 
     @contextmanager
-    def use(self, options: dict | None = None) -> Iterator[chess.engine.SimpleEngine]:
+    def use(self, options: JsonObject | None = None) -> Iterator[chess.engine.SimpleEngine]:
         """
         The lease's engine: on first access it is taken from the pool and stays with the lease until its end, on later ones
         it is only
@@ -297,14 +300,15 @@ class EngineLease:
             self._release(*sys.exc_info())
             raise
 
-    def _release(self, *exc_info) -> None:
+    def _release(self, exc_type: type[BaseException] | None, exc: BaseException | None,
+                 tb: TracebackType | None) -> None:
         """
         Returns the lease's engine to the pool; exc_info -- the error with which it is returned (then the pool terminates
         it).
         """
         stack, self._stack, self._engine = self._stack, None, None
         if stack is not None:
-            stack.__exit__(*exc_info)
+            stack.__exit__(exc_type, exc, tb)
 
     def close(self) -> None:
         self._release(None, None, None)
@@ -312,7 +316,8 @@ class EngineLease:
     def __enter__(self) -> EngineLease:
         return self
 
-    def __exit__(self, *exc_info) -> None:
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None,
+                 tb: TracebackType | None) -> None:
         self.close()
 
 

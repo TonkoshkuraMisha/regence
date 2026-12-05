@@ -21,6 +21,7 @@ from collections import Counter
 from sqlalchemy import Select, case, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.lesson import LessonProgress
 from src.models.puzzle import PersonalPuzzle, PuzzleAttempt, PuzzleTheme
 from src.models.repertoire import Repertoire, RepertoireCard
@@ -45,7 +46,7 @@ def _percent(solved: int, total: int) -> int | None:
     return round(100 * solved / total) if total >= MIN_ATTEMPTS else None
 
 
-async def tactics(db: AsyncSession, user_id: int) -> tuple[list[dict], list[dict]]:
+async def tactics(db: AsyncSession, user_id: int) -> tuple[list[JsonObject], list[JsonObject]]:
     """
     Solve rate by section and the weakest themes (at least MIN_ATTEMPTS attempts). An attempt at a puzzle with several
     themes counts for each of them. Weak ones - the WEAK_THEMES themes with the lowest solved share; with an equal share
@@ -74,7 +75,7 @@ async def tactics(db: AsyncSession, user_id: int) -> tuple[list[dict], list[dict
     return sections, weakest
 
 
-async def mistakes(db: AsyncSession, user_id: int) -> dict:
+async def mistakes(db: AsyncSession, user_id: int) -> JsonObject:
     """
     Mistakes in own games: how many personal puzzles in total, how many corrected and which themes occur more often than
     others. A puzzle may have several themes - each counts; codes outside the theme registry are skipped.
@@ -89,7 +90,7 @@ async def mistakes(db: AsyncSession, user_id: int) -> dict:
             "themes": [{"theme": theme, "count": count} for theme, count in counter.most_common(WEAK_THEMES)]}
 
 
-async def trainers(db: AsyncSession, user_id: int) -> list[dict]:
+async def trainers(db: AsyncSession, user_id: int) -> list[JsonObject]:
     """Vision, memory and counting trainers (trainer_results): number of attempts, best score and the highest level of each."""
     rows = (await db.execute(
         select(TrainerResult.trainer, func.count(), func.max(TrainerResult.score), func.max(TrainerResult.level))
@@ -99,7 +100,7 @@ async def trainers(db: AsyncSession, user_id: int) -> list[dict]:
             for trainer, attempts, best, level in rows]
 
 
-def openings_query(user_id: int) -> Select:
+def openings_query(user_id: int) -> Select[tuple[bool, bool, int]]:
     """
     The player's repertoire cards counted by state: (is new, is learned, count). Learned - the interval reached
     repertoire_drill.LEARNED_DAYS, the same rule as repertoire_drill.status. The two state columns are grouped by their
@@ -117,7 +118,7 @@ def openings_query(user_id: int) -> Select:
     )
 
 
-async def openings(db: AsyncSession, user_id: int) -> dict:
+async def openings(db: AsyncSession, user_id: int) -> JsonObject:
     """Repertoire repetition cards (20.2) by state (new, learning, learned: openings_query) and the number of repertoires."""
     rows = (await db.execute(openings_query(user_id))).all()
     counts = {"new": 0, "learning": 0, "learned": 0}
@@ -139,7 +140,7 @@ async def lessons_done(db: AsyncSession, user_id: int, prefix: str) -> int:
     )) or 0
 
 
-async def skill_map(db: AsyncSession, user: User) -> dict:
+async def skill_map(db: AsyncSession, user: User) -> JsonObject:
     """
     The player's skills map: tactics by catalogue section, weak themes, own mistakes, trainers, openings, endgame and
     mating patterns.
