@@ -4,6 +4,7 @@
 // it needs no real WebSocket handshake and uses the same executeMove/clock/premove
 // as a real PvP.
 
+import {StrictMode} from 'react';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -1146,6 +1147,27 @@ describe('continuing a game with a bot after a reload', () => {
             await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
             expect(locks.held.has('regence-bot-game')).toBe(true);
             expect(await claimBotGame(asLocks(locks.tab()))).toBeNull();   // a second tab now gets nothing
+        });
+
+        it("StrictMode's double mount resumes the game here, not 'open in another tab'", async () => {
+            vi.stubGlobal('fetch', mockFetchRouter({
+                '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+                '/profile/matchmaking/queue': () => [],
+                '/profile/games/live': () => [],
+                '/profile/games/my-active': () => ({active: false}),
+                '/bots/move': () => new Promise(() => {}),
+            }));
+            saveBotGameSnapshot(SNAPSHOT);
+            render(
+                <StrictMode>
+                    <MemoryRouter initialEntries={['/']}>
+                        <Chessboard/>
+                    </MemoryRouter>
+                </StrictMode>,
+            );
+            await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
+            expect(screen.queryByText(/open in another tab/)).toBeNull();
+            expect(locks.held.has('regence-bot-game')).toBe(true);
         });
 
         it('a damaged snapshot is not resumed and the lock is not kept', async () => {

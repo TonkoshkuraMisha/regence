@@ -1330,12 +1330,24 @@ export default function Chessboard() {
     // One claim at a time serves both the resume and a new game, so a re-run effect never races its own claim.
     const snapshotClaimRef = useRef<Promise<Release | null> | null>(null);
     const snapshotOwnerRef = useRef<Release | null>(null);
+    const botGameLive = Boolean(activeBot) && !gameId && !gameOverResult;
+    const botGameLiveRef = useRef(botGameLive);
+    botGameLiveRef.current = botGameLive;
+    const resumeWaitingRef = useRef(false);
+    const releaseSnapshot = useCallback(() => {
+        const owner = snapshotOwnerRef.current;
+        snapshotClaimRef.current = null;
+        snapshotOwnerRef.current = null;
+        owner?.();
+    }, []);
     const claimSnapshot = useCallback((): Promise<Release | null> => {
         if (snapshotClaimRef.current) return snapshotClaimRef.current;
         const claim: Promise<Release | null> = claimBotGame().then((release) => {
             if (snapshotClaimRef.current === claim) {
                 snapshotOwnerRef.current = release;
                 if (!release) snapshotClaimRef.current = null;   // not the owner now: a later game asks again
+                // Nobody waits for it any more (a resume overtaken by another start): give it straight back.
+                else if (!botGameLiveRef.current && !resumeWaitingRef.current) releaseSnapshot();
             } else {
                 release?.();   // given back while it was being taken
             }
@@ -1343,13 +1355,7 @@ export default function Chessboard() {
         });
         snapshotClaimRef.current = claim;
         return claim;
-    }, []);
-    const releaseSnapshot = useCallback(() => {
-        const owner = snapshotOwnerRef.current;
-        snapshotClaimRef.current = null;
-        snapshotOwnerRef.current = null;
-        owner?.();
-    }, []);
+    }, [releaseSnapshot]);
     const writeBotSnapshot = () => {
         if (!snapshotOwnerRef.current) return;
         if (!activeBot || gameId || gameOverResult || !currentUsername) return;
@@ -1379,9 +1385,6 @@ export default function Chessboard() {
         }
     }, [activeBot, gameId, gameOverResult, game, botPaused, releaseSnapshot]);
     // A bot game started in this tab takes the snapshot if no other tab owns it, and writes it at once when it does.
-    const botGameLive = Boolean(activeBot) && !gameId && !gameOverResult;
-    const botGameLiveRef = useRef(botGameLive);
-    botGameLiveRef.current = botGameLive;
     useEffect(() => {
         if (!botGameLive) return;
         void claimSnapshot().then((release) => {
@@ -1390,7 +1393,6 @@ export default function Chessboard() {
     }, [botGameLive, claimSnapshot]);
     // Ownership without a game to play (a resume overtaken by a PvP or tournament start, a claim that came back after
     // its game ended) is given back at the next render, so other tabs are not told the game is open here.
-    const resumeWaitingRef = useRef(false);
     useEffect(() => {
         if (!botGameLive && !resumeWaitingRef.current && snapshotOwnerRef.current) releaseSnapshot();
     });

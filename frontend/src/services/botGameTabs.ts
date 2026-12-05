@@ -94,7 +94,7 @@ export async function claimBotGame(locks: Locks | null = defaultLocks(), open: C
             return;
         }
         // Settles when the lock is free again (or was never granted).
-        request.then(markFreed, (error: unknown) => {
+        Promise.resolve(request).then(markFreed, (error: unknown) => {
             console.warn('Bot game lock request failed, this tab keeps the snapshot', error);
             markFreed();
             resolve(OWN_WITHOUT_LOCK);
