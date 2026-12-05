@@ -4,7 +4,8 @@
 # (tests/test_perft.py, marker perft_full). The fast set (depth 1-3) runs in every CI run. A red night means a rules
 # regression: run the failing position with "divide" (perft per first move) against the reference. The chaos job plays
 # live games through a Redis crash, a PostgreSQL restart and dropped connections on the production stack (gate G-4); the
-# soak job plays for an hour through token refreshes, reconnects and an API restart (gate G-3).
+# soak job plays for an hour through token refreshes, reconnects and an API restart (gate G-3); the rollback job runs the
+# previous release (master) on the schema and data the new one (dev) left behind (task 40.10).
 name: Nightly
 
 on:
@@ -129,3 +130,78 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: docker compose -f docker-compose.prod.yml logs --no-color --tail=300 api web redis db
+
+  # Task 40.10 (TD-11): a rollback runs the previous release on the newer release's database. The new release (dev)
+  # migrates the database and plays games; the previous release (master) then starts on that schema and data, reads the
+  # games the new one wrote and plays its own. A red night means a migration or a data shape that breaks a rollback.
+  rollback:
+    name: The previous release on the new schema (rollback)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: ci_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d ci_db"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+      SECRET_KEY: test_secret_key_for_ci_only_rollback_check
+      POSTGRES_USER: ci_user
+      POSTGRES_PASSWORD: ci_password
+      POSTGRES_SERVER: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ci_db
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+          path: new
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+          path: previous
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.8"
+          python-version: "3.14"
+      - name: The new release migrates the database and plays games
+        working-directory: new
+        run: |
+          uv sync --frozen
+          uv run alembic upgrade head
+          uv run uvicorn src.main:app --host 127.0.0.1 --port 8000 > ../new-api.log 2>&1 &
+          api=$!
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
+          uv run python -m scripts.loadtest.seed_users --count 4 > ../new-tokens.json
+          uv run python scripts/loadtest/ws_load.py --base-url http://127.0.0.1:8000 --tokens ../new-tokens.json \
+            --games 2 --moves 20 --think-min 0.05 --think-max 0.1 --max-p95-ms 3000
+          kill $api && wait $api || true
+      - name: The previous release starts on that schema, reads those games and plays its own
+        working-directory: previous
+        run: |
+          uv sync --frozen
+          uv run uvicorn src.main:app --host 127.0.0.1 --port 8000 > ../previous-api.log 2>&1 &
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
+          # The players of the new release's games: their game lists are read from rows the new release wrote.
+          for name in $(python3 -c "import json; print(' '.join(p['username'] for p in json.load(open('../new-tokens.json'))))"); do
+            curl -fsS "http://127.0.0.1:8000/api/v1/profile/$name/games" > /dev/null
+          done
+          uv run python -m scripts.loadtest.seed_users --count 8 > ../previous-tokens.json
+          python3 -c "import json; p = json.load(open('../previous-tokens.json')); json.dump(p[4:], open('../previous-tokens.json', 'w'))"
+          uv run python scripts/loadtest/ws_load.py --base-url http://127.0.0.1:8000 --tokens ../previous-tokens.json \
+            --games 2 --moves 20 --think-min 0.05 --think-max 0.1 --max-p95-ms 3000
+      - name: API logs on failure
+        if: failure()
+        run: tail -n 200 new-api.log previous-api.log
