@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.tournament import Tournament, TournamentPlayer
 from src.models.user import User
 from src.services import tournament_rules as rules
@@ -433,7 +434,7 @@ def participant(player_id: str) -> tuple[tournaments_service.ParticipantSpec, in
     return tournaments_service.ParticipantSpec("bot", player_id), strength_of(player_id, int(str(meta["rating"]))).rating
 
 
-async def _history(db: AsyncSession, user_id: int) -> dict[str, dict]:
+async def _history(db: AsyncSession, user_id: int) -> dict[str, JsonObject]:
     """For each tournament: the one running (id) and the player's best place in the finished ones."""
     rows = (await db.execute(
         select(Tournament.id, Tournament.event_key, Tournament.status, Tournament.withdrawn_at, TournamentPlayer.place)
@@ -441,7 +442,7 @@ async def _history(db: AsyncSession, user_id: int) -> dict[str, dict]:
         .where(Tournament.owner_id == user_id, Tournament.event_key.is_not(None))
         .order_by(Tournament.id)
     )).all()
-    history: dict[str, dict] = {}
+    history: dict[str, JsonObject] = {}
     for tournament_id, key, status, withdrawn_at, place in rows:
         item = history.setdefault(key, {"active_id": None, "best_place": None, "played": 0})
         if status == "active" and withdrawn_at is None:
@@ -452,7 +453,7 @@ async def _history(db: AsyncSession, user_id: int) -> dict[str, dict]:
     return history
 
 
-async def overview(db: AsyncSession, user_id: int | None) -> list[dict]:
+async def overview(db: AsyncSession, user_id: int | None) -> list[JsonObject]:
     """
     The feed of tournaments by year: the field with strength and the real result. For a player who has joined - also what
     they have already played; for a guest (user_id = None) the feed is shown without history: tournaments of the past are

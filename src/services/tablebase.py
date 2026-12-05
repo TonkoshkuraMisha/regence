@@ -29,6 +29,7 @@ import httpx
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, get_engine_pool
@@ -53,7 +54,7 @@ ENGINE_WIN_CP = 400
 ENGINE_DRAW_CP = 50
 
 
-async def _fetch(fen: str) -> dict:
+async def _fetch(fen: str) -> JsonObject:
     """
     A request to the tablebase API at settings.TABLEBASE_URL, the answer is JSON as in lichess. A network or status error -
     httpx.HTTPError (replaced in tests).
@@ -61,7 +62,8 @@ async def _fetch(fen: str) -> dict:
     async with httpx.AsyncClient(timeout=TIMEOUT_S, headers={"User-Agent": USER_AGENT}) as client:
         response = await client.get(settings.TABLEBASE_URL, params={"fen": fen})
         response.raise_for_status()
-        return response.json()
+        answer: JsonObject = response.json()
+        return answer
 
 
 def engine_category(score: chess.engine.Score) -> str:
@@ -79,7 +81,7 @@ def engine_category(score: chess.engine.Score) -> str:
     return "maybe-win" if cp > 0 else "maybe-loss"
 
 
-def _engine_probe(board: chess.Board) -> dict:
+def _engine_probe(board: chess.Board) -> JsonObject:
     """Fallback engine answer in the probe format (synchronous - called in a thread). No binary - EngineUnavailableError."""
     path = resolve_stockfish_path()
     if not path:
@@ -96,7 +98,7 @@ def _engine_probe(board: chess.Board) -> dict:
             "source": "engine"}
 
 
-async def probe(board: chess.Board) -> dict:
+async def probe(board: chess.Board) -> JsonObject:
     """
     {category, dtm, dtz, best: {uci, san, category, dtm, dtz} | None, source} for the side to move. source is
     "tablebase" (an exact tablebase answer) or "engine" (the tablebase server is unavailable, see the module description).

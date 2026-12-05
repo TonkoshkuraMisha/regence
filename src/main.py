@@ -22,10 +22,11 @@ The API entry point: assembles the FastAPI application and connects all routes.
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -89,6 +90,7 @@ from src.core.observability import (
     watch_event_loop_lag,
 )
 from src.core.security import PasswordHasherBusyError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
 from src.services import drain
@@ -107,7 +109,7 @@ HEALTH_CHECK_TIMEOUT_S = 2.0
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
     Start and stop of the API process. At start the background game clock loop runs (flags, no-shows, abandoned
     games - state_manager.check_timeouts_loop; the loop exists in every uvicorn process, but the work is done by one leader -
@@ -249,15 +251,15 @@ async def _drain_state() -> str:
         return "unknown"
 
 
-@app.get("/health/live")
-async def health_live():
+@app.get("/health/live", response_model=None)
+async def health_live() -> JsonObject:
     """Liveness: the process and its event loop answer. No dependencies - a database outage must not restart the API."""
     return {"status": "alive", "version": settings.VERSION}
 
 
 @app.get("/health")
 @app.get("/health/ready")
-async def health_check():
+async def health_check() -> JSONResponse:
     """
     Readiness: whether PostgreSQL and Redis respond. 503 if anything is unavailable - by this code Docker and the
     balancer understand that the instance must not be loaded. The engine binary and the drain are reported for the
@@ -288,7 +290,7 @@ async def health_check():
     )
 
 @app.get("/metrics", include_in_schema=False)
-async def metrics():
+async def metrics() -> Response:
     """
     Prometheus metrics (src/core/observability.py). Not published outside through nginx - only inside the compose network.
     Before serving, the number of players today (a counter in Redis), the games in progress and the Celery queue lengths

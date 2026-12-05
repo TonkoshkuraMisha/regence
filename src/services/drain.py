@@ -14,13 +14,18 @@ drain nobody stopped ends by itself (setting DRAIN_MAX_S); active games are the 
 
 import json
 import time
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.active_game import ActiveGamePlayer
+
+if TYPE_CHECKING:  # only for the annotations: connection_manager is not imported at run time here
+    from src.services.connection_manager import ConnectionManager
 
 DRAIN_KEY = "server:drain"
 DRAINING_EVENT = "server_draining"
@@ -36,7 +41,7 @@ def drain_length_s(requested_s: int | None) -> int:
     return max(1, min(requested_s or settings.DRAIN_MAX_S, settings.DRAIN_MAX_S))
 
 
-async def status() -> dict | None:
+async def status() -> JsonObject | None:
     """The current drain {"since_ms", "deadline_ms"}, or None when the server takes new games."""
     raw = await redis_module.redis_client.get(DRAIN_KEY)
     if not raw:
@@ -59,12 +64,12 @@ async def ensure_accepting_games() -> None:
         raise MatchmakingError("server_draining")
 
 
-def draining_event(drain: dict) -> dict:
+def draining_event(drain: JsonObject) -> JsonObject:
     """The event players get during a drain: when it ends at the latest."""
     return {"event": DRAINING_EVENT, "deadline_ms": int(drain["deadline_ms"])}
 
 
-async def start(connection_manager, duration_s: int | None = None) -> dict:
+async def start(connection_manager: ConnectionManager, duration_s: int | None = None) -> JsonObject:
     """Starts (or extends) the drain for duration_s seconds (at most DRAIN_MAX_S) and tells every connected player."""
     length_s = drain_length_s(duration_s)
     now = _now_ms()
@@ -74,7 +79,7 @@ async def start(connection_manager, duration_s: int | None = None) -> dict:
     return drain
 
 
-async def stop(connection_manager) -> None:
+async def stop(connection_manager: ConnectionManager) -> None:
     """Ends the drain: new games start again; players are told so the banner goes away."""
     await redis_module.redis_client.delete(DRAIN_KEY)
     await connection_manager.broadcast_all({"event": DRAIN_ENDED_EVENT})

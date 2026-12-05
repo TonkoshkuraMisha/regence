@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.moderation import Report
 from src.models.user import User
 
@@ -41,12 +42,12 @@ REFERENCE_MAX = 200
 CLAIM_KIND = "sponsor_claim"
 
 
-def methods() -> list[dict]:
+def methods() -> list[JsonObject]:
     """
     The checked ways to support, each with its key (the one a claim names): the kind for a link, "crypto:<network>" for
     a wallet. Duplicate keys keep the first item.
     """
-    result: list[dict] = []
+    result: list[JsonObject] = []
     seen: set[str] = set()
     for raw in settings.SUPPORT_METHODS:
         kind = str(raw.get("kind", "")).strip().lower()
@@ -98,7 +99,7 @@ async def claim(db: AsyncSession, user: User, method: str, reference: str) -> Re
     return item
 
 
-async def my_claims(db: AsyncSession, user: User) -> list[dict]:
+async def my_claims(db: AsyncSession, user: User) -> list[JsonObject]:
     """The player's own claims, newest first (for the support page and the account export)."""
     rows = (await db.execute(select(Report).where(Report.reporter_id == user.id, Report.kind == CLAIM_KIND)
                              .order_by(Report.id.desc()))).scalars().all()

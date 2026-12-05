@@ -22,6 +22,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.services import position_index
 from src.services import repertoire as service
@@ -38,7 +39,7 @@ class Spot:
 
     position: str
     line: list[str]
-    answers: list[dict] = field(default_factory=list)
+    answers: list[JsonObject] = field(default_factory=list)
 
 
 def spots(repertoire: Repertoire, edges: list[service.Edge]) -> dict[str, Spot]:
@@ -113,7 +114,7 @@ async def sync_cards(db: AsyncSession, repertoire: Repertoire) -> tuple[dict[str
     return found, {key: card for key, card in cards.items() if key in found}
 
 
-def stats(cards: dict[str, RepertoireCard], now: datetime) -> dict:
+def stats(cards: dict[str, RepertoireCard], now: datetime) -> JsonObject:
     """
     Summary of the repertoire's cards: total, new, in progress, learned, due now and how many new ones can still be taken
     today (NEW_PER_DAY).
@@ -138,7 +139,7 @@ def _fen(line: list[str]) -> str:
     return board.fen()
 
 
-async def session(db: AsyncSession, repertoire: Repertoire, mode: str, now: datetime) -> dict:
+async def session(db: AsyncSession, repertoire: Repertoire, mode: str, now: datetime) -> JsonObject:
     """
     review - overdue first (oldest first, up to SESSION), then new ones within the daily norm and
     the remaining room; learn - only new ones, without the norm, up to SESSION // 2. New ones go from short lines to long ones.
@@ -164,7 +165,7 @@ async def session(db: AsyncSession, repertoire: Repertoire, mode: str, now: date
 
 
 async def answer(db: AsyncSession, repertoire: Repertoire, position: str, uci: str, retry: bool,
-                 now: datetime) -> dict:
+                 now: datetime) -> JsonObject:
     """
     Answer to a card: any own move from this position is correct. The repetition schedule is changed only by the first
     answer; a retry in the same session (retry) does not touch it.
@@ -183,7 +184,7 @@ async def answer(db: AsyncSession, repertoire: Repertoire, position: str, uci: s
 
 
 async def opponent_reply(db: AsyncSession, repertoire: Repertoire, moves: list[str],
-                         rng: random.Random | None = None) -> dict:
+                         rng: random.Random | None = None) -> JsonObject:
     """
     A repertoire reply of the opponent; more often the one more popular with humans. No replies - the line is finished. The
     reply's weight is the number of games with this move in the position index plus 1 (a move without statistics may also

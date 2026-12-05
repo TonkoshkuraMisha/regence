@@ -28,6 +28,7 @@ import logging
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.imported_game import ImportSubscription
 from src.models.user import User
 from src.services import game_import
@@ -44,7 +45,7 @@ RUN_BATCH = 50
 SITE_PROBLEMS = frozenset({"import_source_busy", "import_source_unavailable"})
 
 
-def view(subscription: ImportSubscription) -> dict:
+def view(subscription: ImportSubscription) -> JsonObject:
     """A subscription for the client: the site, the username and how the last run went."""
     last = subscription.last_run_at
     if last is not None and last.tzinfo is None:
@@ -54,14 +55,14 @@ def view(subscription: ImportSubscription) -> dict:
             "last_error": subscription.last_error}
 
 
-async def list_for(db: AsyncSession, user: User) -> list[dict]:
+async def list_for(db: AsyncSession, user: User) -> list[JsonObject]:
     """The player's subscriptions, by site."""
     rows = (await db.scalars(select(ImportSubscription).where(ImportSubscription.user_id == user.id)
                              .order_by(ImportSubscription.source))).all()
     return [view(row) for row in rows]
 
 
-async def subscribe(db: AsyncSession, user: User, source: str, username: str) -> dict:
+async def subscribe(db: AsyncSession, user: User, source: str, username: str) -> JsonObject:
     """Turns the daily import from a site on (or changes the username); refusals are GameImportError codes."""
     if source not in game_import.SOURCES:
         raise game_import.GameImportError("import_source_unknown")
@@ -92,7 +93,7 @@ async def _in_game_with_human(user_id: int) -> bool:
     return await state_manager.get_active_game_id(user_id) is not None
 
 
-async def run_due(db: AsyncSession, now: dt.datetime | None = None, limit: int = RUN_BATCH) -> dict:
+async def run_due(db: AsyncSession, now: dt.datetime | None = None, limit: int = RUN_BATCH) -> JsonObject:
     """
     One scheduled run: imports for up to limit due subscriptions. Returns {"runs", "added": [imported game ids]} - the
     caller sends the new games to the background review.

@@ -24,6 +24,8 @@ from typing import Literal
 
 import chess
 
+from src.core.types import JsonObject
+
 MotifCode = Literal[
     "hanging",            # a piece can be captured with a material gain
     "fork",               # one piece attacks two targets, and both cannot be saved
@@ -83,6 +85,10 @@ _ROOK_STEPS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 _BISHOP_STEPS = ((1, 1), (1, -1), (-1, 1), (-1, -1))
 
 
+# The identity of a fact (Motif.key): code, side, square and targets - the value is left out.
+type MotifKey = tuple[MotifCode, chess.Color, chess.Square, tuple[chess.Square, ...]]
+
+
 @dataclass(frozen=True)
 class Motif:
     """
@@ -99,13 +105,13 @@ class Motif:
     value: int | None = None
 
     @property
-    def key(self) -> tuple:
+    def key(self) -> MotifKey:
         """Identity of a fact for comparing positions before and after a move (the value is not included)."""
         return self.code, self.color, self.square, self.targets
 
-    def to_dict(self, board: chess.Board) -> dict:
+    def to_dict(self, board: chess.Board) -> JsonObject:
         """JSON representation: field names and the pieces on them in position ``board``."""
-        def describe(square: chess.Square) -> dict:
+        def describe(square: chess.Square) -> JsonObject:
             piece = board.piece_at(square)
             return {"square": chess.square_name(square), "piece": piece.symbol() if piece else None}
 
@@ -639,7 +645,7 @@ def detect_motifs(board: chess.Board) -> list[Motif]:
         *_opening(board),
         *_batteries(board),
     ]
-    unique: dict[tuple, Motif] = {}
+    unique: dict[MotifKey, Motif] = {}
     for motif in motifs:
         unique.setdefault(motif.key, motif)
     return list(unique.values())
@@ -723,7 +729,7 @@ def analyze_move(
     if not board_after.is_game_over():
         after_list += _discoveries(board_before, move, board_after)
         after_list += _interferences(board_before, move, board_after)
-    after: dict[tuple, Motif] = {}
+    after: dict[MotifKey, Motif] = {}
     for motif in after_list:
         after.setdefault(motif.key, motif)
 

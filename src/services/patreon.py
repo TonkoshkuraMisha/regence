@@ -38,6 +38,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
+from src.core.types import JsonObject
 from src.models.patreon import PatreonEvent
 from src.models.user import User
 from src.services import account_state, sponsors
@@ -67,7 +68,7 @@ def signature_ok(body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(expected, signature.strip().lower())
 
 
-def active_email(event: str, payload: dict) -> str | None:
+def active_email(event: str, payload: JsonObject) -> str | None:
     """The e-mail of an active patron in a granting event; None for anything else."""
     if event not in GRANT_EVENTS:
         return None
@@ -79,7 +80,7 @@ def active_email(event: str, payload: dict) -> str | None:
     return email.strip().lower() if isinstance(email, str) and email.strip() else None
 
 
-def _attributes(payload: dict) -> dict:
+def _attributes(payload: JsonObject) -> JsonObject:
     data = payload.get("data")
     attributes = data.get("attributes") if isinstance(data, dict) else None
     return attributes if isinstance(attributes, dict) else {}
@@ -89,7 +90,7 @@ def _text(value: object, limit: int) -> str | None:
     return value[:limit] if isinstance(value, str) and value else None
 
 
-def ledger_row(digest: str, event: str, payload: dict, result: str, user_id: int | None) -> PatreonEvent:
+def ledger_row(digest: str, event: str, payload: JsonObject, result: str, user_id: int | None) -> PatreonEvent:
     """The ledger row of a delivery: the membership facts of the event and what was done - no e-mail."""
     data = payload.get("data")
     attributes = _attributes(payload)
@@ -109,7 +110,7 @@ def delivery_key(event: str, body: bytes) -> str:
     return hashlib.sha256(event.encode() + b"\n" + body).hexdigest()
 
 
-async def handle(db: AsyncSession, event: str, payload: dict, body: bytes) -> str:
+async def handle(db: AsyncSession, event: str, payload: JsonObject, body: bytes) -> str:
     """
     Apply one verified delivery once; returns what happened: granted, already (the player has the badge), no_player (no
     open account with this confirmed e-mail), ignored (not an active patron of a granting event) or duplicate (this very
@@ -131,7 +132,7 @@ async def handle(db: AsyncSession, event: str, payload: dict, body: bytes) -> st
     return result
 
 
-async def _apply(db: AsyncSession, event: str, payload: dict) -> tuple[str, User | None]:
+async def _apply(db: AsyncSession, event: str, payload: JsonObject) -> tuple[str, User | None]:
     """The effect of an event (not committed): the result and the matched player."""
     email = active_email(event, payload)
     if email is None:

@@ -30,6 +30,7 @@ import chess
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.services import theme_detectors
 from src.services.mate_patterns import patterns_for_solution
@@ -46,7 +47,7 @@ ENDGAME = SUBSET.with_name("endgame_generated.csv.gz")  # built by scripts/dev/b
 BATCH = 500  # puzzles per transaction during loading and re-tagging
 
 
-def read_subset(path: pathlib.Path = SUBSET) -> Iterator[dict]:
+def read_subset(path: pathlib.Path = SUBSET) -> Iterator[JsonObject]:
     """Rows of the compressed sample CSV as dicts (keys are column headers); reads line by line, not in memory."""
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
         yield from csv.DictReader(source)
@@ -100,7 +101,7 @@ def own_themes(tags: list[str]) -> list[str]:
     return [code for tag in tags if tag.startswith(OWN_TAG) and (code := tag[len(OWN_TAG):]) in THEMES_BY_CODE]
 
 
-def themes_for_row(row: dict) -> list[str]:
+def themes_for_row(row: JsonObject) -> list[str]:
     """
     All themes of a puzzle without repeats, from four sources in order: database tags (``themes_for_lichess_tags``), motifs
     of the first solution move (``detected_themes``), the mating pattern of the final position (``patterns_for_solution``) and
@@ -118,7 +119,7 @@ def themes_for_row(row: dict) -> list[str]:
     return codes
 
 
-def validate_row(row: dict) -> bool:
+def validate_row(row: JsonObject) -> bool:
     """Moves are legal from the position, a solution exists (an opponent move + at least one solver move)."""
     moves = row["Moves"].split()
     if len(moves) < 2:
@@ -166,7 +167,7 @@ async def retag_outdated(db: AsyncSession) -> int:
     return count
 
 
-async def import_rows(db: AsyncSession, rows: Iterable[dict], source: str = SOURCE) -> tuple[int, int]:
+async def import_rows(db: AsyncSession, rows: Iterable[JsonObject], source: str = SOURCE) -> tuple[int, int]:
     """
     Loads rows; returns (added, skipped - already present or invalid). "Already present" is by the pair
     puzzles.source (source: SOURCE or GENERATED_SOURCE) and puzzles.source_id; a repeated PuzzleId within one run

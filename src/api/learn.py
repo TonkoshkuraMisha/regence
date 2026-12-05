@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.lesson import LessonProgress
@@ -78,15 +79,15 @@ def _out(p: LessonProgress) -> ProgressOut:
 
 
 @router.get("/progress", response_model=list[ProgressOut])
-async def list_progress(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def list_progress(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> list[ProgressOut]:
     rows = (await db.execute(
         select(LessonProgress).where(LessonProgress.user_id == user.id).order_by(LessonProgress.lesson_id)
     )).scalars().all()
     return [_out(p) for p in rows]
 
 
-@router.get("/course-progress")
-async def course_progress(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/course-progress", response_model=None)
+async def course_progress(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
     What the player did by exercise kind - for the auto-credit of steps of the Big Course and programmes (norms -
     src/services/course_progress.py): {lessons, themes, trainers, exams}.
@@ -100,7 +101,7 @@ async def save_progress(
         lesson_id: str = Path(..., pattern=LESSON_ID_PATTERN),
         db: AsyncSession = Depends(get_db),
         user: User = Depends(get_current_user),
-):
+) -> ProgressOut:
     """
     Saves lesson progress. Repeating a passed lesson does not reset it: the step only grows, the result of the
     quiz questions stored is the best one.
@@ -134,9 +135,10 @@ async def save_progress(
     return _out(progress)
 
 
-@router.get("/after-game/{game_id}", dependencies=[Depends(rate_limit("after_game", "RATE_LIMIT_PUZZLES"))])
+@router.get("/after-game/{game_id}", response_model=None,
+            dependencies=[Depends(rate_limit("after_game", "RATE_LIMIT_PUZZLES"))])
 async def after_game(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
-                     user: User = Depends(get_current_user)):
+                     user: User = Depends(get_current_user)) -> JsonObject:
     """
     "Club Coach" cards after a game: a personal puzzle from the costliest mistake, a deviation from the repertoire and the
     mistake themes

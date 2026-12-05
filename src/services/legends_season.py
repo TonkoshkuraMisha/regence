@@ -18,6 +18,7 @@ from collections.abc import Iterable
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.services import legends_week
 from src.services.league import season_bounds
 
@@ -43,12 +44,12 @@ def season_mondays(start: dt.date, end: dt.date, today: dt.date) -> list[dt.date
     return mondays
 
 
-def season_table(weeks: Iterable[list[dict]]) -> list[dict]:
+def season_table(weeks: Iterable[list[JsonObject]]) -> list[JsonObject]:
     """
     Sums the weekly tables ([{place, user_id, username}] each) into the season table: [{place, user_id, username, points,
     wins, weeks}] by points, then weeks won, then name; equal points and wins share the place (1, 2, 2, 4).
     """
-    totals: dict[int, dict] = {}
+    totals: dict[int, JsonObject] = {}
     for week in weeks:
         for row in week:
             entry = totals.setdefault(row["user_id"], {"user_id": row["user_id"], "username": row["username"],
@@ -65,7 +66,7 @@ def season_table(weeks: Iterable[list[dict]]) -> list[dict]:
 
 
 async def standings(db: AsyncSession, user_id: int | None = None, season: str | None = None,
-                    today: dt.date | None = None) -> dict:
+                    today: dt.date | None = None) -> JsonObject:
     """
     The season table: {season, weeks: [Monday ISO dates counted], rows: [{place, username, points, wins, weeks, me}], me}.
     `rows` has the legends_week.TOP best; `me` is the player's own row even below the top (None without a finished run).
@@ -74,7 +75,7 @@ async def standings(db: AsyncSession, user_id: int | None = None, season: str | 
     mondays = season_mondays(start.date(), end.date(), today or dt.datetime.now(dt.UTC).date())
     ranked = season_table([await legends_week.week_ranking(db, monday) for monday in mondays])
 
-    def row(entry: dict) -> dict:
+    def row(entry: JsonObject) -> JsonObject:
         return {"place": entry["place"], "username": entry["username"], "points": entry["points"], "wins": entry["wins"],
                 "weeks": entry["weeks"], "me": entry["user_id"] == user_id}
 

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.trainer import TrainerResult
 from src.models.user import User
@@ -55,11 +56,13 @@ async def _best(db: AsyncSession, user_id: int, trainer: str, level: int | None 
     query = select(func.max(TrainerResult.score)).where(TrainerResult.user_id == user_id, TrainerResult.trainer == trainer)
     if level is not None:
         query = query.where(TrainerResult.level == level)
-    return await db.scalar(query)
+    best: int | None = await db.scalar(query)
+    return best
 
 
-@router.post("/results")
-async def save_result(payload: ResultIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/results", response_model=None)
+async def save_result(payload: ResultIn, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_user)) -> JsonObject:
     """An attempt result; record - whether the level's personal record was beaten."""
     _check(payload.trainer)
     previous = await _best(db, user.id, payload.trainer, payload.level)
@@ -69,8 +72,8 @@ async def save_result(payload: ResultIn, db: AsyncSession = Depends(get_db), use
             "best": max(payload.score, previous or 0)}
 
 
-@router.get("/records")
-async def records(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/records", response_model=None)
+async def records(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """For each trainer: the best result, the highest level passed, the number of attempts."""
     rows = (await db.execute(
         select(TrainerResult.trainer, func.max(TrainerResult.score), func.max(TrainerResult.level), func.count())
@@ -80,9 +83,9 @@ async def records(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
                         for trainer, best, level, count in rows}}
 
 
-@router.get("/history/{trainer}")
+@router.get("/history/{trainer}", response_model=None)
 async def history(trainer: str = Path(..., max_length=32), db: AsyncSession = Depends(get_db),
-                  user: User = Depends(get_current_user)):
+                  user: User = Depends(get_current_user)) -> JsonObject:
     """The latest results of a trainer - for a chart (oldest first)."""
     _check(trainer)
     rows = (await db.execute(

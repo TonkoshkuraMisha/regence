@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.position import PositionGame, PositionLibraryGame
@@ -52,7 +53,7 @@ def board_after(moves_uci: list[str]) -> tuple[chess.Board, list[chess.Move]]:
     return board, played
 
 
-async def master_games(db: AsyncSession, board: chess.Board, limit: int = MASTER_GAMES) -> list[dict]:
+async def master_games(db: AsyncSession, board: chess.Board, limit: int = MASTER_GAMES) -> list[JsonObject]:
     """
     Archive games (both players from the archive) that passed through the position: newest by date first, undated ones at
     the end. The position is looked up by the hash position_index.position_key; the year is the first four characters of
@@ -87,13 +88,13 @@ def player_key(name: str) -> str:
     return "".join(ch for ch in base.lower() if ch.isalpha())
 
 
-def _same_game(game: dict) -> tuple[str, str, str] | None:
+def _same_game(game: JsonObject) -> tuple[str, str, str] | None:
     """The "same game" marker: surnames of both players and the year; without a year or name there is nothing to compare."""
     white, black, year = player_key(game["white"]), player_key(game["black"]), game.get("year")
     return (white, black, str(year)) if white and black and year else None
 
 
-def merge_examples(archive: list[dict], library: list[dict], limit: int = MASTER_GAMES) -> list[dict]:
+def merge_examples(archive: list[JsonObject], library: list[JsonObject], limit: int = MASTER_GAMES) -> list[JsonObject]:
     """
     Games under a position from the archive and the library in one list: an archive game duplicated in the library (the
     same surnames and year - both already passed through this position) is removed from the archive. Sorting - newest by
@@ -105,7 +106,7 @@ def merge_examples(archive: list[dict], library: list[dict], limit: int = MASTER
     return merged[:limit]
 
 
-async def library_games(db: AsyncSession, board: chess.Board, limit: int = MASTER_GAMES) -> list[dict]:
+async def library_games(db: AsyncSession, board: chess.Board, limit: int = MASTER_GAMES) -> list[JsonObject]:
     """
     Games of public library collections that passed through the position (position_library_games): newest by year
     first. annotated - the game has explanations visible to the player (library_annotations); structure and themes are
@@ -135,7 +136,7 @@ async def library_games(db: AsyncSession, board: chess.Board, limit: int = MASTE
     ]
 
 
-async def explore(db: AsyncSession, moves_uci: list[str]) -> dict:
+async def explore(db: AsyncSession, moves_uci: list[str]) -> JsonObject:
     """
     Position reference: the opening name, moves from the position with game statistics (the position index) and master games
     that passed through it (archive and library without duplicates - merge_examples). For a move the opening is given only if

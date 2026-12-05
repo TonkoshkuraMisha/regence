@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import web_push
@@ -34,13 +35,14 @@ class EndpointIn(BaseModel):
     endpoint: str = Field(..., max_length=web_push.ENDPOINT_MAX)
 
 
-@router.get("/config")
-async def config():
+@router.get("/config", response_model=None)
+async def config() -> JsonObject:
     return {"public_key": web_push.public_key()}
 
 
 @router.post("/subscriptions", status_code=status.HTTP_204_NO_CONTENT)
-async def subscribe(payload: SubscriptionIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def subscribe(payload: SubscriptionIn, user: User = Depends(get_current_user),
+                    db: AsyncSession = Depends(get_db)) -> None:
     try:
         await web_push.subscribe(db, user, endpoint=payload.endpoint, p256dh=payload.keys.p256dh, auth=payload.keys.auth)
     except DomainError as exc:
@@ -48,5 +50,5 @@ async def subscribe(payload: SubscriptionIn, user: User = Depends(get_current_us
 
 
 @router.post("/subscriptions/remove", status_code=status.HTTP_204_NO_CONTENT)
-async def unsubscribe(payload: EndpointIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def unsubscribe(payload: EndpointIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     await web_push.unsubscribe(db, user, payload.endpoint)
