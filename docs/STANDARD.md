@@ -1417,6 +1417,29 @@ Regence goes public only when every line is green (owner decision of 03.12.2026)
 | G-9 | Security: the standard's section 10 checklist and an outside review of auth, sessions and kid safety | the review table |
 | G-10 | Restore of a production-like database from backup onto a clean server, by the runbook, timed | the drill record |
 
+### Security self-assessment against section 10 (gate G-9, 05.12.2026)
+
+The input for the outside review of G-9: each requirement of section 10, where the code meets it and what is missing.
+Evidence was read from the code; a row is "done" only with a test named.
+
+| # | Requirement | Status | Evidence | Gap |
+|---|---|---|---|---|
+| 1 | Short access token, refresh cookie HttpOnly/Secure/SameSite, rotation, revocation | done | `src/services/auth_sessions.py` (sha256 in Redis, 60 s rotation grace, replay closes the device); `tests/test_auth_sessions.py`, `test_token_lifecycle.py` | - |
+| 2 | Argon2id password hashing | done | `src/core/security.py` (bcrypt hashes rehashed on login); `tests/test_password_argon2_and_guards.py` | - |
+| 3 | OAuth optional | done | `src/api/oauth.py`, `src/services/google_oauth.py`; `tests/test_google_oauth.py` | - |
+| 4 | 2FA mandatory for moderators and administrators | done for moderators | `two_factor.require_moderator`, owner endorsement; `tests/test_two_factor.py` | no administrator role exists: the owner acts through scripts on the server |
+| 5 | Password change / log out everywhere revokes sessions and closes sockets | done | `auth_sessions.revoke_everywhere`, `connection_manager.revoke_sessions`; `tests/test_token_lifecycle.py` | socket close proved with fake sockets only |
+| 6 | WS: one-time ticket, Origin allowlist, size and rate limits, connections per account and IP | done | `src/api/deps.py` (ticket GETDEL, `check_ws_origin`), `websockets.WS_MAX_MESSAGE_CHARS`, `WS_RATE_LIMITS`, `WS_MAX_CONNECTIONS_PER_USER/IP`; `tests/test_ws_hardening.py`, `test_ws_rate_limit.py` | - |
+| 7 | Rate limits per IP/account/action; login protection survives a limiter outage | done | `src/api/rate_limit.py` (account guard scopes fall back in-process, fail closed), nginx `account_guard` zone; `tests/test_password_argon2_and_guards.py`, `integration/test_login_limit_races.py` | - (the nginx rule: `tests/test_nginx_account_guard.py`) |
+| 8 | Replay and duplicates | done | `ws_protocol` (ply, `command_id`, `state_version`), `move_ack`; `tests/test_durable_moves.py`, `integration/test_game_races.py` | idempotency per command, not a generic `msg_id` (by design) |
+| 9 | Input validation, NFKC, confusables, PGN/FEN/upload limits | done | `src/schemas/user.py`, `src/core/name_skeleton.py`, `game_import.MAX_PGN_CHARS`, nginx `client_max_body_size`; no file uploads exist; `tests/test_username_confusables.py` | mixed-script check covers Latin/Cyrillic only (the skeleton covers look-alikes) |
+| 10 | Least-privilege DB roles; admin actions audited | partial | `src/db/roles.py` (owner, app, read-only without secrets), `moderation_actions` log; `tests/test_db_roles.py`, `integration/test_db_roles_pg.py` | owner scripts (`make_moderator`, `reset_two_factor`) leave no audit row |
+| 11 | Secrets in env, secret scanning, rotation documented | partial | `.env`, gitleaks in `security.yml`; `SECRET_KEY` rotation in `DEPLOY.md` | no rotation runbook for DB, mail, Sentry, Google, Turnstile secrets |
+| 12 | CSP without inline scripts, HSTS, nosniff, frame-ancestors, Permissions-Policy, CORS own origins | done | `frontend/security_headers.inc`, `nginx.conf` HSTS map, `CORSMiddleware`; `tests/test_security_headers.py` | `style-src 'unsafe-inline'`; Permissions-Policy lists three features |
+| 13 | pip-audit/npm audit, SAST, images pinned by digest, SBOM | partial | `security.yml` (pip-audit, npm audit, CodeQL, gitleaks), Dependabot | base images by tag, not digest; no SBOM for releases; no Semgrep |
+| 14 | Logs without personal data, IP retention documented, no trackers | done | `src/core/privacy_scrub.py`; game IPs 12 h (`fair_play.PLAYER_IP_TTL_S`); own product metrics only; `tests/test_privacy_scrub.py` | log and Sentry retention placeholders in the privacy policy (lawyer, owner item 1.5) |
+| 15 | Multi-accounting and abuse signals | partial | same-IP signal (`fair_play.remember_player_ip`), engine requests from the opponent's IP, Turnstile, invite mode; `tests/test_fair_play.py` | no persistent account linking or device signal; no moderator view of same-IP clusters |
+
 ### Tech-debt register
 
 Known gaps that are not bugs today but cost later. Open entries first; "not planned" means no task yet — it gets one
