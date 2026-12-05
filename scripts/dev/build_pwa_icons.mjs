@@ -14,8 +14,16 @@ const OUT = join(PUBLIC, 'icons');
 const require = createRequire(join(ROOT, 'frontend', 'package.json'));
 const {chromium} = require('@playwright/test');
 
-/** The emblem without its comment, ready to nest. */
-const EMBLEM = readFileSync(join(PUBLIC, 'brand', 'emblem.svg'), 'utf8').replace(/<!--[\s\S]*?-->\s*/, '').trim();
+/** The emblem without its comments, ready to nest; removed until none is left, so no partial "<!--" survives. */
+function withoutComments(svg) {
+    let previous;
+    do {
+        previous = svg;
+        svg = svg.replace(/<!--[\s\S]*?-->\s*/g, '');
+    } while (svg !== previous);
+    return svg;
+}
+const EMBLEM = withoutComments(readFileSync(join(PUBLIC, 'brand', 'emblem.svg'), 'utf8')).trim();
 /** The dark wood of the header. */
 const BG = '#2A1A0E';
 /** Emblem side in the plain icon and in the maskable one (the latter inside the 80 % safe zone). */

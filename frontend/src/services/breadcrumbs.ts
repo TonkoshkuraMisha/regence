@@ -62,8 +62,7 @@ export function clearBreadcrumbs() {
 
 /** New request number: 16 characters [0-9a-f] — fits the server's REQUEST_ID_PATTERN. */
 export function newRequestId(): string {
-    const uuid = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
-    return uuid.replace(/-/g, '').slice(0, 16);
+    // getRandomValues works everywhere, unlike randomUUID (secure pages only); no Math.random fallback is needed.
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

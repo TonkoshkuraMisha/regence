@@ -8,6 +8,14 @@ export const PASSWORD = 'e2e-pass-12345';
 export const API = process.env.E2E_API_URL ?? '';
 
 /**
+ * A fresh player name for one scenario: 3-30 characters of Latin letters, digits and _ (the registration rules). The
+ * suffix comes from crypto.randomUUID, so two parallel runs never collide.
+ */
+export function uniqueName(prefix: string): string {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+}
+
+/**
  * A player for a scenario: registration and login before the page loads. Login goes through page.request: it shares the cookie with
  * the page's browser context, and the refresh cookie (task 17.5) restores the session on load. Registration
  * is limited to 5 accounts per hour from one address, so the scenarios of one run (one worker) share a single player.
@@ -24,7 +32,7 @@ export async function loginPage(page: Page, username: string): Promise<string> {
 export async function loginNewPlayer(page: Page, request: APIRequestContext, prefix: string): Promise<string> {
     let username = process.env.E2E_SHARED_PLAYER === '0' ? undefined : players.get('shared');
     if (!username) {
-        username = `${prefix}_${Date.now().toString(36)}`;
+        username = uniqueName(prefix);
         expect((await request.post(`${API}/api/v1/auth/register`, {data: {username, password: PASSWORD, accept_terms: true}})).ok()).toBe(true);
         players.set('shared', username);
     }

@@ -128,7 +128,7 @@ describe('a 960 game with a person', () => {
         click('h7');
         click('h6');
         fireEvent.click(screen.getByTestId('c960-live-premove-cancel'));
-        await act(async () => handlers.get('move_made')!({game_id: 42, fen: AFTER_D3.replace(' b ', ' b '), pgn: PGN, state_version: 9, move: 'a2a3'}));
+        await act(async () => handlers.get('move_made')!({game_id: 42, fen: AFTER_D3, pgn: PGN, state_version: 9, move: 'a2a3'}));
         expect(gameSocket.send).not.toHaveBeenCalledWith('make_move', expect.anything());
     });
 
