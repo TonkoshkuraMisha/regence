@@ -8,6 +8,7 @@
 
 import {API_BASE_URL} from '../config/api';
 import {quietFailure} from './failures';
+import {withTimeLimit} from './timeLimit';
 
 /** localStorage key where the token lived in earlier versions; now it is only erased (dropLegacyToken). */
 const LEGACY_STORAGE_KEY = 'token';
@@ -130,17 +131,15 @@ function retryLater(): void {
 export function refreshOutcome(): Promise<RefreshOutcome> {
     if (!inFlightOutcome) {
         const before = current;
-        const abort = new AbortController();
-        const timer = setTimeout(() => abort.abort(new Error('session refresh: no answer in time')), REFRESH_TIMEOUT_MS);
-        inFlightOutcome = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include', signal: abort.signal})
-            .then(async (res): Promise<RefreshOutcome> => {
-                if (res.ok) {
-                    const token = (await res.json().catch(() => ({})))?.access_token;
-                    // A 200 without a token (a proxy or cache answering) is no answer, never a logout.
-                    return typeof token === 'string' && token ? {kind: 'token', token} : {kind: 'unavailable'};
-                }
-                return res.status === 401 || res.status === 403 ? {kind: 'none'} : {kind: 'unavailable'};
-            })
+        inFlightOutcome = withTimeLimit(REFRESH_TIMEOUT_MS, 'session refresh: no answer in time', async (signal): Promise<RefreshOutcome> => {
+            const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include', signal});
+            if (res.ok) {
+                const token = (await res.json().catch(() => ({})))?.access_token;
+                // A 200 without a token (a proxy or cache answering) is no answer, never a logout.
+                return typeof token === 'string' && token ? {kind: 'token', token} : {kind: 'unavailable'};
+            }
+            return res.status === 401 || res.status === 403 ? {kind: 'none'} : {kind: 'unavailable'};
+        })
             .catch((err): RefreshOutcome => {
                 quietFailure('session refresh')(err);
                 return {kind: 'unavailable'};
@@ -157,7 +156,6 @@ export function refreshOutcome(): Promise<RefreshOutcome> {
                 return outcome;
             })
             .finally(() => {
-                clearTimeout(timer);
                 inFlightOutcome = null;
             });
     }
