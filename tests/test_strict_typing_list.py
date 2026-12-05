@@ -8,9 +8,9 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# The size of the exemption list: 143 when strict became the default (05.12.2026), then 90 and 56. Lower it
+# The size of the exemption list: 143 when strict became the default (05.12.2026), then 90, 56 and 36. Lower it
 # as modules pass; never raise it.
-MAX_EXEMPT_MODULES = 56
+MAX_EXEMPT_MODULES = 36
 
 
 def _exempt_modules() -> list[str]:

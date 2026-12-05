@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.anticheat_thresholds import AntiCheatThresholds
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.move import Move
 from src.models.user import User
@@ -42,7 +43,7 @@ MIN_POST_OPENING_MOVES = 3
 EVALUATED_MARKER_TTL_S = 90 * 24 * 60 * 60
 
 
-def trusted_premove(client_flag, server_elapsed_ms: int) -> bool:
+def trusted_premove(client_flag: object, server_elapsed_ms: int) -> bool:
     """
     A premove excludes a move from the rhythm analysis, so the client flag is accepted only if the server
     itself sees an almost instant move (no longer than settings.AC_PREMOVE_MAX_ELAPSED_MS, 600 ms by default). Otherwise a
@@ -119,7 +120,7 @@ def calculate_timing_cv(moves: list[Move]) -> tuple[float, float]:
     return round(std_dev / mean_time, 4), round(mean_time, 1)
 
 
-def compute_telemetry_penalty(moves: list[Move]) -> dict:
+def compute_telemetry_penalty(moves: list[Move]) -> JsonObject:
     """
     Computes the trust-factor penalty from the Tab-Switch and Timing Variance patterns for one player's moves in one
     game. Returns the penalty and the measured values (share of moves with focus loss, variation and average move time).
@@ -170,13 +171,13 @@ def compute_telemetry_penalty(moves: list[Move]) -> dict:
     }
 
 
-def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, dict]:
+def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, JsonObject]:
     """
     Telemetry summary of a game by side ({"white": ..., "black": ...}) — what remains in games.telemetry_summary
     after the raw moves are deleted (src/services/telemetry_retention.py): number of moves and premoves, the largest network
     delay and the compute_telemetry_penalty values (penalty, focus-loss share, variation and average move time).
     """
-    summary: dict[str, dict] = {}
+    summary: dict[str, JsonObject] = {}
     for color, player_id in (("white", game.white_player_id), ("black", game.black_player_id)):
         own = [m for m in moves if m.player_id == player_id]
         summary[color] = {
@@ -188,7 +189,7 @@ def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, dict]:
     return summary
 
 
-async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = False) -> dict[int, dict]:
+async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = False) -> dict[int, JsonObject]:
     """
     Analyses the telemetry of a finished game for both players,
     lowers user.trust_factor on anomalies and files a review request when it falls below review_trust_below.
@@ -222,7 +223,7 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     for move in all_moves:
         moves_by_player.setdefault(move.player_id, []).append(move)
 
-    report: dict[int, dict] = {}
+    report: dict[int, JsonObject] = {}
 
     for player_id, player_moves in moves_by_player.items():
         metrics = compute_telemetry_penalty(player_moves)

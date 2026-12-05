@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.moments import as_utc
+from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
 from src.services import account_state
@@ -111,7 +112,7 @@ def current_season(now: datetime | None = None) -> str:
     return season_bounds(None, now)[0]
 
 
-def membership(user: User, now: datetime | None = None) -> dict:
+def membership(user: User, now: datetime | None = None) -> JsonObject:
     """
     The player's country and conference and whether the conference can be changed now (one change per season): a change is
     available while
@@ -121,7 +122,7 @@ def membership(user: User, now: datetime | None = None) -> dict:
             "can_change": user.country_season != current_season(now)}
 
 
-async def set_country(db: AsyncSession, user: User, country: str | None, now: datetime | None = None) -> dict:
+async def set_country(db: AsyncSession, user: User, country: str | None, now: datetime | None = None) -> JsonObject:
     """
     The country in the profile. The first choice and a change of country within the same conference are free; changing
     conference (including
@@ -152,7 +153,7 @@ def suggested_country(headers: Mapping[str, str]) -> str | None:
     return code if code in CONFERENCE_OF else None
 
 
-def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[dict]:
+def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[JsonObject]:
     """
     Conference standings of one arena from pairs (the player's conference, their points): the sum of the TOP_PLAYERS best.
     Returns
@@ -172,7 +173,7 @@ def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[dict]:
     return sorted(table, key=lambda row: (-row["score"], order.index(row["conference"])))
 
 
-async def arena_table(db: AsyncSession, arena_id: int) -> list[dict]:
+async def arena_table(db: AsyncSession, arena_id: int) -> list[JsonObject]:
     """
     Arena conference standings -- by the conferences remembered for participants at entry; a player marked for unfair
     play adds nothing to their conference (task 41.5).
@@ -183,7 +184,7 @@ async def arena_table(db: AsyncSession, arena_id: int) -> list[dict]:
     return team_scores((conference, score) for conference, score in rows)
 
 
-async def cup(db: AsyncSession, season: str | None = None, now: datetime | None = None) -> dict:
+async def cup(db: AsyncSession, season: str | None = None, now: datetime | None = None) -> JsonObject:
     """
     Conference Cup for a season: the sum of arena (and Swiss) standings that started in this month. The table always has all
     five
@@ -213,7 +214,7 @@ async def cup(db: AsyncSession, season: str | None = None, now: datetime | None 
     return {"season": key, "top_players": TOP_PLAYERS, "table": table}
 
 
-async def matches(db: AsyncSession, season: str | None = None, now: datetime | None = None) -> list[dict]:
+async def matches(db: AsyncSession, season: str | None = None, now: datetime | None = None) -> list[JsonObject]:
     """
     Conference matches of the season and not yet started: {"arena_id", "home", "guest", "starts_at", "status", "home_score",
     "guest_score", "players"} in start order. Score -- the sides' arena points in match units (win 1, draw 1/2).

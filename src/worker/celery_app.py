@@ -18,8 +18,12 @@ the signals below, the rules - src/core/observability.start_worker_metrics_serve
 """
 
 import logging
+from collections.abc import Sequence
+from contextvars import Token
+from typing import Any
 
 from celery import Celery
+from celery.app.task import Task
 from celery.schedules import crontab
 from celery.signals import setup_logging, task_failure, task_postrun, task_prerun, worker_init, worker_process_shutdown
 
@@ -32,18 +36,19 @@ init_sentry("worker")
 
 
 # Tokens of log contexts by task ids: prerun opens a context, postrun closes it (src/core/logging_setup.py).
-_task_log_tokens: dict[str, object] = {}
+_task_log_tokens: dict[str | None, Token[dict[str, Any] | None]] = {}
 _task_logger = logging.getLogger("regence.task")
 
 
 @setup_logging.connect
-def _configure_worker_logging(**_) -> None:
+def _configure_worker_logging(**_: Any) -> None:
     """A single worker log format (json/text, file) instead of Celery's own configuration."""
     configure_logging("worker")
 
 
 @task_prerun.connect
-def _bind_task_context(task_id=None, task=None, args=None, **_) -> None:
+def _bind_task_context(task_id: str | None = None, task: Task[Any, Any] | None = None, args: Sequence[Any] | None = None,
+                       **_: Any) -> None:
     """Every log line inside a task carries its name and id; the first numeric argument is the game id (game_id)."""
     game_id = args[0] if args and isinstance(args[0], int) else None
     _task_log_tokens[task_id] = start_log_context(task=getattr(task, "name", None), task_id=task_id, game_id=game_id)
@@ -51,28 +56,29 @@ def _bind_task_context(task_id=None, task=None, args=None, **_) -> None:
 
 
 @task_postrun.connect
-def _release_task_context(task_id=None, state=None, **_) -> None:
+def _release_task_context(task_id: str | None = None, state: str | None = None, **_: Any) -> None:
     """Closes the task context; the outcome (state) is written as a task_finished line."""
     _task_logger.info("task_finished", extra={"state": state})
     token = _task_log_tokens.pop(task_id, None)
     if token is not None:
-        end_log_context(token)  # type: ignore[arg-type]
+        end_log_context(token)
 
 
 @task_failure.connect
-def _log_task_failure(task_id=None, exception=None, einfo=None, **_) -> None:
+def _log_task_failure(task_id: str | None = None, exception: BaseException | None = None, einfo: Any = None,
+                      **_: Any) -> None:
     """A task failure - with a stack: without it the worker would write only a Celery line without context."""
     _task_logger.error("task_failed", exc_info=(type(exception), exception, getattr(einfo, "tb", None)) if exception else None)
 
 
 @worker_init.connect
-def _serve_worker_metrics(**_) -> None:
+def _serve_worker_metrics(**_: Any) -> None:
     """The worker main process (before the children are started): /metrics on WORKER_METRICS_PORT, if it is set."""
     start_worker_metrics_server(settings.WORKER_METRICS_PORT)
 
 
 @worker_process_shutdown.connect
-def _forget_worker_process(pid: int | None = None, **_) -> None:
+def _forget_worker_process(pid: int | None = None, **_: Any) -> None:
     """A child process ends - its "live" indicators are no longer summed."""
     if pid:
         forget_worker_process(pid)

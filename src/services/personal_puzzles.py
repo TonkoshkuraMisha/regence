@@ -34,6 +34,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
@@ -158,9 +159,9 @@ async def extract_for_game(db: AsyncSession, game_id: int) -> int:
         user = await db.get(User, user_id)
         if user is not None and not user.is_bot:
             players[color] = user
-    existing = set((await db.execute(
+    existing = {(user_id, ply) for user_id, ply in (await db.execute(
         select(PersonalPuzzle.user_id, PersonalPuzzle.ply).where(PersonalPuzzle.game_id == game_id)
-    )).all())
+    )).all()}
     return await _extract(db, record, players, existing, {"game_id": game_id}, f"game {game_id}")
 
 
@@ -173,15 +174,15 @@ async def extract_for_imported(db: AsyncSession, imported_id: int) -> int:
     user = await db.get(User, game.user_id)
     if user is None:
         return 0
-    existing = set((await db.execute(
+    existing = {(user_id, ply) for user_id, ply in (await db.execute(
         select(PersonalPuzzle.user_id, PersonalPuzzle.ply).where(PersonalPuzzle.imported_game_id == imported_id)
-    )).all())
+    )).all()}
     return await _extract(db, record, {game.color: user}, existing, {"imported_game_id": imported_id},
                           f"imported game {imported_id}")
 
 
 async def _extract(db: AsyncSession, record: game_record.GameRecord, players: dict[str, User],
-                   existing: set, source: dict[str, int], label: str) -> int:
+                   existing: set[tuple[int, int]], source: dict[str, int], label: str) -> int:
     """
     General part of the extraction: the game is read as a GameRecord (game_record.py), the same for own and imported
     games. players - colour ("white" / "black") -> the player for whom puzzles are searched;
@@ -208,7 +209,7 @@ async def _extract(db: AsyncSession, record: game_record.GameRecord, players: di
         previous = move.uci()
         after_castling = board.is_castling(move)
 
-    candidates: dict[str, list[tuple[int, dict]]] = {color: [] for color in players}
+    candidates: dict[str, list[tuple[int, JsonObject]]] = {color: [] for color in players}
     for index, item in enumerate(moves_report):
         color = item.get("color")
         if color not in players or index >= len(positions):
@@ -267,7 +268,7 @@ def _aware(value: dt.datetime) -> dt.datetime:
     return value if value.tzinfo else value.replace(tzinfo=dt.UTC)
 
 
-def view(puzzle: PersonalPuzzle) -> dict:
+def view(puzzle: PersonalPuzzle) -> JsonObject:
     """A personal puzzle for the client: position, previous move, side to move, themes, attempt counters. No solution."""
     board = chess.Board(puzzle.fen)
     return {
@@ -279,7 +280,7 @@ def view(puzzle: PersonalPuzzle) -> dict:
     }
 
 
-async def game_context(db: AsyncSession, puzzle: PersonalPuzzle, user: User) -> dict:
+async def game_context(db: AsyncSession, puzzle: PersonalPuzzle, user: User) -> JsonObject:
     """
     Where the mistake came from (task B.3): the opponent (a bot - its id, the client translates the name; a personality of
     its own - its name) and the game date.
@@ -308,7 +309,7 @@ async def game_context(db: AsyncSession, puzzle: PersonalPuzzle, user: User) -> 
     }
 
 
-async def summary(db: AsyncSession, user: User) -> dict:
+async def summary(db: AsyncSession, user: User) -> JsonObject:
     """
     Summary of the player's personal puzzles: how many to repeat now, how many in progress, how many mastered and when the
     next one is due.
@@ -328,14 +329,15 @@ async def summary(db: AsyncSession, user: User) -> dict:
 
 async def next_due(db: AsyncSession, user: User) -> PersonalPuzzle | None:
     """Next puzzle to repeat: not mastered, whose due time has come; the one with the oldest due time first."""
-    return await db.scalar(
+    puzzle: PersonalPuzzle | None = await db.scalar(
         select(PersonalPuzzle).where(PersonalPuzzle.user_id == user.id, PersonalPuzzle.done.is_(False),
                                      PersonalPuzzle.due_at <= _now())
         .order_by(PersonalPuzzle.due_at, PersonalPuzzle.id).limit(1)
     )
+    return puzzle
 
 
-async def answer(db: AsyncSession, user: User, puzzle_id: int, uci: str) -> dict:
+async def answer(db: AsyncSession, user: User, puzzle_id: int, uci: str) -> JsonObject:
     """
     Answer to a personal puzzle: correct - the interval grows; wrong - again tomorrow. Solved twice in a row - mastered.
     A correct answer is the solution move or any move that gives mate. The next showing time is counted from the moment of

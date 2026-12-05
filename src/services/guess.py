@@ -35,6 +35,7 @@ import chess.pgn
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.guess import GuessPosition
 from src.models.user import User
@@ -83,12 +84,12 @@ def score_answer(position: GuessPosition, move_uci: str) -> tuple[int, int]:
     return max(0, NEAR_SCORE - (loss - NEAR_CP) // 5), loss
 
 
-def hint(position: GuessPosition, step: int) -> dict:
+def hint(position: GuessPosition, step: int) -> JsonObject:
     """A hint for the position by the mentor's levels (a nudge, a piece, full advice with an arrow of the master's move)."""
     return hint_for_position(chess.Board(position.fen), position.move_uci, step)
 
 
-def _game_context(game: Game, ply: int) -> dict:
+def _game_context(game: Game, ply: int) -> JsonObject:
     """The players, the event and the game's moves before the position (for the caption and the move strip)."""
     record = game_record.from_game(game)
     if record is None:
@@ -108,7 +109,7 @@ def _game_context(game: Game, ply: int) -> dict:
     }
 
 
-def candidate_moves(position: GuessPosition) -> list[dict]:
+def candidate_moves(position: GuessPosition) -> list[JsonObject]:
     """
     Options of the "choice from candidates" mode: the master's move and moves from the engine lines (without repeats), no
     more than CANDIDATES,
@@ -121,7 +122,7 @@ def candidate_moves(position: GuessPosition) -> list[dict]:
     return [{"uci": uci, "san": board.san(chess.Move.from_uci(uci))} for uci in chosen]
 
 
-async def payload(db: AsyncSession, position: GuessPosition, with_candidates: bool = False) -> dict:
+async def payload(db: AsyncSession, position: GuessPosition, with_candidates: bool = False) -> JsonObject:
     """
     A "Guess the master's move" position for the client: board, whose move, difficulty, place in the series and game details.
     The master's
@@ -172,7 +173,7 @@ async def game_positions(db: AsyncSession, game_id: int) -> list[GuessPosition]:
     )).scalars())
 
 
-async def game_quiz(db: AsyncSession, game_id: int) -> tuple[list[dict], dict[str, str]] | None:
+async def game_quiz(db: AsyncSession, game_id: int) -> tuple[list[JsonObject], dict[str, str]] | None:
     """Questions after the game and the correct answers (guess_quiz.build_quiz) or None if the game has no selected moments."""
     positions = await game_positions(db, game_id)
     game = await db.get(Game, game_id)
@@ -211,7 +212,7 @@ async def first_positions(db: AsyncSession, game_ids: list[int]) -> dict[int, in
 async def answer(
         db: AsyncSession, position: GuessPosition, move_uci: str, user: User | None = None,
         attempt: int | None = None, hints: int = 0,
-) -> dict:
+) -> JsonObject:
     """
     Points, the master's move, engine lines, themes and the mentor's explanation of the master's move. It also updates the
     position's

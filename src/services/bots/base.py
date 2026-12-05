@@ -27,12 +27,14 @@ import logging
 import os
 import random
 import shutil
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
 import chess
 import chess.engine
 
+from src.core.types import JsonObject
 from src.services.bots import memory
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
 from src.services.engine_pool import EngineLease, get_engine_pool
@@ -40,7 +42,8 @@ from src.services.engine_pool import EngineLease, get_engine_pool
 logger = logging.getLogger(__name__)
 
 
-def _engine(engine_path: str, lease: EngineLease | None, options: dict):
+def _engine(engine_path: str, lease: EngineLease | None,
+            options: JsonObject) -> AbstractContextManager[chess.engine.SimpleEngine]:
     """The engine from the move lease if there is one, otherwise separately from the pool for a single call."""
     return lease.use(options) if lease is not None else get_engine_pool(engine_path).acquire(options)
 
@@ -94,7 +97,7 @@ def resolve_stockfish_path(custom_path: str | None = None) -> str | None:
 BookEntry = tuple[str, int, str | int]
 
 
-def bot_comment(key: str, **params: int | str) -> dict:
+def bot_comment(key: str, **params: int | str) -> JsonObject:
     """
     Bot remark for the client: a botComments catalog key and parameters — the text in both languages
     is built by the client (frontend/src/i18n/messages/*.ts). The server returns no phrases.
@@ -256,7 +259,8 @@ def strength_reference_move(
     try:
         # The pool itself brings UCI_Elo into the engine's valid range (for Stockfish — from 1320).
         with _engine(engine_path, lease, {"UCI_LimitStrength": True, "UCI_Elo": uci_elo}) as engine:
-            return engine.play(board, chess.engine.Limit(time=time_limit)).move
+            move: chess.Move | None = engine.play(board, chess.engine.Limit(time=time_limit)).move
+            return move
     except Exception as exc:
         logger.warning("Stockfish reference move failed (%s): %s", engine_path, exc)
         return None
@@ -347,13 +351,13 @@ class HistoricalBot:
         """Style bonus (cp) and remark key for a move in the position before it (the bot's Style.evaluate)."""
         return self.style.evaluate(board_before, move)
 
-    def _book_note(self, note: str | int) -> dict:
+    def _book_note(self, note: str | int) -> JsonObject:
         """Remark for a book move: a signature phrase by key or "a move from archive games" with their count."""
         if isinstance(note, int):
             return bot_comment(f"book.{self.bot_id}", games=note)
         return bot_comment(note)
 
-    def _book_move(self, board: chess.Board) -> tuple[chess.Move, dict] | None:
+    def _book_move(self, board: chess.Board) -> tuple[chess.Move, JsonObject] | None:
         """A random book move and its remark; weight is the entry weight x the memory's book_factor. None — the position is
         not in the book."""
         key = normalize_fen_key(board)
@@ -448,12 +452,12 @@ class HistoricalBot:
             best_move = next(iter(board.legal_moves))
         return best_move, best_comment
 
-    def _comment_for(self, board: chess.Board, move: chess.Move, note: str | None) -> dict:
+    def _comment_for(self, board: chess.Board, move: chess.Move, note: str | None) -> JsonObject:
         """Remark for the chosen move: a key from a style rule, otherwise default_comment (board and move are for
         overrides)."""
         return bot_comment(note or self.default_comment)
 
-    def choose_move(self, fen: str) -> dict:
+    def choose_move(self, fen: str) -> JsonObject:
         """
         The bot's move in a position: from the opening book, and when the book runs out — a style choice among engine
         candidates (the order

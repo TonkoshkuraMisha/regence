@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
 from src.models.user import User
 from src.services import contact_rules, correspondence_rules, notifications
@@ -51,7 +52,7 @@ async def _entries(db: AsyncSession, simul_id: int) -> list[SimulEntry]:
                                   .order_by(SimulEntry.id))).scalars().all())
 
 
-async def create(db: AsyncSession, host: User, *, boards: int, host_color: str) -> dict:
+async def create(db: AsyncSession, host: User, *, boards: int, host_color: str) -> JsonObject:
     """Open a simul; the host may have only one that is open or running."""
     if not MIN_BOARDS <= boards <= MAX_BOARDS:
         raise DomainError("simul_boards_invalid", min=MIN_BOARDS, max=MAX_BOARDS)
@@ -64,14 +65,14 @@ async def create(db: AsyncSession, host: User, *, boards: int, host_color: str) 
     return await view(db, simul, host)
 
 
-async def listing(db: AsyncSession, viewer: User) -> list[dict]:
+async def listing(db: AsyncSession, viewer: User) -> list[JsonObject]:
     """Open and running simuls, newest first, as cards (host, boards taken of the maximum, whether the viewer is in)."""
     rows = (await db.execute(select(Simul).where(Simul.status.in_(("open", "running")))
                              .order_by(Simul.id.desc()).limit(LIST_SHOWN))).scalars().all()
     return [await _card(db, simul, viewer) for simul in rows]
 
 
-async def _card(db: AsyncSession, simul: Simul, viewer: User) -> dict:
+async def _card(db: AsyncSession, simul: Simul, viewer: User) -> JsonObject:
     host = await db.get(User, simul.host_id)
     entries = await _entries(db, simul.id)
     return {"id": simul.id, "host": host.username if host else None, "host_color": simul.host_color,
@@ -79,7 +80,7 @@ async def _card(db: AsyncSession, simul: Simul, viewer: User) -> dict:
             "is_host": simul.host_id == viewer.id, "joined": any(e.user_id == viewer.id for e in entries)}
 
 
-async def view(db: AsyncSession, simul: Simul, viewer: User) -> dict:
+async def view(db: AsyncSession, simul: Simul, viewer: User) -> JsonObject:
     """
     The simul page: the card, the players who joined (while open), the boards (once started) with the position,
     whose move and the result, the host's score and the viewer's own board.
@@ -119,11 +120,11 @@ def _host_points(result: str, host_color: str) -> float:
     return 1.0 if (result == "1-0") == (host_color == "white") else 0.0
 
 
-async def get(db: AsyncSession, simul_id: int, viewer: User) -> dict:
+async def get(db: AsyncSession, simul_id: int, viewer: User) -> JsonObject:
     return await view(db, await _simul(db, simul_id), viewer)
 
 
-async def join(db: AsyncSession, user: User, simul_id: int) -> dict:
+async def join(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
     """Join an open simul (a repeated join changes nothing)."""
     simul = await _simul(db, simul_id)
     if simul.status != "open":
@@ -142,7 +143,7 @@ async def join(db: AsyncSession, user: User, simul_id: int) -> dict:
     return await view(db, simul, user)
 
 
-async def leave(db: AsyncSession, user: User, simul_id: int) -> dict:
+async def leave(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
     """Leave a simul that has not started yet."""
     simul = await _simul(db, simul_id)
     if simul.status != "open":
@@ -163,7 +164,7 @@ async def _host_simul(db: AsyncSession, host: User, simul_id: int) -> Simul:
     return simul
 
 
-async def start(db: AsyncSession, host: User, simul_id: int) -> dict:
+async def start(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
     """The host starts: one board per player, the host's colour on all of them; the players are told."""
     simul = await _host_simul(db, host, simul_id)
     entries = await _entries(db, simul.id)
