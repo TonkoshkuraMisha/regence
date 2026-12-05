@@ -65,6 +65,30 @@ jobs:
       - name: Audit the production dependencies (high and critical)
         run: npm audit --omit=dev --audit-level=high
 
+  # A software bill of materials (standard section 10, supply chain; gate G-9): every locked Python and production npm
+  # package in CycloneDX JSON, kept with the run for 90 days - what a release shipped, for a later vulnerability lookup.
+  # The tools are pinned by version.
+  sbom:
+    name: Software bill of materials (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: SBOM of the Python and npm packages
+        run: |
+          uv export --frozen --format requirements-txt --no-emit-project --no-hashes > requirements-sbom.txt
+          uvx --from 'cyclonedx-bom==7.6.0' cyclonedx-py requirements requirements-sbom.txt             --output-format JSON --output-file sbom-python.cdx.json
+          cd frontend && npx --yes @cyclonedx/cyclonedx-npm@7.0.1 --package-lock-only --omit dev             --output-format JSON --output-file ../sbom-npm.cdx.json
+          cd .. && python3 -c "import json; [print(f, len(json.load(open(f))['components']), 'components') for f in ('sbom-python.cdx.json', 'sbom-npm.cdx.json')]"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom-*.cdx.json
+          retention-days: 90
+
   codeql:
     name: Static analysis (CodeQL)
     # Code scanning on a private repository needs GitHub Advanced Security, which a personal account does not have,
