@@ -8,6 +8,7 @@
 
 import {API_BASE_URL} from '../config/api';
 import {quietFailure} from './failures';
+import {withTimeLimit} from './timeLimit';
 
 /** localStorage key where the token lived in earlier versions; now it is only erased (dropLegacyToken). */
 const LEGACY_STORAGE_KEY = 'token';
@@ -17,6 +18,11 @@ const REFRESH_AHEAD_MS = 60_000;
  * REFRESH_RETRY_MS doubling up to REFRESH_RETRY_MAX_MS, with a random spread so open tabs do not retry in step. */
 const REFRESH_RETRY_MS = 15_000;
 const REFRESH_RETRY_MAX_MS = 120_000;
+/**
+ * The longest wait for a session refresh, body included. Unanswered, it counts as "no answer" (retried, never a
+ * logout): a refresh hung in a half-open network kept every caller waiting - the WebSocket reconnect too (task 39.28).
+ */
+export const REFRESH_TIMEOUT_MS = 10_000;
 let refreshRetries = 0;
 /**
  * window event: the token could not be refreshed (by the timer here or when issuing a WS ticket in gameSocket.ts).
@@ -125,15 +131,15 @@ function retryLater(): void {
 export function refreshOutcome(): Promise<RefreshOutcome> {
     if (!inFlightOutcome) {
         const before = current;
-        inFlightOutcome = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include'})
-            .then(async (res): Promise<RefreshOutcome> => {
-                if (res.ok) {
-                    const token = (await res.json().catch(() => ({})))?.access_token;
-                    // A 200 without a token (a proxy or cache answering) is no answer, never a logout.
-                    return typeof token === 'string' && token ? {kind: 'token', token} : {kind: 'unavailable'};
-                }
-                return res.status === 401 || res.status === 403 ? {kind: 'none'} : {kind: 'unavailable'};
-            })
+        inFlightOutcome = withTimeLimit(REFRESH_TIMEOUT_MS, 'session refresh: no answer in time', async (signal): Promise<RefreshOutcome> => {
+            const res = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include', signal});
+            if (res.ok) {
+                const token = (await res.json().catch(() => ({})))?.access_token;
+                // A 200 without a token (a proxy or cache answering) is no answer, never a logout.
+                return typeof token === 'string' && token ? {kind: 'token', token} : {kind: 'unavailable'};
+            }
+            return res.status === 401 || res.status === 403 ? {kind: 'none'} : {kind: 'unavailable'};
+        })
             .catch((err): RefreshOutcome => {
                 quietFailure('session refresh')(err);
                 return {kind: 'unavailable'};

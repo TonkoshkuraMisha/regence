@@ -5,7 +5,7 @@
 
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {useGameSocket} from '../hooks/useGameSocket';
+import {POLL_TIMEOUT_MS, useGameSocket} from '../hooks/useGameSocket';
 import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
 
@@ -327,6 +327,87 @@ describe('useGameSocket: game events', () => {
 });
 
 describe('useGameSocket: server polling', () => {
+    it('a late my-active answer about the game the board has left does not put it back (task 39.29)', async () => {
+        vi.useFakeTimers();
+        let answer: (body: unknown) => void = () => undefined;
+        vi.stubGlobal('fetch', vi.fn((url: string) => (String(url).includes('/my-active')
+            ? new Promise((resolve) => {
+                answer = (body) => resolve({ok: true, status: 200, json: async () => body} as Response);
+            })
+            : Promise.resolve({ok: true, status: 200, json: async () => []} as Response))));
+        const gameIdRef = {current: 5 as number | null};
+        const {opts} = mount({gameIdRef, gameOverResultRef: {current: '1-0'}});
+        await flush();                       // asked while game 5 (finished) was on the board
+        gameIdRef.current = 6;               // a rematch arrived meanwhile
+        await act(async () => {
+            answer({...MATCH, active: true, game_id: 5});
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(opts.setGameId).not.toHaveBeenCalledWith(5);
+    });
+
+    it('a hung summary of a vanished game does not stop the polling (task 39.29, review)', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const fetchMock = vi.fn((url: string, init?: RequestInit) => (String(url).includes('/summary')
+            ? new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+            : Promise.resolve({ok: true, status: 200,
+                json: async () => (String(url).includes('/my-active') ? {active: false} : [])} as Response)));
+        vi.stubGlobal('fetch', fetchMock);
+        mount({gameIdRef: {current: 5}});   // a game on the board the server no longer has: its summary is asked
+        const asks = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/my-active')).length;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600 + POLL_TIMEOUT_MS + 1600);
+        });
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/summary'))).toBe(true);
+        expect(asks()).toBeGreaterThanOrEqual(3);   // polling went on after the hung summary was cut off
+    });
+
+    it('an answer to a poll begun before a bot game started is not applied (task 39.29, review)', async () => {
+        let answer: (body: unknown) => void = () => undefined;
+        vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (String(url).includes('/my-active')
+            ? new Promise((resolve, reject) => {
+                answer = (body) => resolve({ok: true, status: 200, json: async () => body} as Response);
+                init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+            : Promise.resolve({ok: true, status: 200, json: async () => []} as Response))));
+        const opts = makeOptions();
+        const view = renderHook(({bot}: {bot: string | null}) => useGameSocket(
+            {...opts, activeBot: bot} as unknown as UseGameSocketOptions), {initialProps: {bot: null as string | null}});
+        await flush();
+        view.rerender({bot: 'philidor'});   // a bot game started while my-active was being asked
+        await act(async () => {
+            answer({...MATCH, active: true});
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+        expect(opts.setGameId).not.toHaveBeenCalledWith(5);
+    });
+
+    it('one poll at a time: a hung request blocks no queue of others and is cut off (task 39.29)', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const fetchMock = vi.fn((url: string, init?: RequestInit) => (String(url).includes('/my-active')
+            ? new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            })
+            : Promise.resolve({ok: true, status: 200, json: async () => []} as Response)));
+        vi.stubGlobal('fetch', fetchMock);
+        mount();
+        const asks = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/my-active')).length;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(POLL_TIMEOUT_MS - 100);   // three more 1.5 s ticks pass
+        });
+        expect(asks()).toBe(1);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1600);                    // cut off, the next tick asks again
+        });
+        expect(asks()).toBe(2);
+    });
+
     it('one\'s own game in progress from the server is put on the board; a fresher version is caught up', async () => {
         const active = {...MATCH, active: true, state_version: 7};
         stubFetch((url) => (url.includes('/my-active') ? active : undefined));

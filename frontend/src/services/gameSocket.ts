@@ -3,7 +3,8 @@
 // one-time ticket (POST /auth/ws-ticket); the token never appears in the URL. On a drop the connection is restored
 // automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
 // a "too often" refusal) with the newest access token - a 401 on the ticket refreshes the session once before it means
-// logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); messages sent
+// logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
+// unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28); messages sent
 // while offline are flushed
 // once connected. Components subscribe to events by name (on / off) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
@@ -15,6 +16,7 @@
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
+import {withTimeLimit} from './timeLimit';
 import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
 import {CONNECTION_STATE_EVENT} from './connectionState';
@@ -29,6 +31,11 @@ const RECONNECT_DELAY_MS = 1500;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
 const RATE_LIMITED_RECONNECT_DELAY_MS = 15000;
+/**
+ * The longest wait for a ticket. A request lost in a dropped or half-open network could hang for minutes, and while it
+ * hangs connect() does nothing (task 39.28); cut off, it counts as a failed attempt and a reconnect is scheduled.
+ */
+export const WS_TICKET_TIMEOUT_MS = 10_000;
 
 /** The server answered 401 to the ticket request: the token expired or was revoked. */
 class AuthExpiredError extends Error {}
@@ -41,15 +48,19 @@ class RateLimitedError extends Error {}
  * server and proxies. The ticket is obtained over HTTP with the token in a header; it is valid ~30 s and only once.
  */
 async function fetchWsTicket(token: string): Promise<string> {
-    const res = await apiResponse(`/auth/ws-ticket`, {
-        method: 'POST',
-        headers: {Authorization: `Bearer ${token}`},
+    // The body is read under the same time limit: it can stall too.
+    return withTimeLimit(WS_TICKET_TIMEOUT_MS, 'ws-ticket: no answer in time', async (signal) => {
+        const res = await apiResponse(`/auth/ws-ticket`, {
+            method: 'POST',
+            headers: {Authorization: `Bearer ${token}`},
+            signal,
+        });
+        if (res.status === 401) throw new AuthExpiredError('Session expired');
+        if (res.status === 429) throw new RateLimitedError('Too many reconnects');
+        if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
+        const data = await res.json();
+        return data.ticket;
     });
-    if (res.status === 401) throw new AuthExpiredError('Session expired');
-    if (res.status === 429) throw new RateLimitedError('Too many reconnects');
-    if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
-    const data = await res.json();
-    return data.ticket;
 }
 
 class GameWebSocketService {

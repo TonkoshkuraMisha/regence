@@ -11,8 +11,9 @@ import make_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 # The comfortable limit for a deep review in one window (about 15k lines, see the owner's note of 02.12.2026); raised
-# to 17k on 03.12.2026 when the review-2 fixes (session lifecycle, one-channel actions) grew the live-game core.
-MAX_CORE_LINES = 17_000
+# to 17k on 03.12.2026 when the review-2 fixes (session lifecycle, one-channel actions) grew the live-game core, and to
+# 17.5k by the owner's decision of 05.12.2026 when the cold-audit fixes of the live client (39.28-39.31) did again.
+MAX_CORE_LINES = 17_500
 
 
 def test_core_file_holds_every_core_file_whole(tmp_path):
