@@ -14,7 +14,9 @@ opponents):
    password during the grace period answers account_deletion_pending, and POST /auth/restore with the same password
    cancels the request (restore). A game in progress or awaiting start refuses the request (409 account_in_game).
 2. purge_due (the daily task purge_deleted_accounts, src/worker/tasks.py) anonymises the accounts whose grace period
-   (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise.
+   (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise. Each account is erased in its own transaction: one that fails is
+   rolled back whole, logged and retried the next day, and the others go on. A request in the same session also erases
+   the long-login sessions (auth_sessions.forget_all); the data export does not load the games' analysis.
 
 Anonymisation is not row removal: games are shared with opponents and stay in their history and rating, but without the
 player's name (deleted_<id>). Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
@@ -36,6 +38,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from src.core.config import settings
 from src.core.errors import ApiError
@@ -63,8 +66,9 @@ from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import clubs, google_oauth, sponsors, two_factor, web_push
+from src.services import auth_sessions, clubs, google_oauth, sponsors, two_factor, web_push
 from src.services.account_state import delete_after
+from src.services.username_policy import ANONYMISED_NAME_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +165,7 @@ async def export_data(db: AsyncSession, user: User) -> dict:
     """
     games = (await db.execute(
         select(Game).where(or_(Game.white_player_id == user.id, Game.black_player_id == user.id))
+        .options(defer(Game.analysis_json))  # not exported; megabytes per reviewed game (review 2, C-14)
         .order_by(Game.created_at)
     )).scalars().all()
     opponent_ids = {g.black_player_id if g.white_player_id == user.id else g.white_player_id for g in games}
@@ -363,6 +368,8 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     for scope in ladder.SCOPES:
         await ladder.clear_session(user.id, scope)
     await manager.revoke_sessions(user.id)
+    # The long-login sessions too, like "log out everywhere": the version bump already refuses them; this erases them.
+    await auth_sessions.forget_all(user.id)
     return delete_after(requested, settings.ACCOUNT_DELETION_GRACE_DAYS)
 
 
@@ -373,17 +380,31 @@ async def restore(db: AsyncSession, user: User) -> None:
         await db.commit()
 
 
+async def _anonymous_name(db: AsyncSession, user_id: int) -> str:
+    """
+    deleted_<id>, or deleted_<id>_<n> when an account registered before such names were refused already has it: a
+    taken name would fail the unique username_key and the purge would retry it every day (review 2, C-14).
+    """
+    base = f"{ANONYMISED_NAME_PREFIX}{user_id}"
+    taken = set((await db.execute(select(User.username_key).where(
+        User.id != user_id, User.username_key.like(f"{base}%"),
+    ))).scalars())
+    if base not in taken:
+        return base
+    return next(f"{base}_{n}" for n in range(1, len(taken) + 2) if f"{base}_{n}" not in taken)
+
+
 async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -> None:
     """
     Step 2: erases personal and social data and anonymises the users row (see the module description). The row stays so
-    that games keep their opponent; its name becomes deleted_<id>.
+    that games keep their opponent; its name becomes deleted_<id> (or a free variant of it, see _anonymous_name).
     """
     for model, column in PERSONAL_TABLES:
         await db.execute(delete(model).where(column == user.id))
     for social_model, columns in SOCIAL_TABLES:
         await db.execute(delete(social_model).where(or_(*(column == user.id for column in columns))))
 
-    anonymous = f"deleted_{user.id}"
+    anonymous = await _anonymous_name(db, user.id)
     user.username = anonymous
     user.username_key = anonymous
     user.email = None
@@ -412,16 +433,27 @@ async def purge_due(db: AsyncSession, now: datetime | None = None) -> int:
     moment = now or datetime.now(UTC)
     cutoff = moment - timedelta(days=settings.ACCOUNT_DELETION_GRACE_DAYS)
     # populate_existing: a player already in the session is re-read, so the erasure sees the current profile.
-    due = (await db.execute(select(User).where(
+    due_ids = list((await db.execute(select(User.id).where(
         User.deletion_requested_at.is_not(None), User.deletion_requested_at <= cutoff, User.deleted_at.is_(None),
-    ).execution_options(populate_existing=True))).scalars().all()
+    ))).scalars())
     done = 0
-    for user in due:
+    for user_id in due_ids:
+        # Each account is read afresh: a rollback of a failed one expires every object the session holds.
+        user = await db.get(User, user_id, populate_existing=True)
+        if user is None or user.deleted_at is not None:
+            continue
         try:
             await _ensure_not_in_game(db, user)
         except ApiError:
-            logger.info("account purge postponed: a game is in progress", extra={"user_id": user.id})
+            logger.info("account purge postponed: a game is in progress", extra={"user_id": user_id})
             continue
-        await anonymise(db, user, moment)
+        try:
+            await anonymise(db, user, moment)
+        except Exception:
+            # One account that cannot be erased (a constraint, a missing row) must not stop the erasure of the others:
+            # it is undone, logged with its id and retried by the next daily run (review 2, C-14).
+            await db.rollback()
+            logger.exception("account purge failed for one account", extra={"user_id": user_id})
+            continue
         done += 1
     return done

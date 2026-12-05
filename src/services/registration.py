@@ -31,7 +31,7 @@ from src.models.user import RATING_CATEGORIES, User
 from src.schemas.user import AccountFields, username_key
 from src.services import beta, kid_mode, legal, product_metrics
 from src.services.onboarding import starting_rating
-from src.services.username_policy import poses_as_staff
+from src.services.username_policy import ANONYMISED_NAME_PREFIX, poses_as_staff
 
 # Names that coincide with routes (/profile/me, /profile/leaderboard ...) or impersonate the site administration.
 # Compared case-insensitively.
@@ -46,7 +46,7 @@ def is_reserved(username: str) -> bool:
     """
     The name cannot be taken: it coincides or only looks alike (the same skeleton - case and Cyrillic look-alike letters,
     src/core/name_skeleton.py) with a route or a service word or with a bot or archetype id, it is a champion name from
-    the archive, or a word of it is a staff word ("Admin_Bob").
+    the archive, a word of it is a staff word ("Admin_Bob"), or it starts like an anonymised account's name (deleted_<id>).
     """
     from src.api.bots import reserved_bot_usernames
     from src.db.seed import get_champion_meta
@@ -56,6 +56,7 @@ def is_reserved(username: str) -> bool:
         skeleton in {name_skeleton(name) for name in (*RESERVED_USERNAMES, *reserved_bot_usernames())}
         or get_champion_meta(username) is not None  # a champion profile would shadow the account
         or poses_as_staff(username)
+        or skeleton.startswith(name_skeleton(ANONYMISED_NAME_PREFIX))  # the names of anonymised accounts
     )
 
 

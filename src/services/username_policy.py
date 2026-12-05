@@ -97,6 +97,11 @@ def offensive_name(name: str) -> bool:
     return any(_has_root(part, roots) for part in glued.split())
 
 
+# The name of an anonymised account is this prefix and its id (src/services/account.anonymise). Nobody may register a
+# name that starts with it: the purge would collide with it and fail (review 2, C-14), and it would pose as a deleted one.
+ANONYMISED_NAME_PREFIX = "deleted_"
+
+
 def poses_as_staff(name: str) -> bool:
     """Whether a word of the name is a staff word ("Admin_Bob", "RegenceModerator"): such a name is reserved."""
     staff = _lexicon()[4]
