@@ -30,11 +30,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game, GameStatus
 from src.models.user import User
@@ -79,7 +81,9 @@ async def _lock_club(db: AsyncSession, club_id: int) -> None:
 
 
 async def _member(db: AsyncSession, club_id: int, user_id: int) -> ClubMember | None:
-    return await db.scalar(select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id))
+    member: ClubMember | None = await db.scalar(
+        select(ClubMember).where(ClubMember.club_id == club_id, ClubMember.user_id == user_id))
+    return member
 
 
 async def _inside(db: AsyncSession, club: Club, viewer: User | None) -> bool:
@@ -116,13 +120,13 @@ async def _fresh_code(db: AsyncSession) -> str:
     raise DomainError("club_code_busy")
 
 
-def _open_students(club_id):
+def _open_students(club_id: int | InstrumentedAttribute[int]) -> Select[tuple[int]]:
     """The SQL count of a club's students with open accounts."""
     return (select(func.count()).select_from(ClubMember).join(User, User.id == ClubMember.user_id)
             .where(ClubMember.club_id == club_id, ClubMember.pending_guardian.is_(False), *account_state.open_account()))
 
 
-async def _card(db: AsyncSession, club: Club, viewer: User | None) -> dict:
+async def _card(db: AsyncSession, club: Club, viewer: User | None) -> JsonObject:
     coach = await db.get(User, club.coach_id)
     count = await db.scalar(_open_students(club.id))
     return {"id": club.id, "name": club.name, "about": club.about, "coach": coach.username if coach else None,
@@ -130,12 +134,12 @@ async def _card(db: AsyncSession, club: Club, viewer: User | None) -> dict:
             "listed": club.listed}
 
 
-def _assignment(row: ClubAssignment) -> dict:
+def _assignment(row: ClubAssignment) -> JsonObject:
     return {"id": row.id, "title": row.title, "note": row.note, "items": row.items, "due_at": _iso(row.due_at),
             "created_at": _iso(row.created_at)}
 
 
-async def mine(db: AsyncSession, user: User) -> dict:
+async def mine(db: AsyncSession, user: User) -> JsonObject:
     """The clubs the player leads and the clubs the player studies in, oldest first."""
     coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
     joined = (await db.execute(select(Club).join(ClubMember, ClubMember.club_id == Club.id)
@@ -145,7 +149,7 @@ async def mine(db: AsyncSession, user: User) -> dict:
             "joined": [await _card(db, club, user) for club in joined]}
 
 
-async def create(db: AsyncSession, coach: User, *, name: str, about: str | None) -> dict:
+async def create(db: AsyncSession, coach: User, *, name: str, about: str | None) -> JsonObject:
     """Open a club with a fresh invite code."""
     clean_name, clean_about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
     count = await db.scalar(select(func.count()).select_from(Club).where(Club.coach_id == coach.id))
@@ -157,7 +161,7 @@ async def create(db: AsyncSession, coach: User, *, name: str, about: str | None)
     return await view(db, club.id, coach)
 
 
-async def catalog(db: AsyncSession, viewer: User | None) -> list[dict]:
+async def catalog(db: AsyncSession, viewer: User | None) -> list[JsonObject]:
     """The listed clubs of open-account coaches, the biggest first (then the oldest), as cards."""
     students = _open_students(Club.id).scalar_subquery()
     rows = (await db.execute(
@@ -166,7 +170,7 @@ async def catalog(db: AsyncSession, viewer: User | None) -> list[dict]:
     return [await _card(db, club, viewer) for club in rows]
 
 
-async def view(db: AsyncSession, club_id: int, viewer: User | None) -> dict:
+async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObject:
     """
     The club page: the card, the students' names and the latest homework. The coach also gets the invite code; a student
     sees their classmates' names, not their progress. Anyone else (a guest too) gets the public page of a listed club -
@@ -189,7 +193,7 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> dict:
 
 
 async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, about: str | None,
-                 listed: bool | None = None) -> dict:
+                 listed: bool | None = None) -> JsonObject:
     """The coach renames the club, changes its description or lists it in the catalogue (None keeps the choice)."""
     club = await _coached(db, club_id, coach)
     club.name, club.about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
@@ -199,7 +203,7 @@ async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, abou
     return await view(db, club.id, coach)
 
 
-async def new_code(db: AsyncSession, coach: User, club_id: int) -> dict:
+async def new_code(db: AsyncSession, coach: User, club_id: int) -> JsonObject:
     """The coach replaces the invite code: the old link stops working, the students stay."""
     club = await _coached(db, club_id, coach)
     club.invite_code = await _fresh_code(db)
@@ -221,7 +225,7 @@ async def _by_code(db: AsyncSession, code: str) -> Club:
     return club
 
 
-async def preview(db: AsyncSession, code: str, viewer: User) -> dict:
+async def preview(db: AsyncSession, code: str, viewer: User) -> JsonObject:
     """What the invite link shows before joining: the card and whether the viewer is already in."""
     club = await _by_code(db, code)
     member = await _member(db, club.id, viewer.id)
@@ -230,12 +234,12 @@ async def preview(db: AsyncSession, code: str, viewer: User) -> dict:
             "pending_guardian": member is not None and member.pending_guardian}
 
 
-async def join(db: AsyncSession, user: User, code: str) -> dict:
+async def join(db: AsyncSession, user: User, code: str) -> JsonObject:
     """Join a club by its invite code (a repeated join changes nothing); the coach is told."""
     return await _admit(db, await _by_code(db, code), user)
 
 
-async def join_listed(db: AsyncSession, user: User, club_id: int) -> dict:
+async def join_listed(db: AsyncSession, user: User, club_id: int) -> JsonObject:
     """Join a listed club from its public page, without the code."""
     club = await _club(db, club_id)
     if not club.listed:
@@ -243,7 +247,7 @@ async def join_listed(db: AsyncSession, user: User, club_id: int) -> dict:
     return await _admit(db, club, user)
 
 
-async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
+async def _admit(db: AsyncSession, club: Club, user: User) -> JsonObject:
     """
     Add the player to the club's students under the limits and blocks, and tell the coach. A player in kid mode joins
     only the club of a coach the owner has checked (club_coach_not_verified otherwise, task 41.11) and (task
@@ -282,7 +286,7 @@ async def _admit(db: AsyncSession, club: Club, user: User) -> dict:
     return await view(db, club.id, user)
 
 
-async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: ClubMember | None) -> dict:
+async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: ClubMember | None) -> JsonObject:
     """The pending membership of a child and the letter with the consent link (asked again, a new letter is sent)."""
     if not user.email:
         raise DomainError("club_guardian_email_required")
@@ -303,7 +307,7 @@ async def _ask_guardian(db: AsyncSession, club: Club, user: User, existing: Club
     return {"pending_guardian": True, "club_id": club_id, "club": club_name, "email": email}
 
 
-async def confirm_guardian(db: AsyncSession, token: str) -> dict:
+async def confirm_guardian(db: AsyncSession, token: str) -> JsonObject:
     """
     The guardian's link (task 36.2b): the child's pending membership becomes a real one and the coach is told. A link
     whose membership is gone (the child left, the club was disbanded) - club_not_found.
@@ -340,7 +344,7 @@ async def leave(db: AsyncSession, user: User, club_id: int) -> None:
     await db.commit()
 
 
-async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> dict:
+async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> JsonObject:
     """The coach removes a student (they may join again with the code until it is replaced)."""
     club = await _coached(db, club_id, coach)
     member = await db.scalar(select(ClubMember).join(User, User.id == ClubMember.user_id)
@@ -353,7 +357,7 @@ async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> 
 
 
 async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, note: str | None,
-                 due_at: datetime | None, items: list[dict]) -> dict:
+                 due_at: datetime | None, items: list[JsonObject]) -> JsonObject:
     """The coach gives a homework; every student gets a notification."""
     club = await _coached(db, club_id, coach)
     if due_at is not None and due_at <= _now():
@@ -390,7 +394,7 @@ async def _games_since(db: AsyncSession, user_id: int, since: datetime) -> tuple
     return count or 0, last
 
 
-async def progress(db: AsyncSession, coach: User, club_id: int, now: datetime | None = None) -> dict:
+async def progress(db: AsyncSession, coach: User, club_id: int, now: datetime | None = None) -> JsonObject:
     """
     The coach's progress table: per student the ratings, the games of the last ACTIVE_DAYS days and the course facts
     (course_progress.summary), which the client matches to the homework items.
@@ -410,7 +414,7 @@ async def progress(db: AsyncSession, coach: User, club_id: int, now: datetime | 
     return {"club_id": club.id, "active_days": ACTIVE_DAYS, "students": rows}
 
 
-async def export(db: AsyncSession, user: User) -> dict:
+async def export(db: AsyncSession, user: User) -> JsonObject:
     """The account export part (src/services/account.py): the clubs the player leads with their homework, and joined ones."""
     coached = (await db.execute(select(Club).where(Club.coach_id == user.id).order_by(Club.id))).scalars().all()
     led = []

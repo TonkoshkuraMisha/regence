@@ -124,8 +124,8 @@ warn_redundant_casts = true
 no_implicit_optional = true
 
 # Strict typing (task 35.16, docs/STANDARD.md): every module is held to the per-module form of `mypy --strict`
-# (`strict` itself is a global-only flag) - a new module is strict from its first line. The modules that do not
-# pass yet are listed below with those checks off; a module leaves the list once it passes, and none is added.
+# (`strict` itself is a global-only flag), with no exemptions since 05.12.2026 - tests/test_strict_typing.py
+# fails if an override turns any of these checks off again.
 disallow_any_generics = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
@@ -135,34 +135,6 @@ warn_return_any = true
 no_implicit_reexport = true
 strict_equality = true
 extra_checks = true
-
-[[tool.mypy.overrides]]
-module = [
-    "src.api.bots",
-    "src.api.clubs",
-    "src.api.game_import",
-    "src.api.moderation",
-    "src.api.profile",
-    "src.api.puzzles",
-    "src.api.repertoire",
-    "src.api.study",
-    "src.services.clubs",
-    "src.services.coach",
-    "src.services.correspondence",
-    "src.services.feed",
-    "src.services.mini_game_rooms",
-    "src.services.puzzles",
-    "src.services.study_room",
-]
-disallow_any_generics = false
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-disallow_untyped_calls = false
-disallow_untyped_decorators = false
-warn_return_any = false
-no_implicit_reexport = false
-strict_equality = false
-extra_checks = false
 
 [tool.coverage.run]
 source = ["src"]

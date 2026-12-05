@@ -11,13 +11,14 @@ stays for signed-in players.
 
 import datetime as dt
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_user_or_guest_id
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import defense_drills, generated_drills, personal_puzzles, puzzle_leaders
@@ -35,7 +36,7 @@ class MoveRequest(BaseModel):
     move: str = Field(..., min_length=4, max_length=5, description="The solver's move in UCI")
 
 
-def _http(exc: service.PuzzleError):
+def _http(exc: service.PuzzleError) -> HTTPException:
     return exc.to_http(exc.status)
 
 
@@ -44,12 +45,12 @@ async def get_solver(who: User | str = Depends(get_user_or_guest_id)) -> service
     return service.Guest(guest_id=who) if isinstance(who, str) else who
 
 
-@router.get("/next")
+@router.get("/next", response_model=None)
 async def next_puzzle(
         theme: str | None = Query(default=None, max_length=40, description="Registry theme code"),
         user: service.Solver = Depends(get_solver),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """A puzzle for the solver's rating (and by theme), without recently solved ones. Starting it cancels the previous one."""
     try:
         puzzle = await service.pick_puzzle(db, user, theme)
@@ -59,7 +60,7 @@ async def next_puzzle(
     return service.public_view(puzzle)
 
 
-@router.get("/train")
+@router.get("/train", response_model=None)
 async def train(
         theme: str | None = Query(default=None, max_length=40, description="Registry theme"),
         section: str | None = Query(default=None, max_length=1, description="Catalogue section (a mixed selection)"),
@@ -68,7 +69,7 @@ async def train(
         goal: str | None = Query(default=None, max_length=12, description="Goal: mate / draw / promotion / material"),
         user: service.Solver = Depends(get_solver),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Training by tactical themes (task 13.4): a theme puzzle at the player's tier, mixed by section or - by a single goal
     without a theme
@@ -83,8 +84,8 @@ async def train(
     return {**service.public_view(puzzle, show_themes=not blind), "stage": chosen_stage}
 
 
-@router.get("/demo")
-async def demo(theme: str = Query(..., max_length=40), db: AsyncSession = Depends(get_db)):
+@router.get("/demo", response_model=None)
+async def demo(theme: str = Query(..., max_length=40), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Showing a theme: two puzzles of the theme with the solution (not an attempt - rating and history do not change), so
     open to everyone.
@@ -95,14 +96,14 @@ async def demo(theme: str = Query(..., max_length=40), db: AsyncSession = Depend
         raise _http(exc) from exc
 
 
-@router.get("/training")
-async def training(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
+@router.get("/training", response_model=None)
+async def training(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Progress over all themes: tier, latest results, whether mastered, how many puzzles on the tiers."""
     return await service.training_overview(db, user)
 
 
-@router.get("/daily")
-async def daily(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
+@router.get("/daily", response_model=None)
+async def daily(user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The puzzle of the day - one for everybody (by UTC date)."""
     try:
         puzzle = await service.daily_puzzle(db, dt.datetime.now(dt.UTC).date())
@@ -112,24 +113,24 @@ async def daily(user: service.Solver = Depends(get_solver), db: AsyncSession = D
     return {**service.public_view(puzzle), "daily": True}
 
 
-@router.get("/personal")
-async def personal_summary(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/personal", response_model=None)
+async def personal_summary(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """"Your mistakes" (task 13.5): how many puzzles are due for repetition now, total in work, mastered, when the next one
     is."""
     return await personal_puzzles.summary(db, user)
 
 
-@router.get("/personal/next")
-async def personal_next(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/personal/next", response_model=None)
+async def personal_next(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     puzzle = await personal_puzzles.next_due(db, user)
     if puzzle is None:
         raise service.PuzzleError("no_puzzles_available", 404).to_http(404)
     return {**personal_puzzles.view(puzzle), **await personal_puzzles.game_context(db, puzzle, user)}
 
 
-@router.post("/personal/{puzzle_id}/answer")
+@router.post("/personal/{puzzle_id}/answer", response_model=None)
 async def personal_answer(puzzle_id: int, payload: MoveRequest, user: User = Depends(get_current_user),
-                          db: AsyncSession = Depends(get_db)):
+                          db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await personal_puzzles.answer(db, user, puzzle_id, payload.move)
     except service.PuzzleError as exc:
@@ -138,8 +139,9 @@ async def personal_answer(puzzle_id: int, payload: MoveRequest, user: User = Dep
         raise exc.to_http(400) from exc
 
 
-@router.get("/personal/game/{game_id}")
-async def personal_for_game(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/personal/game/{game_id}", response_model=None)
+async def personal_for_game(game_id: int, user: User = Depends(get_current_user),
+                            db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Plies of the game from which the player's puzzles were made - the badge in the game review."""
     return {"game_id": game_id, "plies": await personal_puzzles.plies_for_game(db, game_id, user)}
 
@@ -148,12 +150,12 @@ class SquareRequest(BaseModel):
     square: str = Field(..., min_length=2, max_length=2, description="A board square, for example e4")
 
 
-@router.get("/defense/next")
+@router.get("/defense/next", response_model=None)
 async def defense_next(
         kind: str = Query(..., max_length=10, description="threat: \"What is threatened?\", blunder: \"Don't blunder\""),
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """A defence drill (task 13.6) at the player's tier. The threat and the correct moves are not sent."""
     try:
         return defense_drills.public_view(await defense_drills.pick(db, user, kind))
@@ -161,9 +163,9 @@ async def defense_next(
         raise _http(exc) from exc
 
 
-@router.post("/defense/{drill_id}/threat")
+@router.post("/defense/{drill_id}/threat", response_model=None)
 async def defense_threat(drill_id: int, payload: SquareRequest, user: User = Depends(get_current_user),
-                         db: AsyncSession = Depends(get_db)):
+                         db: AsyncSession = Depends(get_db)) -> JsonObject:
     """"What does the opponent threaten?", the first stage: the square of the attacking piece or the square of the attack. The
     threat is revealed."""
     try:
@@ -172,9 +174,9 @@ async def defense_threat(drill_id: int, payload: SquareRequest, user: User = Dep
         raise _http(exc) from exc
 
 
-@router.post("/defense/{drill_id}/answer")
+@router.post("/defense/{drill_id}/answer", response_model=None)
 async def defense_answer(drill_id: int, payload: MoveRequest, user: User = Depends(get_current_user),
-                         db: AsyncSession = Depends(get_db)):
+                         db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A defence (or a move out of three in "Don't blunder"): the result, correct moves, refutations, theme progress."""
     try:
         return await defense_drills.answer(db, user, drill_id, payload.move)
@@ -196,11 +198,11 @@ class DrillRunRequest(BaseModel):
     level: int = Field(..., ge=1, le=3)
 
 
-@router.get("/drills/next")
+@router.get("/drills/next", response_model=None)
 async def drills_next(
         kind: str = Query(..., max_length=10), piece: str = Query(..., max_length=1),
         level: int = Query(..., ge=1, le=3), user: User = Depends(get_current_user),
-):
+) -> JsonObject:
     """A generator drill (task 13.7): a position by the seed table; the solution is not sent."""
     try:
         return generated_drills.view(generated_drills.pick(kind, piece, level))
@@ -208,24 +210,24 @@ async def drills_next(
         raise _http(exc) from exc
 
 
-@router.post("/drills/answer")
-async def drills_answer(payload: DrillAnswerRequest, user: User = Depends(get_current_user)):
+@router.post("/drills/answer", response_model=None)
+async def drills_answer(payload: DrillAnswerRequest, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await generated_drills.answer(user, payload.key, payload.moves, in_run=payload.run)
     except service.PuzzleError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/drills/run/start")
-async def drills_run_start(payload: DrillRunRequest, user: User = Depends(get_current_user)):
+@router.post("/drills/run/start", response_model=None)
+async def drills_run_start(payload: DrillRunRequest, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return await generated_drills.start_run(user, payload.kind, payload.piece, payload.level)
     except service.PuzzleError as exc:
         raise _http(exc) from exc
 
 
-@router.get("/drills/run/next")
-async def drills_run_next(user: User = Depends(get_current_user)):
+@router.get("/drills/run/next", response_model=None)
+async def drills_run_next(user: User = Depends(get_current_user)) -> JsonObject:
     try:
         drill, run = await generated_drills.next_in_run(user)
     except service.PuzzleError as exc:
@@ -233,34 +235,34 @@ async def drills_run_next(user: User = Depends(get_current_user)):
     return {**generated_drills.view(drill), "run": run}
 
 
-@router.post("/drills/run/finish")
-async def drills_run_finish(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/drills/run/finish", response_model=None)
+async def drills_run_finish(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await generated_drills.finish_run(db, user)
     except service.PuzzleError as exc:
         raise _http(exc) from exc
 
 
-@router.get("/drills/records")
-async def drills_records(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/drills/records", response_model=None)
+async def drills_records(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return {"records": await generated_drills.records(db, user), "themes": generated_drills.THEME_DRILLS}
 
 
-@router.get("/course/mates")
-async def mate_course(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/course/mates", response_model=None)
+async def mate_course(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The mating-pattern course (task 14.6): patterns in order and the number of puzzles for each."""
     return await mate_course_service.overview(db)
 
 
-@router.get("/course/mates/exam")
-async def mate_course_exam(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/course/mates/exam", response_model=None)
+async def mate_course_exam(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The final check plan: puzzles of different patterns (the theme and the number in its set)."""
     return {"minutes": mate_course_service.EXAM_MINUTES, "tasks": await mate_course_service.exam_plan(db)}
 
 
-@router.get("/course/mates/{theme}/{index}")
+@router.get("/course/mates/{theme}/{index}", response_model=None)
 async def mate_course_task(theme: str, index: int, user: User = Depends(get_current_user),
-                           db: AsyncSession = Depends(get_db)):
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Start a course puzzle: the index-th puzzle of the pattern by difficulty; it does not change the puzzle rating."""
     try:
         puzzle = await mate_course_service.start_task(db, user, theme, index)
@@ -269,8 +271,8 @@ async def mate_course_task(theme: str, index: int, user: User = Depends(get_curr
     return {**service.public_view(puzzle), "course": theme, "index": index}
 
 
-@router.post("/timed/start")
-async def timed_start(payload: TimedStartRequest, user: User = Depends(get_current_user)):
+@router.post("/timed/start", response_model=None)
+async def timed_start(payload: TimedStartRequest, user: User = Depends(get_current_user)) -> JsonObject:
     """Start a timed run (the previous unfinished one is cancelled)."""
     try:
         return await service.start_run(user, payload.minutes)
@@ -278,8 +280,8 @@ async def timed_start(payload: TimedStartRequest, user: User = Depends(get_curre
         raise _http(exc) from exc
 
 
-@router.get("/timed/next")
-async def timed_next(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/timed/next", response_model=None)
+async def timed_next(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The next puzzle of the run: harder with each solved one; it does not change the rating."""
     try:
         puzzle, run = await service.next_in_run(db, user)
@@ -288,28 +290,28 @@ async def timed_next(user: User = Depends(get_current_user), db: AsyncSession = 
     return {**service.public_view(puzzle), "run": run}
 
 
-@router.post("/timed/finish")
-async def timed_finish(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/timed/finish", response_model=None)
+async def timed_finish(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.finish_run(db, user)
     except service.PuzzleError as exc:
         raise _http(exc) from exc
 
 
-@router.get("/timed/leaders")
+@router.get("/timed/leaders", response_model=None)
 async def timed_leaders(
         minutes: int = Query(default=3), scope: str = Query(default="week"),
         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """The timed-run leaderboard: scope "week" - the current week, "all" - records; plus one's own row."""
     if minutes not in puzzle_leaders.MINUTES or scope not in puzzle_leaders.SCOPES:
         raise DomainValueError("invalid_timed_leaders", minutes=minutes, scope=scope).to_http(400)
     return await puzzle_leaders.leaders(db, minutes, scope, user.id)
 
 
-@router.post("/{puzzle_id}/move")
+@router.post("/{puzzle_id}/move", response_model=None)
 async def move(puzzle_id: int, payload: MoveRequest, user: service.Solver = Depends(get_solver),
-               db: AsyncSession = Depends(get_db)):
+               db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.play(db, user, puzzle_id, payload.move)
     except service.PuzzleError as exc:
@@ -318,22 +320,23 @@ async def move(puzzle_id: int, payload: MoveRequest, user: service.Solver = Depe
         raise exc.to_http(400) from exc
 
 
-@router.post("/{puzzle_id}/hint")
-async def hint(puzzle_id: int, user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
+@router.post("/{puzzle_id}/hint", response_model=None)
+async def hint(puzzle_id: int, user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.hint(db, user, puzzle_id)
     except service.PuzzleError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/{puzzle_id}/give-up")
-async def give_up(puzzle_id: int, user: service.Solver = Depends(get_solver), db: AsyncSession = Depends(get_db)):
+@router.post("/{puzzle_id}/give-up", response_model=None)
+async def give_up(puzzle_id: int, user: service.Solver = Depends(get_solver),
+                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.give_up(db, user, puzzle_id)
     except service.PuzzleError as exc:
         raise _http(exc) from exc
 
 
-@router.get("/me")
-async def my_puzzles(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/me", response_model=None)
+async def my_puzzles(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return await service.profile(db, user)

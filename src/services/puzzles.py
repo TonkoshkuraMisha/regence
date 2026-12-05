@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.core.errors import DomainError, DomainValueError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.puzzle import Puzzle, PuzzleAttempt, PuzzleTheme, ThemeProgress
 from src.models.user import User
@@ -136,7 +137,7 @@ def solver_color(puzzle: Puzzle) -> str:
     return "black" if puzzle.fen.split()[1] == "w" else "white"
 
 
-def public_view(puzzle: Puzzle, *, show_themes: bool = True) -> dict:
+def public_view(puzzle: Puzzle, *, show_themes: bool = True) -> JsonObject:
     """What the client sees: position, the opponent's first move, rating, themes and the solution length - not the solution."""
     moves = puzzle.moves.split()
     return {
@@ -185,7 +186,7 @@ async def pick_puzzle(
             query = query.where(Puzzle.rating.between(target - window, target + window))
         if recent:
             query = query.where(Puzzle.id.not_in(recent))
-        puzzle = await db.scalar(query.order_by(func.random()).limit(1))
+        puzzle: Puzzle | None = await db.scalar(query.order_by(func.random()).limit(1))
         if puzzle is not None:
             return puzzle
     # Everything suitable was solved recently (a narrow theme) - better to repeat than leave the player without a puzzle.
@@ -329,7 +330,7 @@ async def pick_training(
     raise PuzzleError("no_puzzles_available", 404)
 
 
-async def update_theme_progress(db: AsyncSession, user_id: int, theme: str, stage: int, clean: bool) -> dict:
+async def update_theme_progress(db: AsyncSession, user_id: int, theme: str, stage: int, clean: bool) -> JsonObject:
     """
     Credit the result to a theme stage (a training puzzle or a defensive exercise 13.6); the commit is up to the caller.
     theme_progress.recent is a string of "1" (clean) and "0" over the last STAGE_WINDOW puzzles of the current stage; at
@@ -357,7 +358,7 @@ async def update_theme_progress(db: AsyncSession, user_id: int, theme: str, stag
             "advanced": advanced, "window": STAGE_WINDOW, "pass": STAGE_PASS}
 
 
-async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[dict]:
+async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[JsonObject]:
     """
     Showing a technique on the board: the most popular puzzles of the theme from the easiest stage - together with the
     solution. This is not an attempt: no session is created, rating and history do not change.
@@ -371,7 +372,7 @@ async def demo_puzzles(db: AsyncSession, theme: str, count: int = 2) -> list[dic
     return [{"fen": p.fen, "moves": p.moves.split(), "color": solver_color(p)} for p in rows.scalars()]
 
 
-async def training_overview(db: AsyncSession, user: Solver) -> dict:
+async def training_overview(db: AsyncSession, user: Solver) -> JsonObject:
     """
     Progress across all themes and how many puzzles exist at each stage (a theme is ready to be served when the minimums
     are met: at each stage at least as many puzzles as are set for the theme in the registry - themes.Theme.minimums).
@@ -405,30 +406,30 @@ def _run_key(user_id: int) -> str:
     return f"puzzle:run:{user_id}"
 
 
-async def _load_run(user_id: int) -> dict | None:
+async def _load_run(user_id: int) -> JsonObject | None:
     raw = await redis_module.redis_client.get(_run_key(user_id))
     return json.loads(raw) if raw else None
 
 
-async def _save_run(user_id: int, run: dict) -> None:
+async def _save_run(user_id: int, run: JsonObject) -> None:
     """Saves the run in Redis until its end plus 10 minutes (at least a minute): the result can be collected later too."""
     ttl = int(run["ends_at"] - time.time()) + 600
     await redis_module.redis_client.set(_run_key(user_id), json.dumps(run), ex=max(ttl, 60))
 
 
-def _run_view(run: dict) -> dict:
+def _run_view(run: JsonObject) -> JsonObject:
     return {
         "run_id": run["id"], "minutes": run["minutes"], "solved": run["solved"], "mistakes": run["mistakes"],
         "seconds_left": max(0, round(run["ends_at"] - time.time())), "over": _run_over(run),
     }
 
 
-def _run_over(run: dict) -> bool:
+def _run_over(run: JsonObject) -> bool:
     """The run is over: TIMED_MISTAKES mistakes or time ran out (with grace TIMED_GRACE_S). The clock is the server's."""
-    return run["mistakes"] >= TIMED_MISTAKES or time.time() > run["ends_at"] + TIMED_GRACE_S
+    return bool(run["mistakes"] >= TIMED_MISTAKES or time.time() > run["ends_at"] + TIMED_GRACE_S)
 
 
-async def start_run(user: User, minutes: int) -> dict:
+async def start_run(user: User, minutes: int) -> JsonObject:
     """
     Starts a timed run (minutes - from TIMED_MINUTES): the player's previous run and active puzzle are cancelled.
     The run remembers the starting difficulty - the solver's rating at the moment of start plus TIMED_START_OFFSET.
@@ -442,7 +443,7 @@ async def start_run(user: User, minutes: int) -> dict:
     return _run_view(run)
 
 
-async def next_in_run(db: AsyncSession, user: User) -> tuple[Puzzle, dict]:
+async def next_in_run(db: AsyncSession, user: User) -> tuple[Puzzle, JsonObject]:
     """
     The next puzzle of a timed run: its difficulty grows with the number solved (TIMED_STEP). No run or it has ended -
     refusal.
@@ -458,7 +459,7 @@ async def next_in_run(db: AsyncSession, user: User) -> tuple[Puzzle, dict]:
     return puzzle, _run_view(run)
 
 
-async def _count_in_run(user_id: int, run_id: str, solved: bool) -> dict | None:
+async def _count_in_run(user_id: int, run_id: str, solved: bool) -> JsonObject | None:
     """
     Credits a puzzle to the run: solved - score, not - mistake. A puzzle finished after the end of the run is not
     counted. None - there is no run any more or the puzzle was started in another run.
@@ -472,7 +473,7 @@ async def _count_in_run(user_id: int, run_id: str, solved: bool) -> dict | None:
     return _run_view(run)
 
 
-async def finish_run(db: AsyncSession, user: User) -> dict:
+async def finish_run(db: AsyncSession, user: User) -> JsonObject:
     """
     Run result: score, record for these minutes, whether it is a new record. The run and the active puzzle are deleted; the
     record (users.puzzle_best_3 or puzzle_best_5) is updated only if the score is strictly greater than the previous one.
@@ -542,7 +543,7 @@ async def streak(db: AsyncSession, user_id: int) -> int:
     return count
 
 
-async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: PuzzleSession, solved: bool) -> dict:
+async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: PuzzleSession, solved: bool) -> JsonObject:
     """
     Finishing a puzzle with one commit: the solver's rating (not in a run and not in a course; not below MIN_RATING), the
     attempt record in puzzle_attempts, theme progress in training (clean - solved without hints) and a product metrics event.
@@ -580,13 +581,13 @@ async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: Puzzl
     }
 
 
-def guest_result(puzzle: Puzzle, solved: bool) -> dict:
+def guest_result(puzzle: Puzzle, solved: bool) -> JsonObject:
     """The result of a guest's puzzle: the outcome and themes, without a rating, a streak or progress."""
     return {"run": None, "training": None, "solved": solved, "rating_before": None, "rating_after": None, "delta": 0,
             "streak": 0, "themes": puzzle.theme_codes, "guest": True}
 
 
-async def play(db: AsyncSession, user: Solver, puzzle_id: int, uci: str) -> dict:
+async def play(db: AsyncSession, user: Solver, puzzle_id: int, uci: str) -> JsonObject:
     """
     The solver's move: correct - the opponent's reply or the result; wrong - the result with the solution. A correct move
     is the database solution move or any move that gives mate. An illegal move is a refusal illegal_move, and the puzzle
@@ -620,7 +621,7 @@ async def play(db: AsyncSession, user: Solver, puzzle_id: int, uci: str) -> dict
     return {"correct": True, "done": False, "reply": reply, "solution": None, "result": None}
 
 
-async def hint(db: AsyncSession, user: Solver, puzzle_id: int) -> dict:
+async def hint(db: AsyncSession, user: Solver, puzzle_id: int) -> JsonObject:
     """Hint: the first - the square of the piece to move; the second - also the square where. Each reduces the gain."""
     session, puzzle = await _active(db, user, puzzle_id)
     expected = puzzle.moves.split()[session.index]
@@ -629,14 +630,14 @@ async def hint(db: AsyncSession, user: Solver, puzzle_id: int) -> dict:
     return {"from": expected[:2], "to": expected[2:4] if session.hints >= 2 else None, "hints_used": session.hints}
 
 
-async def give_up(db: AsyncSession, user: Solver, puzzle_id: int) -> dict:
+async def give_up(db: AsyncSession, user: Solver, puzzle_id: int) -> JsonObject:
     """Show solution": the puzzle counts as unsolved, the solution in full."""
     session, puzzle = await _active(db, user, puzzle_id)
     solution = puzzle.moves.split()[session.index:]
     return {"solution": solution, "result": await _finish(db, user, puzzle, session, solved=False)}
 
 
-async def profile(db: AsyncSession, user: User, limit: int = 30) -> dict:
+async def profile(db: AsyncSession, user: User, limit: int = 30) -> JsonObject:
     """
     The solver's rating, puzzle count, streak, run records for 3 and 5 minutes and the last limit attempts - newest first
     (for the chart and history).

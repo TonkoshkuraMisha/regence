@@ -24,6 +24,7 @@ import chess
 from redis.exceptions import WatchError
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 
 # Lifetime of the room key in Redis, seconds; extended on every write.
@@ -59,20 +60,21 @@ def _seen_key(code: str) -> str:
     return f"study:{code}:seen"
 
 
-async def _load(code: str) -> dict:
+async def _load(code: str) -> JsonObject:
     """Room from Redis; no key (never existed or the TTL expired) - study_room_not_found."""
     raw = await redis_module.redis_client.get(_key(code))
     if not raw:
         raise DomainError("study_room_not_found")
-    return json.loads(raw)
+    room: JsonObject = json.loads(raw)
+    return room
 
 
-async def _save(code: str, room: dict) -> None:
+async def _save(code: str, room: JsonObject) -> None:
     """Writes a new room and sets the TTL."""
     await redis_module.redis_client.set(_key(code), json.dumps(room), ex=ROOM_TTL_S)
 
 
-async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
+async def _mutate(code: str, change: Callable[[JsonObject], None]) -> JsonObject:
     """
     Applies a change to the room in one WATCH/MULTI (task 39.15): read, change, write with the TTL anew; a concurrent
     write retries the change on the fresh room. The old read-then-SET let a write of one participant wipe the chat line,
@@ -87,7 +89,7 @@ async def _mutate(code: str, change: Callable[[dict], None]) -> dict:
                 if not raw:
                     await pipe.unwatch()
                     raise DomainError("study_room_not_found")
-                room = json.loads(raw)
+                room: JsonObject = json.loads(raw)
                 change(room)
                 pipe.multi()
                 pipe.set(key, json.dumps(room), ex=ROOM_TTL_S)
@@ -109,18 +111,18 @@ async def _present(code: str) -> list[str]:
     return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
 
 
-def _bump(room: dict) -> None:
+def _bump(room: JsonObject) -> None:
     """Increases the state version: poll uses it to see that a participant's data is stale."""
     room["version"] = int(room.get("version", 0)) + 1
 
 
-def _host(room: dict, user_id: int) -> None:
+def _host(room: JsonObject, user_id: int) -> None:
     """Check that the action is made by the host; otherwise study_host_only."""
     if room["host_id"] != user_id:
         raise DomainError("study_host_only")
 
 
-def _clean_board(state: dict) -> dict:
+def _clean_board(state: JsonObject) -> JsonObject:
     """Validated board position: FEN (possible by the rules), arrows, highlights, ghost."""
     fen = str(state.get("fen", ""))
     try:
@@ -144,7 +146,7 @@ def _clean_board(state: dict) -> dict:
             "arrows": arrows, "highlights": highlights, "ghost": ghost}
 
 
-async def create(host_id: int, username: str) -> dict:
+async def create(host_id: int, username: str) -> JsonObject:
     """New room with the starting position; the code is 8 URL-safe characters. Returns the view for the host."""
     code = secrets.token_urlsafe(6).replace("-", "a").replace("_", "b")[:8]
     room = {"code": code, "host_id": host_id, "host": username, "version": 1, "created_at": time.time(),
@@ -154,7 +156,7 @@ async def create(host_id: int, username: str) -> dict:
     return view(room, host_id, [])
 
 
-def view(room: dict, user_id: int | None, present: list[str]) -> dict:
+def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObject:
     """
     Room state for a participant: board, chat, those present and the question without the correct answer (the answer is
     visible after it is revealed). The host additionally sees the participants' answers.
@@ -176,7 +178,7 @@ def view(room: dict, user_id: int | None, present: list[str]) -> dict:
     return data
 
 
-async def poll(code: str, user_id: int, username: str, since: int) -> dict | None:
+async def poll(code: str, user_id: int, username: str, since: int) -> JsonObject | None:
     """Room state if the version is newer than since (otherwise None); marks the participant as present."""
     room = await _load(code)
     seen = _seen_key(code)
@@ -187,41 +189,41 @@ async def poll(code: str, user_id: int, username: str, since: int) -> dict | Non
     return view(room, user_id, await _present(code))
 
 
-async def _changed(code: str, user_id: int, change: Callable[[dict], None]) -> dict:
+async def _changed(code: str, user_id: int, change: Callable[[JsonObject], None]) -> JsonObject:
     """Applies the change atomically, bumps the version and returns the view for the author."""
-    def apply(room: dict) -> None:
+    def apply(room: JsonObject) -> None:
         change(room)
         _bump(room)
     return view(await _mutate(code, apply), user_id, await _present(code))
 
 
-async def set_board(code: str, user_id: int, state: dict) -> dict:
+async def set_board(code: str, user_id: int, state: JsonObject) -> JsonObject:
     """The host replaces the board (validation and cleaning - _clean_board); the version grows."""
     board = _clean_board(state)
 
-    def change(room: dict) -> None:
+    def change(room: JsonObject) -> None:
         _host(room, user_id)
         room["board"] = board
     return await _changed(code, user_id, change)
 
 
-async def say(code: str, user_id: int, username: str, text: str) -> dict:
+async def say(code: str, user_id: int, username: str, text: str) -> JsonObject:
     """A chat message in the room; the last CHAT_KEEP messages are stored."""
     message = " ".join(text.split())[:MAX_TEXT]
     if not message:
         raise DomainError("study_empty_message")
 
-    def change(room: dict) -> None:
+    def change(room: JsonObject) -> None:
         room["chat"] = (room["chat"] + [{"from": username, "text": message, "at": time.time()}])[-CHAT_KEEP:]
     return await _changed(code, user_id, change)
 
 
-async def ask(code: str, user_id: int, question: dict) -> dict:
+async def ask(code: str, user_id: int, question: JsonObject) -> JsonObject:
     """The host's question: kind=move (answer is a move on one's board; correct - a list of UCI moves) or choice (options)."""
     return await _changed(code, user_id, lambda room: _set_question(room, user_id, question))
 
 
-def _set_question(room: dict, user_id: int, question: dict) -> None:
+def _set_question(room: JsonObject, user_id: int, question: JsonObject) -> None:
     """Validates the host's question against the room's board and puts it in the room with empty answers."""
     _host(room, user_id)
     kind = question.get("kind")
@@ -247,9 +249,9 @@ def _set_question(room: dict, user_id: int, question: dict) -> None:
     room["answers"] = {}
 
 
-async def answer(code: str, user_id: int, username: str, value: str | int) -> dict:
+async def answer(code: str, user_id: int, username: str, value: str | int) -> JsonObject:
     """A participant's answer to the host's question: once, while time remains and the answer is not revealed."""
-    def change(room: dict) -> None:
+    def change(room: JsonObject) -> None:
         question = room.get("question")
         if not question or question.get("revealed") or time.time() > question["deadline"]:
             raise DomainError("study_question_closed")
@@ -260,9 +262,9 @@ async def answer(code: str, user_id: int, username: str, value: str | int) -> di
     return await _changed(code, user_id, change)
 
 
-async def reveal(code: str, user_id: int) -> dict:
+async def reveal(code: str, user_id: int) -> JsonObject:
     """The host reveals the correct answer to the question."""
-    def change(room: dict) -> None:
+    def change(room: JsonObject) -> None:
         _host(room, user_id)
         if not room.get("question"):
             raise DomainError("study_question_closed")
