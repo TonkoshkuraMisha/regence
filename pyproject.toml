@@ -133,6 +133,7 @@ module = [
     "src.services.connection_manager",
     "src.services.game_engine",
     "src.services.game_state",
+    "src.services.matchmaker",
     "src.services.rating",
 ]
 disallow_any_generics = true

@@ -37,7 +37,9 @@ import secrets
 import string
 import time
 import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 
 import chess
 from sqlalchemy.exc import IntegrityError
@@ -54,6 +56,10 @@ from src.services.game_engine import game_variant
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control
+
+if TYPE_CHECKING:  # types only: both modules import this one on use
+    from src.services.connection_manager import ConnectionManager
+    from src.services.game_state import GameStateManager, JsonObject
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +96,7 @@ def default_rating_window(rating: int) -> tuple[int, int]:
     return max(0, rating - spread), rating + spread
 
 
-def normalize_rating_window(min_rating, max_rating, rating: int) -> tuple[int, int]:
+def normalize_rating_window(min_rating: int | None, max_rating: int | None, rating: int) -> tuple[int, int]:
     """
     The opponent rating range for a challenge: the client's bounds, a missing one from the default range; negative
     values are raised to 0, swapped bounds are put in order.
@@ -101,7 +107,7 @@ def normalize_rating_window(min_rating, max_rating, rating: int) -> tuple[int, i
     return (lo, hi) if lo <= hi else (hi, lo)
 
 
-def validate_time_control(base_time_ms, increment_ms) -> tuple[int, int]:
+def validate_time_control(base_time_ms: int, increment_ms: int) -> tuple[int, int]:
     """A time control in milliseconds; outside MIN_BASE_TIME_MS...MAX_INCREMENT_MS -- refusal invalid_time_control."""
     base_ms, inc_ms = int(base_time_ms), int(increment_ms)
     if not MIN_BASE_TIME_MS <= base_ms <= MAX_BASE_TIME_MS or not 0 <= inc_ms <= MAX_INCREMENT_MS:
@@ -109,12 +115,12 @@ def validate_time_control(base_time_ms, increment_ms) -> tuple[int, int]:
     return base_ms, inc_ms
 
 
-def _queue_name(base_ms, inc_ms, rated: bool) -> str:
+def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
     """Rated and friendly challenges lie in different queues and are never paired with each other."""
     return f"queue:{base_ms}:{inc_ms}" if rated else f"queue:{base_ms}:{inc_ms}:casual"
 
 
-def _prefs_rated(prefs: dict) -> bool:
+def _prefs_rated(prefs: JsonObject) -> bool:
     """Whether a challenge is rated by its parameters from Redis; a challenge without the ``rated`` field counts as rated."""
     return str(prefs.get("rated", "1")) != "0"
 
@@ -136,7 +142,7 @@ def chess960_start(number: int | None = None) -> str:
     return fen_of(board)
 
 
-def _odds_start(invite: dict, creator_id: int, white_id: int) -> dict | None:
+def _odds_start(invite: JsonObject, creator_id: int, white_id: int) -> JsonObject | None:
     """
     The starting position and time of a game with odds or a Fischer game from an invitation -- when colours are already
     assigned.
@@ -163,31 +169,31 @@ def _odds_start(invite: dict, creator_id: int, white_id: int) -> dict | None:
 class Matchmaker:
     """Manager of open challenges, automatic pairing and private links."""
 
-    def __init__(self, rng: random.Random | None = None, clock=time.time):
+    def __init__(self, rng: random.Random | None = None, clock: Callable[[], float] = time.time):
         # The random source of colours and Fischer positions (a seeded one in tests) and the clock of challenge waits.
         self.rng = rng or random.SystemRandom()
         self.clock = clock
 
-    def _waiting_window(self, prefs: dict) -> tuple[int, int]:
+    def _waiting_window(self, prefs: JsonObject) -> tuple[int, int]:
         """A published challenge's rating window, widened by how long it has waited (matchmaking_rules.widened)."""
         window = (int(prefs.get("min_rating", 0)), int(prefs.get("max_rating", UNBOUNDED_MAX_RATING)))
         published = float(prefs.get("published_at", self.clock()))
         return widened(window, self.clock() - published, UNBOUNDED_MAX_RATING)
 
     @property
-    def redis(self):
+    def redis(self) -> Any:
         from src.db.redis import redis_client
         return redis_client
 
     @property
-    def _state_manager(self):
+    def _state_manager(self) -> GameStateManager:
         from src.services.game_state import state_manager
         return state_manager
 
     # ------------------------------------------------------------------ helpers
 
     @asynccontextmanager
-    async def _session(self, db: AsyncSession | None):
+    async def _session(self, db: AsyncSession | None) -> AsyncIterator[AsyncSession]:
         """The calling code's session, and if none was passed -- its own short one, closed on exit."""
         if db is not None:
             yield db
@@ -267,7 +273,7 @@ class Matchmaker:
             max_rating: int | None = None,
             db: AsyncSession | None = None,
             rated: bool = True,
-    ):
+    ) -> int | None:
         """
         Immediately pairs with a suitable challenge from the lobby (the nearest by rating, with mutually
         suitable ranges) or publishes its own challenge. Returns game_id or None.
@@ -335,7 +341,7 @@ class Matchmaker:
         )
         return None
 
-    async def leave_queue(self, user_id: int):
+    async def leave_queue(self, user_id: int) -> None:
         """
         Removes a player's challenge from the lobby: from the queue of their time control, from the challenge settings and --
         in case of
@@ -354,7 +360,7 @@ class Matchmaker:
         for qn in active_queues:
             await self.redis.zrem(qn, str(uid))
 
-    async def get_queue_players(self) -> list[dict]:
+    async def get_queue_players(self) -> list[JsonObject]:
         """
         Returns the list of all active challenges in the lobby (one per player): walks the queues from ``active_queues``
         and reads the challenge parameters from ``queue:prefs:{user_id}``; a queue entry without parameters is skipped.
@@ -399,8 +405,8 @@ class Matchmaker:
             inc_time: int,
             now_ms: int,
             is_rated: bool = True,
-            odds: dict | None = None,
-    ) -> dict | None:
+            odds: JsonObject | None = None,
+    ) -> JsonObject | None:
         """
         Creates the game record in ``games`` (status IN_PROGRESS) and returns the data for the Redis state and the
         match_found event; None -- one of the players is not in the DB. Ratings at the start of the game
@@ -477,13 +483,13 @@ class Matchmaker:
             inc_time: int,
             now_ms: int,
             is_rated: bool = True,
-    ) -> dict | None:
+    ) -> JsonObject | None:
         """A lobby game: colours are random."""
         white_id, black_id = (c_id, a_id) if self.rng.random() > 0.5 else (a_id, c_id)
         return await self._create_game_record(session, white_id, black_id, base_time, inc_time, now_ms, is_rated)
 
-    async def _notify_match_found(self, connection_manager, created: dict, base_time: int, inc_time: int,
-                                  arena: dict | None = None) -> None:
+    async def _notify_match_found(self, connection_manager: ConnectionManager | None, created: JsonObject,
+                                  base_time: int, inc_time: int, arena: JsonObject | None = None) -> None:
         """
         The match_found event to both players: identical game data plus their own colour and the opponent's number. Without
         connection_manager (the parameter is optional, tests call it that way) nothing is sent.
@@ -535,13 +541,13 @@ class Matchmaker:
     async def _start_reserved_game(
             self,
             session: AsyncSession,
-            create,
+            create: Callable[[AsyncSession, int], Awaitable[JsonObject | None]],
             base_time: int,
             inc_time: int,
-            connection_manager,
+            connection_manager: ConnectionManager | None,
             players: tuple[int, int],
-            arena: dict | None = None,
-    ) -> dict | None:
+            arena: JsonObject | None = None,
+    ) -> JsonObject | None:
         """The common part of the start: remove both from the queue, create the record, the Redis state, notify."""
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
@@ -581,13 +587,13 @@ class Matchmaker:
             black_id: int,
             base_time_ms: int,
             increment_ms: int,
-            connection_manager=None,
+            connection_manager: ConnectionManager | None = None,
             db: AsyncSession | None = None,
             initiator_id: int | None = None,
             is_rated: bool = True,
-            odds: dict | None = None,
-            arena: dict | None = None,
-    ) -> dict:
+            odds: JsonObject | None = None,
+            arena: JsonObject | None = None,
+    ) -> JsonObject:
         """
         Starts a game with given colours (invitation, rematch, arena pairing). odds -- the starting position and time
         of a game with odds or a Fischer game (``_odds_start``); such a game is always unrated, whatever
@@ -627,10 +633,10 @@ class Matchmaker:
             self,
             challenger_id: int,
             acceptor_id: int,
-            connection_manager,
-            state_manager=None,
+            connection_manager: ConnectionManager | None,
+            state_manager: GameStateManager | None = None,
             db: AsyncSession | None = None,
-    ):
+    ) -> int:
         """
         Atomic acceptance of a challenge from the lobby: busy and rating range checks, capture of the
         challenge, creating the game and notifying both players. Returns game_id or raises
@@ -688,7 +694,7 @@ class Matchmaker:
                 )
             if not started:
                 raise MatchmakingError("player_not_found")
-            return started["game_id"]
+            return int(started["game_id"])
         finally:
             await self._release_players(token, c_id, a_id)
 
@@ -706,7 +712,7 @@ class Matchmaker:
             odds_kind: str = "",
             odds_giver: str = "creator",
             variant: str = "standard",
-    ) -> dict:
+    ) -> JsonObject:
         """
         An invitation by link: a code with the game parameters (time control, colour, type, odds, variant) is stored in Redis
         (``invite:{code}``) until accepted or until INVITE_TTL_S expires. Unknown colour, odds and variant values
@@ -751,14 +757,15 @@ class Matchmaker:
         await self.redis.set(f"invite:{code}", json.dumps(payload), ex=INVITE_TTL_S)
         return payload
 
-    async def get_private_invite(self, code: str) -> dict | None:
+    async def get_private_invite(self, code: str) -> JsonObject | None:
         """The invitation parameters by code without consuming it; None -- no such code or it has expired."""
         raw = await self.redis.get(f"invite:{code}")
         if not raw:
             return None
-        return json.loads(raw)
+        invite: JsonObject = json.loads(raw)
+        return invite
 
-    async def accept_private_invite(self, code: str, acceptor_id: int) -> dict | None:
+    async def accept_private_invite(self, code: str, acceptor_id: int) -> JsonObject | None:
         """
         Atomically consumes the invitation and assigns colours (without starting the game). None -- no invitation, it has
         expired,
@@ -808,9 +815,9 @@ class Matchmaker:
             self,
             code: str,
             acceptor_id: int,
-            connection_manager=None,
+            connection_manager: ConnectionManager | None = None,
             db: AsyncSession | None = None,
-    ) -> dict:
+    ) -> JsonObject:
         """
         Accepts the invitation and starts the game. If the start failed (for example, one of the players is already
         in a game or busy with another start), the invitation is returned to Redis so that it can be
