@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {Chess} from 'chess.js';
 import type {ClassicGame} from '../index';
-import {scoreStop} from '../index';
+import {CLASSIC_IDS, loadClassic, scoreStop} from '../index';
 
 const DIR = join(__dirname, '..');
 const GAMES: ClassicGame[] = readdirSync(DIR).filter((f) => f.endsWith('.json'))
@@ -52,5 +52,12 @@ describe('master games with explanations', () => {
         expect(scoreStop(stop, 'd2d4')).toEqual({score: 80, loss: 20});
         expect(scoreStop(stop, 'a2a3')).toEqual({score: 46, loss: 200});
         expect(scoreStop(stop, 'h2h3')).toEqual({score: 36, loss: 250});
+    });
+
+    it('an id from the address loads only a file of this folder (CodeQL: user-controlled method call)', async () => {
+        expect(await loadClassic('constructor')).toBeNull();
+        expect(await loadClassic('__proto__')).toBeNull();
+        expect(await loadClassic('no-such-game-1900')).toBeNull();
+        expect((await loadClassic(CLASSIC_IDS[0]))?.id).toBe(CLASSIC_IDS[0]);
     });
 });
