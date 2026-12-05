@@ -6,7 +6,7 @@
 // logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); a ticket request
 // unanswered in WS_TICKET_TIMEOUT_MS is cut off and retried, so a hung request never blocks reconnecting (39.28); messages sent
 // while offline are flushed
-// once connected (at most MAX_PENDING_MESSAGES, none older than PENDING_MAX_AGE_MS - 39.31). Components subscribe to events by name (on / off) and send actions via send(name,
+// once connected (chat and probes bounded by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS; game actions always wait - 39.31). Components subscribe to events by name (on / off) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
 // as messages {event: name, ...data}; a subscription to '*' receives all events. Each listener gets the event on its
 // own: one that throws is logged with the event name and does not keep it from the others (39.30).
@@ -37,10 +37,16 @@ const RATE_LIMITED_RECONNECT_DELAY_MS = 15000;
  * hangs connect() does nothing (task 39.28); cut off, it counts as a failed attempt and a reconnect is scheduled.
  */
 export const WS_TICKET_TIMEOUT_MS = 10_000;
-/** At most this many actions wait for a connection; a newer one pushes the oldest out (task 39.31). */
+/**
+ * Actions whose loss harms nothing - chat lines and the delay probe - may be dropped while they wait for a connection
+ * (task 39.31): typed long ago, they arrived in a burst into the server's flood limit. Every other action - a move,
+ * a resignation, a draw or rematch answer, a lobby action - is sent once and has no other way to the server, so it
+ * always waits and is never dropped (an independent review caught a lost move in the first version).
+ */
+export const DROPPABLE_WHILE_WAITING: ReadonlySet<string> = new Set(['chat', 'chat_message', 'ping', 'pong']);
+/** At most this many droppable actions wait; a newer one pushes the oldest droppable out. */
 export const MAX_PENDING_MESSAGES = 50;
-/** An action that waited longer than this is dropped on reconnect: chat or clicks typed long ago arrived in a burst
- * that ran into the server's flood limit (39.31). A move is safe either way - the server checks its ply and version. */
+/** A droppable action that waited longer than this is not sent on reconnect. */
 export const PENDING_MAX_AGE_MS = 30_000;
 
 /** The server answered 401 to the ticket request: the token expired or was revoked. */
@@ -78,7 +84,7 @@ class GameWebSocketService {
     // Reconnects failed in a row since the last open connection: the pause grows with it.
     private failures = 0;
     private listeners: { [event: string]: EventCallback[] } = {};
-    private pendingMessages: {text: string; at: number}[] = [];
+    private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
@@ -225,10 +231,10 @@ class GameWebSocketService {
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
                 if (!msg) continue;
-                if (msg.at < oldest) stale += 1;
+                if (msg.droppable && msg.at < oldest) stale += 1;
                 else socket.send(msg.text);
             }
-            if (stale) console.warn(`Dropped ${stale} WebSocket action(s) that waited too long for the connection`);
+            if (stale) console.warn(`Dropped ${stale} chat line(s) or probe(s) that waited too long for the connection`);
         };
 
         socket.onmessage = (event) => {
@@ -347,8 +353,8 @@ class GameWebSocketService {
 
     /**
      * Send an action {action, v, ...payload} (v - the protocol version, services/wsProtocol.ts). Without an open connection the message waits in the queue and is sent after
-     * connecting (the connection is started right here) - at most MAX_PENDING_MESSAGES of them, none older than
-     * PENDING_MAX_AGE_MS; if the player is not logged in, the message is lost with a console entry.
+     * connecting (the connection is started right here); only chat and probes (DROPPABLE_WHILE_WAITING) are bounded
+     * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
      */
     send(action: string, payload: any = {}) {
         const serialized = JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
@@ -360,10 +366,11 @@ class GameWebSocketService {
 
         const fallbackToken = this.currentToken || getToken();
         if (fallbackToken) {
-            this.pendingMessages.push({text: serialized, at: Date.now()});
-            if (this.pendingMessages.length > MAX_PENDING_MESSAGES) {
-                this.pendingMessages.shift();
-                console.warn('Dropped the oldest WebSocket action waiting for the connection: the queue is full');
+            const droppable = DROPPABLE_WHILE_WAITING.has(action);
+            this.pendingMessages.push({text: serialized, at: Date.now(), droppable});
+            if (droppable && this.pendingMessages.filter((m) => m.droppable).length > MAX_PENDING_MESSAGES) {
+                this.pendingMessages.splice(this.pendingMessages.findIndex((m) => m.droppable), 1);
+                console.warn('Dropped the oldest chat line waiting for the connection: too many are waiting');
             }
             this.connect(fallbackToken);
         } else {
