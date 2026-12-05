@@ -46,8 +46,12 @@ def _configure_worker_logging(**_: Any) -> None:
     configure_logging("worker")
 
 
+# Celery's Task is generic only in its type stubs: at run time Task[...] raises TypeError, and Celery and inspect read
+# these signatures, so the annotation stays a string (tests/test_celery_signatures.py).
 @task_prerun.connect
-def _bind_task_context(task_id: str | None = None, task: Task[Any, Any] | None = None, args: Sequence[Any] | None = None,
+def _bind_task_context(task_id: str | None = None,
+                       task: "Task[Any, Any] | None" = None,  # noqa: UP037 - a string on purpose, see above
+                       args: Sequence[Any] | None = None,
                        **_: Any) -> None:
     """Every log line inside a task carries its name and id; the first numeric argument is the game id (game_id)."""
     game_id = args[0] if args and isinstance(args[0], int) else None
