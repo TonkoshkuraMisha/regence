@@ -20,6 +20,7 @@ Where it comes from and by what norm:
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.lesson import LessonProgress
 from src.models.puzzle import ThemeProgress
 from src.models.trainer import TrainerResult
@@ -36,7 +37,7 @@ def theme_passed(stage: int, mastered: bool) -> bool:
     return mastered or stage >= THEME_PASS_STAGE
 
 
-async def summary(db: AsyncSession, user_id: int) -> dict:
+async def summary(db: AsyncSession, user_id: int) -> JsonObject:
     """
     {lessons: [ids of completed lesson_progress records], themes: [counted themes], trainers: [counted
     trainers], exams: {section: latest grade}} -- everything sorted so that the response is stable.

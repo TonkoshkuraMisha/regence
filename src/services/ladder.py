@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.db import redis as redis_module
 from src.models.ladder import LadderBeaten
 from src.models.user import User
-from src.services.bots.archetypes import ARCHETYPES, ARCHETYPES_BY_ID
+from src.services.bots.archetypes import ARCHETYPES, ARCHETYPES_BY_ID, Archetype
 from src.services.bots.calibration import strength_of
 from src.services.bots.personality import BotPersonalityConfig
 
@@ -289,6 +289,6 @@ def find_rung(key: str) -> tuple[int, Rung] | None:
     return None
 
 
-def archetype_for(rung: Rung):
+def archetype_for(rung: Rung) -> Archetype | None:
     """The workshop archetype for an archetype rung; for a historical bot None."""
     return ARCHETYPES_BY_ID[rung.id] if rung.kind == "archetype" else None

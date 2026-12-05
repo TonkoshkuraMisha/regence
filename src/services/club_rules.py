@@ -17,6 +17,7 @@ import re
 import secrets
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.services import civility
 from src.services.themes import THEMES_BY_CODE
 
@@ -82,12 +83,12 @@ def _civil(text: str) -> None:
         raise DomainError("text_flagged")
 
 
-def items(raw: list[dict]) -> list[dict]:
+def items(raw: list[JsonObject]) -> list[JsonObject]:
     """
     Homework exercises as {kind, id}: 1..MAX_ITEMS items of ITEM_KINDS with an id of the client format (a puzzle theme -
     a registry code), without repeats; anything else is club_assignment_invalid.
     """
-    result: list[dict] = []
+    result: list[JsonObject] = []
     seen: set[tuple[str, str]] = set()
     if not 1 <= len(raw) <= MAX_ITEMS:
         raise DomainError("club_assignment_invalid", max=MAX_ITEMS)

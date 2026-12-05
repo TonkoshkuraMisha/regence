@@ -21,6 +21,7 @@ import random
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.models.user import User
 from src.services import puzzles as puzzles_service
@@ -51,7 +52,7 @@ async def task_ids(db: AsyncSession, theme: str) -> list[int]:
     return [rows[round(i * (len(rows) - 1) / (TASKS - 1))] for i in range(TASKS)]
 
 
-async def overview(db: AsyncSession) -> dict:
+async def overview(db: AsyncSession) -> JsonObject:
     """The course patterns in order and how many puzzles each has (0 -- the pattern has no puzzles yet)."""
     return {
         "tasks": TASKS, "exam_size": EXAM_SIZE, "exam_minutes": EXAM_MINUTES,
@@ -75,7 +76,7 @@ async def start_task(db: AsyncSession, user: User, theme: str, index: int) -> Pu
     return puzzle
 
 
-async def exam_plan(db: AsyncSession, rng: random.Random | None = None) -> list[dict]:
+async def exam_plan(db: AsyncSession, rng: random.Random | None = None) -> list[JsonObject]:
     """
     A mixed check: puzzles of different patterns (one each), from the harder half of each set. Patterns
     are chosen at random; if some of them have no puzzles, the check is shorter than EXAM_SIZE. Returns pairs "theme, puzzle

@@ -6,11 +6,12 @@ non-simulation games), puzzle_attempts and trainer_results; the streak is workou
 The advice is the pure function advice_code: the server gives a code (weekly.advice.*), the client assembles the text.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
 from src.models.puzzle import PuzzleAttempt
 from src.models.trainer import TrainerResult
@@ -40,7 +41,7 @@ def advice_code(games: int, wins: int, losses: int, puzzles: int, days_active: i
     return "keep_going"
 
 
-async def build(db: AsyncSession, user: User, now: datetime | None = None) -> dict:
+async def build(db: AsyncSession, user: User, now: datetime | None = None) -> JsonObject:
     """The player's week results (see GET /workout/week): games, puzzles, active days, streak, advice code."""
     now = now or datetime.now(UTC)
     since = now - timedelta(days=WEEK_DAYS)
@@ -52,7 +53,7 @@ async def build(db: AsyncSession, user: User, now: datetime | None = None) -> di
     )).all()
     wins = draws = losses = 0
     rating_delta = 0
-    days: set = set()
+    days: set[date] = set()
     for white_id, result, white_delta, black_delta, finished_at in rows:
         mine_white = white_id == user.id
         if result == "1/2-1/2":

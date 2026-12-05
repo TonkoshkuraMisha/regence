@@ -13,6 +13,7 @@ catalogs
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from src.services.bots.personality import BotPersonalityConfig, PieceValues
 
@@ -33,7 +34,7 @@ class Archetype:
         return f"{ARCHETYPE_PREFIX}{self.id}"
 
 
-def _cfg(piece_values: dict | None = None, **fields) -> BotPersonalityConfig:
+def _cfg(piece_values: dict[str, float] | None = None, **fields: Any) -> BotPersonalityConfig:
     """Shorthand for the table: optional piece values (a dict) and the other personality fields."""
     return BotPersonalityConfig(piece_values=PieceValues(**(piece_values or {})), **fields)
 

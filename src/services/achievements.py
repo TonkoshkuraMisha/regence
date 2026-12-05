@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaPlayer
 from src.models.game import Game, GameStatus
@@ -149,7 +150,7 @@ def _earned_at(item: UserAchievement | None) -> str | None:
     return item.earned_at.isoformat() if item is not None and item.earned_at else None
 
 
-async def evaluate(db: AsyncSession, user: User) -> dict:
+async def evaluate(db: AsyncSession, user: User) -> JsonObject:
     """
     The title and all achievements with progress (capped at the threshold) and unlock date. Achievements whose condition is met
     for the first time are written to user_achievements (commit) and marked "new" in this response.

@@ -24,6 +24,7 @@ from typing import Literal
 
 import chess
 
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.imported_game import ImportedGame
 from src.models.library import LibraryGame
@@ -68,7 +69,7 @@ class GameRecord:
             yield board.copy(stack=False), move
             board.push(move)
 
-    def analysis(self) -> dict | None:
+    def analysis(self) -> JsonObject | None:
         """The stored review (analysis_service.py format) or None when there is none or it is not valid JSON."""
         if not self.analysis_json:
             return None

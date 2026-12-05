@@ -22,6 +22,7 @@ occur in the opening.
 import io
 from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 import chess
 import chess.pgn
@@ -45,7 +46,7 @@ def position_key(board: chess.Board) -> int:
     return value - (1 << 64) if value >= 1 << 63 else value
 
 
-def _insert(db: AsyncSession, model):
+def _insert(db: AsyncSession, model: type[Any]) -> postgresql.Insert | sqlite.Insert:
     """INSERT with ON CONFLICT support for the session dialect: PostgreSQL in production, SQLite in tests."""
     return (postgresql.insert(model) if db.bind.dialect.name == "postgresql" else sqlite.insert(model))
 

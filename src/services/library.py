@@ -22,7 +22,8 @@ import chess.pgn
 from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
+from src.core.types import JsonObject
+from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.user import User
 from src.services import openings, pawn_structures, position_index, two_factor
 from src.services.beauty import is_beautiful
@@ -316,7 +317,7 @@ ANNOTATION_STATUSES = ("auto", "draft", "review", "approved")
 PUBLIC_ANNOTATION = ("auto", "approved")
 
 
-def annotation_view(annotation, user: User | None) -> dict | None:
+def annotation_view(annotation: LibraryAnnotation | None, user: User | None) -> JsonObject | None:
     """An annotation for viewing a game -- if it can be shown to this user."""
     if annotation is None:
         return None

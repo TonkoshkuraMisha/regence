@@ -28,6 +28,7 @@ from typing import get_args
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import RatingCategory, User
 from src.services.arena_schedule import DAY_PLAN, WEEK_PLAN
@@ -55,7 +56,7 @@ class Entry:
     arenas: int
 
 
-def rank(entries: list[Entry]) -> list[dict]:
+def rank(entries: list[Entry]) -> list[JsonObject]:
     """League table by the module rules: rows {"place", "user_id", "username", "score", "best", "arenas"}."""
     ordered = sorted(entries, key=lambda e: (-e.score, -e.best, e.arenas, e.username))
     return [{"place": index + 1, "user_id": e.user_id, "username": e.username, "score": e.score, "best": e.best,
@@ -63,7 +64,7 @@ def rank(entries: list[Entry]) -> list[dict]:
 
 
 async def league(db: AsyncSession, category: RatingCategory, season: str | None = None,
-                 user_id: int | None = None, now: datetime | None = None) -> dict:
+                 user_id: int | None = None, now: datetime | None = None) -> JsonObject:
     """
     Season league in a category: {"season", "category", "categories", "players", "table" (first TABLE_SIZE), "me"} —
     me: the row of the signed-in player (None — not signed in or no games in this season). season defaults to the current one.

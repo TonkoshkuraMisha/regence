@@ -78,14 +78,14 @@ def unbind_log_context(*keys: str) -> None:
             current.pop(key, None)
 
 
-def start_log_context(**fields: Any) -> contextvars.Token:
+def start_log_context(**fields: Any) -> contextvars.Token[dict[str, Any] | None]:
     """Starts a new context (for a request or a task); the returned token is passed to end_log_context."""
     token = _context.set({})
     bind_log_context(**fields)
     return token
 
 
-def end_log_context(token: contextvars.Token) -> None:
+def end_log_context(token: contextvars.Token[dict[str, Any] | None]) -> None:
     """Restores the context that was before start_log_context."""
     _context.reset(token)
 

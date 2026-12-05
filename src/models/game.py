@@ -15,6 +15,7 @@ the position index.
 
 import enum
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -140,7 +141,7 @@ class Game(Base):
     # penalty. Written when the game is evaluated by anti-cheat or before the raw moves are deleted from moves after
     # RETENTION_DAYS
     # (src/services/telemetry_retention.py) - after that the game's moves remain only here.
-    telemetry_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    telemetry_summary: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # The name of a personality from the opponent workshop: in the database the opponent is a shared bot user,
     # while the archive and PGN show the name the player gave it.
     personality_name: Mapped[str | None] = mapped_column(String(30), nullable=True)

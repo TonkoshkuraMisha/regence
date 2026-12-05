@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.core.types import JsonObject
 from src.models.product_event import ProductEvent
 
 logger = logging.getLogger(__name__)
@@ -114,7 +115,7 @@ class Report:
     total_users: int
 
 
-def summary(report: Report, today: date | None = None) -> dict:
+def summary(report: Report, today: date | None = None) -> JsonObject:
     """
     The report as data for the script and the panel: the cohorts with registrations (retention None on a day that has not
     come yet), the totals over them - retention counted only over the cohorts that could already have returned, as

@@ -15,6 +15,8 @@ Shares are whole percent; with no finished games they are None. The client only 
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from src.core.types import JsonObject
+
 # The results that count: a game closed without a result ("*") is not in the table or the summary.
 FINISHED_RESULTS = ("1-0", "0-1", "1/2-1/2")
 # Points of a game before "fire" doubling and the berserk bonus, by the player's result (src/services/arena.points).
@@ -76,7 +78,7 @@ def _percent(part: int, whole: int) -> int | None:
     return round(100 * part / whole) if whole else None
 
 
-def summary(games: Iterable[PlayedGame], ratings: list[int]) -> dict:
+def summary(games: Iterable[PlayedGame], ratings: list[int]) -> JsonObject:
     """The tournament's numbers for the results page."""
     done = _finished(games)
     total = len(done)

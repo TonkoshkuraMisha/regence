@@ -12,6 +12,8 @@ Celery background tasks create their own engine for each task (src/worker/tasks.
 connection before slow work that needs no database.
 """
 
+from collections.abc import AsyncIterator
+
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -42,7 +44,7 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
-async def get_db():
+async def get_db() -> AsyncIterator[AsyncSession]:
     """
     A FastAPI dependency: a database session for one HTTP request, closed after the response. It commits nothing itself -
     changes are saved by the handler or the service.
