@@ -12,10 +12,6 @@ import {hasGiver, ODDS} from './odds';
 import type {OddsChoice, OddsGiver, OddsKind} from './odds';
 
 export interface MatchmakingPanelProps {
-    gameId: number | null;
-    gameOverResult: string | null;
-    /** Type of the game currently on the board. */
-    isRatedGame: boolean;
     /** Type of new games: a lobby challenge and an invitation by link. */
     ratedChoice: boolean;
     onRatedChoiceChange: (rated: boolean) => void;
@@ -58,10 +54,11 @@ export function PvpGameStatus({gameOverResult, isRatedGame}: { gameOverResult: s
 
 /**
  * Opponent search in the lobby (rated or friendly game; pressing again cancels the search) and creating a
- * link to play with a friend. While a game against a human is on the board, a line about its type or result replaces the buttons.
+ * link to play with a friend. It lives in the "New game" window, which is never shown while a game is running, so the
+ * buttons are always there - also after a finished game against a human (task 39.26; leaving that game is the caller's).
  */
 export function MatchmakingPanel({
-    gameId, gameOverResult, isRatedGame, ratedChoice, onRatedChoiceChange,
+    ratedChoice, onRatedChoiceChange,
     isSearching, onStartMatchmaking, onCancelMatchmaking,
     showInvitePanel, onToggleInvitePanel, inviteColorPref, onInviteColorPrefChange, inviteOdds, onInviteOddsChange,
     inviteVariant = 'standard', onInviteVariantChange, createdInviteCode, inviteCopied, onCreatePrivateInvite, onCopyInviteLink,
@@ -69,64 +66,58 @@ export function MatchmakingPanel({
     const {t} = useI18n();
     return (
         <>
-            {!gameId && (
-                <div
-                    role="radiogroup"
-                    aria-label={t('matchmaking.gameType')}
-                    className="grid grid-cols-2 gap-1 p-0.5 bg-black/45 rounded border border-amber-900/50"
-                >
-                    {([[true, t('common.rated'), t('matchmaking.ratedHint')],
-                        [false, t('common.casual'), t('matchmaking.casualHint')]] as const).map(([rated, label, hint]) => (
-                        <button
-                            key={String(rated)}
-                            type="button"
-                            role="radio"
-                            aria-checked={ratedChoice === rated}
-                            title={hint}
-                            disabled={isSearching}
-                            onClick={() => onRatedChoiceChange(rated)}
-                            className={`py-1 px-2 rounded text-xs font-bold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
-                                ratedChoice === rated ? 'bg-amber-700 text-white' : 'text-boxwood/70 hover:text-amber-200'
-                            }`}
-                        >
-                            {label}
-                        </button>
-                    ))}
-                </div>
-            )}
-
-            {!gameId ? (
-                <div className="grid grid-cols-[1fr_auto] gap-2">
+            <div
+                role="radiogroup"
+                aria-label={t('matchmaking.gameType')}
+                className="grid grid-cols-2 gap-1 p-0.5 bg-black/45 rounded border border-amber-900/50"
+            >
+                {([[true, t('common.rated'), t('matchmaking.ratedHint')],
+                    [false, t('common.casual'), t('matchmaking.casualHint')]] as const).map(([rated, label, hint]) => (
                     <button
-                        onClick={isSearching ? onCancelMatchmaking : onStartMatchmaking}
-                        className={`flex items-center justify-center gap-2 px-3 py-1.5 font-bold text-xs sm:text-sm rounded-md transition shadow border cursor-pointer ${
-                            isSearching
-                                ? 'bg-red-900/85 text-red-100 border-red-700 hover:bg-red-900'
-                                : 'bg-boxwood text-acacia-dark border-amber-700/50 hover:bg-boxwood-light'
-                        }`}
-                    >
-                        {isSearching ? <Loader2 className="animate-spin" size={15}/> : <Users size={15}/>}
-                        {t(isSearching ? 'matchmaking.cancelSearch' : 'matchmaking.findOpponent')}
-                    </button>
-
-                    <button
+                        key={String(rated)}
                         type="button"
-                        onClick={onToggleInvitePanel}
-                        className={`px-2.5 py-1.5 rounded-md border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow ${
-                            showInvitePanel
-                                ? 'bg-amber-700 text-white border-amber-400'
-                                : 'bg-black/45 hover:bg-black/65 text-amber-200 border-amber-700/50'
+                        role="radio"
+                        aria-checked={ratedChoice === rated}
+                        title={hint}
+                        disabled={isSearching}
+                        onClick={() => onRatedChoiceChange(rated)}
+                        className={`py-1 px-2 rounded text-xs font-bold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${
+                            ratedChoice === rated ? 'bg-amber-700 text-white' : 'text-boxwood/70 hover:text-amber-200'
                         }`}
-                        title={t('matchmaking.withFriendHint')}
                     >
-                        <Link2 size={14}/> {t('matchmaking.withFriend')}
+                        {label}
                     </button>
-                </div>
-            ) : (
-                <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>
-            )}
+                ))}
+            </div>
 
-            {showInvitePanel && !gameId && (
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+                <button
+                    onClick={isSearching ? onCancelMatchmaking : onStartMatchmaking}
+                    className={`flex items-center justify-center gap-2 px-3 py-1.5 font-bold text-xs sm:text-sm rounded-md transition shadow border cursor-pointer ${
+                        isSearching
+                            ? 'bg-red-900/85 text-red-100 border-red-700 hover:bg-red-900'
+                            : 'bg-boxwood text-acacia-dark border-amber-700/50 hover:bg-boxwood-light'
+                    }`}
+                >
+                    {isSearching ? <Loader2 className="animate-spin" size={15}/> : <Users size={15}/>}
+                    {t(isSearching ? 'matchmaking.cancelSearch' : 'matchmaking.findOpponent')}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={onToggleInvitePanel}
+                    className={`px-2.5 py-1.5 rounded-md border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow ${
+                        showInvitePanel
+                            ? 'bg-amber-700 text-white border-amber-400'
+                            : 'bg-black/45 hover:bg-black/65 text-amber-200 border-amber-700/50'
+                    }`}
+                    title={t('matchmaking.withFriendHint')}
+                >
+                    <Link2 size={14}/> {t('matchmaking.withFriend')}
+                </button>
+            </div>
+
+            {showInvitePanel && (
                 <div className="p-2 rounded bg-black/45 border border-amber-700/40 flex flex-col gap-1.5">
                     <div className="flex items-center justify-between text-xs font-bold text-amber-200">
                         <span>{t('matchmaking.friendColor')}</span>

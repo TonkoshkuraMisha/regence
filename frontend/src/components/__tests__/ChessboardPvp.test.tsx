@@ -118,6 +118,82 @@ describe('the game-status line at a game start (task 39.25)', () => {
     });
 });
 
+describe('"New game" after a finished game against a human (task 39.26)', () => {
+    async function finishedGameWithMyRematchOffer() {
+        localStorage.setItem('regence_new_game_who', 'human');
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', MATCH);
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /^Rematch$/}));
+        });
+        sendMock.mockClear();
+        await act(async () => {
+            fireEvent.click(await screen.findByTestId('new-game-open'));
+        });
+    }
+    const sent = () => sendMock.mock.calls.map(([action]) => action);
+
+    it('offers the search, and a search first withdraws the pending rematch', async () => {
+        await finishedGameWithMyRematchOffer();
+        expect(screen.getAllByTestId('pvp-game-status')).toHaveLength(1);   // the column's line only
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /Find an opponent/}));
+        });
+        expect(sendMock).toHaveBeenCalledWith('decline_rematch', {game_id: 5});
+        expect(sent().indexOf('decline_rematch')).toBeLessThan(sent().indexOf('join_queue'));
+    });
+
+    it('a link for a friend first withdraws the pending rematch too', async () => {
+        await finishedGameWithMyRematchOffer();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /With a friend/}));
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /Generate and copy the link/}));
+        });
+        expect(sendMock).toHaveBeenCalledWith('decline_rematch', {game_id: 5});
+        expect(sent().indexOf('decline_rematch')).toBeLessThan(sent().indexOf('create_invite'));
+    });
+
+    it("the opponent's pending rematch offer is declined by a new search too", async () => {
+        localStorage.setItem('regence_new_game_who', 'human');
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', MATCH);
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation'});
+        await emitAct('rematch_offered', {game_id: 5, player_id: 2});
+        sendMock.mockClear();
+        await act(async () => {
+            fireEvent.click(await screen.findByTestId('new-game-open'));
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /Find an opponent/}));
+        });
+        expect(sendMock).toHaveBeenCalledWith('decline_rematch', {game_id: 5});
+        expect(sent().indexOf('decline_rematch')).toBeLessThan(sent().indexOf('join_queue'));
+    });
+
+    it('the search leaves the finished game, and the next match_found starts the new one cleanly', async () => {
+        await finishedGameWithMyRematchOffer();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /Find an opponent/}));
+        });
+        expect(screen.queryByText('Game over (1-0)')).toBeNull();
+        expect(screen.queryAllByTestId('pvp-game-status')).toHaveLength(0);   // no game on the board while searching
+        await emitAct('match_found', {...MATCH, game_id: 6});
+        expect(screen.getAllByTestId('pvp-game-status')).toHaveLength(1);
+        expect(screen.getByText('Rated game in progress')).toBeInTheDocument();
+    });
+
+    it('closing the window without starting keeps the finished game and its rematch', async () => {
+        await finishedGameWithMyRematchOffer();
+        fireEvent.keyDown(window, {key: 'Escape'});
+        expect(screen.queryByTestId('new-game')).toBeNull();
+        expect(sent()).not.toContain('decline_rematch');
+        expect(screen.getByText('Game over (1-0)')).toBeInTheDocument();
+    });
+});
+
 beforeEach(() => {
     setToken('test-token');
     onMock.mockClear();

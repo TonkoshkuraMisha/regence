@@ -932,6 +932,13 @@ export default function Chessboard() {
         setHistory([]);
     };
 
+    // A new game started from the "New game" window right after a game against a human leaves that game first, as
+    // "To the lobby" does: a pending rematch is withdrawn, so the opponent cannot pull the player into it while the
+    // player already searches or waits for a friend (task 39.26). Only opening and closing the window leaves it alone.
+    const leaveFinishedGame = () => {
+        if (gameId && gameOverResult) handleResetSandbox();
+    };
+
     // "Switch" on coach advice: the position before the player's move. The game did not wait for the advice, so the bot may have already replied;
     // then its move is taken back too; the increment for each undone move is removed from its own side.
     const handleCoachTakeBack = () => {
@@ -1843,18 +1850,18 @@ export default function Chessboard() {
                                     setManualIncSeconds(opt.inc);
                                 }
                             }}
-                            disabled={isSearching || !!gameId || (!!activeBot && !gameOverResult)}
+                            disabled={isSearching || gameRunning}
                         />
                     )}
                     human={guest ? <GuestNotice text="hall.guestHuman"/> : (
                         <MatchmakingPanel
-                            gameId={gameId}
-                            gameOverResult={gameOverResult}
-                            isRatedGame={isRatedGame}
                             ratedChoice={ratedChoice}
                             onRatedChoiceChange={setRatedChoice}
                             isSearching={isSearching}
-                            onStartMatchmaking={startMatchmaking}
+                            onStartMatchmaking={() => {
+                                leaveFinishedGame();
+                                void startMatchmaking();
+                            }}
                             onCancelMatchmaking={cancelMatchmaking}
                             showInvitePanel={showInvitePanel}
                             onToggleInvitePanel={() => setShowInvitePanel(prev => !prev)}
@@ -1866,7 +1873,10 @@ export default function Chessboard() {
                             onInviteColorPrefChange={setInviteColorPref}
                             createdInviteCode={createdInviteCode}
                             inviteCopied={inviteCopied}
-                            onCreatePrivateInvite={handleCreatePrivateInvite}
+                            onCreatePrivateInvite={() => {
+                                leaveFinishedGame();
+                                handleCreatePrivateInvite();
+                            }}
                             onCopyInviteLink={handleCopyInviteLink}
                         />
                     )}

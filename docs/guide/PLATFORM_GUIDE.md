@@ -138,7 +138,8 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 
 **After the game:** rematch, the game summary (accuracy, mistakes, evaluation graph), the full review, and up to
 three "club coach" cards: a puzzle from your costliest mistake, the place you left your repertoire, a lesson on the
-theme of your mistake.
+theme of your mistake. **New game** is open right away: a search or a link for a friend started from it leaves the
+finished game and withdraws a rematch offer still pending.
 
 ### 5.2 Ratings
 
