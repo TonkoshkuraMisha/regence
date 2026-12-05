@@ -5,7 +5,7 @@
 // is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket} from '../gameSocket';
+import {gameSocket, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
 import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
@@ -138,6 +138,22 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         gameSocket.off('move_made', broken);
         gameSocket.off('move_made', after);
         gameSocket.off('*', all);
+    });
+
+    it('the offline queue is bounded and drops actions that waited too long (task 39.31)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        const ws = FakeWebSocket.instances[0];          // still connecting: actions wait in the queue
+        gameSocket.send('chat', {text: 'old'});
+        vi.advanceTimersByTime(PENDING_MAX_AGE_MS + 1);
+        for (let i = 0; i < MAX_PENDING_MESSAGES + 5; i += 1) gameSocket.send('chat', {text: `new ${i}`});
+        ws.open();
+        const texts = ws.sent.map((m: string) => JSON.parse(m).text);
+        expect(texts).not.toContain('old');                      // waited too long
+        expect(texts).toHaveLength(MAX_PENDING_MESSAGES);         // bounded: the oldest were pushed out
+        expect(texts[0]).toBe('new 5');
+        expect(texts[texts.length - 1]).toBe(`new ${MAX_PENDING_MESSAGES + 4}`);
     });
 
     it('invalid JSON does not break receiving and is written to the console', async () => {
