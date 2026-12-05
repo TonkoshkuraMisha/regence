@@ -17,6 +17,31 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 | `redis`   | Redis 7.4 with AOF (game state, queues, limits, Celery broker)     | —            |
 | `backup`  | scheduled `pg_dump` into `BACKUP_DIR`, deletion of old copies       | —            |
 
+## 0. The server
+
+Chosen 06.12.2026 (owner item 1.2): **Hetzner Cloud CPX32** (4 shared AMD vCPU, 8 GB, 160 GB), Helsinki (`hel1`),
+Ubuntu **24.04 LTS** (the release CI and this guide are written for - not 26.04), project `regence`, server `regence-1`,
+Hetzner backups on. The server's address is in the Hetzner Console and nowhere in this repository: the repository is
+public, and Cloudflare in front of the site only helps while the origin address stays unknown. The growth path (workers with the engine on a
+host with dedicated cores, then the database apart) is in `docs/owner-decisions/README.md`, section 1.2.
+
+- **SSH listens on port 2222, keys only.** The owner's network blocks outgoing port 22, so the server was moved off it.
+  Ubuntu 24.04 starts sshd through `ssh.socket`, which ignores a `Port` line until the socket is replaced, so the
+  setup turns socket activation off:
+
+      echo "Port 2222" > /etc/ssh/sshd_config.d/10-regence.conf
+      echo "PasswordAuthentication no" >> /etc/ssh/sshd_config.d/10-regence.conf
+      systemctl disable --now ssh.socket && systemctl enable ssh.service && systemctl restart ssh.service
+      passwd -l root    # the console password Hetzner issued for this setup; key login stays
+
+  Connect with `ssh -p 2222 root@<server IP>`. The browser console in Hetzner needs a root password: Rescue → Reset
+  root password issues one for a session, then `passwd -l root` locks it again.
+- **Firewall: Hetzner Cloud Firewall `regence-fw`, not `ufw`.** Docker publishes container ports through its own
+  iptables chains, before `ufw`'s rules, so `ufw` cannot close ports 80/443 of the `web` container. The cloud firewall
+  sits in front of the server and Docker cannot bypass it. Inbound now: TCP 2222 and ICMP from anywhere; everything else
+  is dropped, outbound is open. At launch add one rule - TCP 80 and 443 from the Cloudflare ranges only
+  (`scripts/deploy/cloudflare_ips.sh print` lists them; section 4, step 5).
+
 ## 1. Configuration
 
     cp .env.example .env
@@ -134,9 +159,11 @@ attempts and on engine requests are counted by client IP.
    task 36.12, `map $hsts_value` in `frontend/nginx.conf`; no `preload` — the owner's decision, it is hard to undo). The
    other headers (CSP with `upgrade-insecure-requests` and violation reports to `/api/v1/csp-report`, COOP, CORP) are in
    `frontend/security_headers.inc`; violations show up in the API log as `csp_violation`.
-5. **Close the origin against bypass.** `sudo scripts/deploy/cloudflare_ips.sh ufw` allows 80/443 only for the Cloudflare
-   ranges (allow SSH separately: `ufw allow OpenSSH`, then `ufw default deny incoming`). The ranges change
-   rarely: rerun the scripts (`nginx`, `ufw`) once a month, after `nginx` — `docker compose ... restart web`.
+5. **Close the origin against bypass.** In the Hetzner Cloud Firewall `regence-fw` (section 0) allow TCP 80 and 443
+   only from the Cloudflare ranges - `scripts/deploy/cloudflare_ips.sh print` lists them. Not `ufw`: Docker's published
+   ports bypass it, so a `ufw` rule would look closed while the origin stays open. The ranges change rarely: once a
+   month rerun `cloudflare_ips.sh nginx` (then `docker compose ... restart web`) and compare `print` with the firewall
+   rule.
 6. **Cache.** Rules → Cache Rules: a rule "`/api/*` — Bypass cache" (and everything with authorization); cache only
    the frontend static files (`/assets/*` is already served with `immutable`). Cloudflare itself prepends its own lines to
    `robots.txt` (AI bots: search and agents allowed, training blocked); our own `frontend/public/robots.txt` blocks `/api/`.
