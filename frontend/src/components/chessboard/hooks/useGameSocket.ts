@@ -696,8 +696,8 @@ export function useGameSocket({
      * The game ended on the server, but game_over did not reach the client: we take the result over HTTP.
      * While the result is not recorded in the DB (status IN_PROGRESS), we do nothing and ask again.
      */
-    const concludeMissedGame = useCallback(async (missedGameId: number) => {
-        const res = await apiResponse(`/profile/games/${missedGameId}/summary`);
+    const concludeMissedGame = useCallback(async (missedGameId: number, signal?: AbortSignal) => {
+        const res = await apiResponse(`/profile/games/${missedGameId}/summary`, {signal});
         if (!res.ok) return;
         const summary = await res.json();
         if (summary.status !== 'COMPLETED' && summary.status !== 'ABORTED') return;
@@ -717,6 +717,8 @@ export function useGameSocket({
     // the board has moved on since (a late answer put a finished game back after a rematch - task 39.29).
     useEffect(() => {
         let polling = false;
+        // Cleaned up (a bot game or spectating started, the board left): the poll in flight is abandoned, not applied.
+        const stopped = new AbortController();
         const syncLobbyAndActiveGame = async () => {
             if (polling) return;
             polling = true;
@@ -730,7 +732,7 @@ export function useGameSocket({
                         });
                         if (activeRes.ok) {
                             const activeData = await activeRes.json();
-                            if (gameIdRef.current !== askedFor) return;   // the board moved on: this answer is about the past
+                            if (signal.aborted || gameIdRef.current !== askedFor) return;   // given up, or the board moved on
                             if (activeData && activeData.active && activeData.game_id) {
                                 missingActivePollsRef.current = 0;
                                 if (gameIdRef.current !== Number(activeData.game_id)) {
@@ -745,7 +747,7 @@ export function useGameSocket({
                                 // so as not to confuse it with a request sent before the game started.
                                 missingActivePollsRef.current += 1;
                                 if (missingActivePollsRef.current >= MISSING_GAME_POLLS) {
-                                    await concludeMissedGame(gameIdRef.current);
+                                    await concludeMissedGame(gameIdRef.current, signal);
                                 }
                             } else {
                                 missingActivePollsRef.current = 0;
@@ -770,9 +772,9 @@ export function useGameSocket({
                         // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
                         setQueuePlayers((prev) => (prev.length ? [] : prev));
                     }
-                });
+                }, stopped.signal);
             } catch (e) {
-                console.error('Failed to sync lobby/active game data', e);
+                if (!stopped.signal.aborted) console.error('Failed to sync lobby/active game data', e);
             } finally {
                 polling = false;
             }
@@ -780,7 +782,10 @@ export function useGameSocket({
 
         void syncLobbyAndActiveGame();
         const interval = setInterval(syncLobbyAndActiveGame, POLL_EVERY_MS);
-        return () => clearInterval(interval);
+        return () => {
+            clearInterval(interval);
+            stopped.abort();
+        };
     }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);
 
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
