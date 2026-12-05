@@ -164,7 +164,7 @@ precision = 1
 dev = [
     "aiosqlite==0.22.1",
     "coverage==7.17.2",
-    "fakeredis==2.37.0",
+    "fakeredis==2.41.0",
     "hypothesis==6.170.27",
     "iniconfig==2.3.0",
     "mypy==2.4.1",
