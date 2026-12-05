@@ -1277,6 +1277,7 @@ export const uk: Messages = {
         botGameOver: 'Партію проти {bot} закінчено й збережено в архіві ({result}).',
         botGameOverGuest: 'Партію проти {bot} закінчено ({result}). Партії гостей не зберігаються: увійдіть, щоб їх зберігати.',
         botFlagFell: 'Прапорець упав! Партію проти {bot} завершено за часом ({result}).',
+        botGameInOtherTab: 'Ваша партія з ботом відкрита в іншій вкладці — продовжуйте її там.',
         resigned: 'Ви здалися. Перемога за {bot} ({result}).',
         fideResult: 'Підсумок за правилами FIDE: {result}',
         reasons: {

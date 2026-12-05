@@ -1273,6 +1273,7 @@ export const en = {
         botGameOver: 'The game against {bot} is over and saved to the archive ({result}).',
         botGameOverGuest: 'The game against {bot} is over ({result}). Guest games are not saved: sign in to keep them.',
         botFlagFell: 'Flag fell! The game against {bot} ended on time ({result}).',
+        botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
         fideResult: 'Result under FIDE rules: {result}',
         reasons: {
