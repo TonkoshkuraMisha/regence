@@ -2,7 +2,9 @@
 # Frontend build and static file serving through nginx, which also proxies the API and WebSocket
 # to the backend: the frontend and the API are on one domain, so CORS is not needed.
 
-FROM node:24-alpine AS build
+# Base images are pinned by digest (standard section 10, supply chain): a rebuild gets the exact image CI tested;
+# Dependabot (.github/dependabot.yml) proposes a new digest as a pull request.
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -16,7 +18,7 @@ ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
 RUN --mount=type=secret,id=sentry_auth_token \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null || true)" npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 # .inc, not .conf: the stock nginx.conf includes only conf.d/*.conf, and this file
 # is included manually inside server and location.
