@@ -37,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError, DomainValueError
+from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
@@ -126,7 +127,7 @@ def format_eval_display(eval_white_cp: int, mate_white: int | None = None) -> st
 ANALYSIS_FORMAT_VERSION = 2
 
 
-def attach_coach_comments(start_board: chess.Board, moves_report: list[dict], best_moves_uci: list[str | None]) -> None:
+def attach_coach_comments(start_board: chess.Board, moves_report: list[JsonObject], best_moves_uci: list[str | None]) -> None:
     """
     Coach comments for the analysis moves (in place, in moves_report[i]["coach"]). best_moves_uci[i] is the engine's best move
     in the position before move i, best_moves_uci[i + 1] is the opponent's best reply after it.
@@ -139,7 +140,7 @@ def attach_coach_comments(start_board: chess.Board, moves_report: list[dict], be
         board.push(move)
 
 
-def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> dict:
+def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> JsonObject:
     """
     Synchronous pass over all positions of the game with Stockfish or the static fallback evaluator; called in a separate
     thread (evaluate_pgn). The engine is taken from the pool once for the whole game and returned to the pool when the pass
@@ -249,7 +250,7 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> dict:
     finally:
         engine_stack.close()  # returns the engine to the pool
 
-    moves_report: list[dict] = []
+    moves_report: list[JsonObject] = []
     white_losses: list[int] = []
     black_losses: list[int] = []
 
@@ -305,7 +306,7 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> dict:
             result[phase] = calculate_accuracy(losses) if losses else None
         return result
 
-    def build_side_summary(losses: list[int], side_counts: dict[str, int], color: str) -> dict:
+    def build_side_summary(losses: list[int], side_counts: dict[str, int], color: str) -> JsonObject:
         """Side total: accuracy for the game and by phase, number of moves of each class and the average loss in centipawns."""
         avg_loss = round(sum(losses) / len(losses), 1) if losses else 0.0
         return {
@@ -376,7 +377,7 @@ REVIEW_DEPTH = 10
 LIGHT_REVIEW_DEPTH = 7
 
 
-async def evaluate_pgn(pgn_text: str) -> dict:
+async def evaluate_pgn(pgn_text: str) -> JsonObject:
     """
     Full analysis of a PGN (a played game or one from another site, task 24.1); the engine comes from the pool. Inside
     engine_pool.light_analysis the depth is LIGHT_REVIEW_DEPTH.
@@ -390,7 +391,7 @@ class AnalysisService:
     On-demand analysis: position evaluation, advice, hint, move check and full game analysis. The single instance
     is analysis_service at the end of the module.
     """
-    async def analyze_position(self, db: AsyncSession, moves: list[str], start_fen: str | None = None) -> dict:
+    async def analyze_position(self, db: AsyncSession, moves: list[str], start_fen: str | None = None) -> JsonObject:
         """
         Evaluation of the position after a list of moves (SAN or UCI) from the standard setup or from start_fen: evaluation for
         White and
@@ -414,7 +415,7 @@ class AnalysisService:
         best_move = None
 
         if sf_path and not board.is_game_over():  # resolve_stockfish_path has already checked the file
-            def _run_pos():
+            def _run_pos() -> tuple[int, str | None]:
                 with get_engine_pool(sf_path).acquire() as eng:
                     info = eng.analyse(board, chess.engine.Limit(depth=10, time=0.1))
                     if isinstance(info, list):
@@ -435,19 +436,19 @@ class AnalysisService:
             "best_move": best_move,
         }
 
-    async def advise(self, fen: str) -> dict:
+    async def advise(self, fen: str) -> JsonObject:
         """Coach advice for a position (task 11.2); the evaluation comes from the shared cache (src/services/move_check.py)."""
         return await move_check.advise(fen)
 
-    async def hint(self, fen: str, step: int) -> dict:
+    async def hint(self, fen: str, step: int) -> JsonObject:
         """Tiered hint (task 11.4)."""
         return await move_check.hint(fen, step)
 
-    async def check_move(self, fen: str, move_uci: str) -> dict:
+    async def check_move(self, fen: str, move_uci: str) -> JsonObject:
         """Move check in a game with the coach (task 11.3)."""
         return await move_check.check_move(fen, move_uci)
 
-    async def analyze_full_game(self, db: AsyncSession, game_id: int, force: bool = False) -> dict:
+    async def analyze_full_game(self, db: AsyncSession, game_id: int, force: bool = False) -> JsonObject:
         """
         Full analysis of a finished game. A ready analysis is taken from games.analysis_json if it is current
         (is_current_analysis) and no recomputation is requested; otherwise the game is analysed again and the result is saved.

@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.oauth import OAuthIdentity
 from src.models.user import User
@@ -119,13 +120,13 @@ async def start(next_path: str | None) -> tuple[str, str]:
     return f"{AUTHORIZE_URL}?{urlencode(query)}", state
 
 
-async def _take(key: str) -> dict | None:
+async def _take(key: str) -> JsonObject | None:
     """Read and delete a one-time Redis entry."""
     raw = await redis_module.redis_client.getdel(key)
     return json.loads(raw) if raw else None
 
 
-async def _exchange(code: str, verifier: str) -> dict:
+async def _exchange(code: str, verifier: str) -> JsonObject:
     """The token endpoint's answer for the authorization code."""
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT_S) as client:
         response = await client.post(TOKEN_URL, data={
@@ -134,7 +135,8 @@ async def _exchange(code: str, verifier: str) -> dict:
             "grant_type": "authorization_code", "code_verifier": verifier})
     if response.status_code != 200:
         raise DomainError("oauth_failed")
-    return response.json()
+    tokens: JsonObject = response.json()
+    return tokens
 
 
 @lru_cache(maxsize=1)
@@ -147,7 +149,7 @@ def _signing_key(token: str) -> Any:
     return _jwks().get_signing_key_from_jwt(token).key
 
 
-def verify_id_token(token: str, nonce: str) -> dict:
+def verify_id_token(token: str, nonce: str) -> JsonObject:
     """The verified claims of Google's ID token; oauth_failed for a bad signature, audience, issuer, expiry or nonce."""
     try:
         claims = jwt.decode(token, _signing_key(token), algorithms=["RS256"], audience=settings.GOOGLE_OAUTH_CLIENT_ID,
@@ -167,7 +169,7 @@ class Outcome:
     signup_token: str | None = None
 
 
-def suggest_username(claims: dict) -> str:
+def suggest_username(claims: JsonObject) -> str:
     """A name suggestion from the Google profile (the player changes it): allowed characters only, within the length."""
     raw = str(claims.get("given_name") or claims.get("name") or str(claims.get("email", "")).split("@")[0])
     name = re.sub(r"[^A-Za-z0-9_-]", "", raw.replace(" ", "_"))[:USERNAME_MAX_LENGTH]
@@ -187,7 +189,7 @@ async def callback(db: AsyncSession, *, code: str, state: str, cookie_state: str
     return await resolve(db, claims, pending["next"])
 
 
-async def resolve(db: AsyncSession, claims: dict, next_path: str) -> Outcome:
+async def resolve(db: AsyncSession, claims: JsonObject, next_path: str) -> Outcome:
     """Who the verified Google account is (the rules of the module docstring)."""
     subject = str(claims["sub"])
     identity = await db.scalar(select(OAuthIdentity).where(OAuthIdentity.provider == PROVIDER,
@@ -211,7 +213,7 @@ async def resolve(db: AsyncSession, claims: dict, next_path: str) -> Outcome:
     return Outcome(next_path=next_path, signup_token=token)
 
 
-async def signup_info(token: str) -> dict:
+async def signup_info(token: str) -> JsonObject:
     """What the sign-up form shows: the suggested name and Google's e-mail (the token stays valid)."""
     raw = await redis_module.redis_client.get(_SIGNUP + token)
     if not raw:
@@ -220,7 +222,7 @@ async def signup_info(token: str) -> dict:
     return {"username": data["username"], "email": data["email"] or None}
 
 
-async def take_signup(token: str) -> dict:
+async def take_signup(token: str) -> JsonObject:
     """The sign-up of the token, used once (the caller creates the account with it)."""
     data = await _take(_SIGNUP + token)
     if data is None:
@@ -228,7 +230,7 @@ async def take_signup(token: str) -> dict:
     return data
 
 
-async def link(db: AsyncSession, user: User, signup: dict) -> None:
+async def link(db: AsyncSession, user: User, signup: JsonObject) -> None:
     """Attach the Google identity of a completed sign-up to the new player (the caller commits)."""
     db.add(OAuthIdentity(provider=PROVIDER, subject=signup["sub"], user_id=user.id))
 
@@ -240,7 +242,7 @@ async def free_email(db: AsyncSession, email: str) -> str | None:
     return None if await db.scalar(select(User.id).where(User.email == email)) else email
 
 
-async def identities(db: AsyncSession, user: User) -> list[dict]:
+async def identities(db: AsyncSession, user: User) -> list[JsonObject]:
     """The player's sign-in identities (settings and the account export): the provider and since when."""
     rows = (await db.execute(select(OAuthIdentity).where(OAuthIdentity.user_id == user.id)
                              .order_by(OAuthIdentity.id))).scalars().all()
