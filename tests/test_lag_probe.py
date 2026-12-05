@@ -33,15 +33,26 @@ def test_the_refund_is_capped_by_the_measured_round_trip():
     assert lag_credit_ms({**state, "white_rtt_ms": 80}, "white", 900, None) == 0
 
 
+class _Clock:
+    """The game state's clock, moved by hand: the round trip must follow it (task 39.32)."""
+
+    def __init__(self, now_ms: int):
+        self.now = now_ms
+
+    def now_ms(self) -> int:
+        return self.now
+
+
 async def test_a_ping_is_measured_once_and_lands_in_the_live_game(monkeypatch):
-    clock = [1_000_000]
-    monkeypatch.setattr(lag_probe, "_now_ms", lambda: clock[0])
+    fake = _Clock(1_000_000)
+    monkeypatch.setattr(state_manager, "clock", fake)
+
     await state_manager.initialize_game(4242, 11, 12, 180_000, 2_000)
     monkeypatch.setattr(state_manager, "get_active_game_id", _active(4242))
 
     ping = await lag_probe.new_ping(11)
     assert ping["event"] == "ping" and ping["n"]
-    clock[0] += 140
+    fake.now += 140
     ctx = SimpleNamespace(user=SimpleNamespace(id=11))
     await websockets.ACTION_HANDLERS["pong"](ctx, {"n": ping["n"]})
     assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == 140
@@ -52,7 +63,7 @@ async def test_a_ping_is_measured_once_and_lands_in_the_live_game(monkeypatch):
     assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == 140
 
     second = await lag_probe.new_ping(11)
-    clock[0] += 40
+    fake.now += 40
     await websockets.ACTION_HANDLERS["pong"](ctx, {"n": second["n"]})
     assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == round(0.7 * 140 + 0.3 * 40)
 
