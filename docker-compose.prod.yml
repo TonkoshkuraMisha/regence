@@ -34,7 +34,7 @@ x-backend: &backend
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
     # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
     # so the archive never holds half a file. A segment archived again (a crash after the rename, before PostgreSQL noted
@@ -69,7 +69,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # AOF: the state of running games and the Celery queue survive a Redis restart.
     # Every write reaches the disk before Redis replies (appendfsync always): an acknowledged move survives a crash
     # (task 35.1; the API checks this at startup - game_state.check_redis_durability).
@@ -196,7 +196,7 @@ services:
   # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
   # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     command: ["loop"]
     environment:
@@ -225,7 +225,7 @@ services:
   # under the `restore` profile; the everyday `backup` service no longer mounts them, so a mistake in a routine backup
   # step cannot touch the live database (review 2, C-11).
   backup-restore:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     profiles: ["restore"]
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     # Never the backup loop: started without arguments (`--profile restore up`) it prints the usage and stops.
@@ -247,7 +247,7 @@ services:
   # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
   # `.partial`/`.tmp` and service files are skipped.
   backup-offsite:
-    image: rclone/rclone:1.68.2
+    image: rclone/rclone:1.68.2@sha256:74c51b8817e5431bd6d7ed27cb2a50d8ee78d77f6807b72a41ef6f898845942b
     profiles: ["offsite"]
     entrypoint: ["sh", "-c"]
     command:
