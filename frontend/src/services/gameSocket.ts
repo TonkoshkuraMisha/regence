@@ -8,7 +8,8 @@
 // while offline are flushed
 // once connected. Components subscribe to events by name (on / off) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
-// as messages {event: name, ...data}; a subscription to '*' receives all events.
+// as messages {event: name, ...data}; a subscription to '*' receives all events. Each listener gets the event on its
+// own: one that throws is logged with the event name and does not keep it from the others (39.30).
 // The connection state (task 36.7: online / reconnecting / offline) is a local event connection_state that the client
 // raises itself whenever it changes - the game shows it (chessboard/ConnectionBadge.tsx), so a dropped connection is
 // never silent. The browser's offline/online events are listened to: back online, the reconnect starts at once.
@@ -108,7 +109,22 @@ class GameWebSocketService {
     private setState(next: ConnectionState) {
         if (this.state === next) return;
         this.state = next;
-        (this.listeners[CONNECTION_STATE_EVENT] ?? []).forEach((cb) => cb({event: CONNECTION_STATE_EVENT, state: next}));
+        this.dispatch(this.listeners[CONNECTION_STATE_EVENT], {event: CONNECTION_STATE_EVENT, state: next});
+    }
+
+    /**
+     * Hands an event to each listener on its own: one that throws is logged with the event's name and the others still
+     * get it (task 39.30 - one throwing listener used to cut the rest off, logged as a JSON error).
+     */
+    private dispatch(callbacks: EventCallback[] | undefined, data: any) {
+        for (const callback of [...(callbacks ?? [])]) {
+            try {
+                callback(data);
+            } catch (e) {
+                // The event name comes from the server: an argument, never part of the format string.
+                console.error('WebSocket listener failed for event', String(data?.event), e);
+            }
+        }
     }
 
     /** The socket is open right now: an action sent through it arrives without waiting for a reconnect. */
@@ -213,26 +229,23 @@ class GameWebSocketService {
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
             // accepts and closes at once must still meet a growing pause (independent review of C-03).
             this.failures = 0;
+            let data: any;
             try {
-                const data = JSON.parse(event.data);
-                const eventType = data.event;
-                // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
-                // listener, so the round trip is not stretched by the page's own work.
-                if (eventType === 'ping') {
-                    this.send('pong', {n: data.n});
-                    return;
-                }
-                if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${String(eventType)}`);
-
-                if (this.listeners[eventType]) {
-                    this.listeners[eventType].forEach(cb => cb(data));
-                }
-                if (this.listeners['*']) {
-                    this.listeners['*'].forEach(cb => cb(data));
-                }
+                data = JSON.parse(event.data);
             } catch (e) {
                 console.error('Failed to parse WebSocket JSON:', e);
+                return;
             }
+            const eventType = data?.event;
+            // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
+            // listener, so the round trip is not stretched by the page's own work.
+            if (eventType === 'ping') {
+                this.send('pong', {n: data.n});
+                return;
+            }
+            if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${String(eventType)}`);
+            this.dispatch(this.listeners[eventType], data);
+            this.dispatch(this.listeners['*'], data);
         };
 
         socket.onclose = (event) => {
