@@ -4,14 +4,10 @@
 // The players register once for the whole file: registration is limited to 5 accounts per hour per IP.
 
 import {expect, test, type Browser, type Page} from '@playwright/test';
-import {openNewGame} from './helpers.ts';
+import {openNewGame, uniqueName} from './helpers.ts';
 
 const PASSWORD = 'e2e-pass-12345';
 
-function uniqueName(prefix: string): string {
-    // 3–30 characters: Latin letters, digits, _ (the registration rules).
-    return `${prefix}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
-}
 
 async function newPlayer(browser: Browser, username: string): Promise<Page> {
     const context = await browser.newContext();

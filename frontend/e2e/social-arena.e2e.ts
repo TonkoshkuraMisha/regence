@@ -6,13 +6,10 @@
 // without it (a local run against dev servers) the arena scenario is skipped.
 
 import {expect, test, type Browser, type Page} from '@playwright/test';
-import {API, loginPage, PASSWORD} from './helpers.ts';
+import {API, loginPage, PASSWORD, uniqueName} from './helpers.ts';
 
 const ARENA_ID = process.env.E2E_ARENA_ID;
 
-function uniqueName(prefix: string): string {
-    return `${prefix}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
-}
 
 interface Player {
     name: string;
