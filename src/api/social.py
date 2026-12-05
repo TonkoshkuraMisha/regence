@@ -9,12 +9,13 @@ turns into a notification for the opponent - who accepts it by the link /challen
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
 from src.core.errors import ApiError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
@@ -26,7 +27,7 @@ router = APIRouter(dependencies=[Depends(rate_limit("social", "RATE_LIMIT_PUZZLE
 SEARCH_LIMIT = 10
 
 
-def _real_players():
+def _real_players() -> tuple[ColumnElement[bool], ...]:
     """Live players: not bots, not the masters archive, not deleted or waiting for deletion (player_kinds.py)."""
     return player_kinds.real_players()
 
@@ -39,14 +40,14 @@ async def _player(db: AsyncSession, username: str) -> User:
     return user
 
 
-async def _card(user: User, marks: dict) -> dict:
+async def _card(user: User, marks: JsonObject) -> JsonObject:
     return {"username": user.username, "online": await manager.is_user_online(user.id),
             "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar, **marks}
 
 
-@router.get("/search")
+@router.get("/search", response_model=None)
 async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSession = Depends(get_db),
-                 user: User = Depends(get_current_user)):
+                 user: User = Depends(get_current_user)) -> JsonObject:
     """
     Players whose name starts with q (case-insensitively); an exact match first. A child in kid mode is found only by
     the players the child follows (owner decision 9.1, task 36.2): a stranger cannot look a child up.
@@ -62,8 +63,8 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
     return {"players": [await _card(u, marks[u.id]) for u in rows]}
 
 
-@router.post("/follow/{username}")
-async def follow(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/follow/{username}", response_model=None)
+async def follow(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
     Following a player; a repeat changes nothing, following oneself - a refusal. Returns the relation (followed or not, friends
     or not).
@@ -78,16 +79,16 @@ async def follow(username: str, db: AsyncSession = Depends(get_db), user: User =
     return await relation(username, db, user)
 
 
-@router.delete("/follow/{username}")
-async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.delete("/follow/{username}", response_model=None)
+async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     target = await _player(db, username)
     await db.execute(delete(Follow).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     await db.commit()
     return await relation(username, db, user)
 
 
-@router.get("/relation/{username}")
-async def relation(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/relation/{username}", response_model=None)
+async def relation(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Whether I follow them, whether they follow me (together - "friends") and whether they are online."""
     target = await _player(db, username)
     following = await db.scalar(select(Follow.id).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
@@ -98,8 +99,8 @@ async def relation(username: str, db: AsyncSession = Depends(get_db), user: User
             "online": await manager.is_user_online(target.id)}
 
 
-@router.get("/following")
-async def following_list(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/following", response_model=None)
+async def following_list(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Whom I follow - with the "online" and "friend" marks; those online first."""
     rows = (await db.execute(
         select(User).join(Follow, Follow.followee_id == User.id).where(Follow.follower_id == user.id).order_by(User.username)
@@ -117,9 +118,9 @@ class ChallengeIn(BaseModel):
     code: str = Field(..., min_length=4, max_length=16)
 
 
-@router.post("/challenge/{username}")
+@router.post("/challenge/{username}", response_model=None)
 async def challenge(username: str, payload: ChallengeIn, db: AsyncSession = Depends(get_db),
-                    user: User = Depends(get_current_user)):
+                    user: User = Depends(get_current_user)) -> JsonObject:
     """
     A direct challenge: one's own private invitation (code) goes to the opponent as a notification. Who may challenge
     whom - src/services/direct_challenge.py (blocks, kid mode); its own limits per sender and per target.
@@ -133,8 +134,8 @@ async def challenge(username: str, payload: ChallengeIn, db: AsyncSession = Depe
     return {"sent": True, "online": await manager.is_user_online(target.id)}
 
 
-@router.get("/notifications")
-async def list_notifications(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/notifications", response_model=None)
+async def list_notifications(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     return await notifications.latest(db, user.id)
 
 
@@ -142,7 +143,8 @@ class ReadIn(BaseModel):
     ids: list[int] | None = Field(None, max_length=100, description="Empty - read all")
 
 
-@router.post("/notifications/read")
-async def read_notifications(payload: ReadIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/notifications/read", response_model=None)
+async def read_notifications(payload: ReadIn, db: AsyncSession = Depends(get_db),
+                             user: User = Depends(get_current_user)) -> JsonObject:
     await notifications.mark_read(db, user.id, payload.ids)
     return await notifications.latest(db, user.id)

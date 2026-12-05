@@ -23,12 +23,15 @@ Tasks are queued by src/services/task_dispatch.py.
 import asyncio
 import logging
 import smtplib
+from typing import Any
 
 import redis
+from celery.app.task import Task
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from src.core.config import settings
+from src.core.types import JsonObject
 from src.services import game_import, mailer, personal_puzzles, position_index, tournament_simulation
 from src.services.analysis_service import analysis_service
 from src.services.bots import memory as bot_memory
@@ -49,7 +52,7 @@ def _task_database_url() -> str:
     return settings.async_database_url
 
 
-async def _prewarm_game_analysis_async(game_id: int) -> dict:
+async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
     """
     Performs the background computation and caching of a full game analysis after it finishes: first lays the game out
     into the position index, then computes the review (saved to games.analysis_json; a ready one is not recomputed) and from
@@ -110,8 +113,11 @@ def analysis_queue_is_long() -> bool:
         return False
 
 
+# TASK_SELF: the bound task's self is annotated as a string - celery's Task is generic only in its stubs, Task[...]
+# raises TypeError at run time, and Celery reads the signature when it calls the task (tests/test_celery_signatures.py).
+
 @celery_app.task(name="analyze_game", bind=True, max_retries=5, ignore_result=True)
-def analyze_game_task(self, game_id: int):
+def analyze_game_task(self: "Task[Any, Any]", game_id: int) -> JsonObject:  # noqa: UP037 - see TASK_SELF
     """
     The Celery task "analyze_game": the background review of a finished game (with a human or with a bot). It is queued by
     game_state.finish_game and POST /bots/save-game via src/services/task_dispatch.py. Engine time goes into the metric
@@ -147,7 +153,7 @@ async def _analyze_imported_game_async(imported_id: int) -> int:
 
 
 @celery_app.task(name="analyze_imported_game", bind=True, max_retries=5, ignore_result=True)
-def analyze_imported_game_task(self, imported_id: int):
+def analyze_imported_game_task(self: "Task[Any, Any]", imported_id: int) -> int:  # noqa: UP037 - see TASK_SELF
     """
     The Celery task: a review of an imported game. When the engine pool is busy it is postponed by ENGINE_BUSY_RETRY_S and
     retried.
@@ -173,7 +179,7 @@ async def _simulate_tournament_game_async(tournament_game_id: int) -> list[int]:
 
 
 @celery_app.task(name="simulate_tournament_game", bind=True, max_retries=5, ignore_result=True)
-def simulate_tournament_game_task(self, tournament_game_id: int):
+def simulate_tournament_game_task(self: "Task[Any, Any]", tournament_game_id: int) -> None:  # noqa: UP037 - see TASK_SELF
     """A bot-vs-bot game in a tournament (task 15.2); the next games of the round are queued here too."""
     try:
         with engine_work("simulation"):
@@ -199,7 +205,7 @@ async def _workout_reminders_async() -> int:
 
 
 @celery_app.task(name="send_mail", bind=True, max_retries=mailer.MAIL_MAX_RETRIES, ignore_result=True, acks_late=True)
-def send_mail_task(self, to: str, subject: str, body: str):
+def send_mail_task(self: "Task[Any, Any]", to: str, subject: str, body: str) -> None:  # noqa: UP037 - see TASK_SELF
     """
     The Celery task "send_mail" (task 41.1): delivers a letter queued by mailer.send. A temporary failure (network, a 4xx
     answer) is retried after mailer.retry_delay_s; a permanent refusal (5xx) is logged once and dropped. acks_late: a
@@ -217,7 +223,7 @@ def send_mail_task(self, to: str, subject: str, body: str):
         if mailer.is_permanent(exc):
             logger.error("Mail to %s refused for good: %s", to, exc)
             return
-        if self.request.retries >= self.max_retries:
+        if self.max_retries is not None and self.request.retries >= self.max_retries:  # None would mean no limit
             logger.error("Mail to %s not delivered after %s attempts: %s", to, self.request.retries + 1, exc)
             return
         raise self.retry(exc=exc, countdown=mailer.retry_delay_s(self.request.retries)) from exc
@@ -421,7 +427,7 @@ def arena_awards() -> int:
     return awarded
 
 
-async def _import_subscriptions_async() -> dict:
+async def _import_subscriptions_async() -> JsonObject:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool)
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as db:
@@ -451,7 +457,7 @@ def import_subscriptions() -> int:
     return len(result["added"])
 
 
-async def _send_web_push_async(user_id: int, notification: dict) -> int:
+async def _send_web_push_async(user_id: int, notification: JsonObject) -> int:
     engine = create_async_engine(_task_database_url(), poolclass=NullPool)
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as db:
@@ -463,6 +469,6 @@ async def _send_web_push_async(user_id: int, notification: dict) -> int:
 
 
 @celery_app.task(name="send_web_push", ignore_result=True)
-def send_web_push_task(user_id: int, notification: dict) -> int:
+def send_web_push_task(user_id: int, notification: JsonObject) -> int:
     """A delivered notification as a system notification on the player's subscribed browsers (task 24.2)."""
     return asyncio.run(_send_web_push_async(user_id, notification))

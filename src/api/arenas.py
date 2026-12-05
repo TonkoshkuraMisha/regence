@@ -10,9 +10,9 @@ live in the tables arenas, arena_players, arena_games, arena_reminders; who is w
 Monthly arena league (GET /arenas/league) - src/services/arena_league.py.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from src.api.conferences import SEASON
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.arena import Arena
 from src.models.user import RatingCategory, User
@@ -37,18 +38,18 @@ _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": statu
           "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN}
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
 
 
-async def _views(db: AsyncSession, rows: list[Arena], now) -> list[dict]:
+async def _views(db: AsyncSession, rows: list[Arena], now: datetime) -> list[JsonObject]:
     """Arena cards of the list: the number of participants and games in progress - two queries for the whole list."""
     players, unfinished = await service.counts(db, [a.id for a in rows])
     return [{**service.view(a, now, unfinished.get(a.id, 0)), "players": players.get(a.id, 0)} for a in rows]
 
 
-@router.get("")
-async def list_arenas(db: AsyncSession = Depends(get_db)):
+@router.get("", response_model=None)
+async def list_arenas(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Arenas in progress, upcoming (6 hours ahead) and recently finished; the schedule is topped up on request.
     Finished arenas that nobody joined are not shown: with a schedule of five conferences they would clutter the list.
@@ -63,9 +64,10 @@ async def list_arenas(db: AsyncSession = Depends(get_db)):
     return {"arenas": [v for v in views if v["status"] != "finished" or v["players"] > 0]}
 
 
-@router.get("/league")
+@router.get("/league", response_model=None)
 async def arena_league_table(request: Request, category: RatingCategory = Query("blitz"),
-                             season: str | None = Query(None, pattern=SEASON), db: AsyncSession = Depends(get_db)):
+                             season: str | None = Query(None, pattern=SEASON),
+                                                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Monthly arena league: players by the sum of arena points of the season (the current month by default) in a time-control
     category. It does not affect
@@ -74,8 +76,8 @@ async def arena_league_table(request: Request, category: RatingCategory = Query(
     return await arena_league.league(db, category, season, await optional_user_id(request, db))
 
 
-@router.get("/current")
-async def current_arena(db: AsyncSession = Depends(get_db)):
+@router.get("/current", response_model=None)
+async def current_arena(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     For the lobby: an arena that can be joined and played right now (pairings are still being created) - the one with more
     players;
@@ -95,8 +97,8 @@ async def current_arena(db: AsyncSession = Depends(get_db)):
     return {"arena": upcoming[0] if upcoming else None}
 
 
-@router.get("/{arena_id}")
-async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(get_db)):
+@router.get("/{arena_id}", response_model=None)
+async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Arena page: card, table, conference standings and - for a logged-in player - their state (participating or not, waiting for
     a pairing, game in progress, reminder, prize place after the results). It also advances the Swiss: a round may have
@@ -137,8 +139,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
             "match": await service.match_view(db, arena) if arena.format == "match" else None}
 
 
-@router.post("/{arena_id}/join", dependencies=[Depends(switch_guard("arenas"))])
-async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/{arena_id}/join", response_model=None, dependencies=[Depends(switch_guard("arenas"))])
+async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
     Joining an arena - any registered player without the unfair-play flag; on overflow the player goes into
     another division - its id is in the response.
@@ -150,8 +152,8 @@ async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: Us
     return {"joined": True, "arena_id": player.arena_id}
 
 
-@router.post("/{arena_id}/remind")
-async def remind(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/{arena_id}/remind", response_model=None)
+async def remind(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """"Remind me": shortly before the arena starts the player gets a notification (33.4). Only before it starts."""
     try:
         return {"reminder": await service.set_reminder(db, await service.get(db, arena_id), user.id, True)}
@@ -159,8 +161,9 @@ async def remind(arena_id: int, db: AsyncSession = Depends(get_db), user: User =
         raise _http(exc) from None
 
 
-@router.delete("/{arena_id}/remind")
-async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.delete("/{arena_id}/remind", response_model=None)
+async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db),
+                          user: User = Depends(get_current_user)) -> JsonObject:
     """Cancel one's own reminder about the arena start."""
     try:
         return {"reminder": await service.set_reminder(db, await service.get(db, arena_id), user.id, False)}
@@ -168,8 +171,8 @@ async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db), use
         raise _http(exc) from None
 
 
-@router.post("/{arena_id}/ready", dependencies=[Depends(switch_guard("arenas"))])
-async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/{arena_id}/ready", response_model=None, dependencies=[Depends(switch_guard("arenas"))])
+async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
     "Play": a pairing with another waiting player or waiting (the client repeats the request). The waiting mark in Redis is
     considered
@@ -183,8 +186,8 @@ async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = 
         raise _http(exc) from None
 
 
-@router.post("/{arena_id}/leave-waiting")
-async def leave_waiting(arena_id: int, user: User = Depends(get_current_user)):
+@router.post("/{arena_id}/leave-waiting", response_model=None)
+async def leave_waiting(arena_id: int, user: User = Depends(get_current_user)) -> JsonObject:
     """Stop waiting for a pairing: removes the player from the arena waiting list in Redis."""
     await service.leave_waiting(arena_id, user.id)
     return {"waiting": False}

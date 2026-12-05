@@ -22,7 +22,9 @@ opening_explorer.py; response format - src/schemas/analysis.py. The finished rev
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
@@ -32,6 +34,7 @@ from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import DailyQuota, rate_limit
 from src.core.errors import ApiError, DomainError, DomainValueError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game
 from src.schemas.analysis import (
@@ -76,11 +79,11 @@ class OpeningExplorerRequest(BaseModel):
 
 # game_id -> [lock, number of requests waiting for or holding the lock]. The entry is deleted when
 # the counter drops to zero, so the dictionary does not grow with every game ever analysed.
-_ANALYSIS_LOCKS: dict[int | str, list] = {}
+_ANALYSIS_LOCKS: dict[int | str, list[Any]] = {}
 
 
 @asynccontextmanager
-async def _game_analysis_lock(game_id: int | str):
+async def _game_analysis_lock(game_id: int | str) -> AsyncIterator[None]:
     """
     Lock for reviewing one game: a second request for the same game waits for the first and (without force) gets the already
     finished
@@ -110,7 +113,7 @@ def _engine_busy() -> HTTPException:
 
 
 @router.post(
-    "/position",
+    "/position", response_model=None,
     dependencies=[
         Depends(rate_limit(
             "analysis_position", "RATE_LIMIT_POSITION_ANALYSIS", "RATE_LIMIT_POSITION_ANALYSIS_GUEST",
@@ -122,7 +125,7 @@ def _engine_busy() -> HTTPException:
 async def analyze_game_position(
         request: PositionAnalysisRequest,
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Returns the Stockfish evaluation of the position for the given array of moves (from the standard setup or from start_fen).
     Unavailable while the requester has a game with a human in progress - rated or casual
@@ -138,7 +141,7 @@ async def analyze_game_position(
 
 
 @router.post(
-    "/tablebase",
+    "/tablebase", response_model=None,
     dependencies=[
         Depends(rate_limit(
             "tablebase", "RATE_LIMIT_POSITION_ANALYSIS", "RATE_LIMIT_POSITION_ANALYSIS_GUEST",
@@ -147,7 +150,7 @@ async def analyze_game_position(
         Depends(note_ladder_analysis),
     ],
 )
-async def probe_tablebase(request: TablebaseRequest):
+async def probe_tablebase(request: TablebaseRequest) -> JsonObject:
     """
     Endgame trainer (task 14.4): the result of the position by tablebase and the best move of the side to move (the "ideal
     defender"
@@ -168,7 +171,7 @@ async def probe_tablebase(request: TablebaseRequest):
 
 
 @router.post(
-    "/find-mate",
+    "/find-mate", response_model=None,
     dependencies=[
         Depends(rate_limit(
             "find_mate", "RATE_LIMIT_POSITION_ANALYSIS", "RATE_LIMIT_POSITION_ANALYSIS_GUEST",
@@ -177,7 +180,7 @@ async def probe_tablebase(request: TablebaseRequest):
         Depends(note_ladder_analysis),
     ],
 )
-async def find_mate(request: FindMateRequest):
+async def find_mate(request: FindMateRequest) -> JsonObject:
     """"Find mate" (task 16.4): a mate no longer than moves moves and its line; this is the engine - under the fair-play
     rule."""
     try:
@@ -190,7 +193,7 @@ async def find_mate(request: FindMateRequest):
 
 
 @router.post(
-    "/opening-explorer",
+    "/opening-explorer", response_model=None,
     dependencies=[
         Depends(rate_limit(
             "opening_explorer", "RATE_LIMIT_POSITION_ANALYSIS", "RATE_LIMIT_POSITION_ANALYSIS_GUEST",
@@ -199,7 +202,7 @@ async def find_mate(request: FindMateRequest):
         Depends(note_ladder_analysis),
     ],
 )
-async def explore_opening(request: OpeningExplorerRequest, db: AsyncSession = Depends(get_db)):
+async def explore_opening(request: OpeningExplorerRequest, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Opening explorer (task 16.2): moves from the position with game statistics, the opening name and master games.
     This is help during a game - under the fair-play rule, like analysis.
@@ -220,7 +223,7 @@ async def explore_opening(request: OpeningExplorerRequest, db: AsyncSession = De
         Depends(note_ladder_analysis),
     ],
 )
-async def get_position_advice(request: AdviceRequest, http: Request):
+async def get_position_advice(request: AdviceRequest, http: Request) -> JsonObject:
     """
     Mentor advice for the position (task 11.2): the opponent's threat, own opportunity, the idea of the best move and arrows.
     This is an engine hint: unavailable during a game with a human, in a ladder game it makes the game uncounted.
@@ -247,7 +250,7 @@ async def get_position_advice(request: AdviceRequest, http: Request):
         Depends(note_ladder_analysis),
     ],
 )
-async def graded_hint(request: HintRequest, http: Request):
+async def graded_hint(request: HintRequest, http: Request) -> JsonObject:
     """
     Tiered hint (task 11.4): 1 - a hint in words, 2 - which piece to move, 3 - the move with an arrow and
     an explanation. The move is revealed only on the last tier. Fair-play rules are the same as for advice.
@@ -264,12 +267,12 @@ async def graded_hint(request: HintRequest, http: Request):
 
 
 @router.post(
-    "/dispute",
+    "/dispute", response_model=None,
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     dependencies=[Depends(rate_limit("analysis_dispute", "RATE_LIMIT_ADVICE", "RATE_LIMIT_ADVICE_GUEST"))],
 )
-async def dispute_coach_warning(payload: DisputeRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def dispute_coach_warning(payload: DisputeRequest, request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     """"Disagree" with a mentor warning: the position goes to the queue of disputed evaluations for review."""
     try:
         await move_check.record_dispute(payload.fen, payload.move, payload.cp_loss, await optional_user_id(request, db))
@@ -289,7 +292,7 @@ async def dispute_coach_warning(payload: DisputeRequest, request: Request, db: A
         Depends(note_ladder_analysis),
     ],
 )
-async def check_player_move(request: MoveCheckRequest, http: Request):
+async def check_player_move(request: MoveCheckRequest, http: Request) -> JsonObject:
     """
     Game with the mentor (task 11.3): evaluation of the player's move - loss, classification, best move, the opponent's reply,
     the missed capture and the mentor's explanation. This is an engine hint: unavailable in a game with a human, in a ladder
@@ -310,7 +313,7 @@ async def check_player_move(request: MoveCheckRequest, http: Request):
 async def get_cached_game_analysis(
         game_id: int,
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject | None:
     """
     Returns an already saved computer analysis of a finished game from the DB (games.analysis_json), if there is one;
     the engine is not called. null - there is no review yet or it is outdated (a different format version or it does not match
@@ -349,7 +352,7 @@ async def analyze_full_game_endpoint(
         http: Request,
         force: bool = Query(default=False, description="Force recomputing the analysis"),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Performs a full review of a finished game with accuracy calculation and blunder classification.
     Games in progress are not analysed (409). Parallel requests for one game are serialised

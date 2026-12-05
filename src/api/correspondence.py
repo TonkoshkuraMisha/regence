@@ -8,13 +8,14 @@ players can act in it.
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import correspondence as service
@@ -30,7 +31,7 @@ _CODES = {
 }
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_409_CONFLICT))
 
 
@@ -50,15 +51,15 @@ class MoveRequest(BaseModel):
     ply: int = Field(..., ge=0, description="How many moves the player's page had (a move from an old page is refused)")
 
 
-@router.get("")
-async def overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("", response_model=None)
+async def overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Games in progress (own move first), finished ones, challenges to me, mine and open ones; the days choices."""
     return await service.overview(db, user)
 
 
-@router.post("/vacation")
+@router.post("/vacation", response_model=None)
 async def book_vacation(payload: VacationRequest, user: User = Depends(get_current_user),
-                        db: AsyncSession = Depends(get_db)):
+                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A vacation from now (task 35.19): the player's deadlines stop for its days; the answer is the new vacation state."""
     try:
         return await service.start_vacation(db, user, payload.days)
@@ -66,9 +67,9 @@ async def book_vacation(payload: VacationRequest, user: User = Depends(get_curre
         raise _http(exc) from exc
 
 
-@router.post("/challenges")
+@router.post("/challenges", response_model=None)
 async def create_challenge(payload: ChallengeRequest, user: User = Depends(get_current_user),
-                           db: AsyncSession = Depends(get_db)):
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.create_challenge(db, user, opponent=payload.opponent, days=payload.days,
                                               color=payload.color)
@@ -76,9 +77,9 @@ async def create_challenge(payload: ChallengeRequest, user: User = Depends(get_c
         raise _http(exc) from exc
 
 
-@router.post("/challenges/{challenge_id}/accept")
+@router.post("/challenges/{challenge_id}/accept", response_model=None)
 async def accept_challenge(challenge_id: int, user: User = Depends(get_current_user),
-                           db: AsyncSession = Depends(get_db)):
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.accept(db, user, challenge_id)
     except DomainError as exc:
@@ -87,7 +88,7 @@ async def accept_challenge(challenge_id: int, user: User = Depends(get_current_u
 
 @router.delete("/challenges/{challenge_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def withdraw_challenge(challenge_id: int, user: User = Depends(get_current_user),
-                             db: AsyncSession = Depends(get_db)):
+                             db: AsyncSession = Depends(get_db)) -> None:
     """The author cancels a challenge, or the addressee declines it."""
     try:
         await service.withdraw(db, user, challenge_id)
@@ -95,33 +96,33 @@ async def withdraw_challenge(challenge_id: int, user: User = Depends(get_current
         raise _http(exc) from exc
 
 
-@router.get("/games/{game_id}")
-async def get_game(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/games/{game_id}", response_model=None)
+async def get_game(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.get(db, game_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/games/{game_id}/move")
+@router.post("/games/{game_id}/move", response_model=None)
 async def move(game_id: int, payload: MoveRequest, user: User = Depends(get_current_user),
-               db: AsyncSession = Depends(get_db)):
+               db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.move(db, user, game_id, payload.move, payload.ply)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/games/{game_id}/resign")
-async def resign(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/games/{game_id}/resign", response_model=None)
+async def resign(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.resign(db, user, game_id)
     except DomainError as exc:
         raise _http(exc) from exc
 
 
-@router.post("/games/{game_id}/draw")
-async def offer_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/games/{game_id}/draw", response_model=None)
+async def offer_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Offer a draw, or accept the opponent's offer."""
     try:
         return await service.offer_draw(db, user, game_id)
@@ -129,8 +130,8 @@ async def offer_draw(game_id: int, user: User = Depends(get_current_user), db: A
         raise _http(exc) from exc
 
 
-@router.post("/games/{game_id}/draw/decline")
-async def decline_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/games/{game_id}/draw/decline", response_model=None)
+async def decline_draw(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.decline_draw(db, user, game_id)
     except DomainError as exc:

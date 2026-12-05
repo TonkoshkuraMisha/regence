@@ -6,7 +6,7 @@ puzzle, lesson, tournament), read marks, the "who can write to me" setting and t
 kid mode (403 dm_kid_mode, src/services/kid_mode.py).
 """
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from src.api.deps import get_current_user, refuse_kid_mode
 from src.api.rate_limit import rate_limit
 from src.api.social import _player
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import direct_messages as dm
@@ -28,7 +29,7 @@ _CODES = {"dm_closed": status.HTTP_403_FORBIDDEN, "dm_you_blocked": status.HTTP_
           "posting_limited": status.HTTP_429_TOO_MANY_REQUESTS}
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST))
 
 
@@ -48,19 +49,19 @@ class SettingsIn(BaseModel):
     dm_policy: str = Field(..., pattern="^(all|following|nobody)$")
 
 
-@router.get("")
-async def list_conversations(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("", response_model=None)
+async def list_conversations(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     return {"conversations": await dm.conversations(db, user), "unread": await dm.unread_total(db, user.id)}
 
 
-@router.get("/unread")
-async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/unread", response_model=None)
+async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     return {"unread": await dm.unread_total(db, user.id)}
 
 
-@router.get("/with/{username}")
+@router.get("/with/{username}", response_model=None)
 async def conversation(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
-                       user: User = Depends(get_current_user)):
+                       user: User = Depends(get_current_user)) -> JsonObject:
     """A conversation (older messages first) and whether one can write now (otherwise - the reason code)."""
     other = await _player(db, username)
     reason = await dm.write_refusal(db, user, other)
@@ -70,9 +71,9 @@ async def conversation(username: str, before_id: int | None = Query(None, ge=1),
             "blocked": await dm.is_blocked(db, user.id, other.id)}
 
 
-@router.post("/with/{username}")
+@router.post("/with/{username}", response_model=None)
 async def send_message(username: str, payload: MessageIn, db: AsyncSession = Depends(get_db),
-                       user: User = Depends(get_current_user)):
+                       user: User = Depends(get_current_user)) -> JsonObject:
     """
     Sending a direct message: text and/or a card attachment; after saving the message is delivered to the open tabs of the
     interlocutor.
@@ -87,35 +88,36 @@ async def send_message(username: str, payload: MessageIn, db: AsyncSession = Dep
     return dm.view(message, user.id)
 
 
-@router.post("/with/{username}/read")
-async def read(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/with/{username}/read", response_model=None)
+async def read(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     other = await _player(db, username)
     await dm.mark_read(db, user, other)
     return {"unread": await dm.unread_total(db, user.id)}
 
 
-@router.post("/with/{username}/hide")
-async def hide(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/with/{username}/hide", response_model=None)
+async def hide(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Hide an interlocutor: the conversation leaves the list until their next message (without blocking)."""
     other = await _player(db, username)
     await dm.hide_conversation(db, user, other)
     return {"unread": await dm.unread_total(db, user.id)}
 
 
-@router.get("/settings")
-async def get_settings(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/settings", response_model=None)
+async def get_settings(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     return {"dm_policy": user.dm_policy or "all", "blocked": await dm.blocked_list(db, user)}
 
 
-@router.put("/settings")
-async def put_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.put("/settings", response_model=None)
+async def put_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
+                       user: User = Depends(get_current_user)) -> JsonObject:
     user.dm_policy = payload.dm_policy
     await db.commit()
     return await get_settings(db, user)
 
 
-@router.post("/block/{username}")
-async def block(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/block/{username}", response_model=None)
+async def block(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     other = await _player(db, username)
     try:
         await dm.block(db, user, other)
@@ -124,8 +126,8 @@ async def block(username: str, db: AsyncSession = Depends(get_db), user: User = 
     return await get_settings(db, user)
 
 
-@router.delete("/block/{username}")
-async def unblock(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.delete("/block/{username}", response_model=None)
+async def unblock(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     other = await _player(db, username)
     await dm.unblock(db, user, other)
     return await get_settings(db, user)

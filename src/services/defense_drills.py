@@ -43,6 +43,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.puzzle import DefenseDrill, ThemeProgress
 from src.models.user import User
@@ -105,7 +106,7 @@ def defender_position(fen: str, moves: list[str]) -> chess.Board | None:
     return chess.Board(board.fen())  # without history: the null move must not end up on the position's stack
 
 
-def threat_drill(fen: str, moves: list[str], analyse: Analyse) -> dict | None:
+def threat_drill(fen: str, moves: list[str], analyse: Analyse) -> JsonObject | None:
     """
     The "What does the opponent threaten?" exercise, or None if the position fails the solvability criteria: the puzzle's
     tactic is
@@ -139,7 +140,7 @@ def threat_drill(fen: str, moves: list[str], analyse: Analyse) -> dict | None:
     return {"fen": defender.fen(), "threat": threat, "good": good}
 
 
-def blunder_drill(fen: str, moves: list[str], analyse: Analyse, shallow: Analyse, seed: str) -> dict | None:
+def blunder_drill(fen: str, moves: list[str], analyse: Analyse, shallow: Analyse, seed: str) -> JsonObject | None:
     """
     The "Don't blunder" exercise: the blunder from the game, another natural losing move and the single safe one.
     None if the position fails the criteria (already lost, the blunder does not lose, no natural trap).
@@ -178,7 +179,7 @@ def blunder_drill(fen: str, moves: list[str], analyse: Analyse, shallow: Analyse
     return {"fen": board.fen(), "choices": choices, "good": [safe], "refutations": refutations}
 
 
-def verify_drill(row: dict, score_after: Callable[[str, str], int], *, margin: int = VERIFY_MARGIN,
+def verify_drill(row: JsonObject, score_after: Callable[[str, str], int], *, margin: int = VERIFY_MARGIN,
                  losing: int = LOSING) -> bool:
     """
     Independent re-check of an exercise (deeper and with clean engine memory, unlike at selection): in endgames and positions
@@ -206,13 +207,13 @@ def verify_drill(row: dict, score_after: Callable[[str, str], int], *, margin: i
 
 # --- sample and loading into the database -----------------------------------------------------------------------
 
-def read_drills(path: pathlib.Path = DRILLS_FILE) -> Iterator[dict]:
+def read_drills(path: pathlib.Path = DRILLS_FILE) -> Iterator[JsonObject]:
     """Rows of the sample file as dicts with the FIELDS columns (all values are strings)."""
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
         yield from csv.DictReader(source)
 
 
-def write_drills(rows: Iterable[dict], path: pathlib.Path = DRILLS_FILE) -> int:
+def write_drills(rows: Iterable[JsonObject], path: pathlib.Path = DRILLS_FILE) -> int:
     """
     Writes the defence exercises to a compressed CSV (by default data/puzzles/defense_drills.csv.gz) and returns the number of
     rows. Called by the build script.
@@ -227,7 +228,7 @@ def write_drills(rows: Iterable[dict], path: pathlib.Path = DRILLS_FILE) -> int:
     return count
 
 
-def validate_drill_row(row: dict) -> bool:
+def validate_drill_row(row: JsonObject) -> bool:
     """
     The position is valid, the moves are legal, "Don't blunder" has exactly one correct of three, for a threat it is legal
     for the opponent.
@@ -252,7 +253,7 @@ def validate_drill_row(row: dict) -> bool:
         return False
 
 
-def _drill_fields(row: dict) -> dict:
+def _drill_fields(row: JsonObject) -> JsonObject:
     """Sample row -> the defense_drills table column values (except the kind and the source puzzle id)."""
     return {
         "fen": row["FEN"], "threat": row["Threat"] or None, "choices": row["Choices"],
@@ -261,7 +262,7 @@ def _drill_fields(row: dict) -> dict:
     }
 
 
-async def import_drills(db: AsyncSession, rows: Iterable[dict], *, prune: bool = True) -> dict[str, int]:
+async def import_drills(db: AsyncSession, rows: Iterable[JsonObject], *, prune: bool = True) -> dict[str, int]:
     """
     Synchronises exercises with the sample: new ones are added, changed ones (a rebuilt sample) are updated, and those
     no longer in the sample (rejected by the re-check) are deleted -- otherwise a rejected exercise would remain
@@ -337,7 +338,7 @@ def defender_color(drill: DefenseDrill) -> str:
     return "white" if drill.fen.split()[1] == "w" else "black"
 
 
-def public_view(drill: DefenseDrill) -> dict:
+def public_view(drill: DefenseDrill) -> JsonObject:
     """
     What the player sees: position, their colour, stage; for "Don't blunder" -- three moves. No threat and no correct
     answers.
@@ -416,7 +417,7 @@ def _square(name: str) -> str:
         raise PuzzleError("invalid_square", 400, square=name) from None
 
 
-async def show_threat(db: AsyncSession, user: User, drill_id: int, square: str) -> dict:
+async def show_threat(db: AsyncSession, user: User, drill_id: int, square: str) -> JsonObject:
     """
     First phase of "What does the opponent threaten?": correct -- the attacking piece or the target square. The threat is
     always revealed.
@@ -429,7 +430,7 @@ async def show_threat(db: AsyncSession, user: User, drill_id: int, square: str) 
     return {"correct": correct, "threat": threat, "motifs": drill.motifs.split()}
 
 
-async def answer(db: AsyncSession, user: User, drill_id: int, uci: str) -> dict:
+async def answer(db: AsyncSession, user: User, drill_id: int, uci: str) -> JsonObject:
     """
     The defence move (or the choice in "Don't blunder"): the outcome, correct moves, refutations and topic progress. Only a
     correct

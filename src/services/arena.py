@@ -57,6 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.moments import as_utc
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.game_outcome import Termination
@@ -319,7 +320,8 @@ async def _last_opponent(db: AsyncSession, arena_id: int, user_id: int) -> int |
     )).first()
     if row is None:
         return None
-    return row[1] if row[0] == user_id else row[0]
+    opponent: int = row[1] if row[0] == user_id else row[0]
+    return opponent
 
 
 async def _whites(db: AsyncSession, arena_id: int, user_id: int) -> int:
@@ -327,7 +329,7 @@ async def _whites(db: AsyncSession, arena_id: int, user_id: int) -> int:
         ArenaGame.arena_id == arena_id, ArenaGame.white_id == user_id)) or 0
 
 
-async def ready(db: AsyncSession, arena: Arena, user: User) -> dict:
+async def ready(db: AsyncSession, arena: Arena, user: User) -> JsonObject:
     """
     "Play": the player waits for a pair. If someone else is waiting — a pair and a game at once; otherwise the player stays
     waiting
@@ -382,7 +384,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User) -> dict:
     return {"game_id": started["game_id"]}
 
 
-def _game_marker(arena: Arena) -> dict:
+def _game_marker(arena: Arena) -> JsonObject:
     """Arena game marker for the game state and the match_found event: the client uses it to show "berserk"."""
     return {"arena_id": arena.id, "berserk_allowed": berserk_allowed(arena)}
 
@@ -404,7 +406,7 @@ async def game_state_fields(db: AsyncSession, game_id: int) -> dict[str, str]:
     return fields
 
 
-async def berserk(db: AsyncSession, game_id: int, user_id: int) -> dict | None:
+async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | None:
     """
     A player's "berserk" in an arena game: a mark in the game record and a new clock in the game state. Returns
     {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
@@ -607,7 +609,7 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
         await _start_swiss_game(db, arena, white.user_id, black.user_id)
 
 
-async def match_view(db: AsyncSession, arena: Arena) -> dict:
+async def match_view(db: AsyncSession, arena: Arena) -> JsonObject:
     """
     Conference match for the page: host, guest, side score (win 1, draw 1/2) and boards — pairs of the lineups with the points
     of
@@ -627,7 +629,7 @@ async def match_view(db: AsyncSession, arena: Arena) -> dict:
     else:
         pairs = match_rules.lineup(players, home_key, guest_key, [p.user_id for p in players])  # type: ignore[assignment]
 
-    def seat(p: ArenaPlayer) -> dict:
+    def seat(p: ArenaPlayer) -> JsonObject:
         return {"username": name[p.user_id], "rating": p.rating, "score": match_rules.side_score(p.score)}
 
     def total(conference: str) -> float:
@@ -698,7 +700,7 @@ async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.P
             for white, black, result, wp, bp, wb, bb, plies in rows]
 
 
-async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[dict], dict | None]:
+async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[JsonObject], JsonObject | None]:
     """
     The arena page's results from one read of the games (task 39.13): the table in ranked order - place is the row
     number, each row with its score line and berserk count (task 33.7, src/services/arena_results.py) - and, only when
@@ -745,7 +747,7 @@ async def ranked(db: AsyncSession, arena_id: int,
             results[g.black_id].append((rating_of.get(g.white_id, 1500), 1.0 - white_score))
     perf = {uid: performance(items) for uid, items in results.items()}
 
-    def key(row) -> tuple:
+    def key(row: tuple[ArenaPlayer, str]) -> tuple[float, int, int, datetime]:
         p = row[0]
         joined = as_utc(p.joined_at) if p.joined_at else _now()
         return (-p.score, -(perf[p.user_id] or 0), p.games, joined)
@@ -753,7 +755,7 @@ async def ranked(db: AsyncSession, arena_id: int,
     return [(p, name, perf[p.user_id]) for p, name in sorted(rows, key=key)]
 
 
-def view(arena: Arena, now: datetime | None = None, open_games: int = 0) -> dict:
+def view(arena: Arena, now: datetime | None = None, open_games: int = 0) -> JsonObject:
     """
     Arena card for the client: time control, start and end, status, last start, whether berserk is available,
     conference, whether it is an evening arena, and division.
