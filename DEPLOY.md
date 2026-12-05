@@ -658,8 +658,28 @@ keep it in the server's `.env` (a new key ends every subscription):
     # WEB_PUSH_PRIVATE_KEY=...      -> .env;  WEB_PUSH_SUBJECT=https://regence.club (or mailto:...)
 
 No account at any push service is needed: the browsers' services (Google, Mozilla, Apple) accept messages signed with
-this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
+this key. The notify worker sends them (`send_web_push`, queue `notify`, task 39.22), so `worker-notify` must be running. On iPhone and iPad
 push works only in the site installed to the home screen (iOS 16.4+).
+
+## 8k. Rotating secrets
+
+Rotate a secret on a schedule the owner sets, and **at once** if it may have leaked (a lost laptop, a log or chat that
+showed it, someone who had access leaves). Secrets live only in the server's `.env`; after editing it, recreate the
+services that read it: `docker compose -f docker-compose.prod.yml up -d` (an update restarts the API with a drain,
+section 3). Revoke the old value at its issuer only after the new one works.
+
+| Secret | How to rotate | What players notice |
+|---|---|---|
+| `SECRET_KEY` | section 1 (a new random value) | everyone signs in again; two-step secrets need a new setup (recovery codes work) |
+| `POSTGRES_PASSWORD` (owner role) | `docker compose ... exec db psql -U <owner> -d postgres -c "ALTER ROLE <owner> PASSWORD '<new>'"`, then `.env`, then `up -d` | nothing |
+| `POSTGRES_APP_PASSWORD`, `POSTGRES_READONLY_PASSWORD` | change in `.env`, then `up -d`: `migrate` reruns `scripts/db_roles.py`, which sets the new passwords before the API starts | nothing |
+| `SMTP_PASSWORD` | a new SMTP key at the provider, `.env`, `up -d`, then delete the old key | nothing (queued letters retry) |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | add a second secret in Google Cloud Console, `.env`, `up -d`, then delete the old one | nothing |
+| `TURNSTILE_SECRET_KEY` | "Rotate secret key" in the Cloudflare dashboard (the old one keeps working for a grace period), `.env`, `up -d` | nothing |
+| `SENTRY_DSN` | a new client key in the Sentry project, `.env`, `up -d`, then disable the old key | nothing |
+| `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
+| `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
+| `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
 
 ## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
 
