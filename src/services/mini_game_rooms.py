@@ -30,6 +30,7 @@ import time
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.models.game_outcome import GameResult
 from src.models.user import User
 from src.services import mini_games as mg
 from src.services.matchmaker import INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH
@@ -160,7 +161,7 @@ async def resign(user: User, code: str) -> JsonObject:
         color = _color_of(room, user)
         if room["result"]:
             raise DomainError("mini_game_over")
-        room["result"], room["reason"] = ("0-1" if color == "white" else "1-0"), "resign"
+        room["result"], room["reason"] = (GameResult.BLACK_WINS if color == "white" else GameResult.WHITE_WINS), "resign"
         room["version"] += 1
         await _save(room)
         return view(room, user.id)

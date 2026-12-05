@@ -59,7 +59,7 @@ from src.core.logging_setup import (
 )
 from src.core.types import JsonObject
 from src.db.session import get_session_factory
-from src.models.game_outcome import Termination
+from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
 from src.services.connection_manager import ConnectionManager, manager
@@ -609,7 +609,7 @@ async def _resign(ctx: ActionContext, data: JsonObject) -> None:
     ended it at the same moment, the resignation changes nothing. The result and rating are written by finish_game.
     """
     game = await _participant_game(ctx, data, in_progress=True)
-    game_result = "0-1" if ctx.user.id == game.white_id else "1-0"
+    game_result = GameResult.BLACK_WINS if ctx.user.id == game.white_id else GameResult.WHITE_WINS
     if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
         return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
 
@@ -661,7 +661,7 @@ async def _claim_abandoned(ctx: ActionContext, data: JsonObject) -> None:
             "event": "game_over",
             "game_id": game.game_id,
             "reason": termination,
-            "winner_id": None if game_result == "1/2-1/2" else ctx.user.id,
+            "winner_id": None if game_result == GameResult.DRAW else ctx.user.id,
             "result": game_result,
             **rating_updates,
         })
@@ -711,7 +711,7 @@ async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
         offer = str(fresh.get("draw_offer") or "")
         return offer.isdigit() and int(offer) != acceptor_id
 
-    game_result = "1/2-1/2"
+    game_result = GameResult.DRAW
     if not await state_manager.claim_game_end(
             game.game_id, game_result, Termination.DRAW_AGREEMENT, guard=_draw_offer_still_valid):
         return

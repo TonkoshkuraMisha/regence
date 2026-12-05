@@ -35,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import InvalidOutcome, from_chess
+from src.models.game_outcome import GameResult, InvalidOutcome, from_chess
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.services import tournaments
 from src.services.bots import memory as bot_memory
@@ -181,10 +181,10 @@ def adjudicate(board: chess.Board) -> str:
     else:
         white_cp = static_board_eval_cp(board, chess.WHITE)
     if white_cp > ADJUDICATE_CP:
-        return "1-0"
+        return GameResult.WHITE_WINS
     if white_cp < -ADJUDICATE_CP:
-        return "0-1"
-    return "1/2-1/2"
+        return GameResult.BLACK_WINS
+    return GameResult.DRAW
 
 
 def play_game(

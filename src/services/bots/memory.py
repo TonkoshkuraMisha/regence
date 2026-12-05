@@ -54,6 +54,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.types import JsonObject
 from src.models.bot_memory import BotOpeningStat, BotRating, BotRival, BotRivalStat
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import GameResult
 from src.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -171,9 +172,9 @@ async def refresh(db: AsyncSession, bot_id: str, *, force: bool = False) -> None
 
 def bot_points(result: str, bot_color: chess.Color) -> float:
     """Bot points by the result of a PGN game ("1-0", "0-1", "1/2-1/2"): 1, 0 or 0.5."""
-    if result == "1/2-1/2":
+    if result == GameResult.DRAW:
         return 0.5
-    white_won = result == "1-0"
+    white_won = result == GameResult.WHITE_WINS
     return 1.0 if white_won == (bot_color == chess.WHITE) else 0.0
 
 

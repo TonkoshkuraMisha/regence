@@ -16,6 +16,7 @@ import chess
 import chess.pgn
 
 from src.core.types import JsonObject
+from src.models.game_outcome import GameResult
 
 # Questions: question code -> default options (for the "key moment" the options are built from the game).
 WINNER_OPTIONS = ("white", "black", "draw")
@@ -33,7 +34,8 @@ def moment_code(ply: int) -> str:
 
 def winner_of(result: str | None) -> str:
     """The winner by the game result: white / black / draw (everything except 1-0 and 0-1 is a draw)."""
-    return {"1-0": "white", "0-1": "black"}.get(result or "", "draw")
+    winners: dict[str, str] = {GameResult.WHITE_WINS: "white", GameResult.BLACK_WINS: "black"}
+    return winners.get(result or "", "draw")
 
 
 def plies_and_mate(pgn: str | None) -> tuple[int, bool]:

@@ -35,11 +35,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.public_ids import new_public_id
 from src.models.base import Base, one_of
-from src.models.game_outcome import check_sql
+from src.models.game_outcome import ALL_RESULTS, check_sql
 
 # The game result (CHECK ck_games_result; the same set - game_engine.GAME_RESULTS, checked by tests/test_db_integrity.py).
 # NULL - the game has not finished yet.
-GAME_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+GAME_RESULTS = ALL_RESULTS
 
 
 class GameStatus(str, enum.Enum):

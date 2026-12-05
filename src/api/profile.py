@@ -44,6 +44,7 @@ from src.core.types import JsonObject
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import GameResult
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, legal, player_kinds, player_marks, sponsors
@@ -540,13 +541,13 @@ async def get_user_stats(username: str, db: AsyncSession = Depends(get_db)) -> J
         raise ApiError(404, "user_not_found", username=username)
 
     is_white = Game.white_player_id == user.id
-    won = or_(and_(is_white, Game.result == "1-0"), and_(~is_white, Game.result == "0-1"))
-    lost = or_(and_(is_white, Game.result == "0-1"), and_(~is_white, Game.result == "1-0"))
+    won = or_(and_(is_white, Game.result == GameResult.WHITE_WINS), and_(~is_white, Game.result == GameResult.BLACK_WINS))
+    lost = or_(and_(is_white, Game.result == GameResult.BLACK_WINS), and_(~is_white, Game.result == GameResult.WHITE_WINS))
     row = (await db.execute(
         select(
             func.count(Game.id),
             func.coalesce(func.sum(case((won, 1), else_=0)), 0),
-            func.coalesce(func.sum(case((Game.result == "1/2-1/2", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Game.result == GameResult.DRAW, 1), else_=0)), 0),
             func.coalesce(func.sum(case((lost, 1), else_=0)), 0),
         ).where(*_archive_conditions(user.id))
     )).one()

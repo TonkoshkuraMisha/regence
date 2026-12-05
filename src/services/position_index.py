@@ -32,12 +32,15 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import GameResult
 from src.models.library import LibraryGame
 from src.models.position import PositionGame, PositionLibraryGame, PositionStat
 
 MAX_PLIES = 30  # how many first plies of a game go into the index (15 moves): there are no statistics deeper
 # Game result -> increment to the counters (White wins, draws, Black wins). Another result ("*") is not indexed.
-RESULTS = {"1-0": (1, 0, 0), "1/2-1/2": (0, 1, 0), "0-1": (0, 0, 1)}
+RESULTS: dict[str, tuple[int, int, int]] = {
+    GameResult.WHITE_WINS: (1, 0, 0), GameResult.DRAW: (0, 1, 0), GameResult.BLACK_WINS: (0, 0, 1),
+}
 
 
 def position_key(board: chess.Board) -> int:

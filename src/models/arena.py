@@ -11,11 +11,12 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Un
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import ALL_RESULTS
 
 # Formats of a tournament between people (src/services/arena.py, arena_schedule.Slot.format).
 ARENA_FORMATS = ("arena", "swiss", "match")
 # The result of an arena game; "*" - a cancelled or uncounted game, NULL - the game is still in progress.
-ARENA_GAME_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+ARENA_GAME_RESULTS = ALL_RESULTS
 
 
 class Arena(Base):

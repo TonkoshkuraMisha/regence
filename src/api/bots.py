@@ -44,7 +44,7 @@ from src.core.errors import ApiError, DomainError, DomainValueError, validation_
 from src.core.types import JsonObject
 from src.db import session as db_session
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import InvalidOutcome, Termination
+from src.models.game_outcome import FINISHED_RESULTS, GameResult, InvalidOutcome, Termination, white_score
 from src.models.game_outcome import normalize as normalize_termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
@@ -374,15 +374,15 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
         return outcome
 
     if payload.termination == Termination.RESIGNATION:
-        return ("0-1" if payload.player_color == "white" else "1-0"), Termination.RESIGNATION
+        return (GameResult.BLACK_WINS if payload.player_color == "white" else GameResult.WHITE_WINS), Termination.RESIGNATION
 
     if payload.termination == Termination.DRAW_AGREEMENT:
-        return "1/2-1/2", Termination.DRAW_AGREEMENT
+        return GameResult.DRAW, Termination.DRAW_AGREEMENT
 
     if payload.termination == Termination.TIMEOUT:
-        if payload.result == "1-0":
+        if payload.result == GameResult.WHITE_WINS:
             return flag_outcome(board.fen(), "black")
-        if payload.result == "0-1":
+        if payload.result == GameResult.BLACK_WINS:
             return flag_outcome(board.fen(), "white")
         raise DomainValueError("flag_winner_required")
 
@@ -886,7 +886,7 @@ async def save_bot_game(
     if payload.player_color not in ("white", "black"):
         raise ApiError(400, "invalid_player_color")
 
-    if payload.result not in ("1-0", "0-1", "1/2-1/2"):
+    if payload.result not in FINISHED_RESULTS:
         raise ApiError(400, "invalid_result")
 
     # A game without moves is not written to the archive - except counted ones (ladder, tournament) resigned or lost on
@@ -956,8 +956,8 @@ async def save_bot_game(
     ladder_outcome = None
     if ladder_game is not None:
         session, rung_index, rung = ladder_game
-        player_score = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
-        if payload.player_color == "black" and result != "1/2-1/2":
+        player_score = white_score(result)
+        if payload.player_color == "black" and result != GameResult.DRAW:
             player_score = 1.0 - player_score
         ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score, session.assisted)
     await product_metrics.record_event(db, current_user.id, product_metrics.GAME_FINISHED)
