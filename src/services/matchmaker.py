@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -59,7 +60,7 @@ from src.services.rating import classify_time_control
 
 if TYPE_CHECKING:  # types only: both modules import this one on use
     from src.services.connection_manager import ConnectionManager
-    from src.services.game_state import GameStateManager, JsonObject
+    from src.services.game_state import GameStateManager
 
 logger = logging.getLogger(__name__)
 

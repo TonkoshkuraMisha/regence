@@ -57,6 +57,7 @@ from src.core.logging_setup import (
     start_log_context,
     unbind_log_context,
 )
+from src.core.types import JsonObject
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
@@ -64,7 +65,6 @@ from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_prob
 from src.services.connection_manager import ConnectionManager, manager
 from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
-    JsonObject,
     abandon_claim,
     berserk_fields,
     is_hourglass,

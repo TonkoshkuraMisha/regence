@@ -37,6 +37,7 @@ from src.core.security import (
     hash_password,
     password_needs_rehash,
 )
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.session import end_reads, get_db
 from src.models.user import User
@@ -52,7 +53,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def register_user(user_in: UserCreate, request: Request, db: AsyncSession = Depends(get_db)):
+async def register_user(user_in: UserCreate, request: Request, db: AsyncSession = Depends(get_db)) -> User:
     """
     Registration (without login): creates a row in users and returns the data of the new player; the token is issued by a
     separate
@@ -142,21 +143,21 @@ async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, o
     return user
 
 
-async def _open_session(response: Response, user: User, request: Request) -> dict:
+async def _open_session(response: Response, user: User, request: Request) -> JsonObject:
     """A short access token in the body and the long-login refresh cookie (src/services/auth_sessions.py)."""
     token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
     auth_sessions.set_refresh_cookie(response, token)
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
-@router.post("/login")
+@router.post("/login", response_model=None)
 async def login(
         request: Request,
         response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
         otp: str | None = Form(None, max_length=32, description="The two-step sign-in code, when it is on"),
         db: AsyncSession = Depends(get_db)
-):
+) -> JsonObject:
     """
     Login by name and password (OAuth2 form: fields username and password). Returns a short access token and sets
     the long-login refresh cookie. A wrong name or password - 401 login_failed; an account waiting for deletion -
@@ -166,14 +167,14 @@ async def login(
     return await _open_session(response, user, request)
 
 
-@router.post("/restore")
+@router.post("/restore", response_model=None)
 async def restore_account(
         request: Request,
         response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
         otp: str | None = Form(None, max_length=32, description="The two-step sign-in code, when it is on"),
         db: AsyncSession = Depends(get_db)
-):
+) -> JsonObject:
     """
     Cancels a requested account deletion during the grace period and logs in (the same form and limits as /login). For an
     account that is not waiting for deletion it is a plain login.
@@ -183,8 +184,9 @@ async def restore_account(
     return await _open_session(response, user, request)
 
 
-@router.post("/refresh")
-async def refresh_session(request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+@router.post("/refresh", response_model=None)
+async def refresh_session(request: Request, response: Response,
+                          db: AsyncSession = Depends(get_db)) -> JsonObject | JSONResponse:
     """
     A new short access token from the refresh cookie (task 17.5): the client calls it on page load and shortly before
     the token expires. 401 - there is no session or it was revoked (logout, "log out everywhere", password change, account
@@ -216,8 +218,8 @@ async def logout(request: Request) -> Response:
     return response
 
 
-@router.post("/ws-ticket")
-async def issue_ws_ticket(current_user: User = Depends(get_current_user)):
+@router.post("/ws-ticket", response_model=None)
+async def issue_ws_ticket(current_user: User = Depends(get_current_user)) -> JsonObject:
     """
     A one-time ticket for connecting a WebSocket (?ticket=...), valid for WS_TICKET_TTL_S seconds.
     A JWT in the WebSocket address would end up in server and proxy logs. Only for logged-in users; at most
@@ -237,8 +239,8 @@ async def issue_ws_ticket(current_user: User = Depends(get_current_user)):
     return {"ticket": ticket, "expires_in": settings.WS_TICKET_TTL_S}
 
 
-@router.get("/sessions")
-async def my_devices(request: Request, current_user: User = Depends(get_current_user)):
+@router.get("/sessions", response_model=None)
+async def my_devices(request: Request, current_user: User = Depends(get_current_user)) -> JsonObject:
     """The signed-in devices of the player (task 36.12): browser and system codes, dates, which one is this."""
     current = auth_sessions.read_refresh_cookie(request.cookies)
     return {"sessions": await auth_sessions.devices(current_user.id, current)}
@@ -253,7 +255,7 @@ async def sign_device_out(session_id: str, current_user: User = Depends(get_curr
 
 
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
-async def logout_everywhere(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def logout_everywhere(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     """Logout on all devices: all issued tokens (including the current one) stop being valid."""
     await auth_sessions.revoke_everywhere(db, current_user)
 
@@ -264,14 +266,14 @@ class PasswordChange(BaseModel):
     new_password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
 
-@router.post("/change-password")
+@router.post("/change-password", response_model=None)
 async def change_password(
         payload: PasswordChange,
         request: Request,
         response: Response,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Password change. All previously issued tokens are revoked (in case the password is changed because of
     a leak), and the current client gets a new token so that it stays logged in.
