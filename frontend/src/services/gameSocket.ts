@@ -121,7 +121,8 @@ class GameWebSocketService {
             try {
                 callback(data);
             } catch (e) {
-                console.error(`WebSocket listener for "${String(data?.event)}" failed:`, e);
+                // The event name comes from the server: an argument, never part of the format string.
+                console.error('WebSocket listener failed for event', String(data?.event), e);
             }
         }
     }

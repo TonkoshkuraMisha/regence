@@ -134,7 +134,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         ws.onmessage?.({data: JSON.stringify({event: 'move_made', san: 'e4'})});
         expect(after).toHaveBeenCalledOnce();
         expect(all).toHaveBeenCalledOnce();
-        expect(console.error).toHaveBeenCalledWith('WebSocket listener for "move_made" failed:', expect.any(Error));
+        expect(console.error).toHaveBeenCalledWith('WebSocket listener failed for event', 'move_made', expect.any(Error));
         gameSocket.off('move_made', broken);
         gameSocket.off('move_made', after);
         gameSocket.off('*', all);
