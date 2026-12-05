@@ -16,7 +16,6 @@ accepted residual risk).
 """
 
 import secrets
-import time
 
 from src.db import redis as redis_module
 
@@ -42,7 +41,14 @@ def smoothed(previous: int | None, sample_ms: int) -> int:
 
 
 def _now_ms() -> int:
-    return int(time.time() * 1000)
+    """
+    The game state's injected clock (src/services/game_state.Clock), so a round trip is measured on the same time line as
+    the game clocks it refunds, and a test that moves that clock moves this one too (task 39.32). Imported on use: the
+    game state imports this module on use as well.
+    """
+    from src.services.game_state import state_manager
+
+    return state_manager.clock.now_ms()
 
 
 async def new_ping(user_id: int) -> dict:
