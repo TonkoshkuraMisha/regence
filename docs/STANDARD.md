@@ -1468,6 +1468,8 @@ when it starts to hurt or a nearby change touches it.
 | TD-19 | One WebSocket and one pub/sub channel per user carry everything (ADR-006) | review | at a scaling trigger |
 | TD-20 | Indexes on `games` are built inside the Alembic transaction, without `CONCURRENTLY` (`c1f6b4d8e2a5`, `f4c9e7a2b5d8`): writes to `games` wait while they build; fine while the table is small | cold audit 03.12.2026 | before `games` grows: a migration lint for `postgresql_concurrently` |
 | TD-21 | A new termination code recreates the result/termination CHECK of `games` and `correspondence_games` (`a7c3e9d1f5b2`, like `e1c7a9f3b5d2`): drop and create in one transaction validates every row under an ACCESS EXCLUSIVE lock, so all reads and writes of `games` wait for the full scan; fine while the table is small | cold audit 04.12.2026 | with TD-20 and 40.10: `NOT VALID` then `VALIDATE CONSTRAINT` in a separate step, checked by the migration lint |
+| TD-22 | A player not measured yet is refunded at most `UNMEASURED_LAG_MS` (100 ms) per move (`src/services/lag_probe.py`, 39.19): a player with a real round trip above 100 ms loses a little time on the moves before the first pong (about one round trip after the game starts) | cold audit 05.12.2026 | accepted: the measurement arrives within a round trip of `match_found`; revisit if players report it |
+| TD-23 | The premove queue shared by tabs (`usePremoves`, 41.8) runs only in the tab that changed it last; if that tab cannot run it (it shows an earlier position, its socket is down), the other tab does not, and the premove simply does not fire | cold audit 05.12.2026 | accepted: a premove is a convenience, the player still moves by hand; revisit with 41.8 follow-ups |
 
 #### External review of 03.12.2026
 
@@ -1547,6 +1549,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |
 | 04.12.2026 | By hand (the scheduled run failed to clone the repo), Friday (data, migrations, workers) + the night's `dev` (#511-#543) | 4 / 20 (1 P0) | sprint 39: 39.21-39.24, TD-21 |
 | 03.12.2026 | By hand, Thursday (children and community) + the last 24 h of `dev` | 32 / 45 (3 P0) | sprint 39: 39.1-39.20, TD-20 |
 | 03.12.2026 | External review (the whole snapshot) | 15 / 3 | #482-#485, TD-15..TD-19 |
