@@ -24,7 +24,10 @@ import {showFailure} from '../../services/failures';
 
 /** localStorage: best rating (1-3 stars) by the key "section:level number"; only in this browser, the server knows nothing of ratings. */
 const RATINGS_KEY = 'regence.basics.ratings';
-/** How long to show a wrong move on the board (ms) before restoring the task position. */
+/**
+ * How long to show a wrong move on the board (ms) before restoring the task position. The restore is an effect, so it is
+ * cancelled when the level is left, restarted or solved - a late timer never touches a level that is gone.
+ */
 const WRONG_MOVE_SHOW_MS = 900;
 /** Answer options in "identify the board state" levels; the order is the button order. */
 const STATES: BoardState[] = ['check', 'mate', 'stalemate', 'none'];
@@ -128,8 +131,17 @@ function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 
     const [feedback, setFeedback] = useState<Feedback>(null);
     const [solved, setSolved] = useState(false);
     const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
+    // A wrong move shown on the board: a counter, so each wrong move restarts the wait; 0 - nothing to restore.
+    const [wrongShown, setWrongShown] = useState(0);
+
+    useEffect(() => {
+        if (wrongShown === 0) return;
+        const timer = window.setTimeout(() => setFen(level.fen), WRONG_MOVE_SHOW_MS);
+        return () => window.clearTimeout(timer);
+    }, [wrongShown, level.fen]);
 
     const reset = () => {
+        setWrongShown(0);
         setFen(level.fen);
         setHero(level.kind === 'stars' ? level.hero : '');
         setLeft(level.kind === 'stars' ? level.stars : []);
@@ -165,11 +177,12 @@ function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 
             if (verdict.fen) setFen(verdict.fen);
             setLastMove({from: uci.slice(0, 2), to: uci.slice(2, 4)});
             if (verdict.ok) {
+                setWrongShown(0);  // a solved level keeps its winning position
                 setFeedback({key: 'basics.feedback.correct', ok: true});
                 finish(3);
             } else {
                 if ('reason' in verdict) setFeedback({key: `basics.feedback.${verdict.reason}`, ok: false});
-                if (verdict.fen) window.setTimeout(() => setFen(level.fen), WRONG_MOVE_SHOW_MS);
+                if (verdict.fen) setWrongShown((n) => n + 1);
             }
         }
     };
