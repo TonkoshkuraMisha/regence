@@ -74,6 +74,7 @@ from src.core.observability import (
     TIMEOUT_CHECK_FAILURES,
     bounded_label,
 )
+from src.core.types import JsonObject
 from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
@@ -172,7 +173,6 @@ CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_
 type GameState = dict[str, Any]
 """The game:{id}:state hash after _coerce_state: the fields of _INT_STATE_KEYS are ints, the rest are strings."""
 
-type JsonObject = dict[str, Any]
 """A JSON object: a message to players, the result of an action, or a set of fields to write."""
 
 type StateGuard = Callable[[GameState], bool]
