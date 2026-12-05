@@ -2,12 +2,12 @@
 The Celery application: queues and the schedule of background tasks. The broker and the result store are Redis (databases 0 and
 1).
 
-There are two queues so that long bot games do not delay the review of players' games: analysis (the default - game review,
-the position index, reminders) and simulation (bot-vs-bot games, self-play). In production they are listened to by different
-workers
-(docker-compose.prod.yml), in development by one. The schedule (beat_schedule) is run by a separate celery beat process -
-there must be only one for the whole installation. The tasks themselves are in src/worker/tasks.py; the list with the schedule
-is DEPLOY.md, 8c.
+There are three queues, so that nothing a player waits for waits behind optional work: analysis (the default - game review,
+the position index, reminders), simulation (bot-vs-bot games, self-play) and notify (letters and Web Push, task 39.22: a
+password-reset link or a guardian's consent must not wait behind hundreds of Stockfish reviews after a big arena). In
+production each is listened to by its own worker (docker-compose.prod.yml), in development by one. The schedule
+(beat_schedule) is run by a separate celery beat process - there must be only one for the whole installation. The tasks
+themselves are in src/worker/tasks.py; the list with the schedule is DEPLOY.md, 8c.
 
 Publishing tasks from the API must not delay a game, so the broker connection timeouts are short and there are no publish
 retries (see src/services/task_dispatch.py).
@@ -79,6 +79,11 @@ def _forget_worker_process(pid: int | None = None, **_) -> None:
 
 ANALYSIS_QUEUE = "analysis"
 SIMULATION_QUEUE = "simulation"
+# Letters and Web Push (task 39.22): short network calls with no engine, on their own light worker.
+NOTIFY_QUEUE = "notify"
+# Every queue a task can be routed to: each needs a worker in production and in development (tests/test_celery_queues.py),
+# and each is measured (regence_celery_queue_length) and shown by scripts/site_switches.py status.
+QUEUES = (ANALYSIS_QUEUE, SIMULATION_QUEUE, NOTIFY_QUEUE)
 
 celery_app = Celery(
     "regence_worker",
@@ -103,10 +108,11 @@ celery_app.conf.update(
     task_publish_retry=False,
     # The worker at start still waits for the broker (that is a separate setting).
     broker_connection_retry_on_startup=True,
-    # Two queues (task A.4): the review of a just-played player game does not wait until the bot games are finished
-    # in a tournament (in an 8-participant round-robin - 28 games, 21 of them bots play among themselves).
+    # Separate queues (task A.4, task 39.22): the review of a just-played player game does not wait until the bot games
+    # are finished in a tournament (in an 8-participant round-robin - 28 games, 21 of them bots play among themselves),
+    # and a letter or a push does not wait behind either.
     # In production they are listened to by different workers (docker-compose.prod.yml), in development by one
-    # (start_dev.ps1, -Q analysis,simulation).
+    # (start_dev.ps1, -Q analysis,simulation,notify).
     task_default_queue=ANALYSIS_QUEUE,
     task_routes={
         "analyze_game": {"queue": ANALYSIS_QUEUE},
@@ -118,7 +124,9 @@ celery_app.conf.update(
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
         "import_subscriptions": {"queue": ANALYSIS_QUEUE},
-        "send_web_push": {"queue": ANALYSIS_QUEUE},
+        # Task 39.22: what a player waits for does not queue behind engine work.
+        "send_web_push": {"queue": NOTIFY_QUEUE},
+        "send_mail": {"queue": NOTIFY_QUEUE},
         "bot_selfplay": {"queue": SIMULATION_QUEUE},
     },
     # Scheduled tasks (the celery beat process, the beat service in docker-compose.prod.yml; the list - DEPLOY.md, section 8c).
@@ -137,6 +145,8 @@ celery_app.conf.update(
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
         # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.
         "expire-correspondence": {"task": "expire_correspondence", "schedule": crontab(minute="3-59/10")},
+        # Correspondence deadline reminders (task 35.19): every 10 minutes, five minutes after the expiry pass.
+        "remind-correspondence": {"task": "remind_correspondence", "schedule": crontab(minute="8-59/10")},
         # Review of old unfair-play flags (task 26.4): on Monday mornings UTC.
         "review-cheater-flags": {"task": "review_cheater_flags", "schedule": crontab(day_of_week=1, hour=6, minute=7)},
         # Accounts past the deletion grace period are anonymised (task 23.1): once a day, at 04:23 UTC.

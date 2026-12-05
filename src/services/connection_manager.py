@@ -10,7 +10,8 @@ State that must be shared by all workers is kept in Redis:
 
 Delivery: a message is sent at once to the user's local sockets and is always published
 to the channel `user:{uid}` with the id of the sending worker. The other workers deliver it to their
-tabs of this user, the sender skips its own message (no duplicates).
+tabs of this user, the sender skips its own message (no duplicates). A message for everybody (the drain warning
+before a restart, task 35.10) goes the same way through the channel BROADCAST_CHANNEL.
 """
 
 import asyncio
@@ -18,6 +19,7 @@ import json
 import logging
 import time
 import uuid
+from typing import Any
 
 from fastapi import WebSocket
 
@@ -36,6 +38,10 @@ PRESENCE_STALE_MS = 35_000
 # The "tokens revoked" event and the WebSocket close code by which the client understands it must sign in again.
 SESSION_REVOKED_EVENT = "session_revoked"
 WS_CLOSE_SESSION_REVOKED = 1008
+# The channel of messages for every connected player, on every worker (broadcast_all).
+BROADCAST_CHANNEL = "broadcast:all"
+# The close code of a server restart (RFC 6455 "service restart"): the client reconnects and gets its game snapshot.
+WS_CLOSE_SERVICE_RESTART = 1012
 
 
 def _is_session_revoked(raw: str) -> bool:
@@ -43,7 +49,7 @@ def _is_session_revoked(raw: str) -> bool:
     if SESSION_REVOKED_EVENT not in raw:  # cheap filter before JSON parsing
         return False
     try:
-        return json.loads(raw).get("event") == SESSION_REVOKED_EVENT
+        return bool(json.loads(raw).get("event") == SESSION_REVOKED_EVENT)
     except (ValueError, AttributeError):
         return False
 
@@ -73,7 +79,7 @@ class ConnectionManager:
     WebSocket connections of this process and the state shared by all processes in Redis: player presence, spectators,
     message delivery (details in the module description).
     """
-    def __init__(self):
+    def __init__(self) -> None:
         self.worker_id = WORKER_ID
         # One (any open) connection of the player on this worker; all their tabs are in _user_sockets.
         self.active_connections: dict[int, WebSocket] = {}
@@ -85,8 +91,8 @@ class ConnectionManager:
         self._connections: dict[WebSocket, tuple[int, str]] = {}
         self.redis = redis_client
         self.pubsub = self.redis.pubsub()
-        self._listener_task: asyncio.Task | None = None
-        self._heartbeat_task: asyncio.Task | None = None
+        self._listener_task: asyncio.Task[None] | None = None
+        self._heartbeat_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------------ background tasks
 
@@ -103,7 +109,7 @@ class ConnectionManager:
         except RuntimeError:
             pass
 
-    async def _heartbeat_loop(self):
+    async def _heartbeat_loop(self) -> None:
         """Refreshes the presence marks of all local connections while they are open."""
         while True:
             try:
@@ -117,7 +123,7 @@ class ConnectionManager:
             except Exception as exc:
                 logger.warning("Presence heartbeat failed: %s", exc)
 
-    async def _listen_pubsub(self):
+    async def _listen_pubsub(self) -> None:
         """Delivers to local sockets messages published by other workers."""
         while True:
             try:
@@ -129,10 +135,12 @@ class ConnectionManager:
                 if not message or message.get("type") != "message":
                     continue
                 channel = str(message.get("channel", ""))
-                if not channel.startswith("user:"):
-                    continue
                 raw = self._unwrap_envelope(str(message.get("data", "")))
-                if raw is not None:
+                if raw is None:
+                    continue
+                if channel == BROADCAST_CHANNEL:
+                    await self._deliver_to_everyone_local(raw)
+                elif channel.startswith("user:"):
                     await self._on_remote_message(int(channel.split(":")[1]), raw)
             except asyncio.CancelledError:
                 raise
@@ -195,7 +203,7 @@ class ConnectionManager:
 
     # ------------------------------------------------------------------ connections
 
-    async def connect(self, websocket: WebSocket, user_id: int):
+    async def connect(self, websocket: WebSocket, user_id: int) -> None:
         """
         A new player connection: accept, mark presence in Redis, subscribe to the channel of their messages and tell
         the ongoing game that the player is back.
@@ -214,7 +222,7 @@ class ConnectionManager:
         await self._presence_add(uid, conn_id)
 
         try:
-            await self.pubsub.subscribe(f"user:{uid}")
+            await self.pubsub.subscribe(f"user:{uid}", BROADCAST_CHANNEL)
         except Exception as exc:
             logger.warning("PubSub subscribe warning for user %s: %s", uid, exc)
         self._ensure_background_tasks()
@@ -245,14 +253,14 @@ class ConnectionManager:
                     self._ip_sockets.pop(ip, None)
 
     @staticmethod
-    async def _close_quietly(websocket: WebSocket) -> None:
-        """Closes a socket that stopped taking messages; it may already be gone."""
+    async def _close_quietly(websocket: WebSocket, code: int = 1013) -> None:
+        """Closes a socket (by default one that stopped taking messages, 1013 "try again later"); it may already be gone."""
         try:
-            await asyncio.wait_for(websocket.close(code=1013), timeout=settings.WS_SEND_TIMEOUT_S)
+            await asyncio.wait_for(websocket.close(code=code), timeout=settings.WS_SEND_TIMEOUT_S)
         except Exception as exc:  # the peer is gone or stuck - nothing more to do with this socket
             logger.debug("Closing a slow WebSocket failed: %s", exc)
 
-    async def disconnect(self, user_id: int, websocket: WebSocket | None = None):
+    async def disconnect(self, user_id: int, websocket: WebSocket | None = None) -> None:
         """
         Closes one connection of the user. While at least one tab remains open on
         any worker, they are considered online: the queue, spectating and the game are not affected.
@@ -284,8 +292,8 @@ class ConnectionManager:
 
         try:
             await self.pubsub.unsubscribe(f"user:{uid}")
-        except Exception:
-            pass
+        except Exception as exc:  # the player is gone either way; a stale subscription only costs an ignored message
+            logger.warning("Unsubscribe of user:%s failed: %r", uid, exc)
 
         if self._has_open_sockets(uid):
             # Reconnected on this worker during the unsubscribe -- restore the subscription.
@@ -316,6 +324,24 @@ class ConnectionManager:
         logger.info("User %s disconnected.", uid)
 
     # ------------------------------------------------------------------ delivery
+
+    async def send_to_socket(self, websocket: WebSocket, message: dict[str, Any]) -> bool:
+        """
+        A message to one connection only (its greeting, its own game snapshot, its RTT ping - review 03.12.2026, C-15):
+        a second tab opening must not disturb the first one. The same bounded send as the deliveries to a player; False -
+        the socket could not take it in time and is closed.
+        """
+        try:
+            await asyncio.wait_for(websocket.send_text(json.dumps(message)), timeout=settings.WS_SEND_TIMEOUT_S)
+            return True
+        except TimeoutError:
+            # A client that cannot take a message in time is dropped and resyncs on reconnect (task 35.8).
+            logger.warning("Dropping a slow WebSocket: a send took longer than %ss", settings.WS_SEND_TIMEOUT_S)
+            await self._close_quietly(websocket)
+            return False
+        except Exception as exc:  # already closed: the connection handler sees the close and cleans up
+            logger.info("A message to a closed socket was not delivered: %r", exc)
+            return False
 
     async def _deliver_local(self, user_id: int, raw_text: str) -> bool:
         """
@@ -364,10 +390,10 @@ class ConnectionManager:
         for ws in list(self._user_sockets.get(uid, set())):
             try:
                 await ws.close(code=WS_CLOSE_SESSION_REVOKED)
-            except Exception:
-                pass  # the socket is already closed; disconnect in the connection handler will remove it
+            except Exception as exc:  # usually already closed; disconnect in the connection handler will remove it
+                logger.debug("Closing a revoked socket of user %s failed: %r", uid, exc)
 
-    async def send_personal_message(self, message: dict, user_id: int):
+    async def send_personal_message(self, message: dict[str, Any], user_id: int) -> None:
         """
         Delivers a message to the user's tabs on this worker and publishes it for
         the other workers (a user may have tabs on several processes).
@@ -381,6 +407,27 @@ class ConnectionManager:
             await self.redis.publish(f"user:{uid}", envelope)
         except Exception as exc:
             logger.error("Failed to publish message for user %s: %s", uid, exc)
+
+    async def broadcast_all(self, message: dict[str, Any]) -> None:
+        """A message for every connected player: delivered to this worker's sockets and published for the others."""
+        payload_str = json.dumps(message)
+        await self._deliver_to_everyone_local(payload_str)
+        try:
+            await self.redis.publish(BROADCAST_CHANNEL, json.dumps({"origin": self.worker_id, "data": payload_str}))
+        except Exception as exc:
+            logger.error("Failed to publish a broadcast: %s", exc)
+
+    async def _deliver_to_everyone_local(self, raw_text: str) -> None:
+        for uid in list(self._user_sockets):
+            await self._deliver_local(uid, raw_text)
+
+    async def close_all_local(self, code: int = WS_CLOSE_SERVICE_RESTART) -> None:
+        """
+        Closes every socket of this worker at shutdown (task 35.10): the clients see a restart, reconnect to the new
+        process and get their game snapshot, instead of waiting for a dead connection to time out.
+        """
+        for ws in list(self._connections):
+            await self._close_quietly(ws, code)
 
     # ------------------------------------------------------------------ spectators
 
@@ -415,7 +462,7 @@ class ConnectionManager:
         members = await self.redis.smembers(_spectators_key(int(game_id)))
         return {int(m) for m in members}
 
-    async def broadcast_to_spectators(self, game_id: int, message: dict) -> None:
+    async def broadcast_to_spectators(self, game_id: int, message: dict[str, Any]) -> None:
         """Broadcasts a message to all game spectators -- to each as a personal one, to all their tabs on all workers."""
         for uid in await self.get_spectator_ids(game_id):
             await self.send_personal_message(message, uid)

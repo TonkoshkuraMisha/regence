@@ -60,7 +60,7 @@ from src.services.bots.masters import MASTERS
 from src.services.bots.personality import DRAW_OFFER_MIN_MOVE, BotPersonalityConfig, PersonalityBot, draw_answer
 from src.services.bots.philidor import resolve_stockfish_path
 from src.services.engine_pool import engine_work
-from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, terminal_outcome
+from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, legal_move, terminal_outcome
 from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
 
@@ -345,10 +345,11 @@ def _replay_moves(moves_uci: list[str], start_fen: str | None = None) -> chess.B
     board = board_from_start_fen(start_fen)
     for uci_str in moves_uci:
         try:
-            move = chess.Move.from_uci(uci_str)
+            chess.Move.from_uci(uci_str)  # a malformed move and an illegal one are told apart for the client
         except ValueError:
             raise DomainValueError("invalid_history_move", move=uci_str) from None
-        if move not in board.legal_moves:
+        move = legal_move(board, uci_str)
+        if move is None:
             raise DomainValueError("illegal_history_move", move=uci_str)
         board.push(move)
     return board
@@ -934,6 +935,7 @@ async def save_bot_game(
             black_elo=black_elo,
             result=payload.result,
             start_fen=payload.start_fen,
+            termination=payload.termination,
         )
     except DomainValueError as exc:
         raise exc.to_http(400) from exc

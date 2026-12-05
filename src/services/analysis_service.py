@@ -28,6 +28,7 @@ import json
 import logging
 import math
 import os
+from typing import Any, TypeGuard
 
 import chess
 import chess.engine
@@ -40,7 +41,7 @@ from src.models.game import Game, GameStatus
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
 from src.services.coach import comment_for_move
-from src.services.engine_pool import EngineUnavailableError, get_engine_pool
+from src.services.engine_pool import EngineUnavailableError, get_engine_pool, is_light_analysis
 from src.services.game_engine import board_from_start_fen, read_pgn_game
 
 logger = logging.getLogger(__name__)
@@ -202,8 +203,8 @@ def _evaluate_board_sequence_sync(pgn_text: str, depth: int = 10) -> dict:
                 pv = info.get("pv")
                 best_uci = pv[0].uci() if pv else None
                 return cp, mate, best_uci
-            except Exception:
-                pass
+            except Exception as exc:  # any engine failure on one position: that position falls back to the static evaluator
+                logger.warning("Engine evaluation failed, static fallback for %s: %r", b.fen(), exc)
 
         # Fallback without the Stockfish binary
         best_uci = None
@@ -360,7 +361,7 @@ def _count_mainline_plies(pgn_text: str) -> int:
     return sum(1 for _ in pgn_game.mainline_moves())
 
 
-def is_current_analysis(data: object, pgn_text: str) -> bool:
+def is_current_analysis(data: object, pgn_text: str) -> TypeGuard[dict[str, Any]]:
     """The cache is usable: the current format version and as many moves as in the game's final PGN."""
     return (
         isinstance(data, dict)
@@ -370,9 +371,18 @@ def is_current_analysis(data: object, pgn_text: str) -> bool:
     )
 
 
+# The depth of a game review per position, and the lighter one while the analysis queue is long (the fuse, task 41.13).
+REVIEW_DEPTH = 10
+LIGHT_REVIEW_DEPTH = 7
+
+
 async def evaluate_pgn(pgn_text: str) -> dict:
-    """Full analysis of a PGN outside the games table (games from other sites, task 24.1); the engine comes from the pool."""
-    return await asyncio.to_thread(_evaluate_board_sequence_sync, pgn_text, 10)
+    """
+    Full analysis of a PGN (a played game or one from another site, task 24.1); the engine comes from the pool. Inside
+    engine_pool.light_analysis the depth is LIGHT_REVIEW_DEPTH.
+    """
+    depth = LIGHT_REVIEW_DEPTH if is_light_analysis() else REVIEW_DEPTH
+    return await asyncio.to_thread(_evaluate_board_sequence_sync, pgn_text, depth)
 
 
 class AnalysisService:
@@ -455,13 +465,14 @@ class AnalysisService:
         if cached_raw and not force:
             try:
                 cached_data = json.loads(cached_raw)
-                if is_current_analysis(cached_data, game.pgn):
-                    cached_data["game_id"] = game_id
-                    return cached_data
-                # The cache does not match the final PGN (for example, saved for an unfinished game
-                # before the ban on analysing games in progress) — recompute.
-            except Exception:
-                pass
+            except json.JSONDecodeError:
+                logger.warning("Stored analysis of game %s is not valid JSON; recomputing", game_id)
+                cached_data = None
+            if is_current_analysis(cached_data, game.pgn):
+                cached_data["game_id"] = game_id
+                return cached_data
+            # The cache does not match the final PGN (for example, saved for an unfinished game
+            # before the ban on analysing games in progress) — recompute.
 
         report = await evaluate_pgn(game.pgn)
         report["game_id"] = game_id

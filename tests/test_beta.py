@@ -10,6 +10,7 @@ from src.core.config import settings
 from src.models.beta import Feedback, Invite
 from src.models.user import User
 from src.services import beta
+from tests.moderators import ACTING_MODERATOR
 
 API = "/api/v1/beta"
 REGISTER = "/api/v1/auth/register"
@@ -31,7 +32,7 @@ def register(client, username: str, code: str | None = None):
 async def moderator(db_session):
     from src.core.security import create_user_token
 
-    user = User(username="mod", hashed_password="x", is_moderator=True)
+    user = User(username="mod", hashed_password="x", **ACTING_MODERATOR)
     db_session.add(user)
     await db_session.commit()
     return user, create_user_token(user)
@@ -55,7 +56,8 @@ def invite_only(monkeypatch):
 
 def test_config_defaults_open_registration_and_no_community_link(client):
     assert client.get(f"{API}/config").json() == {
-        "invite_only": False, "community_url": None, "version": settings.VERSION, "google_sign_in": False}
+        "invite_only": False, "community_url": None, "version": settings.VERSION, "google_sign_in": False,
+        "turnstile_site_key": None}
 
 
 @pytest.mark.parametrize(("value", "shown"), [

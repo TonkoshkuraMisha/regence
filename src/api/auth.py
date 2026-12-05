@@ -16,9 +16,10 @@ address and
   with the date, and /restore with the same name and password cancels the deletion and logs in.
 """
 
+import logging
 import secrets
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Form, Request, Response, status
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
@@ -26,22 +27,28 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
-from src.api.rate_limit import client_ip, enforce_rate_limit, ensure_below_limit, record_attempt
+from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, client_ip, enforce_rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
-from src.core.security import create_user_token, get_password_hash, verify_password
+from src.core.security import (
+    PasswordHasherBusyError,
+    check_password,
+    create_user_token,
+    hash_password,
+    password_needs_rehash,
+)
 from src.db import redis as redis_module
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, registration
+from src.services import auth_sessions, registration, turnstile, two_factor
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 # A hash for comparison when the user does not exist: the response takes as long as with
 # a wrong password, and by timing one cannot tell whether the account exists.
-_DUMMY_PASSWORD_HASH = get_password_hash("timing-equalizer-not-a-real-password")
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -49,7 +56,8 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
     """
     Registration (without login): creates a row in users and returns the data of the new player; the token is issued by a
     separate
-    request /auth/login. Order of checks: registration limit per address -> consent to the terms (terms_not_accepted,
+    request /auth/login. Order of checks: registration limit per address -> the Turnstile token when the bot protection
+    is on (captcha_failed, 400; task 41.2) -> consent to the terms (terms_not_accepted,
     400; task 23.1) -> invite code (when registration is
     closed) -> reserved name -> name availability case-insensitively. Refusals - codes
     too_many_registrations (429), registration_invite_* (403), username_reserved and username_taken (400).
@@ -59,8 +67,12 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
         settings.RATE_LIMIT_REGISTER_PER_IP, settings.RATE_LIMIT_REGISTER_WINDOW_S,
         "too_many_registrations",
     )
+    # Bot protection (task 41.2): with Turnstile on, only a token Cloudflare confirms passes - before the costly hash.
+    if turnstile.enabled() and not await turnstile.verify(user_in.captcha_token or "", client_ip(request)):
+        raise ApiError(status.HTTP_400_BAD_REQUEST, "captcha_failed")
 
-    new_user = await registration.create_account(db, user_in, get_password_hash(user_in.password))
+    hashed = await hash_password(user_in.password)  # before any DB work: no connection is held while it waits
+    new_user = await registration.create_account(db, user_in, hashed)
     return await registration.finish(db, new_user)
 
 
@@ -75,9 +87,14 @@ async def _find_login_user(db: AsyncSession, username: str) -> User | None:
     return user
 
 
-async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession) -> User:
+async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, db: AsyncSession,
+                        otp: str | None = None, refuse_pending_deletion: bool = False) -> User:
     """
     The player by name and password, or 401 login_failed for a wrong name or password (the same answer for both).
+    With two-step sign-in on (task 35.13) the form must also carry the code: none - 401 two_factor_required (the client
+    asks for it and sends the form again), a wrong or reused one - 401 two_factor_invalid, counted as a failed attempt.
+    refuse_pending_deletion (the login): an account waiting for deletion is refused right after the password - before the
+    second step, so its code is not spent and the "restore" that follows can use it (cold audit, task 39.18).
 
     Password guessing is limited twice: all attempts from one IP (brute force across many accounts)
     and failed attempts per account (brute force of one password from many addresses).
@@ -88,24 +105,47 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
         "too_many_login_attempts",
     )
     account_key = f"account:{username_key(form_data.username)}"
-    await ensure_below_limit(
-        "login_failures", account_key,
-        settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
-        "account_login_locked",
-    )
+    # The attempt is counted before the slow checks and given back unless they fail (task 39.6): parallel guesses
+    # from many addresses can no longer all pass "the limit is not reached yet".
+    async with account_attempt_guard(account_key, "account_login_locked") as attempt:
+        return await _check_login(db, form_data, otp, attempt, refuse_pending_deletion)
 
+
+async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, otp: str | None,
+                       attempt: FailedAttemptGuard, refuse_pending_deletion: bool) -> User:
+    """The password and the second step of _authenticate; a wrong one marks the reserved attempt failed."""
     user = await _find_login_user(db, form_data.username)
-    password_ok = verify_password(form_data.password, user.hashed_password if user else _DUMMY_PASSWORD_HASH)
+    await end_reads(db)  # the hash may wait for a slot: not with a pool connection held
+    password_ok = await check_password(form_data.password, user.hashed_password if user else None)
 
     if user is None or not password_ok:
-        await record_attempt("login_failures", account_key, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
+        attempt.failed()
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "login_failed", headers={"WWW-Authenticate": "Bearer"})
+    if password_needs_rehash(user.hashed_password):
+        # A bcrypt hash from before task 35.13 (or older Argon2id parameters): the password is proven, store Argon2id.
+        # Best effort: a busy hasher skips the upgrade (the next login does it) instead of refusing a correct password.
+        try:
+            user.hashed_password = await hash_password(form_data.password)
+            await db.commit()
+        except PasswordHasherBusyError:
+            logger.info("Password rehash for user %s postponed: the hasher is busy", user.id)
+    when = account_service.deletion_date(user)
+    if refuse_pending_deletion and when is not None and user.deleted_at is None:
+        raise ApiError(status.HTTP_403_FORBIDDEN, "account_deletion_pending", delete_after=when.date().isoformat())
+    if two_factor.is_on(user):
+        if not otp:
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_required")
+        # Spent atomically in the database (task 39.5): of two parallel sign-ins with one code only one passes.
+        if not await two_factor.consume_code(db, user, otp):
+            attempt.failed()
+            raise ApiError(status.HTTP_401_UNAUTHORIZED, "two_factor_invalid")
     return user
 
 
-async def _open_session(response: Response, user: User) -> dict:
+async def _open_session(response: Response, user: User, request: Request) -> dict:
     """A short access token in the body and the long-login refresh cookie (src/services/auth_sessions.py)."""
-    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(user.id, user.token_version or 0))
+    token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
+    auth_sessions.set_refresh_cookie(response, token)
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
@@ -114,6 +154,7 @@ async def login(
         request: Request,
         response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
+        otp: str | None = Form(None, max_length=32, description="The two-step sign-in code, when it is on"),
         db: AsyncSession = Depends(get_db)
 ):
     """
@@ -121,11 +162,8 @@ async def login(
     the long-login refresh cookie. A wrong name or password - 401 login_failed; an account waiting for deletion -
     403 account_deletion_pending with the deletion date (the client offers /auth/restore).
     """
-    user = await _authenticate(request, form_data, db)
-    when = account_service.deletion_date(user)
-    if when is not None and user.deleted_at is None:
-        raise ApiError(status.HTTP_403_FORBIDDEN, "account_deletion_pending", delete_after=when.date().isoformat())
-    return await _open_session(response, user)
+    user = await _authenticate(request, form_data, db, otp, refuse_pending_deletion=True)
+    return await _open_session(response, user, request)
 
 
 @router.post("/restore")
@@ -133,15 +171,16 @@ async def restore_account(
         request: Request,
         response: Response,
         form_data: OAuth2PasswordRequestForm = Depends(),
+        otp: str | None = Form(None, max_length=32, description="The two-step sign-in code, when it is on"),
         db: AsyncSession = Depends(get_db)
 ):
     """
     Cancels a requested account deletion during the grace period and logs in (the same form and limits as /login). For an
     account that is not waiting for deletion it is a plain login.
     """
-    user = await _authenticate(request, form_data, db)
+    user = await _authenticate(request, form_data, db, otp)
     await account_service.restore(db, user)
-    return await _open_session(response, user)
+    return await _open_session(response, user, request)
 
 
 @router.post("/refresh")
@@ -152,7 +191,7 @@ async def refresh_session(request: Request, response: Response, db: AsyncSession
     deletion).
     """
     token = auth_sessions.read_refresh_cookie(request.cookies)
-    found = await auth_sessions.lookup(token)
+    found = await auth_sessions.rotate(token, request.headers.get("user-agent"))
     user = await db.get(User, found[0]) if found else None
     if (token is None or found is None or user is None or user.deleted_at is not None
             or (user.token_version or 0) != found[1]):
@@ -161,8 +200,9 @@ async def refresh_session(request: Request, response: Response, db: AsyncSession
                                 headers={"WWW-Authenticate": "Bearer"})
         auth_sessions.clear_refresh_cookie(rejected)
         return rejected
-    # The cookie lifetime is extended together with the Redis entry: an active player does not log out on their own.
-    auth_sessions.set_refresh_cookie(response, token)
+    # The rotated token goes to the cookie (task 36.12); within the grace of a replaced token the cookie already has it.
+    if found[2] is not None:
+        auth_sessions.set_refresh_cookie(response, found[2])
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
@@ -197,19 +237,25 @@ async def issue_ws_ticket(current_user: User = Depends(get_current_user)):
     return {"ticket": ticket, "expires_in": settings.WS_TICKET_TTL_S}
 
 
-async def _revoke_all_tokens(db: AsyncSession, user: User) -> None:
-    """Revokes all tokens issued to the user and closes their open WebSockets."""
-    from src.services.connection_manager import manager
+@router.get("/sessions")
+async def my_devices(request: Request, current_user: User = Depends(get_current_user)):
+    """The signed-in devices of the player (task 36.12): browser and system codes, dates, which one is this."""
+    current = auth_sessions.read_refresh_cookie(request.cookies)
+    return {"sessions": await auth_sessions.devices(current_user.id, current)}
 
-    user.token_version = (user.token_version or 0) + 1
-    await db.commit()
-    await manager.revoke_sessions(user.id)
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def sign_device_out(session_id: str, current_user: User = Depends(get_current_user)) -> Response:
+    """Signs one device out (its refresh token stops working); 404 session_not_found for an unknown id."""
+    if not await auth_sessions.revoke_session(current_user.id, session_id):
+        raise ApiError(status.HTTP_404_NOT_FOUND, "session_not_found")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
 async def logout_everywhere(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Logout on all devices: all issued tokens (including the current one) stop being valid."""
-    await _revoke_all_tokens(db, current_user)
+    await auth_sessions.revoke_everywhere(db, current_user)
 
 
 class PasswordChange(BaseModel):
@@ -221,6 +267,7 @@ class PasswordChange(BaseModel):
 @router.post("/change-password")
 async def change_password(
         payload: PasswordChange,
+        request: Request,
         response: Response,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
@@ -232,17 +279,15 @@ async def change_password(
     failed logins to the account.
     """
     account = f"account:{current_user.username_key or username_key(current_user.username)}"
-    await ensure_below_limit(
-        "login_failures", account,
-        settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
-        "too_many_password_attempts",
-    )
-    if not verify_password(payload.current_password, current_user.hashed_password):
-        await record_attempt("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S)
-        raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
+    await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
+    async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
+        if not await check_password(payload.current_password, current_user.hashed_password):
+            attempt.failed()
+            raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
 
-    current_user.hashed_password = get_password_hash(payload.new_password)
-    await _revoke_all_tokens(db, current_user)
+    current_user.hashed_password = await hash_password(payload.new_password)
+    await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.
-    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version))
+    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(current_user.id, current_user.token_version,
+                                                                        request.headers.get("user-agent")))
     return {"access_token": create_user_token(current_user), "token_type": "bearer"}

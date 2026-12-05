@@ -1,6 +1,6 @@
 # --- FILE: src/services/arena_league.py ---
 """
-Monthly arena league (task 33.5, docs/research/arenas.md §7): a table of players by the sum of arena points in a season in one
+Monthly arena league (task 33.5, docs/RESEARCH.md §7): a table of players by the sum of arena points in a season in one
 time-control category. It does not affect the rating — it is only a monthly standing.
 
 Rules:

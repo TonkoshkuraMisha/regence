@@ -9,9 +9,13 @@
 //     background and at 18 px; details inside a shape have no outline (stroke="none");
 //   - one metaphor per function, taken from the chess world or from everyday objects (a stopwatch for a timed run, a
 //     lifebuoy for "Save the game"), never text or letters, so a glyph means the same in every language.
+// The knight and the laurel are the shared drawings of the logo (brand/knightShape.ts, brand/laurel.ts), so the glyphs
+// and the emblem always match (polish pass of 02.12.2026, after the owner found the enlarged glyphs raw).
 // A new glyph is one entry in GLYPH_ART; its name joins GlyphName automatically. Drawn by Glyph.tsx.
 
 import type {ReactElement} from 'react';
+import * as K from '../../brand/knightShape';
+import {laurelLeaves, laurelStem, leafPath} from '../../brand/laurel';
 
 /** Outline colour of every shape: a warm near-black that matches the wood theme better than pure black. */
 export const INK = '#24160D';
@@ -134,29 +138,32 @@ function bang(x: number, top: number, height: number): ReactElement {
     );
 }
 
-/** One laurel branch along the left side of a circle around (16, 16); mirrored for the right side. */
-function laurel(mirror: boolean): ReactElement {
-    const leaves: ReactElement[] = [];
-    for (let i = 0; i < 5; i += 1) {
-        const angle = (112 + i * 32) * (Math.PI / 180);
-        const x = 16 + 11 * Math.cos(angle);
-        const y = 16.5 + 11 * Math.sin(angle);
-        const tilt = (angle * 180) / Math.PI + 90 - 25;
-        leaves.push(<ellipse key={i} cx={x.toFixed(2)} cy={y.toFixed(2)} rx={4} ry={2.1} fill={i % 2 ? P.green : P.greenDark}
-                             transform={`rotate(${tilt.toFixed(1)} ${x.toFixed(2)} ${y.toFixed(2)})`}/>);
-    }
-    return <g transform={mirror ? 'translate(32 0) scale(-1 1)' : undefined}>{leaves}</g>;
+/** The "Chess legends" wreath: the shared laurel geometry (brand/laurel.ts) on the glyph canvas, three greens. */
+const LEGENDS_LAUREL = {cx: 16, cy: 16.6, radius: 12.2, fromDeg: 106, toDeg: 244, pairs: 7, leafLength: 6.6, widthRatio: 0.46,
+    tipScale: 0.64, innerScale: 0.84, leanDeg: 32, tones: 3};
+const LAUREL_GREENS = ['#5FAE4C', '#4A9A3E', '#76C25E'];
+
+function laurelBranch(): ReactElement {
+    return (
+        <g>
+            <path d={laurelStem(LEGENDS_LAUREL)} fill={NONE} stroke={P.greenDark} strokeWidth={1}/>
+            {laurelLeaves(LEGENDS_LAUREL).map((leaf, i) => (
+                <path key={i} d={leafPath(leaf.length, leaf.width)} fill={LAUREL_GREENS[leaf.tone]} strokeWidth={0.75}
+                      transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.rotate})`}/>
+            ))}
+        </g>
+    );
 }
 
-/** The king used by the mate glyph: drawn upright on a 32 canvas, base at y = 28. */
+/** The king used by the mate glyph: drawn upright on a 32 canvas, base at y = 28.4. */
 function king(fill: string): ReactElement {
     return (
         <g fill={fill}>
-            <path d="M14.9 2H17.1V3.6H19V5.8H17.1V8H14.9V5.8H13V3.6H14.9Z"/>
-            <path d="M10.5 9.6C13 7.4 19 7.4 21.5 9.6L19.6 14H12.4Z"/>
-            <path d="M13 16H19L21 24H11Z"/>
-            <rect x={11.3} y={13.8} width={9.4} height={2.4} rx={1}/>
-            <rect x={9} y={24} width={14} height={4} rx={1.5}/>
+            <path d="M14.6 1.8H17.4V3.8H19.4V6.4H17.4V8.6H14.6V6.4H12.6V3.8H14.6Z"/>
+            <path d="M9.4 9.6C12 7.7 20 7.7 22.6 9.6L20.4 14.6H11.6Z"/>
+            <path d="M12.4 16.8H19.6L21.8 24.4H10.2Z"/>
+            <rect x={10.8} y={14.2} width={10.4} height={2.6} rx={1.2}/>
+            <rect x={8.2} y={24.2} width={15.6} height={4.2} rx={1.6}/>
         </g>
     );
 }
@@ -165,12 +172,17 @@ function king(fill: string): ReactElement {
 export const GLYPH_ART = {
     // --- Header groups ---------------------------------------------------------------------------------------------
     /** Play: a knight on its plinth. */
+    /** Play: the regence knight on its plinth (the same drawing as the logo, brand/knightShape.ts). */
     knight: (
-        <g>
-            <rect x={8} y={25} width={16} height={4} rx={1.5} fill={P.gold}/>
-            <path fill={P.cream} d="M10 25C10 20 12.5 17.5 15 15.5L13 15.8C11.6 16 10.4 16.9 9.5 18L7.8 16.6C7.2 16.1 7.1 15.2 7.6 14.6L12 8.8C13 7.5 14 6.6 15 6L15.3 3.6L17.6 5.4C21.8 6.4 24.5 10 24.5 15.5C24.5 19 23.5 22 23 25Z"/>
-            <path stroke={NONE} fill={P.creamDark} d="M19.5 7C22.5 8.8 23.8 12 23.8 15.5C23.8 19 23 22 22.6 24.3H20.6C21 21 21.6 18 21.3 14.5C21 11 20.4 8.8 19.5 7Z"/>
-            <circle cx={14.6} cy={10} r={1.1} fill={INK} stroke={NONE}/>
+        <g transform="translate(2.2 2.1) scale(0.276)" strokeWidth={OUTLINE / 0.276}>
+            <path d={K.KNIGHT_PLINTH} fill={P.gold}/>
+            <path d={K.KNIGHT_BODY} fill={P.cream}/>
+            <path d={K.KNIGHT_MANE_SHADE} fill={P.creamDark} stroke={NONE}/>
+            <path d={K.KNIGHT_MANE_LIGHT} fill={NONE} stroke={P.white} strokeOpacity={0.75} strokeWidth={2.4}/>
+            <path d={K.KNIGHT_MOUTH} fill={NONE} strokeWidth={3}/>
+            <path d={K.KNIGHT_NOSTRIL} fill={NONE} strokeWidth={3}/>
+            <ellipse cx={K.KNIGHT_EYE.cx} cy={K.KNIGHT_EYE.cy} rx={K.KNIGHT_EYE.rx + 0.4} ry={K.KNIGHT_EYE.ry + 0.4} fill={INK}
+                     stroke={NONE} transform={`rotate(${K.KNIGHT_EYE.rotate} ${K.KNIGHT_EYE.cx} ${K.KNIGHT_EYE.cy})`}/>
         </g>
     ),
     /** Puzzles: a burst with "!" - a tactic is waiting to be found. */
@@ -193,13 +205,14 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Trainers: steps going up with a pawn on the top step - training is a climb. */
+    /** Trainers: steps going up with a pawn on the top step and an arrow upwards - training is a climb. */
     stairs: (
         <g>
-            <path d="M3 28V23H10V18H17V13H29V28Z" fill={P.wood}/>
-            <path d="M3.7 23.6H9.4M10.7 18.6H16.4M17.7 13.6H28.3" stroke={P.white} strokeOpacity={0.5} strokeWidth={1.2}/>
-            <path d="M10 23V28M17 18V28" stroke={P.woodDark} strokeWidth={1.2}/>
-            {pawn(23, 13, 0.62, P.gold)}
-            <path d="M5 17L9 13M9 13H6.2M9 13V15.8" fill={NONE} stroke={P.green} strokeWidth={1.8}/>
+            <path d="M2.5 29.5V25H10V20H17.5V15H29.5V29.5Z" fill={P.wood}/>
+            <path d="M3.3 25.8H9.2M10.8 20.8H16.7M18.3 15.8H28.7" stroke={P.white} strokeOpacity={0.55} strokeWidth={1.1}/>
+            <path d="M10 25V29.5M17.5 20V29.5" stroke={P.woodDark} strokeWidth={1.1}/>
+            {pawn(23.5, 15, 0.85, P.gold)}
+            {arrow(3.4, 20.6, 10.6, 13, P.green)}
         </g>
     ),
     /** Watch / live games: a screen with a pawn and a red "live" light. */
@@ -213,11 +226,12 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Community: three pawns of three colours standing together. */
+    /** Community: three pawns of three colours standing together. */
     pawns: (
         <g>
-            {pawn(9.5, 25, 0.8, P.blue)}
-            {pawn(22.5, 25, 0.8, P.green)}
-            {pawn(16, 29.5, 0.95, P.gold)}
+            {pawn(9, 25.6, 0.98, P.blue)}
+            {pawn(23, 25.6, 0.98, P.green)}
+            {pawn(16, 30, 1.16, P.gold)}
         </g>
     ),
     /** Tools: a toolbox. */
@@ -306,12 +320,13 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Simultaneous exhibitions: one player walks along several boards. */
+    /** Simultaneous exhibitions: one player walks along several boards. */
     simul: (
         <g>
-            {checker(2, 11, 9)}
-            {checker(11.5, 5, 9)}
-            {checker(21, 11, 9)}
-            {pawn(16, 29.5, 0.72, P.gold)}
+            {checker(1.8, 9, 9.4)}
+            {checker(11.3, 2.5, 9.4)}
+            {checker(20.8, 9, 9.4)}
+            {pawn(16, 30.2, 0.92, P.gold)}
         </g>
     ),
 
@@ -369,13 +384,14 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Defence: a tower of a fortress. */
+    /** Defence: a tower of a fortress. */
     tower: (
         <g>
-            <path fill={P.steel} d="M8 28.5V25.5H10.2L11 14.5H9.2V6.5H12.6V9.3H14.6V6.5H17.4V9.3H19.4V6.5H22.8V14.5H21L21.8 25.5H24V28.5Z"/>
-            <path d="M14 25.5V21.5a2 2 0 0 1 4 0V25.5Z" fill={P.slate}/>
-            <path d="M9.2 14.5H22.8M10.6 20H21.4" stroke={P.steelDark} strokeWidth={1.2}/>
-            {stick('M16 9.3V3.5', P.wood, 1.4)}
-            <path d="M16 3.6L21 5.2L16 6.8Z" fill={P.blue}/>
+            <path fill={P.steel} d="M7 29.5V26H9.5L10.5 13.4H8V4.5H12.2V7.8H14.2V4.5H17.8V7.8H19.8V4.5H24V13.4H21.5L22.5 26H25V29.5Z"/>
+            <path d="M8 13.4H24M10.2 19.6H21.8M9.6 26H22.4" stroke={P.steelDark} strokeWidth={1.1}/>
+            <path d="M13.4 26V22.2a2.6 2.6 0 0 1 5.2 0V26Z" fill={P.slate}/>
+            <rect x={15.1} y={14.8} width={1.8} height={3.4} rx={0.9} fill={P.slate} stroke={NONE}/>
+            {shine('M9.6 6V12.2', 1.2)}
         </g>
     ),
     /** Save the game: a lifebuoy. */
@@ -420,11 +436,12 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Mating patterns: a toppled king. */
+    /** Mating patterns: a toppled king. */
     mate: (
         <g>
-            <rect x={2.5} y={26.5} width={27} height={3} rx={1.5} fill={P.wood}/>
-            <g transform="translate(-3 -0.5) rotate(38 22 27.5) translate(16 28) scale(0.9) translate(-16 -28)">{king(P.red)}</g>
-            <polygon points={starPoints(7, 9, 4.6, 2, 6)} fill={P.gold}/>
+            <rect x={2.5} y={27} width={27} height={2.8} rx={1.4} fill={P.wood}/>
+            <g transform="translate(-5.2 0.6) rotate(40 23.8 28.4) translate(23.8 28.4) scale(0.92) translate(-23.8 -28.4)">{king(P.red)}</g>
+            <path d="M4.4 10.2L6.6 12.6M2.8 15.4L5.8 16.2M8.4 6.6L9.4 9.6" fill={NONE} stroke={P.gold} strokeWidth={1.6}/>
         </g>
     ),
     /** Endgames: a chequered finish flag. */
@@ -461,12 +478,13 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Chess legends: a laurel wreath around a star. */
+    /** Chess legends: a laurel wreath around a star (the shared laurel of the logo, brand/laurel.ts). */
     laurel: (
         <g>
-            {laurel(false)}
-            {laurel(true)}
-            <polygon points={starPoints(16, 15.5, 7, 3, 5)} fill={P.gold}/>
-            <path d="M13 27.5L16 25.5L19 27.5" fill={NONE} stroke={P.red} strokeWidth={2}/>
+            {laurelBranch()}
+            <g transform="translate(32 0) scale(-1 1)">{laurelBranch()}</g>
+            <polygon points={starPoints(16, 15.4, 7.4, 3.1, 5)} fill={P.gold}/>
+            <path d="M13.2 28.6L16 26.6L18.8 28.6" fill={NONE} stroke={P.red} strokeWidth={2}/>
         </g>
     ),
     /** Opening explorer: a compass. */
@@ -516,26 +534,30 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Opening repertoire: a tree of moves. */
+    /** Opening repertoire: a tree of moves. */
     tree: (
         <g>
-            {stick('M16 26L9.5 16.5L6 7M9.5 16.5L13 7M16 26L22.5 16.5L22.5 7M22.5 16.5L27 9', P.wood, 1.8)}
-            <circle cx={16} cy={26} r={3.2} fill={P.wood}/>
-            <circle cx={9.5} cy={16.5} r={2.6} fill={P.gold}/>
-            <circle cx={22.5} cy={16.5} r={2.6} fill={P.gold}/>
-            <circle cx={6} cy={7} r={2.6} fill={P.green}/>
-            <circle cx={13} cy={7} r={2.6} fill={P.green}/>
-            <circle cx={22.5} cy={7} r={2.6} fill={P.green}/>
-            <circle cx={27} cy={9} r={2.6} fill={P.green}/>
+            {stick('M16 26L9.5 16.5L5.8 6.6M9.5 16.5L13.2 6.6M16 26L22.5 16.5L22.5 6.6M22.5 16.5L27.4 8.6', P.wood, 2)}
+            <circle cx={16} cy={26} r={3.6} fill={P.wood}/>
+            <circle cx={9.5} cy={16.5} r={3} fill={P.gold}/>
+            <circle cx={22.5} cy={16.5} r={3} fill={P.gold}/>
+            <circle cx={5.8} cy={6.6} r={3} fill={P.green}/>
+            <circle cx={13.2} cy={6.6} r={3} fill={P.green}/>
+            <circle cx={22.5} cy={6.6} r={3} fill={P.green}/>
+            <circle cx={27.4} cy={8.6} r={3} fill={P.green}/>
+            {shine('M14.4 24.6A2 2 0 0 1 15.6 23.6', 1)}
         </g>
     ),
     /** Coaches' games: a coach's whistle on a cord. */
+    /** Coaches' games: a coach's whistle on a cord. */
     whistle: (
         <g>
-            <path d="M8 12.5C4.5 9 6.2 3.8 11 3.8C14.8 3.8 17 6 17.5 10.5" fill={NONE} stroke={P.red} strokeWidth={2}/>
-            <path d="M11 11.5H27.5A1.5 1.5 0 0 1 29 13V16.5A1.5 1.5 0 0 1 27.5 18H17Z" fill={P.steel}/>
-            <circle cx={11} cy={19} r={7.5} fill={P.steel}/>
-            <circle cx={11} cy={19} r={2.6} fill={P.slate}/>
-            {shine('M6.2 16.6A5 5 0 0 1 8.4 14.2')}
+            {stick('M5 11.6C2.6 7.4 5.6 3 10.6 3.4C14.6 3.8 16.6 6.4 16.4 10.4', P.red, 1.1)}
+            <path d="M11 10.5H27A2 2 0 0 1 29 12.5V14.5A2 2 0 0 1 27 16.5H18.3A7.5 7.5 0 1 1 11 10.5Z" fill={P.steel}/>
+            <path d="M14.6 10.5H18.4V12.8H14.6Z" fill={P.slate} stroke={NONE}/>
+            <circle cx={11} cy={18} r={2.6} fill={P.slate}/>
+            {shine('M5.6 16A5.6 5.6 0 0 1 8.4 12.4')}
+            <path d="M20 12.4H26.4" stroke={P.white} strokeOpacity={0.6} strokeWidth={1}/>
         </g>
     ),
 
@@ -573,14 +595,15 @@ export const GLYPH_ART = {
         </g>
     ),
     /** Conferences: two national flags (made-up ones, so no real country is singled out). */
+    /** Conferences: two crossed national flags (made-up ones, so no real country is singled out). */
     flags: (
         <g>
-            {stick('M6 29V3', P.wood, 1.8)}
-            {stick('M19 29V9', P.wood, 1.8)}
-            <rect x={7} y={3.5} width={11.5} height={8.5} fill={P.violet}/>
-            <polygon points={starPoints(12.75, 7.75, 3, 1.3, 5)} fill={P.gold} stroke={NONE}/>
-            <rect x={20} y={9.5} width={10} height={8} fill={P.teal}/>
-            <rect x={20} y={12.4} width={10} height={2.2} fill={P.white} stroke={NONE}/>
+            {stick('M21.4 30L10.4 6', P.wood, 1.6)}
+            {stick('M10.6 30L21.6 6', P.wood, 1.6)}
+            <path d="M10.4 6C8.2 3.4 5 4.2 2 3.2L2.6 13.4C5.6 14.4 8.6 13.4 13.8 13.4Z" fill={P.violet}/>
+            <polygon points={starPoints(7.4, 8.8, 3, 1.3, 5)} fill={P.gold} stroke={NONE}/>
+            <path d="M21.6 6C23.8 3.4 27 4.2 30 3.2L29.4 13.4C26.4 14.4 23.4 13.4 18.2 13.4Z" fill={P.teal}/>
+            <path d="M20.8 7.8C23 6.4 26.6 6.8 29.8 6.4L29.6 9.6C26.6 10.2 23 9.6 19.8 10.4Z" fill={P.white} stroke={NONE}/>
         </g>
     ),
     /** Teams: a quartered crest. */

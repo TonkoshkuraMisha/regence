@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/components/ui/index.ts ---
 // Shared Regence design components (owner plan of 18.11): page frame, cards, buttons, badges, progress,
-// tabs, empty state, modal window. Usage rules are in docs/design-system.md; showcase - the /design page.
+// tabs, empty state, modal window. Usage rules are in docs/ARCHITECTURE.md#regence-shared-design-components; showcase - the /design page.
 // A single import point: pages take components with one import from this folder.
 
 export {Page, PageHeader, Section} from './Page';

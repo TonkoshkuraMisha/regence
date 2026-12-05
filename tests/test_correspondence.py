@@ -132,6 +132,37 @@ async def test_the_deadline_task_ends_overdue_games_on_time(client, token_user_1
     assert row.turn_deadline is None and row.game_id is not None
 
 
+async def test_the_side_to_move_is_reminded_once_per_deadline(
+        client, token_user_1, token_user_2, test_user_1, test_user_2, db_session):
+    """Task 35.19: a day before the deadline (12 h in a one-day game) the side to move gets one reminder; a move sets a
+    new deadline, which is reminded again."""
+    game = _start(client, token_user_1, token_user_2, days=3)  # player1 has White and moves first
+    now = dt.datetime.now(dt.UTC)
+    assert await correspondence.remind_due(db_session, now) == 0  # three days ahead: too early
+    near = now + dt.timedelta(days=2, hours=1)  # 23 h before the deadline
+    assert await correspondence.remind_due(db_session, near) == 1
+    assert await correspondence.remind_due(db_session, near + dt.timedelta(hours=1)) == 0  # once per deadline
+    reminder = (await db_session.execute(select(Notification).where(
+        Notification.user_id == test_user_1.id, Notification.kind == "correspondence_reminder"))).scalar_one()
+    assert reminder.payload == {"game_id": game["id"], "opponent": test_user_2.username, "hours": 22}
+
+    _move(client, token_user_1, game["id"], "e2e4", 0)  # Black's deadline now runs
+    later = dt.datetime.now(dt.UTC) + dt.timedelta(days=2, hours=1)
+    assert await correspondence.remind_due(db_session, later) == 1
+    assert await db_session.scalar(select(Notification.id).where(
+        Notification.user_id == test_user_2.id, Notification.kind == "correspondence_reminder")) is not None
+
+
+def test_reminder_rules():
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    assert correspondence_rules.reminder_lead(1) == dt.timedelta(hours=12)
+    assert correspondence_rules.reminder_lead(7) == dt.timedelta(hours=24)
+    assert not correspondence_rules.reminder_due(now + dt.timedelta(hours=13), 1, now)
+    assert correspondence_rules.reminder_due(now + dt.timedelta(hours=12), 1, now)
+    assert not correspondence_rules.reminder_due(now - dt.timedelta(minutes=1), 1, now)  # past: expiry, not a reminder
+    assert correspondence_rules.hours_left(now + dt.timedelta(minutes=30), now) == 1
+
+
 def test_pure_rules():
     assert correspondence_rules.colors("white", 1, 2) == (1, 2)
     assert correspondence_rules.colors("black", 1, 2) == (2, 1)
@@ -168,3 +199,131 @@ async def test_a_stranger_cannot_send_a_child_a_personal_challenge(client, token
     allowed = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
                           headers=_auth(token_user_1))
     assert allowed.status_code == 200
+
+
+def test_the_reminder_task_is_scheduled():
+    from src.worker.celery_app import celery_app
+
+    assert celery_app.conf.beat_schedule["remind-correspondence"]["task"] == "remind_correspondence"
+
+
+# --- Vacation (task 35.19, owner decision 03.12.2026: 14 days a year) -------------------------------------------
+
+async def test_a_vacation_moves_the_running_deadline_and_the_next_one_starts_after_it(
+        client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=3)  # player1 is White and moves first
+    before = dt.datetime.fromisoformat(game["turn_deadline"])
+    booked = client.post(f"{API}/vacation", json={"days": 5}, headers=_auth(token_user_1))
+    assert booked.status_code == 200, booked.text
+    assert booked.json()["days_left"] == 9 and booked.json()["until"] is not None
+    page = client.get(f"{API}/games/{game['id']}", headers=_auth(token_user_1)).json()
+    moved = dt.datetime.fromisoformat(page["turn_deadline"])
+    assert moved - before == dt.timedelta(days=5)  # White's own deadline moved by the vacation
+
+    # player2 books a vacation too; White's move then starts Black's three days only after it ends.
+    assert client.post(f"{API}/vacation", json={"days": 2}, headers=_auth(token_user_2)).status_code == 200
+    after_move = _move(client, token_user_1, game["id"], "e2e4", 0).json()
+    black_deadline = dt.datetime.fromisoformat(after_move["turn_deadline"])
+    assert black_deadline > dt.datetime.now(dt.UTC) + dt.timedelta(days=4, hours=23)
+
+
+async def test_vacation_refusals_and_the_yearly_allowance(client, token_user_1):
+    status = client.get(API, headers=_auth(token_user_1)).json()["vacation"]
+    assert status == {"days_per_year": 14, "days_left": 14, "until": None}
+    too_long = client.post(f"{API}/vacation", json={"days": 15}, headers=_auth(token_user_1))
+    assert too_long.status_code == 400 and too_long.json()["detail"]["code"] == "vacation_days_invalid"
+    assert client.post(f"{API}/vacation", json={"days": 14}, headers=_auth(token_user_1)).status_code == 200
+    again = client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1))
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "vacation_active"
+
+
+async def test_the_allowance_counts_this_year_only(db_session, test_user_1):
+    from src.models.correspondence import CorrespondenceVacation
+
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    db_session.add_all([CorrespondenceVacation(user_id=test_user_1.id, starts_at=now - dt.timedelta(days=60), days=10),
+                        CorrespondenceVacation(user_id=test_user_1.id, starts_at=dt.datetime(2025, 12, 20, tzinfo=dt.UTC),
+                                               days=14)])
+    await db_session.commit()
+    assert (await correspondence.vacation_status(db_session, test_user_1, now))["days_left"] == 4
+    with pytest.raises(correspondence.DomainError):
+        await correspondence.start_vacation(db_session, test_user_1, 5, now)
+
+
+def test_vacation_rules():
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    assert correspondence_rules.vacation_days_left(3) == 11 and correspondence_rules.vacation_days_left(20) == 0
+    assert correspondence_rules.deadline_after(now, 2, None) == now + dt.timedelta(days=2)
+    assert correspondence_rules.deadline_after(now, 2, now + dt.timedelta(days=5)) == now + dt.timedelta(days=7)
+    assert correspondence_rules.deadline_after(now, 2, now - dt.timedelta(days=1)) == now + dt.timedelta(days=2)
+
+
+# --- A deadline that has passed is final (cold audit 03.12.2026, task 39.3) -------------------------------------------
+
+async def _overdue(db_session, game_id: int) -> CorrespondenceGame:
+    """Puts the running deadline one minute in the past, as if the deadline task has not run yet."""
+    row = await db_session.get(CorrespondenceGame, game_id)
+    await db_session.refresh(row)
+    row.turn_deadline = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+    await db_session.commit()
+    return row
+
+
+async def _finished_on_time(db_session, row: CorrespondenceGame) -> tuple:
+    await db_session.refresh(row)
+    return row.status, row.result, row.termination
+
+
+async def test_a_vacation_does_not_revive_a_game_lost_on_time(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)  # player1 is White and must move
+    row = await _overdue(db_session, game["id"])
+    assert client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1)).status_code == 200
+    assert await _finished_on_time(db_session, row) == ("finished", "0-1", "timeout")
+
+
+async def test_no_move_or_accepted_draw_after_the_deadline(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)
+    row = await _overdue(db_session, game["id"])
+    late = _move(client, token_user_1, game["id"], "e2e4", 0)
+    assert late.status_code == 409 and late.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, row) == ("finished", "0-1", "timeout")
+
+    # A draw agreed after the deadline would turn a loss on time into a draw.
+    other = _start(client, token_user_1, token_user_2, days=1)
+    assert client.post(f"{API}/games/{other['id']}/draw", headers=_auth(token_user_2)).status_code == 200
+    late_row = await _overdue(db_session, other["id"])
+    accepted = client.post(f"{API}/games/{other['id']}/draw", headers=_auth(token_user_1))
+    assert accepted.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, late_row) == ("finished", "0-1", "timeout")
+
+
+async def test_no_resignation_or_declined_draw_after_the_deadline(client, token_user_1, token_user_2, db_session):
+    # Black is past the deadline: a resignation after it would turn a loss on time into a loss by resignation.
+    game = _start(client, token_user_1, token_user_2, days=1)
+    _move(client, token_user_1, game["id"], "e2e4", 0)
+    row = await _overdue(db_session, game["id"])
+    late = client.post(f"{API}/games/{game['id']}/resign", headers=_auth(token_user_2))
+    assert late.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, row) == ("finished", "1-0", "timeout")
+
+    other = _start(client, token_user_1, token_user_2, days=1)
+    assert client.post(f"{API}/games/{other['id']}/draw", headers=_auth(token_user_2)).status_code == 200
+    late_row = await _overdue(db_session, other["id"])
+    declined = client.post(f"{API}/games/{other['id']}/draw/decline", headers=_auth(token_user_1))
+    assert declined.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, late_row) == ("finished", "0-1", "timeout")
+
+
+async def test_a_vacation_also_ends_the_opponents_overdue_game(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)
+    _move(client, token_user_1, game["id"], "e2e4", 0)  # now Black (player2) must move
+    row = await _overdue(db_session, game["id"])
+    assert client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1)).status_code == 200
+    assert await _finished_on_time(db_session, row) == ("finished", "1-0", "timeout")
+
+
+def test_overdue_rule():
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    assert correspondence_rules.overdue(now - dt.timedelta(seconds=1), now)
+    assert not correspondence_rules.overdue(now, now) and not correspondence_rules.overdue(None, now)
+    assert not correspondence_rules.overdue(now + dt.timedelta(days=1), now)

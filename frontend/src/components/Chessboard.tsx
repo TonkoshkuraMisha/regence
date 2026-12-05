@@ -17,16 +17,18 @@
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
 import type {OddsChoice} from './chessboard/odds';
-import {useState, useEffect, useRef, useCallback} from 'react';
+import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {ListOrdered, Zap, MessageSquare, GraduationCap, ScanEye, Swords} from 'lucide-react';
 import {Button, SegmentedControl} from './ui';
 import {NewGameDialog} from './chessboard/NewGameDialog';
+import {OpponentGonePanel} from './chessboard/OpponentGonePanel';
 import {GuestNotice} from './GuestNotice';
 import {requestSignIn} from '../services/signInRequest';
 import {gameSocket} from '../services/gameSocket';
+import {fenPly} from '../services/wsProtocol';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import type {SoundEventType} from '../services/soundEngine';
 import {
@@ -85,10 +87,11 @@ import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
 import {GameControlsPanel} from './chessboard/GameControlsPanel';
 import {GameHallHeader} from './chessboard/GameHallHeader';
+import {ActivityCalendar} from './profile/ActivityCalendar';
 import {TimeControlPicker} from './chessboard/TimeControlPicker';
+import {OwnChallengeCard, type OwnChallenge} from './chessboard/OwnChallengeCard';
 import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
-import {PersonalityWorkshop} from './chessboard/PersonalityWorkshop';
 import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
@@ -101,6 +104,7 @@ import type {ArchetypeId} from '../config/archetypes';
 import type {CustomOpponent} from '../config/archetypes';
 import {LobbyPanel} from './chessboard/LobbyPanel';
 import {AppearancePickerDropdown} from './chessboard/AppearancePickerDropdown';
+import {ConnectionBadge} from './chessboard/ConnectionBadge';
 import {getToken} from '../services/authToken';
 import {accountApi} from '../services/account';
 import {profileApi} from '../services/profile';
@@ -115,6 +119,10 @@ import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
+import {quietFailure, showFailure} from '../services/failures';
+
+// The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
+const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
 
 // Re-export for modules that historically import these names from Chessboard (GameViewer, tests).
 export {MIN_BOARD_SIZE, MAX_BOARD_SIZE, getMaxViewportBoardSize, getDefaultBoardSize, TIME_CONTROLS};
@@ -217,14 +225,12 @@ export default function Chessboard() {
                 setLiveBotStrength(Object.fromEntries(catalog.historical.flatMap((h) => (h.live && h.live.games > 0
                     ? [[h.id, {rating: h.live.rating, games: h.live.games}]] : []))));
             })
-            .catch(() => undefined);
+            .catch(quietFailure('bot strengths'));
     }, []);
 
     const [selectedTimeControl, setSelectedTimeControl] = useState<TimeControlOption>(DEFAULT_TIME_CONTROL);
     const [manualBaseMinutes, setManualBaseMinutes] = useState<number>(5);
     const [manualIncSeconds, setManualIncSeconds] = useState<number>(3);
-    const [isTimeDropdownOpen, setIsTimeDropdownOpen] = useState(false);
-    const timeDropdownRef = useRef<HTMLDivElement>(null);
     const boardContainerRef = useRef<HTMLDivElement>(null);
     const [heightFitPx, measureBoardRef] = useBoardHeightFit();
     // The board element is both the container ref (resize, drag) and the measured board.
@@ -419,7 +425,7 @@ export default function Chessboard() {
         const token = getToken();
         if (!token) return;
         fetchRivalry(token).then((list) => setBotRivals(Object.fromEntries(list.map((r) => [r.bot_id, r]))))
-            .catch(() => undefined);
+            .catch(quietFailure('bot rivalry'));
     }, [savedBotGameId]);
     // A counted game, ladder or tournament (task A.2): no coach, x-ray or take-back: the server would count such
     // help as a loss anyway or would not count the game.
@@ -435,7 +441,7 @@ export default function Chessboard() {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
-        handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
+        handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
         berserk, handleBerserk,
     } = useGameSocket({
         gameId, gameIdRef, myColorRef, spectatingGameId, stateVersionRef,
@@ -446,7 +452,7 @@ export default function Chessboard() {
         setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
         setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
         setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
-        setLobbyTab, setIsTimeDropdownOpen, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
+        setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
         exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
     });
 
@@ -598,22 +604,19 @@ export default function Chessboard() {
         }
     }, [history.length, viewIndex]);
 
-    // A click outside the dropdowns (time control, appearance) closes them.
+    // A click outside the appearance dropdown closes it.
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
-            if (timeDropdownRef.current && !timeDropdownRef.current.contains(event.target as Node)) {
-                setIsTimeDropdownOpen(false);
-            }
             if (appearanceDropdownRef.current && !appearanceDropdownRef.current.contains(event.target as Node)) {
                 setShowAppearanceDropdown(false);
             }
         };
 
-        if (isTimeDropdownOpen || showAppearanceDropdown) {
+        if (showAppearanceDropdown) {
             document.addEventListener('mousedown', handleClickOutside);
         }
         return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [isTimeDropdownOpen, showAppearanceDropdown]);
+    }, [showAppearanceDropdown]);
 
     // The player's own profile (GET /profile/me): id, to remove one's own challenge from the lobby, name for the card and chat, blitz
     // rating for the card in a bot game and the coach level.
@@ -635,8 +638,7 @@ export default function Chessboard() {
                     if (data.blitz_rating) setCurrentUserRating(data.blitz_rating);
                 }
             })
-            .catch(() => {
-            });
+            .catch(quietFailure('own profile for the player card'));
     }, []);
 
     // The player's move is the single point for clicks, dragging, premoves and notation input. It checks the turn
@@ -735,6 +737,7 @@ export default function Chessboard() {
                         move: uciMove,
                         command_id: commandId,
                         state_version: stateVersionRef.current,
+                        ply: fenPly(game.fen()),
                         time_taken_ms: timeTaken,
                         window_blurred: document.hidden,
                         is_premove: isPremoveMove
@@ -775,6 +778,8 @@ export default function Chessboard() {
             setPendingPromotion(null);
         }, []),
         openPromotionDialog: useCallback((p) => setPendingPromotion(p), []),
+        // One queue per live game across the player's tabs (task 41.8); a bot game lives in one tab only.
+        syncKey: gameId ? String(gameId) : null,
     });
 
     // Piece dragging: movement and release are caught on window. The square under the pointer is found by the data-square
@@ -1200,7 +1205,7 @@ export default function Chessboard() {
         if (!gameId || !gameOverResult || activeBot || isRatedGame || blind.level === 0 || blindMarkedRef.current === gameId) return;
         blindMarkedRef.current = gameId;
         if (!getToken()) return;
-        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(() => undefined);
+        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(quietFailure('blindfold mark'));
     }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
 
     // Opponent move animation (task 18.4): only a new opponent move in a live game against a bot or a human.
@@ -1420,7 +1425,7 @@ export default function Chessboard() {
                     'white', null,
                 );
             })
-            .catch(() => undefined);
+            .catch(showFailure());
     }, [firstGame]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // "Review with the coach" from the puzzle page (13.3): the puzzle position goes to the free board, the coach is on.
@@ -1445,7 +1450,7 @@ export default function Chessboard() {
     // A direct challenge from the profile (17.1): we create a private invitation and, once the server has created it, send it to the opponent.
     const challengeTarget = (location.state as { challenge?: string } | null)?.challenge;
     const pendingChallenge = useRef<string | null>(null);
-    const [challengeSent, setChallengeSent] = useState<string | null>(null);
+    const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
     useEffect(() => {
         if (!challengeTarget || gameId) return;
         pendingChallenge.current = challengeTarget;
@@ -1456,8 +1461,20 @@ export default function Chessboard() {
         const target = pendingChallenge.current;
         if (!target || !createdInviteCode) return;
         pendingChallenge.current = null;
-        socialApi.challenge(target, createdInviteCode).then(() => setChallengeSent(target)).catch(() => undefined);
-    }, [createdInviteCode]);
+        // The card shows the terms the invitation was created with (they are the ones the friend will be offered).
+        const terms = {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice};
+        socialApi.challenge(target, createdInviteCode)
+            .then(() => setChallengeSent({target, ...terms, since: Date.now()}))
+            .catch(showFailure());
+    }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // "Your challenge" in the lobby: the player's own row of the lobby list (what the others see), from the moment the
+    // search began.
+    const [searchSince, setSearchSince] = useState<number>(() => Date.now());
+    useEffect(() => {
+        if (isSearching) setSearchSince(Date.now());
+    }, [isSearching]);
+    const ownLobbyEntry = queuePlayers.find((p) => p.user_id === currentUserId) ?? null;
 
     // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
     // returns an error text or null. After loading, "start from this position" is marked for a bot game.
@@ -1600,6 +1617,7 @@ export default function Chessboard() {
 
     // Player bars: the side at the top of the board and the side at the bottom; their place depends on barsBeside.
     const showGameInfo = Boolean(gameId || activeBot || spectatingGameId);
+    const clockRunning = showGameInfo && !gameOverResult && !botPaused;
     const barWidthPx = barsBeside ? undefined : responsiveBoardPx;
     const topBar = (
         <PlayerInfoBar
@@ -1616,6 +1634,7 @@ export default function Chessboard() {
             capturedSymbols={topCaptured}
             advantage={topAdvantage}
             timeMs={topPlayerTime}
+            running={clockRunning && (game.turn() === 'w') === topIsWhite}
         />
     );
     const bottomBar = (
@@ -1633,19 +1652,13 @@ export default function Chessboard() {
             capturedSymbols={bottomCaptured}
             advantage={bottomAdvantage}
             timeMs={bottomPlayerTime}
+            running={clockRunning && (game.turn() === 'w') !== topIsWhite}
         />
     );
 
     return (
         <div
             className="w-full max-w-[1920px] h-full flex flex-col xl:flex-row items-center xl:items-stretch justify-between gap-3 px-1 xl:overflow-hidden relative">
-            {challengeSent && !gameId && (
-                <div role="status" data-testid="challenge-sent"
-                     className="absolute top-1 left-1/2 -translate-x-1/2 z-40 bg-amber-900/90 border border-amber-500 text-amber-100 text-sm rounded px-3 py-1.5">
-                    {t('social.challengeSent', {name: challengeSent})}
-                </div>
-            )}
-
             {dragState && (
                 <div
                     data-testid="drag-ghost"
@@ -1682,14 +1695,36 @@ export default function Chessboard() {
 
                 {guest && <GuestNotice text="hall.guestShort" compact/>}
 
+                {/* The player's own activity calendar (owner request 03.12.2026): games by day over the year, today's
+                    games and the run of days in a row. Hidden while a game is on so the column serves the game; the key
+                    refetches it after every finished game of the session. */}
+                {!guest && currentUsername && !gameRunning && (
+                    <ActivityCalendar key={sessionStats.wins + sessionStats.losses + sessionStats.draws}
+                                      username={currentUsername} compact/>
+                )}
+
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
                 {isSearching && !newGameOpen && (
-                    <div role="status" data-testid="searching-bar"
-                         className="flex items-center justify-between gap-2 rounded-md bg-emerald-950/70 border border-emerald-600/50 px-3 py-2 text-sm text-emerald-100 shrink-0">
-                        <span className="animate-pulse">{t('newGame.searching')}</span>
-                        <Button size="sm" onClick={cancelMatchmaking}>{t('common.cancel')}</Button>
-                    </div>
+                    <OwnChallengeCard
+                        username={currentUsername}
+                        rating={ownLobbyEntry?.rating ?? null}
+                        challenge={{
+                            target: null,
+                            baseMs: ownLobbyEntry?.base_time_ms ?? Math.round(effectiveWhiteBaseMinutes * 60000),
+                            incrementMs: ownLobbyEntry?.increment_ms ?? Math.round(effectiveIncSeconds * 1000),
+                            rated: ownLobbyEntry?.rated ?? ratedChoice,
+                            since: searchSince,
+                        }}
+                        onCancel={cancelMatchmaking}
+                        onPlayBot={() => {
+                            void cancelMatchmaking();
+                            setNewGameOpen(true);
+                        }}/>
+                )}
+
+                {challengeSent && !gameId && (
+                    <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}/>
                 )}
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
@@ -1731,18 +1766,14 @@ export default function Chessboard() {
                             manualIncSeconds={manualIncSeconds}
                             onManualBaseMinutesChange={setManualBaseMinutes}
                             onManualIncSecondsChange={setManualIncSeconds}
-                            isOpen={isTimeDropdownOpen}
-                            onToggleOpen={() => setIsTimeDropdownOpen(!isTimeDropdownOpen)}
                             onSelect={(opt) => {
                                 setSelectedTimeControl(opt);
                                 if (opt.isManual) {
                                     setManualBaseMinutes(Math.max(1, Math.round(opt.base)));
                                     setManualIncSeconds(opt.inc);
                                 }
-                                setIsTimeDropdownOpen(false);
                             }}
                             disabled={isSearching || !!gameId || (!!activeBot && !gameOverResult)}
-                            dropdownRef={timeDropdownRef}
                         />
                     )}
                     human={guest ? <GuestNotice text="hall.guestHuman"/> : (
@@ -1792,6 +1823,7 @@ export default function Chessboard() {
                                         lastOutcome={ladderOutcome}
                                     />
                                 ) : (
+                                    <Suspense fallback={null}>
                                     <PersonalityWorkshop
                                         token={getToken()}
                                         playDisabled={!!gameId && !gameOverResult}
@@ -1800,6 +1832,7 @@ export default function Chessboard() {
                                         startFromPosition={startFromPosition}
                                         onStartFromPositionChange={setStartFromPosition}
                                     />
+                                    </Suspense>
                                 )}
                             </div>
                         ) : (
@@ -1854,6 +1887,8 @@ export default function Chessboard() {
                     }}
                     className={`rounded-xl shadow-heavy relative select-none touch-none group/board shrink-0 ${isResizing ? 'transition-none ring-2 ring-amber-500/60' : 'transition-colors'}`}
                 >
+                    {/* The connection state over the board during a live or spectated game (task 36.7). */}
+                    <ConnectionBadge active={Boolean(gameId || spectatingGameId) && !gameOverResult}/>
                     <BoardTextureLayer theme={activeTheme} where="frame"/>
 
                     {botPaused && (
@@ -2146,28 +2181,33 @@ export default function Chessboard() {
                         </div>
                     )}
 
-                    {drawOfferStatus && (
-                        <div
-                            className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
-                            <span>{renderStatus(drawOfferStatus, t)}</span>
-                            {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
-                                <div className="flex justify-center gap-2">
-                                    <button
-                                        onClick={acceptDraw}
-                                        className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
-                                    >
-                                        {t('common.accept')}
-                                    </button>
-                                    <button
-                                        onClick={declineDraw}
-                                        className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
-                                    >
-                                        {t('common.decline')}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    )}
+                    {/* The game's end and a draw offer are spoken at once (task 36.9): an always-mounted live region
+                        around the banner; empty, it cancels its own gap so nothing moves. */}
+                    {opponentGone && <OpponentGonePanel gone={opponentGone} onClaim={claimAbandoned}/>}
+                    <div aria-live="assertive" aria-atomic="true" data-testid="board-status-live" className="shrink-0 empty:-mt-2">
+                        {drawOfferStatus && (
+                            <div
+                                className="bg-amber-950/90 p-2 rounded-md border border-amber-600/50 text-xs text-amber-200 text-center flex flex-col gap-1.5 shrink-0">
+                                <span>{renderStatus(drawOfferStatus, t)}</span>
+                                {hasStatusKey(drawOfferStatus, 'status.drawOffered') && (
+                                    <div className="flex justify-center gap-2">
+                                        <button
+                                            onClick={acceptDraw}
+                                            className="px-3 py-1 bg-emerald-800 hover:bg-emerald-700 text-white rounded text-xs font-bold cursor-pointer"
+                                        >
+                                            {t('common.accept')}
+                                        </button>
+                                        <button
+                                            onClick={declineDraw}
+                                            className="px-3 py-1 bg-red-800 hover:bg-red-700 text-white rounded text-xs font-bold cursor-pointer"
+                                        >
+                                            {t('common.decline')}
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
 
                     <div {...tabPanel('moves')}>
                     {!spectatingGameId && (

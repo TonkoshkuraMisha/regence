@@ -46,6 +46,7 @@ from src.core.errors import DomainValueError
 from src.db import redis as redis_module
 from src.models.puzzle import DefenseDrill, ThemeProgress
 from src.models.user import User
+from src.services.game_engine import legal_move
 from src.services.puzzles import PuzzleError, reset_stage_counts, update_theme_progress
 
 # The sample file and its columns. Threat -- the opponent's threat move (UCI); Choices -- the three "Don't blunder" moves
@@ -436,11 +437,8 @@ async def answer(db: AsyncSession, user: User, drill_id: int, uci: str) -> dict:
     """
     session, drill = await _active(db, user, drill_id, "move")
     board = chess.Board(drill.fen)
-    try:
-        move = chess.Move.from_uci(uci)
-    except ValueError:
-        raise DomainValueError("illegal_move", move=uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, uci)
+    if move is None:
         raise DomainValueError("illegal_move", move=uci)
     if drill.kind == "blunder" and uci not in drill.choices.split():
         raise PuzzleError("drill_not_a_choice", 400, move=uci)

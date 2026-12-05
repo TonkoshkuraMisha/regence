@@ -1,6 +1,6 @@
 # --- FILE: src/services/arena_schedule.py ---
 """
-Arena schedule by conference (task 33.4, docs/research/arenas.md §4, §6, §9).
+Arena schedule by conference (task 33.4, docs/RESEARCH.md §4, §6, §9).
 
 Each conference has a "home" time zone, and the schedule of its arenas is given in its local time (DAY_PLAN):
 

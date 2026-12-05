@@ -1,10 +1,14 @@
 // The WebSocket connection (gameSocket.ts), branches beyond gameSocketTicket.test.ts: subscriptions and event broadcast ('*'),
 // the message queue before connecting, sending to an open socket, reconnecting after a drop and after a 429/500
-// on ticket issue, no reconnect on a normal close (1000), a JSON parsing failure.
+// on ticket issue, no reconnect on a normal close (1000), a JSON parsing failure; the connection state the game shows
+// (task 36.7: online, reconnecting after a drop, offline when the device has no network, an immediate reconnect when it
+// is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket} from '../gameSocket';
+import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
+import {PROTOCOL_VERSION} from '../wsProtocol';
 
 class FakeWebSocket {
     static OPEN = 1;
@@ -47,6 +51,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
         vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        vi.spyOn(Math, 'random').mockReturnValue(1);  // the reconnect spread at its top: the pause is exactly the grown delay
     });
 
     afterEach(() => {
@@ -54,6 +59,27 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+
+    it('the connection state: online when open, reconnecting after a drop, offline without network, at once back', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        const states: string[] = [];
+        const onState = (data: { state: string }) => states.push(data.state);
+        gameSocket.on(CONNECTION_STATE_EVENT, onState);
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].open();
+        FakeWebSocket.instances[0].onclose?.({code: 1006});
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));          // back online: no waiting for the reconnect pause
+        await flush();
+        FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
+        expect(states).toEqual(['online', 'reconnecting', 'offline', 'reconnecting', 'online']);
+        // A short loss that left the socket open: back online at once, no reconnect.
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+        expect(states.slice(-2)).toEqual(['offline', 'online']);
+        gameSocket.off(CONNECTION_STATE_EVENT, onState);
     });
 
     it('a message goes to subscribers by event name and to the "*" subscriber; after off — it does not arrive', async () => {
@@ -77,6 +103,20 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(named).toHaveBeenCalledTimes(1);
     });
 
+    it('a server ping is answered with pong at once and reaches no listener (task 35.9a)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        const all = vi.fn();
+        gameSocket.on('*', all);
+        gameSocket.connect('jwt');
+        await flush();
+        const ws = FakeWebSocket.instances[0];
+        ws.open();
+        ws.onmessage?.({data: JSON.stringify({event: 'ping', n: 'abc123'})});
+        expect(JSON.parse(ws.sent[ws.sent.length - 1])).toEqual({action: 'pong', v: PROTOCOL_VERSION, n: 'abc123'});
+        expect(all).not.toHaveBeenCalled();
+        gameSocket.off('*', all);
+    });
+
     it('invalid JSON does not break receiving and is written to the console', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
         gameSocket.connect('jwt');
@@ -96,7 +136,8 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         const ws = FakeWebSocket.instances[0];
         expect(ws.sent).toEqual([]);
         ws.open();
-        expect(ws.sent).toEqual([JSON.stringify({action: 'join_queue', base: 3})]);
+        // Every message carries the protocol version (task 35.9).
+        expect(ws.sent).toEqual([JSON.stringify({action: 'join_queue', v: PROTOCOL_VERSION, base: 3})]);
         gameSocket.send('leave_queue');
         expect(ws.sent).toHaveLength(2);
     });
@@ -130,7 +171,7 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
-    it('a 429 on ticket issue — a retry after 15 s, another failure — after 1.5 s', async () => {
+    it('a 429 on ticket issue — a retry after 15 s, another failure in a row — after 1.5 s doubled to 3 s', async () => {
         const fetchMock = vi.fn()
             .mockResolvedValueOnce({ok: false, status: 429})
             .mockResolvedValueOnce({ok: false, status: 500})
@@ -143,6 +184,8 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(13500);
         expect(fetchMock).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(fetchMock).toHaveBeenCalledTimes(2);  // the second failure in a row waits twice as long
         await vi.advanceTimersByTimeAsync(1500);
         expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(FakeWebSocket.instances).toHaveLength(1);

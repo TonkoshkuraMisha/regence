@@ -12,6 +12,7 @@ import {useI18n} from '../../i18n';
 import {getToken} from '../../services/authToken';
 import {moveLabel, repertoireApi} from '../../services/repertoire';
 import type {Deviation} from '../../services/repertoire';
+import {quietFailure, showFailure} from '../../services/failures';
 
 // How many deviations to show in the block: the first two (one per repertoire), so that the block does not grow.
 const SHOWN = 2;
@@ -24,7 +25,7 @@ export function RepertoireDeviations({gameId}: { gameId: string }) {
     useEffect(() => {
         if (!getToken() || !gameId) return;
         let alive = true;
-        repertoireApi.deviations(gameId).then((r) => alive && setResults(r.results)).catch(() => undefined);
+        repertoireApi.deviations(gameId).then((r) => alive && setResults(r.results)).catch(quietFailure('repertoire deviations'));
         return () => {
             alive = false;
         };
@@ -50,7 +51,7 @@ export function DeviationItem({deviation: d}: { deviation: Deviation }) {
     const name = d.name || (d.starter ? t(`repertoire.starters.${d.starter}.name`) : t('repertoire.untitled'));
     const editorLink = (extra: string[] = []) => `/repertoire/${d.repertoire_id}?line=${[...d.line, ...extra].join(',')}`;
     const train = async () => {
-        await repertoireApi.focus(d.repertoire_id, d.position).catch(() => undefined);
+        await repertoireApi.focus(d.repertoire_id, d.position).catch(showFailure());
         navigate(`/repertoire/${d.repertoire_id}/drill`);
     };
     const params = {move: moveLabel(d.ply), played: d.played ?? '', expected: d.expected.join(', '), name};

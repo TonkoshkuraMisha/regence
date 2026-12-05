@@ -390,7 +390,8 @@ async def test_finish_game_missing_game_and_bad_moves_and_failures(db_session, m
     result = await state_manager.finish_game(db_session, 8040, "1-0", termination="resignation")
     assert "white_delta" in result
     await db_session.refresh(game)
-    assert game.status == GameStatus.COMPLETED and "e4" in game.pgn
+    # A line that does not replay is never written truncated (review 2, C-01): the record the game kept stays.
+    assert game.status == GameStatus.COMPLETED and "Nf3" not in (game.pgn or "")
 
 
 async def test_finish_game_with_final_pgn_copies_metadata(db_session, monkeypatch):
@@ -405,3 +406,80 @@ async def test_finish_game_with_final_pgn_copies_metadata(db_session, monkeypatc
     await state_manager.finish_game(db_session, 8041, "1-0", termination="checkmate", final_pgn=pgn)
     await db_session.refresh(game)
     assert game.pgn == pgn
+
+
+async def test_finished_game_pgn_has_round_standard_termination_and_clocks(db_session, monkeypatch):
+    white, black = await _db_users(db_session)
+    game = Game(id=8042, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=2000, is_rated=False)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8042, white.id, black.id, 180000, 2000)
+    for player, notation, clock in ((white, "e2e4", 179_500), (black, "e7e5", 181_250), (white, "g1f3", None)):
+        await state_manager.save_move_telemetry(8042, {
+            "player_id": player.id, "move_number": 1, "notation": notation, "san": notation, "fen_after": "",
+            "time_taken_ms": 500, "window_blurred_before_move": False, "is_premove": False, "network_lag_ms": 0,
+            "clock_after_ms": clock,
+        })
+    monkeypatch.setattr(gs, "schedule_game_analysis_in_background", lambda game_id: None)
+
+    await state_manager.finish_game(db_session, 8042, "0-1", termination="timeout")
+    await db_session.refresh(game)
+
+    assert '[Round "-"]' in game.pgn
+    assert '[Termination "time forfeit"]' in game.pgn and game.termination == "timeout"
+    assert "[%clk 0:02:59.5]" in game.pgn and "[%clk 0:03:01.25]" in game.pgn
+    assert game.pgn.count("%clk") == 2  # the move without a recorded clock has no comment
+
+
+def test_every_termination_has_a_standard_pgn_word():
+    from src.models.game_outcome import PGN_TERMINATION, Termination
+
+    standard = {"abandoned", "adjudication", "death", "emergency", "normal", "rules infraction", "time forfeit",
+                "unterminated"}
+    assert set(PGN_TERMINATION) == set(Termination)
+    assert set(PGN_TERMINATION.values()) <= standard
+
+
+def test_built_pgn_of_bot_correspondence_and_simulated_games_has_round_and_standard_termination():
+    from src.services.pgn_export import build_pgn
+
+    pgn, _ = build_pgn(["f2f3", "e7e5", "g2g4", "d8h4"], white_name="a", black_name="b", result="0-1",
+                       termination="checkmate")
+    assert '[Round "-"]' in pgn and '[Termination "normal"]' in pgn
+    legacy, _ = build_pgn([], white_name="a", black_name="b", result="1/2-1/2", termination="agreement")
+    assert '[Termination "normal"]' in legacy  # a legacy spelling is normalised first
+    unknown, _ = build_pgn([], white_name="a", black_name="b", result="*")
+    assert "Termination" not in unknown
+
+
+
+async def test_a_partial_telemetry_list_never_truncates_the_record(db_session, monkeypatch):
+    """Review 2, C-01: after a Redis loss the telemetry holds only the moves since the recovery; the record is built
+    from the state's full line (moves_uci), and the clocks are added only when the telemetry is that same line."""
+    white, black = await _db_users(db_session)
+    game = Game(id=8043, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8043, white.id, black.id, 180000, 0)
+    line = "f2f3 e7e5 g2g4 d8h4"  # the fool's mate, seven... four plies, all in the state
+    await state_manager.update_game_state(8043, {"moves_uci": line})
+    for notation in ("g2g4", "d8h4"):  # only the last two survived in the telemetry
+        await state_manager.save_move_telemetry(8043, {
+            "player_id": white.id, "move_number": 2, "notation": notation, "san": notation, "fen_after": "",
+            "time_taken_ms": 500, "window_blurred_before_move": False, "is_premove": False, "network_lag_ms": 0,
+            "clock_after_ms": 170_000,
+        })
+    monkeypatch.setattr(gs, "schedule_game_analysis_in_background", lambda game_id: None)
+
+    await state_manager.finish_game(db_session, 8043, "0-1", termination="checkmate")
+    await db_session.refresh(game)
+    assert "1. f3 e5 2. g4 Qh4#" in game.pgn and game.eco  # the whole game, with its opening code
+    assert "%clk" not in game.pgn  # the telemetry is not this line, so no clock is guessed
+
+
+def test_recorded_pgn_refuses_a_line_that_does_not_replay():
+    assert gs.recorded_pgn({"Result": "*"}, None, ["e2e4", "e2e4"], []) is None
+    assert gs.recorded_pgn({"Result": "*"}, None, ["zzzz"], []) is None
+    assert "1. e4" in gs.recorded_pgn({"Result": "*"}, None, ["e2e4"], [])

@@ -80,7 +80,8 @@ async def _issue_ticket(user_id: int) -> str:
 
 async def test_connected_players_do_not_hold_pool_connections(tmp_path):
     url = f"sqlite+aiosqlite:///{(tmp_path / 'pool.db').as_posix()}"
-    created = await _make_users(url, 3)
+    # Two players and three spectators: a player cannot spectate their own game (review 2, N-08).
+    created = await _make_users(url, 5)
     names = [name for _, name in created]
 
     # A pool of one connection: under the old scheme the second connecting player would not have passed authentication.
@@ -102,12 +103,12 @@ async def test_connected_players_do_not_hold_pool_connections(tmp_path):
             game_id=77, white_id=users[0].id, black_id=users[1].id, base_time_ms=60000, increment_ms=0,
         )
 
-        for user in users:
+        for user in users[2:]:
             socket = QueueSocket()
             sockets.append(socket)
             tasks.append(asyncio.create_task(matchmaking_endpoint(socket, user, session_factory)))
 
-        # All three are connected at once and perform an action that needs the DB.
+        # All three spectators are connected at once and perform an action that needs the DB.
         for socket in sockets:
             socket.incoming.put_nowait({"action": "spectate_game", "game_id": 77})
         for socket in sockets:

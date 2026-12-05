@@ -8,6 +8,12 @@
 # The project name is set explicitly: volumes and the network are named regence_*, not after the folder name.
 name: regence
 
+# The database role of the API and the workers (task 35.13, src/db/roles.py): the application role when POSTGRES_APP_USER
+# is set in .env (rows only, no schema changes), otherwise the owner as before. migrate and backup stay the owner.
+x-app-db: &app-db
+  POSTGRES_USER: ${POSTGRES_APP_USER:-${POSTGRES_USER}}
+  POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
+
 x-backend: &backend
   build: .
   image: regence-backend:latest
@@ -29,12 +35,32 @@ x-backend: &backend
 services:
   db:
     image: postgres:16-alpine
+    # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
+    # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
+    # so the archive never holds half a file. A segment archived again (a crash after the rename, before PostgreSQL noted
+    # it) is a success when the copy is identical and a visible failure when it differs - "test ! -f" alone failed
+    # forever on the identical copy, and pg_wal grew until the disk was full (review 2, C-11). The wrapper gives the archive folder to the postgres user first.
+    entrypoint: ["sh", "-c", "mkdir -p /wal && chown postgres:postgres /wal && exec docker-entrypoint.sh \"$$@\"", "--"]
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}
+      - -c
+      - archive_command=if test -f /wal/%f; then cmp -s %p /wal/%f; else cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f; fi
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ${BACKUP_DIR:-./backups}/wal:/wal
+      - ./scripts/backup/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -60,7 +86,8 @@ services:
   # One-off service: applies migrations before the API and workers start and loads the puzzle database (re-running is safe).
   migrate:
     <<: *backend
-    command: ["sh", "-c", "alembic upgrade head && python -m scripts.import_puzzles"]
+    # After the migrations the application and read-only roles get their rights on every table (scripts/db_roles.py).
+    command: ["sh", "-c", "alembic upgrade head && python -m scripts.db_roles && python -m scripts.import_puzzles"]
     restart: "no"
     depends_on:
       db:
@@ -68,7 +95,10 @@ services:
 
   api:
     <<: *backend
+    # Longer than uvicorn's --timeout-graceful-shutdown (Dockerfile): SIGTERM first, SIGKILL only after this (35.10).
+    stop_grace_period: 20s
     environment:
+      <<: *app-db
       ENVIRONMENT: production
       POSTGRES_SERVER: db
       POSTGRES_PORT: "5432"
@@ -87,7 +117,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -102,7 +132,7 @@ services:
     # numbers in containers coincide (src/core/observability.start_worker_metrics_server).
     # The service environment replaces the shared one entirely (YAML merge is shallow), so the shared one is mixed in explicitly.
     environment: &worker-metrics
-      <<: *backend-env
+      <<: [*backend-env, *app-db]
       WORKER_METRICS_PORT: "9101"
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
     tmpfs:
@@ -132,11 +162,29 @@ services:
       redis:
         condition: service_healthy
 
+  # Letters and Web Push (task 39.22): their own light worker, so a password-reset link or a guardian's consent never
+  # waits behind Stockfish reviews in the analysis queue. No engine here: a small CPU share is enough.
+  worker-notify:
+    <<: *backend
+    command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
+              "--concurrency=${NOTIFY_CONCURRENCY:-2}", "-Q", "notify", "-n", "notify@%h"]
+    environment: *worker-metrics
+    tmpfs:
+      - /tmp/prometheus:mode=1777
+    cpus: ${NOTIFY_CPUS:-0.25}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   # Celery scheduled tasks (DEPLOY.md, section 8c): a daily warm-up reminder, bot self-play every
   # 6 hours, arena start reminders every minute. One beat process for the whole stack.
   beat:
     <<: *backend
     command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      <<: [*backend-env, *app-db]
     cpus: 0.1
     depends_on:
       migrate:
@@ -144,8 +192,9 @@ services:
       redis:
         condition: service_healthy
 
-  # Database backups: pg_dump right at start and then every BACKUP_INTERVAL_HOURS hours
-  # into the host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted (DEPLOY.md, section 5).
+  # Database backups: pg_dump and a base backup right at start and then every BACKUP_INTERVAL_HOURS hours into the
+  # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
+  # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
     image: postgres:16-alpine
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
@@ -158,6 +207,7 @@ services:
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
       BACKUP_VERIFY_EVERY_DAYS: ${BACKUP_VERIFY_EVERY_DAYS:-7}
+      BACKUP_DRILL_EVERY_DAYS: ${BACKUP_DRILL_EVERY_DAYS:-30}
       BACKUP_ALERT_WEBHOOK_URL: ${BACKUP_ALERT_WEBHOOK_URL:-}
     volumes:
       - ./scripts/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
@@ -165,12 +215,37 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Its monthly drill restores a base backup into a temporary server in this container: bounded, so it never takes the
+    # memory or the CPU the API and the database need (review 2, C-20).
+    cpus: "1.0"
+    mem_limit: 1g
     restart: unless-stopped
+
+  # The only service that may write the live database files: pitr-restore (DEPLOY.md, section 5). It runs on demand
+  # under the `restore` profile; the everyday `backup` service no longer mounts them, so a mistake in a routine backup
+  # step cannot touch the live database (review 2, C-11).
+  backup-restore:
+    image: postgres:16-alpine
+    profiles: ["restore"]
+    entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
+    # Never the backup loop: started without arguments (`--profile restore up`) it prints the usage and stops.
+    command: ["pitr-restore"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGHOST: db
+    volumes:
+      - ./scripts/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - postgres_data:/pgdata
 
   # Off-server copy of snapshots (rclone: S3, Backblaze B2, Google Drive, SFTP, etc.). Enabled by a profile:
   #   docker compose -f docker-compose.prod.yml --profile offsite up -d
   # The `offsite` remote is described by RCLONE_CONFIG_OFFSITE_* variables in .env (DEPLOY, section 5); until they exist,
-  # the service is not needed. Only finished regence_*.dump files are copied: `.partial` and service files are skipped.
+  # the service is not needed. Snapshots, base backups and archived WAL are copied every BACKUP_OFFSITE_INTERVAL_MIN
+  # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
+  # `.partial`/`.tmp` and service files are skipped.
   backup-offsite:
     image: rclone/rclone:1.68.2
     profiles: ["offsite"]
@@ -178,8 +253,8 @@ services:
     command:
       - |
         while true; do
-          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --include 'regence_*.dump' --exclude '*'             || echo "backup-offsite: ERROR: rclone copy failed"
-          sleep "$$(( $${BACKUP_OFFSITE_INTERVAL_HOURS:-24} * 3600 ))"
+          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --filter '- *.partial/**' --filter '- *.tmp' --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *'             || echo "backup-offsite: ERROR: rclone copy failed"
+          sleep "$$(( $${BACKUP_OFFSITE_INTERVAL_MIN:-5} * 60 ))"
         done
     env_file: .env
     volumes:

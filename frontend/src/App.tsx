@@ -6,74 +6,23 @@
 // language, the theme set and the avatar. Section pages are in components/<section>/; a new page is added here
 // as a route and, if it has no parameters, to the ROUTES list of the layout check (e2e/layout.e2e.ts).
 
-import {useState, useRef, useEffect} from 'react';
+import {lazy, Suspense, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
 import AuthModal from './components/AuthModal';
 import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
+import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
+import {ServerDrainBanner} from './components/ServerDrainBanner';
+import {MaintenanceBanner} from './components/MaintenanceBanner';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
 import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
-import Profile from './components/Profile';
-import GameViewer from './components/GameViewer';
-import ChampionGames from './components/ChampionGames';
-import Leaderboard from './components/Leaderboard';
-import About from './components/About';
-import Settings from './components/Settings';
-import {ResetPasswordPage, VerifyEmailPage} from './components/EmailLinkPages';
-import PuzzlesPage from './components/puzzles/PuzzlesPage';
-import {LearnPage, LessonPage} from './components/learn/LearnPage';
-import {GuessPage} from './components/guess/GuessPage';
-import {BasicsPage, BasicsSectionPage} from './components/learn/BasicsPage';
-import {MateConstructionPage, MateCoursePage, MateExamPage} from './components/learn/MateCourse';
-import {ClassicGamePage, ClassicsPage} from './components/learn/ClassicsPage';
-import {EndgamesPage, EndgameTrainerPage} from './components/learn/EndgameTrainer';
-import {ToolsPage} from './components/tools/ToolsPage';
-import {LegendsPage} from './components/learn/LegendsPage';
-import {WatchPage} from './components/watch/WatchPage';
-import {CorrespondencePage} from './components/correspondence/CorrespondencePage';
-import {SupportPage} from './components/SupportPage';
-import {CorrespondenceGamePage} from './components/correspondence/CorrespondenceGamePage';
-import {SimulPage} from './components/simuls/SimulPage';
-import {SimulsPage} from './components/simuls/SimulsPage';
-import {ClubJoinPage} from './components/clubs/ClubJoinPage';
-import {ClubPage} from './components/clubs/ClubPage';
-import {ClubsPage} from './components/clubs/ClubsPage';
-import {ImportPage} from './components/gameImport/ImportPage';
-import {TransparencyPage} from './components/TransparencyPage';
-import {PrivacyPage} from './components/PrivacyPage';
-import {TermsPage} from './components/TermsPage';
-import {ArenaPage, ArenasPage} from './components/arena/ArenaPages';
-import {ConferencesPage} from './components/arena/ConferencesPage';
-import {TeamsPage} from './components/social/TeamsPage';
-import {StudyLobby, StudyRoomPage} from './components/study/StudyPages';
-import {ModerationPage} from './components/social/ModerationPage';
-import {MessagesPage} from './components/social/MessagesPage';
-import {FeedPage, PostPage} from './components/social/FeedPage';
-import {CommunityRulesPage} from './components/social/Civility';
-import {DesignGallery} from './components/DesignGallery';
-import {MiniGamePage, MiniGamesPage} from './components/trainers/MiniGames';
-import {MiniGameRoomPage} from './components/trainers/MiniGameRoom';
-import {Chess960Page} from './components/chess960/Chess960Page';
-import {Chess960LiveGame} from './components/chess960/Chess960LiveGame';
-import {Chess960Archive} from './components/chess960/Chess960Archive';
-import {WorkoutPage} from './components/WorkoutPage';
-import {ExamPage} from './components/ExamPage';
-import {ProgramPage, ProgramsPage} from './components/ProgramsPage';
-import {SupercoursePage} from './components/learn/SupercoursePage';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
-import {RepertoireEditorPage, RepertoireListPage} from './components/repertoire/RepertoirePages';
-import {LibraryPage} from './components/library/LibraryPage';
-import {RepertoireDrillPage} from './components/repertoire/RepertoireDrill';
 import {moderationApi} from './services/moderation';
 import {ReportProblem} from './components/beta/ReportProblem';
 import {useSiteConfig} from './services/beta';
-import {TrainerPage, TrainersPage} from './components/trainers/TrainersPage';
 import {NotificationBell, PlayerSearch} from './components/social/SocialHeader';
-import {TournamentView, TournamentsPage} from './components/tournaments/TournamentsPage';
-import {TimeMachinePage} from './components/tournaments/TimeMachine';
-import {MastersPage} from './components/tournaments/MastersPage';
 import {MainNav} from './components/nav/MainNav';
 import {apiResponse, pingServer} from './services/http';
 import {gameSocket} from './services/gameSocket';
@@ -92,6 +41,83 @@ import {titleWhenTruncated} from './components/ui/truncation';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
+import {showFailure} from './services/failures';
+import {FailureToasts} from './components/ui/FailureToasts';
+
+// Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
+// downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
+const Profile = lazy(() => import('./components/Profile'));
+const GameViewer = lazy(() => import('./components/GameViewer'));
+const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
+const ChampionGames = lazy(() => import('./components/ChampionGames'));
+const Leaderboard = lazy(() => import('./components/Leaderboard'));
+const About = lazy(() => import('./components/About'));
+const Settings = lazy(() => import('./components/Settings'));
+const ResetPasswordPage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.ResetPasswordPage})));
+const GuardianCodePage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.GuardianCodePage})));
+const VerifyEmailPage = lazy(() => import('./components/EmailLinkPages').then((m) => ({default: m.VerifyEmailPage})));
+const PuzzlesPage = lazy(() => import('./components/puzzles/PuzzlesPage'));
+const LearnPage = lazy(() => import('./components/learn/LearnPage').then((m) => ({default: m.LearnPage})));
+const LessonPage = lazy(() => import('./components/learn/LearnPage').then((m) => ({default: m.LessonPage})));
+const GuessPage = lazy(() => import('./components/guess/GuessPage').then((m) => ({default: m.GuessPage})));
+const BasicsPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsPage})));
+const BasicsSectionPage = lazy(() => import('./components/learn/BasicsPage').then((m) => ({default: m.BasicsSectionPage})));
+const MateConstructionPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateConstructionPage})));
+const MateCoursePage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateCoursePage})));
+const MateExamPage = lazy(() => import('./components/learn/MateCourse').then((m) => ({default: m.MateExamPage})));
+const ClassicGamePage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicGamePage})));
+const ClassicsPage = lazy(() => import('./components/learn/ClassicsPage').then((m) => ({default: m.ClassicsPage})));
+const EndgamesPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgamesPage})));
+const EndgameTrainerPage = lazy(() => import('./components/learn/EndgameTrainer').then((m) => ({default: m.EndgameTrainerPage})));
+const ToolsPage = lazy(() => import('./components/tools/ToolsPage').then((m) => ({default: m.ToolsPage})));
+const LegendsPage = lazy(() => import('./components/learn/LegendsPage').then((m) => ({default: m.LegendsPage})));
+const WatchPage = lazy(() => import('./components/watch/WatchPage').then((m) => ({default: m.WatchPage})));
+const CorrespondencePage = lazy(() => import('./components/correspondence/CorrespondencePage').then((m) => ({default: m.CorrespondencePage})));
+const SupportPage = lazy(() => import('./components/SupportPage').then((m) => ({default: m.SupportPage})));
+const CorrespondenceGamePage = lazy(() => import('./components/correspondence/CorrespondenceGamePage').then((m) => ({default: m.CorrespondenceGamePage})));
+const SimulPage = lazy(() => import('./components/simuls/SimulPage').then((m) => ({default: m.SimulPage})));
+const SimulsPage = lazy(() => import('./components/simuls/SimulsPage').then((m) => ({default: m.SimulsPage})));
+const ClubJoinPage = lazy(() => import('./components/clubs/ClubJoinPage').then((m) => ({default: m.ClubJoinPage})));
+const ClubGuardianPage = lazy(() => import('./components/clubs/ClubGuardianPage').then((m) => ({default: m.ClubGuardianPage})));
+const ClubPage = lazy(() => import('./components/clubs/ClubPage').then((m) => ({default: m.ClubPage})));
+const ClubsPage = lazy(() => import('./components/clubs/ClubsPage').then((m) => ({default: m.ClubsPage})));
+const ImportPage = lazy(() => import('./components/gameImport/ImportPage').then((m) => ({default: m.ImportPage})));
+const TransparencyPage = lazy(() => import('./components/TransparencyPage').then((m) => ({default: m.TransparencyPage})));
+const PrivacyPage = lazy(() => import('./components/PrivacyPage').then((m) => ({default: m.PrivacyPage})));
+const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
+const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
+const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
+const ConferencesPage = lazy(() => import('./components/arena/ConferencesPage').then((m) => ({default: m.ConferencesPage})));
+const TeamsPage = lazy(() => import('./components/social/TeamsPage').then((m) => ({default: m.TeamsPage})));
+const StudyLobby = lazy(() => import('./components/study/StudyPages').then((m) => ({default: m.StudyLobby})));
+const StudyRoomPage = lazy(() => import('./components/study/StudyPages').then((m) => ({default: m.StudyRoomPage})));
+const ModerationPage = lazy(() => import('./components/social/ModerationPage').then((m) => ({default: m.ModerationPage})));
+const MessagesPage = lazy(() => import('./components/social/MessagesPage').then((m) => ({default: m.MessagesPage})));
+const FeedPage = lazy(() => import('./components/social/FeedPage').then((m) => ({default: m.FeedPage})));
+const PostPage = lazy(() => import('./components/social/FeedPage').then((m) => ({default: m.PostPage})));
+const CommunityRulesPage = lazy(() => import('./components/social/Civility').then((m) => ({default: m.CommunityRulesPage})));
+const DesignGallery = lazy(() => import('./components/DesignGallery').then((m) => ({default: m.DesignGallery})));
+const MiniGamePage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamePage})));
+const MiniGamesPage = lazy(() => import('./components/trainers/MiniGames').then((m) => ({default: m.MiniGamesPage})));
+const MiniGameRoomPage = lazy(() => import('./components/trainers/MiniGameRoom').then((m) => ({default: m.MiniGameRoomPage})));
+const Chess960Page = lazy(() => import('./components/chess960/Chess960Page').then((m) => ({default: m.Chess960Page})));
+const Chess960LiveGame = lazy(() => import('./components/chess960/Chess960LiveGame').then((m) => ({default: m.Chess960LiveGame})));
+const Chess960Archive = lazy(() => import('./components/chess960/Chess960Archive').then((m) => ({default: m.Chess960Archive})));
+const WorkoutPage = lazy(() => import('./components/WorkoutPage').then((m) => ({default: m.WorkoutPage})));
+const ExamPage = lazy(() => import('./components/ExamPage').then((m) => ({default: m.ExamPage})));
+const ProgramPage = lazy(() => import('./components/ProgramsPage').then((m) => ({default: m.ProgramPage})));
+const ProgramsPage = lazy(() => import('./components/ProgramsPage').then((m) => ({default: m.ProgramsPage})));
+const SupercoursePage = lazy(() => import('./components/learn/SupercoursePage').then((m) => ({default: m.SupercoursePage})));
+const RepertoireEditorPage = lazy(() => import('./components/repertoire/RepertoirePages').then((m) => ({default: m.RepertoireEditorPage})));
+const RepertoireListPage = lazy(() => import('./components/repertoire/RepertoirePages').then((m) => ({default: m.RepertoireListPage})));
+const LibraryPage = lazy(() => import('./components/library/LibraryPage').then((m) => ({default: m.LibraryPage})));
+const RepertoireDrillPage = lazy(() => import('./components/repertoire/RepertoireDrill').then((m) => ({default: m.RepertoireDrillPage})));
+const TrainerPage = lazy(() => import('./components/trainers/TrainersPage').then((m) => ({default: m.TrainerPage})));
+const TrainersPage = lazy(() => import('./components/trainers/TrainersPage').then((m) => ({default: m.TrainersPage})));
+const TournamentView = lazy(() => import('./components/tournaments/TournamentsPage').then((m) => ({default: m.TournamentView})));
+const TournamentsPage = lazy(() => import('./components/tournaments/TournamentsPage').then((m) => ({default: m.TournamentsPage})));
+const TimeMachinePage = lazy(() => import('./components/tournaments/TimeMachine').then((m) => ({default: m.TimeMachinePage})));
+const MastersPage = lazy(() => import('./components/tournaments/MastersPage').then((m) => ({default: m.MastersPage})));
 
 interface UserProfile {
     id: number;
@@ -112,7 +138,13 @@ interface UserProfile {
     avatar?: string | null;
     /** Kid mode (task 23.1): no free-text chat, messages or feed. */
     kid_mode?: boolean;
+    /** A newer edition of the terms awaits the player's answer (task 36.4), and that edition. */
+    consent_outdated?: boolean;
+    terms_version?: string;
 }
+
+/** Pages where the "new edition of the terms" window is not shown: the documents and the settings (to delete instead). */
+const TERMS_WINDOW_FREE_PATHS = new Set(['/terms', '/rules', '/privacy', '/settings']);
 
 /** How long to wait for sign-in restoration before showing the page without it. */
 export const SESSION_RESTORE_WAIT_MS = 3000;
@@ -152,7 +184,7 @@ export default function App() {
         }
         if (userProfile.language !== language) {
             setUserProfile((p) => (p ? {...p, language} : p));
-            saveProfileSettings({language}).catch(() => undefined);
+            saveProfileSettings({language}).catch(showFailure());
         }
     }, [token, userProfile, language, setLanguage]);
     // The theme set from the profile (task 18.3) is applied on sign-in if another one is chosen in the browser.
@@ -174,7 +206,7 @@ export default function App() {
             setShowModeration(false);
             return;
         }
-        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.is_cheater)).catch(() => setShowModeration(false));
+        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.moderator_needs_appointment || m.is_cheater)).catch(() => setShowModeration(false));
     }, [token, userProfile]);
 
     const [showAuthModal, setShowAuthModal] = useState(false);
@@ -540,6 +572,8 @@ export default function App() {
                     // While it is unknown whether the player is signed in: the page place is empty (a fraction of a second), the header is already in place.
                     <div className="flex-1" data-testid="session-restoring" aria-busy="true"/>
                 ) : (
+                // A page chunk is still downloading: the same quiet empty place as while the session is restored.
+                <Suspense fallback={<div className="flex-1" data-testid="page-loading" aria-busy="true"/>}>
                 <Routes>
                     <Route path="/" element={<Chessboard key={token ? token : 'guest'}/>}/>
                     <Route path="/challenge/:inviteCode" element={<Chessboard key={token ? token : 'guest'}/>}/>
@@ -569,6 +603,7 @@ export default function App() {
                         <Route path="/teams" element={<TeamsPage/>}/>
                         <Route path="/clubs" element={<ClubsPage/>}/>
                         <Route path="/clubs/join/:code" element={<ClubJoinPage/>}/>
+                        <Route path="/clubs/guardian" element={<ClubGuardianPage/>}/>
                         <Route path="/clubs/:id" element={<ClubPage/>}/>
                         <Route path="/study" element={<StudyLobby/>}/>
                         <Route path="/study/:code" element={<StudyRoomPage/>}/>
@@ -580,7 +615,7 @@ export default function App() {
                         <Route path="/rules" element={<CommunityRulesPage/>}/>
                         <Route path="/privacy" element={<PrivacyPage/>}/>
                         <Route path="/terms" element={<TermsPage/>}/>
-                        {/* Showcase of shared design components: not in the menu (docs/design-system.md). */}
+                        {/* Showcase of shared design components: not in the menu (docs/ARCHITECTURE.md#regence-shared-design-components). */}
                         <Route path="/design" element={<DesignGallery/>}/>
                         <Route path="/train" element={<TrainersPage/>}/>
                         <Route path="/train/games" element={<MiniGamesPage/>}/>
@@ -605,7 +640,7 @@ export default function App() {
                     <Route path="/time-machine" element={<TimeMachinePage/>}/>
                     <Route path="/masters" element={<MastersPage/>}/>
                     <Route path="/profile/:targetUsername" element={<Profile/>}/>
-                    <Route path="/game/:gameId" element={<GameViewer/>}/>
+                    <Route path="/game/:gameId" element={<SiteGameRoute/>}/>
                     <Route path="/import" element={<ImportPage/>}/>
                     <Route path="/import/game/:gameId" element={<GameViewer key="imported" imported/>}/>
                     <Route path="/import/game/:gameId/960" element={<Chess960Archive key="imported" imported/>}/>
@@ -617,6 +652,7 @@ export default function App() {
                     <Route path="/transparency" element={<TransparencyPage username={username}/>}/>
                     <Route path="/verify-email" element={<VerifyEmailPage/>}/>
                     <Route path="/reset-password" element={<ResetPasswordPage/>}/>
+                    <Route path="/guardian-code" element={<GuardianCodePage/>}/>
                     <Route
                         path="/settings"
                         element={
@@ -630,11 +666,13 @@ export default function App() {
                         }
                     />
                 </Routes>
+                </Suspense>
                 )}
                 </PageErrorBoundary>
             </main>
             <TranslationHelper/>
             {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
+            <FailureToasts/>
 
             {showAuthModal && (
                 <AuthModal
@@ -649,11 +687,18 @@ export default function App() {
                     }}
                     notice={authNotice}
                     googleSignIn={siteConfig.googleSignIn}
+                    turnstileSiteKey={siteConfig.turnstileSiteKey}
                     onFirstGame={(rating) => navigate('/', {state: {firstGame: {rating}}})}
                     onBasics={() => navigate('/learn/basics')}
                     inviteOnly={siteConfig.inviteOnly}
                     inviteCode={inviteCode}
                 />
+            )}
+            <ServerDrainBanner/>
+            <MaintenanceBanner/>
+            {userProfile?.consent_outdated && userProfile.terms_version && !TERMS_WINDOW_FREE_PATHS.has(location.pathname) && (
+                <TermsUpdateModal version={userProfile.terms_version}
+                                  onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
             )}
             {googleSignup && (
                 <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}

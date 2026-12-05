@@ -1,4 +1,4 @@
-// Big course (task 27.6, docs/research/supercourse.md): levels 0-5 by rank x branches T/M/E/S/O/C/G, modules with
+// Big course (task 27.6, docs/RESEARCH.md#the-big-course-a-single-study-program-design-15112026): levels 0-5 by rank x branches T/M/E/S/O/C/G, modules with
 // stable codes and step cells. A step leads to a ready section (the same exercises as programs 22.3); a module
 // without steps is a placeholder in the frame for future content (not shown to the player, visible in "coverage" mode).
 // Cell status (moduleStatus): ready - has ready steps, the player sees them; draft - has only work-in-progress steps (field

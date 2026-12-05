@@ -11,6 +11,7 @@ from src.models.moderation import Report
 from src.models.social import DirectMessage, Post
 from src.models.user import User
 from src.services import civility
+from tests.moderators import ACTING_MODERATOR
 
 MSG = "/api/v1/messages"
 FEED = "/api/v1/feed"
@@ -25,7 +26,7 @@ def auth(token: str) -> dict:
 async def moderator(db_session):
     from src.core.security import create_user_token
 
-    user = User(username="mod", hashed_password="x", is_moderator=True)
+    user = User(username="mod", hashed_password="x", **ACTING_MODERATOR)
     db_session.add(user)
     await db_session.commit()
     return create_user_token(user)

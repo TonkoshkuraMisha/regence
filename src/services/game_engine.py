@@ -3,6 +3,9 @@
 Chess rules for games: move validation, the game result, starting positions, PGN writing. All on python-chess,
 without an engine.
 
+* legal_move -- a player's UCI move accepted only if it is exactly one of the position's legal moves: one function for
+  every place that takes a move from a player (games, correspondence, puzzles, trainers, repertoire). python-chess's own
+  parsing would also take "king takes rook" castling in ordinary chess and the null move 0000 - both are refused here.
 * process_move -- whether a move is legal in the position; the new position, the move record and, if the game ended, its
   result.
 * terminal_outcome -- mate, stalemate, insufficient material, threefold repetition and the 50-move rule; draws
@@ -25,6 +28,7 @@ personal_puzzles; the game and imported_game models (the GAME_RESULTS set of res
 import io
 import logging
 import re
+from typing import Any
 
 import chess
 import chess.pgn
@@ -53,7 +57,9 @@ def board_from_start_fen(start_fen: str | None) -> chess.Board:
     if start_fen is None or not start_fen.strip() or start_fen.strip() == STARTING_FEN:
         return chess.Board()
     try:
-        board = chess.Board(start_fen.strip())
+        clean = start_fen.strip()
+        # A Fischer start (Shredder-FEN) needs the 960 board: castling is king-takes-rook, and moves_uci replays it.
+        board = chess.Board(clean, chess960=is_chess960_fen(clean))
     except ValueError:
         raise InvalidStartPositionError("invalid_fen") from None
     if not board.is_valid():
@@ -83,6 +89,20 @@ def game_variant(fen: str | None, pgn: str | None = "") -> str:
     return "chess960" if CHESS960_HEADER in (pgn or "") or is_chess960_fen(fen) else "standard"
 
 
+def legal_move(board: chess.Board, uci: str) -> chess.Move | None:
+    """
+    The player's move uci if it is exactly one of the legal moves of the position, as the rules library writes them
+    (ordinary castling e1g1, Fischer castling king-takes-rook); None otherwise. Nothing is reinterpreted: SAN (task 35.9),
+    the null move 0000 and castling in the other variant's notation are refused, so a stored move is always canonical.
+    """
+    try:
+        move = chess.Move.from_uci(uci)
+    except ValueError:
+        return None
+    # Compared with the generated moves, not with "move in board.legal_moves": that check normalises castling notation.
+    return move if move in set(board.generate_legal_moves()) else None
+
+
 def board_from_fen(fen: str, chess960: bool = False) -> chess.Board:
     """A board from a game FEN: in 960 mode if so stated or if the FEN is written in the 960 way."""
     return chess.Board(fen, chess960=chess960 or is_chess960_fen(fen))
@@ -98,7 +118,7 @@ def validate_start_fen(start_fen: str | None) -> str:
     Canonical record of a starting position: STARTING_FEN for the empty value, otherwise the FEN after
     validation. InvalidStartPositionError (a ValueError) -- for an unparsable or impossible position.
     """
-    return board_from_start_fen(start_fen).fen()
+    return fen_of(board_from_start_fen(start_fen))  # a Fischer start keeps its Shredder-FEN (is_chess960_fen)
 
 
 def is_standard_start(board: chess.Board) -> bool:
@@ -267,7 +287,7 @@ def side_has_mating_material(board_fen: str | None, color: str) -> bool:
     (by material, taking bishop square colours into account). If the FEN cannot be parsed -- we assume it can.
     """
     try:
-        board = chess.Board(board_fen or STARTING_FEN)
+        board = chess.Board(board_fen or STARTING_FEN, chess960=is_chess960_fen(board_fen))
     except ValueError:
         return True
     return not board.has_insufficient_material(chess.WHITE if color == "white" else chess.BLACK)
@@ -301,7 +321,7 @@ class GameEngine:
     """
     @staticmethod
     def process_move(fen: str, move_str: str, current_pgn: str = "",
-                     moves_uci: str | None = None) -> tuple[bool, dict | None]:
+                     moves_uci: str | None = None) -> tuple[bool, dict[str, Any] | None]:
         """
         Validates the move, applies it to the current position (FEN) and returns the new data.
 
@@ -323,24 +343,9 @@ class GameEngine:
         except ValueError:
             return False, None
 
-        # 1. Try to parse the move (UCI or SAN)
-        move = None
-        try:
-            candidate = chess.Move.from_uci(move_str)
-            if candidate in board.legal_moves:
-                move = candidate
-        except ValueError:
-            pass
-
+        # 1. The move: UCI only, legal, in canonical form
+        move = legal_move(board, move_str)
         if move is None:
-            try:
-                candidate = board.parse_san(move_str)
-                if candidate in board.legal_moves:
-                    move = candidate
-            except ValueError:
-                return False, None
-
-        if move is None or move not in board.legal_moves:
             return False, None
 
         # 2. Collect metadata BEFORE making the move
@@ -392,3 +397,17 @@ class GameEngine:
 
 
 engine = GameEngine()
+
+
+def fen_ply(fen: str) -> int:
+    """
+    The half-move number of a position by its FEN: 0 before White's first move, 1 before Black's reply, and so on.
+    A game from a set position starts from that position's own move number - the client counts it the same way.
+    """
+    parts = fen.split()
+    try:
+        fullmove = int(parts[5])
+    except (IndexError, ValueError):
+        fullmove = 1
+    black_to_move = len(parts) > 1 and parts[1] == "b"
+    return max(0, (fullmove - 1) * 2 + (1 if black_to_move else 0))

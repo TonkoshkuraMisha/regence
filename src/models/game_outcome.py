@@ -26,6 +26,8 @@ class Termination(StrEnum):
     FAIR_PLAY = "fair_play"
     TIMEOUT_VS_INSUFFICIENT_MATERIAL = "timeout_vs_insufficient_material"
     ABANDONED_VS_INSUFFICIENT_MATERIAL = "abandoned_vs_insufficient_material"
+    # The remaining player chose a draw when the opponent left (task 41.4).
+    ABANDONED_DRAW = "abandoned_draw"
     STALEMATE = "stalemate"
     INSUFFICIENT_MATERIAL = "insufficient_material"
     DRAW_AGREEMENT = "draw_agreement"
@@ -50,6 +52,7 @@ ALLOWED_RESULTS: dict[Termination, tuple[str, ...]] = {
     Termination.FAIR_PLAY: DECISIVE,
     Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL: DRAW,
     Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL: DRAW,
+    Termination.ABANDONED_DRAW: DRAW,
     Termination.STALEMATE: DRAW,
     Termination.INSUFFICIENT_MATERIAL: DRAW,
     Termination.DRAW_AGREEMENT: DRAW,
@@ -59,6 +62,28 @@ ALLOWED_RESULTS: dict[Termination, tuple[str, ...]] = {
     Termination.SEVENTY_FIVE_MOVE_RULE: DRAW,
     Termination.ADJUDICATION: DECISIVE + DRAW,
     Termination.ABORTED: NO_RESULT,
+}
+
+# The PGN standard's Termination tag (PGN specification 8.2/9.8.1) for every reason: exported games carry the standard
+# word, our detailed code stays in games.termination (task 35.19). "normal" is any ending by the rules of chess.
+PGN_TERMINATION: dict[Termination, str] = {
+    Termination.CHECKMATE: "normal",
+    Termination.RESIGNATION: "normal",
+    Termination.TIMEOUT: "time forfeit",
+    Termination.ABANDONED: "abandoned",
+    Termination.FAIR_PLAY: "rules infraction",
+    Termination.TIMEOUT_VS_INSUFFICIENT_MATERIAL: "time forfeit",
+    Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL: "abandoned",
+    Termination.ABANDONED_DRAW: "abandoned",
+    Termination.STALEMATE: "normal",
+    Termination.INSUFFICIENT_MATERIAL: "normal",
+    Termination.DRAW_AGREEMENT: "normal",
+    Termination.THREEFOLD_REPETITION: "normal",
+    Termination.FIVEFOLD_REPETITION: "normal",
+    Termination.FIFTY_MOVE_RULE: "normal",
+    Termination.SEVENTY_FIVE_MOVE_RULE: "normal",
+    Termination.ADJUDICATION: "adjudication",
+    Termination.ABORTED: "unterminated",
 }
 
 # Old spellings found in stored rows and in older clients, mapped to the registry (the migration rewrites the rows; the

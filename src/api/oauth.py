@@ -21,11 +21,11 @@ from src.api.deps import get_current_user
 from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.core.config import settings
 from src.core.errors import DomainError
-from src.core.security import create_user_token, get_password_hash
+from src.core.security import create_user_token, hash_password
 from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import AccountFields
-from src.services import auth_sessions, google_oauth, registration
+from src.services import auth_sessions, google_oauth, registration, two_factor
 
 router = APIRouter(prefix="/auth/oauth", tags=["Authentication"],
                    dependencies=[Depends(rate_limit("oauth", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
@@ -45,8 +45,9 @@ def _flow_cookie(response: Response, name: str, value: str, max_age: int) -> Non
                         path=google_oauth.COOKIE_PATH)
 
 
-async def _signed_in(response: Response, user: User) -> None:
-    auth_sessions.set_refresh_cookie(response, await auth_sessions.issue(user.id, user.token_version or 0))
+async def _signed_in(response: Response, user: User, request: Request) -> None:
+    token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
+    auth_sessions.set_refresh_cookie(response, token)
 
 
 @router.get("/google/start")
@@ -71,13 +72,16 @@ async def google_callback(request: Request, code: str | None = Query(None, max_l
             # The player pressed "Cancel" on Google's page, or Google refused.
             raise DomainError("oauth_cancelled")
         outcome = await google_oauth.callback(db, code=code, state=state, cookie_state=cookie_state)
+        if outcome.user is not None and two_factor.is_on(outcome.user):
+            # Google would skip the second step (task 35.13): such an account signs in by password and code.
+            raise DomainError("two_factor_use_password")
     except DomainError as exc:
         response = RedirectResponse(google_oauth.site_url("/", oauth_error=exc.code),
                                     status_code=status.HTTP_303_SEE_OTHER)
     else:
         if outcome.user is not None:
             response = RedirectResponse(google_oauth.site_url(outcome.next_path), status_code=status.HTTP_303_SEE_OTHER)
-            await _signed_in(response, outcome.user)
+            await _signed_in(response, outcome.user, request)
         else:
             response = RedirectResponse(google_oauth.site_url("/", oauth_signup=outcome.signup_token or ""),
                                         status_code=status.HTTP_303_SEE_OTHER)
@@ -98,7 +102,8 @@ async def google_signup_info(token: str):
 async def google_signup(payload: SignupIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     """
     Complete a Google sign-up: the same checks as a password registration (the registration limit per address, consent,
-    age, invite code, name), no usable password, Google's verified e-mail kept. Signs in like /auth/login.
+    age, invite code, name), no usable password, Google's verified e-mail kept (not for a player under 16, task 39.2).
+    Signs in like /auth/login.
     """
     await enforce_rate_limit(
         "register", f"ip:{client_ip(request)}",
@@ -113,8 +118,11 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
     except DomainError as exc:
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     # The account is built before the token is used up: a taken name or a missing consent lets the player try again.
-    email = await google_oauth.free_email(db, info["email"] or "")
-    user = await registration.create_account(db, payload, get_password_hash(google_oauth.unusable_password()), email)
+    unusable = await hash_password(google_oauth.unusable_password())  # before any DB work
+    # A child's Google address is the child's, not the guardian's: it is not recorded (task 39.2) - the guardian binds
+    # their own address with the guardian code, and the club consent letters go there.
+    email = None if payload.under_16 else await google_oauth.free_email(db, info["email"] or "")
+    user = await registration.create_account(db, payload, unusable, email)
     try:
         signup = await google_oauth.take_signup(payload.token)
     except DomainError as exc:
@@ -122,7 +130,7 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
     await google_oauth.link(db, user, signup)
     user = await registration.finish(db, user)
-    await _signed_in(response, user)
+    await _signed_in(response, user, request)
     response.delete_cookie(google_oauth.SIGNUP_COOKIE, path=google_oauth.COOKIE_PATH)
     return {"access_token": create_user_token(user), "token_type": "bearer", "next": signup["next"]}
 

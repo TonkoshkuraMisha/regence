@@ -143,10 +143,11 @@ def test_full_game_with_engine_uses_its_scores(monkeypatch, as_list):
     assert len(report["moves"]) == 7 and report["moves"][-1]["uci"] == "h5f7"
 
 
-def test_engine_failure_on_a_position_falls_back_to_static_evaluation(monkeypatch):
+def test_engine_failure_on_a_position_falls_back_to_static_evaluation(monkeypatch, caplog):
     _use_engine(monkeypatch, _FakeEngine(fail=True))
     report = _evaluate_board_sequence_sync(SHORT_PGN, 5)
     assert len(report["moves"]) == 7
+    assert "Engine evaluation failed, static fallback" in caplog.text
 
 
 def test_engine_unavailable_at_start_uses_static_fallback(monkeypatch):
@@ -172,7 +173,7 @@ async def test_analyze_position_with_engine_and_fallbacks(monkeypatch):
     assert static["best_move"] is None
 
 
-async def test_full_game_analysis_cache_and_save_failure(db_session, test_user_1, test_user_2, monkeypatch):
+async def test_full_game_analysis_cache_and_save_failure(db_session, test_user_1, test_user_2, monkeypatch, caplog):
     monkeypatch.setattr(module, "resolve_stockfish_path", lambda *a, **k: None)
     with pytest.raises(GameDataNotFoundError):
         await analysis_service.analyze_full_game(db_session, 999999)
@@ -198,5 +199,6 @@ async def test_full_game_analysis_cache_and_save_failure(db_session, test_user_1
 
     monkeypatch.setattr(module, "evaluate_pgn", fresh)
     monkeypatch.setattr(db_session, "commit", failing_commit)
-    report = await analysis_service.analyze_full_game(db_session, game_id, force=True)
+    report = await analysis_service.analyze_full_game(db_session, game_id)
     assert report["game_id"] == game_id
+    assert f"Stored analysis of game {game_id} is not valid JSON" in caplog.text

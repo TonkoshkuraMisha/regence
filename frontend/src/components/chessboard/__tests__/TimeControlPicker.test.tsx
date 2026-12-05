@@ -1,7 +1,7 @@
-// Time control picker (TimeControlPicker): the label of the chosen option, expanding the list by categories, choosing
-// an option, blocking when a game is assigned and manual setting of minutes and increment clamped to the allowed limits.
+// Time control picker (TimeControlPicker): every option is on screen at once (a grid by category, no drop-down list),
+// choosing an option, the chosen one's full name, blocking when a game is assigned and manual setting of minutes and
+// increment clamped to the allowed limits.
 
-import {createRef} from 'react';
 import {fireEvent, render, screen} from '@testing-library/react';
 import {describe, expect, it, vi} from 'vitest';
 import {TimeControlPicker} from '../TimeControlPicker';
@@ -16,36 +16,35 @@ function setup(over: Partial<TimeControlPickerProps> = {}) {
     const props: TimeControlPickerProps = {
         selectedTimeControl: PRESET, manualBaseMinutes: 7, manualIncSeconds: 4,
         onManualBaseMinutesChange: vi.fn(), onManualIncSecondsChange: vi.fn(),
-        isOpen: false, onToggleOpen: vi.fn(), onSelect: vi.fn(), disabled: false,
-        dropdownRef: createRef<HTMLDivElement>(), ...over,
+        onSelect: vi.fn(), disabled: false, ...over,
     };
     render(<TimeControlPicker {...props}/>);
     return props;
 }
 
 describe('TimeControlPicker', () => {
-    it('the closed list shows the chosen option, a click on the button expands it', () => {
-        const props = setup();
-        fireEvent.click(screen.getByRole('button'));
-        expect(props.onToggleOpen).toHaveBeenCalledTimes(1);
-        expect(screen.getAllByText(PRESET.label).length).toBeGreaterThan(0);
+    it('shows every category and every option at once, the chosen one checked', () => {
+        setup();
+        for (const g of TIME_CONTROLS) expect(screen.getByText(g.title)).toBeInTheDocument();
+        expect(screen.getAllByRole('radio')).toHaveLength(ALL.length);
+        expect(screen.getByTestId(`time-control-${PRESET.id}`)).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByTestId('time-control-chosen')).toHaveTextContent(PRESET.label);
     });
 
-    it('the open list contains all categories and returns the chosen option', () => {
-        const props = setup({isOpen: true});
-        for (const g of TIME_CONTROLS) expect(screen.getAllByText(g.title).length).toBeGreaterThan(0);
+    it('a click on an option returns it', () => {
+        const props = setup();
         const other = ALL.find((o) => o.id !== PRESET.id && !o.isManual)!;
-        fireEvent.click(screen.getAllByText(other.label)[0]);
+        fireEvent.click(screen.getByRole('radio', {name: other.label}));
         expect(props.onSelect).toHaveBeenCalledWith(other);
     });
 
-    it('with an assigned game the button is unavailable', () => {
+    it('with an assigned game the options are unavailable', () => {
         setup({disabled: true});
-        expect(screen.getByRole('button')).toBeDisabled();
+        for (const option of screen.getAllByRole('radio')) expect(option).toBeDisabled();
     });
 
     it('manual mode: fields and clamping of values to 1–240 minutes and 0–180 seconds', () => {
-        const props = setup({selectedTimeControl: MANUAL, isOpen: true});
+        const props = setup({selectedTimeControl: MANUAL});
         const [base, inc] = screen.getAllByRole('spinbutton');
         expect(base).toHaveValue(7);
         expect(inc).toHaveValue(4);

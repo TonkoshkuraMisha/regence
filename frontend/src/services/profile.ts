@@ -97,14 +97,22 @@ export interface LeaderboardEntry {
 /** Player profile path: the name is encoded (master names may contain spaces and commas). */
 const playerPath = (username: string) => `/profile/${encodeURIComponent(username)}`;
 
-/** The activity calendar (GET /profile/{username}/activity, src/services/activity.py): only active days are sent. */
+/**
+ * The activity calendar (GET /profile/{username}/activity, src/services/activity.py): only active days are sent, plus
+ * today's games and the runs of consecutive game days (computed by the server; absent from an older server).
+ */
 export interface ActivityCalendarData {
     from: string;
     to: string;
     days: { day: string; games: number; visited: boolean }[];
+    today_games?: number;
+    streak?: number;
+    best_streak?: number;
 }
 
 export const profileApi = {
+    /** A game link's id, numeric or random public (task 35.14b) -> both; unknown - game_not_found. */
+    gameRef: (ref: string) => apiRequest<{ id: number; public_id: string | null }>(`/profile/games/ref/${encodeURIComponent(ref)}`),
     /** Profile; no player — UiError with text user_not_found, any other refusal — profile.loadFailed. */
     get: (username: string) => apiRequest<UserProfile>(playerPath(username), {}, 'profile.loadFailed'),
     stats: (username: string) => apiRequest<PlayerStats>(`${playerPath(username)}/stats`),

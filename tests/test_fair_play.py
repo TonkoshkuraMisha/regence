@@ -9,7 +9,9 @@ import pytest
 
 from src.api import fair_play
 from src.core.config import settings
+from src.core.errors import ApiError
 from src.db import redis as redis_module
+from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.move import Move
 from src.services.anticheat import evaluate_game_telemetry
@@ -132,12 +134,52 @@ async def test_guests_have_a_stricter_rate_limit(client, monkeypatch, token_user
     assert codes == [200] * 5
 
 
-async def test_check_fails_open_when_redis_is_down(client, monkeypatch, token_user_1):
+@pytest.fixture
+def redis_down(monkeypatch):
+    """Every Redis read of the fair-play check fails, as when the Redis server is unreachable."""
     async def broken(*args, **kwargs):
         raise ConnectionError("redis is down")
 
     monkeypatch.setattr(fair_play, "active_rated_game_id", broken)
+
+
+async def test_redis_down_player_without_a_game_is_answered_from_the_database(client, redis_down, token_user_1):
     assert client.post(POSITION_URL, json={"moves": []}, headers=_auth(token_user_1)).status_code == 200
+
+
+async def test_redis_down_player_in_a_game_is_still_refused(
+        client, db_session, redis_down, test_user_1, test_user_2, token_user_1,
+):
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.IN_PROGRESS,
+                is_rated=True)
+    db_session.add(game)
+    await db_session.flush()
+    db_session.add(ActiveGamePlayer(user_id=test_user_1.id, game_id=game.id))
+    await db_session.commit()
+
+    response = client.post(POSITION_URL, json={"moves": []}, headers=_auth(token_user_1))
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "engine_locked_in_game"
+
+
+async def test_redis_down_guest_is_refused_because_the_address_cannot_be_checked(client, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise ConnectionError("redis is down")
+
+    monkeypatch.setattr(redis_module.redis_client, "smembers", broken)
+    response = client.post(POSITION_URL, json={"moves": []})
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "engine_check_unavailable"
+
+
+async def test_both_stores_down_refuses_rather_than_lets_through():
+    class BrokenDb:
+        async def scalar(self, *args, **kwargs):
+            raise ConnectionError("database is down")
+
+    with pytest.raises(ApiError) as refused:
+        await fair_play._check_without_redis(BrokenDb(), requester_id=7)  # type: ignore[arg-type]
+    assert refused.value.status_code == 503 and refused.value.code == "engine_check_unavailable"
 
 
 async def test_websocket_connection_remembers_the_player_address(test_user_1):
@@ -153,3 +195,17 @@ async def test_websocket_connection_remembers_the_player_address(test_user_1):
 
     members = await redis_module.redis_client.smembers("fairplay:ip:203.0.113.7")
     assert str(test_user_1.id) in members
+
+
+async def test_the_check_frees_the_db_connection_before_the_engine_works(client, monkeypatch, token_user_1):
+    """Review 2, C-10: the engine work after the check needs no database; the request's transaction ends first."""
+    ended: list[bool] = []
+    real = fair_play.end_reads
+
+    async def spy(db):
+        ended.append(True)
+        await real(db)
+
+    monkeypatch.setattr(fair_play, "end_reads", spy)
+    assert client.post(POSITION_URL, json={"moves": []}, headers=_auth(token_user_1)).status_code == 200
+    assert ended == [True]

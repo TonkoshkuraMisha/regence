@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/Modal.tsx ---
-// Modal window (shared design components, owner plan of 18.11; docs/design-system.md): backdrop, title with
+// Modal window (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): backdrop, title with
 // icon, close cross, closing on Esc and on a click outside the window. The same look used to be repeated by the sign-in and "Report a
 // problem" windows; currently "Report a problem" (beta/ReportProblem.tsx) and "New game"
 // (chessboard/NewGameDialog.tsx) are built on the shared Modal, the sign-in window (AuthModal.tsx) still has its own markup. Texts come from the caller (both languages).
@@ -9,8 +9,9 @@ import type {ReactNode} from 'react';
 import {X} from 'lucide-react';
 import {useI18n} from '../../i18n';
 
-/** Window width: md - a form, lg - a catalog pick (cards in two or three columns). */
-const SIZES = {md: 'max-w-md', lg: 'max-w-3xl'} as const;
+/** Window width: md - a form, lg - a catalog pick (cards in two or three columns), xl - a catalog with a side panel
+ * (the bot catalog of "New game": all masters and the chosen one side by side, no scroll). */
+const SIZES = {md: 'max-w-md', lg: 'max-w-3xl', xl: 'max-w-5xl'} as const;
 
 // open - whether the window is shown (a closed one is not rendered and does not listen to Esc); testId gives the window and the cross (testId-close) test labels.
 interface ModalProps {

@@ -6,6 +6,7 @@
 import type {RefObject} from 'react';
 import {Puzzle as PuzzleBadgeIcon} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {displaySan, useNotationStyle} from '../../services/notation';
 import {classificationBadgeClass} from './viewerModel';
 import type {MoveEvaluationItem} from './viewerModel';
 
@@ -31,6 +32,7 @@ interface MoveCellProps {
 /** Cell of a single move: SAN, review symbol and evaluation; the current move is highlighted and is not selected again. */
 function MoveCell({san, index, active, analysis, personal, onSelect}: MoveCellProps) {
     const {t} = useI18n();
+    const notation = useNotationStyle();
     return (
         <button
             onClick={() => {
@@ -41,7 +43,7 @@ function MoveCell({san, index, active, analysis, personal, onSelect}: MoveCellPr
             }`}
         >
             <span className="truncate">
-                {san}
+                {displaySan(san, notation)}
                 {analysis?.symbol && <span className={`ml-0.5 ${classificationBadgeClass(analysis.classification)}`}>{analysis.symbol}</span>}
                 {personal && (
                     <PuzzleBadgeIcon size={11} className="inline ml-1 text-sky-300" aria-label={t('puzzles.personal.badge')}

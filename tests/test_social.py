@@ -128,3 +128,15 @@ async def test_challenges_to_one_player_are_limited(client, token_user_1, test_u
         assert client.post(f"{API}/challenge/player2", json={"code": code}, headers=auth(token_user_1)).status_code == 200
     spam = client.post(f"{API}/challenge/player2", json={"code": code}, headers=auth(token_user_1))
     assert spam.status_code == 429 and spam.json()["detail"]["code"] == "too_many_challenges"
+
+
+async def test_a_child_is_found_only_by_players_the_child_follows(client, token_user_1, token_user_2, test_user_2,
+                                                                  db_session):
+    """Task 36.2, decision 9.1: a stranger cannot look a child up in the player search."""
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    stranger = client.get(f"{API}/search", params={"q": "player2"}, headers=auth(token_user_1)).json()["players"]
+    assert stranger == []
+    client.post(f"{API}/follow/player1", headers=auth(token_user_2))
+    chosen = client.get(f"{API}/search", params={"q": "player2"}, headers=auth(token_user_1)).json()["players"]
+    assert [p["username"] for p in chosen] == ["player2"]

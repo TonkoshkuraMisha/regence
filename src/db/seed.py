@@ -13,10 +13,14 @@ historical ratings - CHAMPIONS_META. Rights to the source - ATTRIBUTION.md, the 
 How it is stored: the champion and their opponents are users records with the is_bot flag and a marker instead of a password
 (one cannot log in as them,
 they do not get into the leaderboard); games - games with the COMPLETED status, date, place and opening code
-from the PGN headers. A rerun creates no duplicates: a game with the same PGN already exists - it is skipped.
+from the PGN headers. A rerun creates no duplicates: a game whose players and moves are already in the database (whatever
+its headers say, for example the same game from another champion's file) is skipped.
 
-ensure_champion_seeded is also called lazily - when a champion's page is opened (src/api/profile._find_user): while the
-champion has no games in the database, their file is read; when there are games, the call returns the record at once. The full
+ensure_champion_seeded is also called lazily - when a champion's page is opened (src/api/profile._find_user): until the
+champion's own file has been read (a row in archive_loads, src/models/archive_load.py), the file is read and the missing
+games are added; after that the call returns the record at once. Having games is not enough: games against other
+champions arrive from their files, and that check left nine world champions without their own games. A failed download
+is not retried for DOWNLOAD_RETRY_S seconds, so a visited page does not hit pgnmentor.com on every request. The full
 import is `python -m src.db.seed`.
 """
 
@@ -26,14 +30,17 @@ import logging
 import os
 import re
 import sys
+import time
 import zipfile
 from pathlib import Path
 
 import requests
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.session import AsyncSessionLocal
+from src.models.archive_load import ArchiveLoad
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_engine import normalize_pgn_text, normalize_result
@@ -89,9 +96,19 @@ SITE_TAG_RE = re.compile(r'\[Site\s+"([^"]+)"\]')
 ECO_TAG_RE = re.compile(r'\[ECO\s+"([^"]+)"\]')
 
 # A lock per champion - in the memory of one process: two simultaneous opens of the page do not import the file twice.
-# There is no lock between uvicorn processes; there only the comparison by PGN text before insertion protects against
-# duplicates.
+# There is no lock between uvicorn processes; there the archive_loads primary key lets only one of them commit the read.
 _SEED_LOCKS: dict[str, asyncio.Lock] = {}
+
+# Seconds before a failed download of a champion's file is tried again (per process): the page of a champion whose file
+# cannot be fetched is still served at once from the games already in the database.
+DOWNLOAD_RETRY_S = 600
+# The champion id -> the monotonic time of the last failed download.
+_DOWNLOAD_FAILED_AT: dict[str, float] = {}
+# The clock of the download retry pause; tests substitute it.
+_now = time.monotonic
+
+# A PGN header line: dropped when two records of one game are compared by their moves.
+_HEADER_LINE_RE = re.compile(r"(?m)^\s*\[[^\]]*\]\s*$")
 
 
 def extract_pgn_metadata(raw_pgn: str, fallback_result: str = "*") -> dict[str, str | None]:
@@ -246,12 +263,13 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
     Guarantees that the champion and their games are in the database; returns the champion record (None - the name is not from
     CHAMPIONS_META).
 
-    If the champion already has at least one finished game, nothing more is done - the file is not re-read,
+    Once the champion's own file has been read (a row in archive_loads), nothing more is done - the file is not re-read,
     and games added to the file later will not get into the database by themselves. Otherwise the champion's and their
-    opponents' records are created,
-    the PGN is read (local or downloaded) and the games that are not there yet are added. The file also contains games
-    of namesakes - only those where one of the sides is the champion themselves are taken. Simultaneous calls for one champion
-    in one process run one after another (_SEED_LOCKS).
+    opponents' records are created, the PGN is read (local or downloaded) and the games that are not there yet are added
+    (compared by players and moves, _same_game_key), then the read is recorded. Without a file (the download failed) the
+    read is not recorded, and the download is tried again after DOWNLOAD_RETRY_S. The file also contains games of
+    namesakes - only those where one of the sides is the champion themselves are taken. Simultaneous calls for one
+    champion in one process run one after another (_SEED_LOCKS).
     """
     meta = get_champion_meta(username_or_id)
     if not meta:
@@ -269,14 +287,12 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
         )
         champ_user = res.scalars().first()
 
-        if champ_user is not None:
-            count_q = select(func.count(Game.id)).where(
-                or_(Game.white_player_id == champ_user.id, Game.black_player_id == champ_user.id),
-                Game.status == GameStatus.COMPLETED,
-            )
-            games_count = (await db.execute(count_q)).scalar() or 0
-            if games_count > 0:
-                return champ_user
+        if champ_user is not None and await db.get(ArchiveLoad, meta["id"]) is not None:
+            return champ_user
+
+        pgn_file = find_champion_pgn_file(meta["id"])
+        if pgn_file is None:
+            pgn_file = await _download_with_pause(meta["id"])
 
         all_users_res = await db.execute(select(User))
         users_by_name: dict[str, User] = {u.username: u for u in all_users_res.scalars().all()}
@@ -287,17 +303,15 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
             await db.flush()
             users_by_name[canonical_name] = champ_user
 
-        pgn_file = find_champion_pgn_file(meta["id"])
-        if not pgn_file or not pgn_file.exists():
-            pgn_file = await asyncio.to_thread(_download_champion_pgn_sync, meta["id"])
-
-        if not pgn_file or not pgn_file.exists():
+        if pgn_file is None or not pgn_file.exists():
             await db.commit()
             return champ_user
 
         content = pgn_file.read_text(encoding="utf-8", errors="ignore")
         raw_games = _split_pgn_games(content)
         if not raw_games:
+            # A broken file is not recorded as read: once it is replaced, the next visit reads it.
+            logger.warning("No games in %s for champion %s", pgn_file.name, canonical_name)
             await db.commit()
             return champ_user
 
@@ -334,21 +348,22 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
             await db.flush()
             users_by_name.update(new_opponents)
 
-        existing_pgns_res = await db.execute(
-            select(Game.pgn).where(
+        existing_res = await db.execute(
+            select(Game.white_player_id, Game.black_player_id, Game.pgn).where(
                 or_(Game.white_player_id == champ_user.id, Game.black_player_id == champ_user.id)
             )
         )
-        existing_pgns = {row[0] for row in existing_pgns_res.all() if row[0]}
+        existing_games = {_same_game_key(w, b, pgn) for w, b, pgn in existing_res.all() if pgn}
 
         games_to_insert: list[Game] = []
         for w_name, b_name, meta_fields, raw_pgn in parsed_entries:
-            if raw_pgn in existing_pgns:
-                continue
-            existing_pgns.add(raw_pgn)
-
             w_user = users_by_name[w_name]
             b_user = users_by_name[b_name]
+            key = _same_game_key(w_user.id, b_user.id, raw_pgn)
+            if key in existing_games:
+                continue
+            existing_games.add(key)
+
             games_to_insert.append(
                 Game(
                     white_player_id=w_user.id,
@@ -367,8 +382,16 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
 
         if games_to_insert:
             db.add_all(games_to_insert)
+        db.add(ArchiveLoad(champion=meta["id"], source_file=pgn_file.name[:120], games_added=len(games_to_insert)))
 
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Another process recorded the same read first and has added these games: keep its result.
+            await db.rollback()
+            logger.info("Champion %s was loaded by another process", canonical_name)
+            res = await db.execute(select(User).where(User.username == canonical_name))
+            return res.scalars().first()
         logger.info(
             "Imported %d games for champion %s from %s",
             len(games_to_insert),
@@ -376,6 +399,31 @@ async def ensure_champion_seeded(db: AsyncSession, username_or_id: str) -> User 
             pgn_file.name,
         )
         return champ_user
+
+
+def _same_game_key(white_id: int, black_id: int, pgn: str) -> tuple[int, int, str]:
+    """
+    What makes two records one game: the same players and the same move text. Headers are dropped, because the same game
+    comes from several champions' files with different Event, Site or Round spellings.
+    """
+    moves = " ".join(_HEADER_LINE_RE.sub("", pgn).split())
+    return white_id, black_id, moves
+
+
+async def _download_with_pause(champ_id: str) -> Path | None:
+    """
+    Downloads the champion's file unless the last attempt failed less than DOWNLOAD_RETRY_S ago; None - no file now.
+    The pause keeps a champion page whose file cannot be fetched from waiting on pgnmentor.com at every visit.
+    """
+    failed_at = _DOWNLOAD_FAILED_AT.get(champ_id)
+    if failed_at is not None and _now() - failed_at < DOWNLOAD_RETRY_S:
+        return None
+    path = await asyncio.to_thread(_download_champion_pgn_sync, champ_id)
+    if path is None or not path.exists():
+        _DOWNLOAD_FAILED_AT[champ_id] = _now()
+        return None
+    _DOWNLOAD_FAILED_AT.pop(champ_id, None)
+    return path
 
 
 async def seed_all_champions() -> None:

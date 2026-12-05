@@ -10,6 +10,7 @@ from src.db.session import get_session_factory
 from src.main import app
 from src.models.product_event import ProductEvent
 from src.services import product_metrics as pm
+from tests.moderators import make_acting_moderator
 
 DAY0 = date(2026, 11, 1)
 
@@ -89,7 +90,7 @@ async def test_moderators_see_the_metrics(client, db_session, test_user_1, token
     """Task 23.5: GET /moderation/metrics gives the summary to a moderator only; days not come yet are None."""
     headers = {"Authorization": f"Bearer {token_user_1}"}
     assert client.get("/api/v1/moderation/metrics", headers=headers).status_code == 403
-    test_user_1.is_moderator = True
+    make_acting_moderator(test_user_1)  # the role with the endorsed two-step setup (35.13, 39.1)
     await pm.record_event(db_session, test_user_1.id, pm.REGISTERED)
     await db_session.commit()
     body = client.get("/api/v1/moderation/metrics?days=7", headers=headers).json()

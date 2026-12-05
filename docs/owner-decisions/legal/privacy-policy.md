@@ -2,7 +2,7 @@
 
 > **DRAFT for legal review. Not in force until the `{{…}}` placeholders are filled in and a lawyer has reviewed it.**
 > It describes what the platform really does as of 28.11.2026 (checked against the code; sources in
-> `docs/owner-decisions/02-legal-and-licenses.md` and `README.md` in this folder). If the product changes, change this
+> `docs/owner-decisions/README.md#1518-юридичне-обґрунтування-рішень` and `README.md` in this folder). If the product changes, change this
 > text in the same pull request (rule 6 in `CLAUDE.md`). The Ukrainian version is `privacy-policy.uk.md`.
 > Version date: `{{YYYY-MM-DD}}`.
 

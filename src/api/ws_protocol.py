@@ -1,0 +1,205 @@
+# --- FILE: src/api/ws_protocol.py ---
+"""
+The game WebSocket protocol (task 35.9): one schema per client action, the protocol version, the half-move number.
+
+Pure rules, no database or network: src/api/websockets.py calls parse_action() on every message before the handler
+runs, and the handler receives only the fields of its schema (unknown fields, wrong types and values out of range are
+refused here, not deep inside a handler).
+
+Rules:
+* every message is {"action": name, "v": version, ...fields}; the fields of each action are its model in
+  ACTION_SCHEMAS (extra="forbid", strict types, length and range limits);
+* ``v`` is the client's protocol version. A message without it is a client from before 35.9 (version 1): it is still
+  served, so an open tab keeps working until the page reloads; version 2 (PROTOCOL_VERSION) also requires the
+  half-move number ``ply`` (src/services/game_engine.fen_ply) and the command id of a move;
+* a move is UCI only (``e2e4``, ``e7e8q``, Fischer-chess castling as king-takes-rook ``e1h1``); SAN is not accepted;
+* a refusal is a ProtocolError with a code from src/core/errors.py (unknown_action, invalid_message) and the offending
+  field - the handler is not called.
+
+The server tells the client its version in the "connected" event; the client side is
+frontend/src/services/wsProtocol.ts.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+# The version this server speaks; it is sent in the "connected" event. Messages without "v" are version 1.
+PROTOCOL_VERSION = 2
+LEGACY_PROTOCOL_VERSION = 1
+
+# Limits of the message fields: they keep garbage out of Redis keys, logs and the database.
+MAX_ID = 2**53 - 1                  # the largest integer a browser sends exactly
+MAX_BASE_TIME_MS = 4 * 3600 * 1000  # the longest time control a player can create: 4 hours
+MAX_INCREMENT_MS = 180 * 1000       # the largest increment: 3 minutes
+MAX_RATING = 4000                   # rating bounds of a lobby challenge
+MAX_CODE_CHARS = 64                 # an invitation code, a command id
+MAX_OPTION_CHARS = 32               # colour, odds and variant names (the values are checked by matchmaker)
+MAX_CHAT_TEXT_CHARS = 500           # the raw chat text; the handler keeps the first CHAT text limit of characters
+MAX_THINK_TIME_MS = 24 * 3600 * 1000
+MAX_FIELD_NAME_CHARS = 32           # the field or action name echoed back in a refusal
+
+# A UCI move: from-square, to-square and an optional promotion piece.
+UCI_MOVE_PATTERN = r"^[a-h][1-8][a-h][1-8][qrbn]?$"
+
+Id = Annotated[int, Field(strict=True, ge=1, le=MAX_ID)]
+NonNegativeInt = Annotated[int, Field(strict=True, ge=0, le=MAX_ID)]
+
+
+class _Message(BaseModel):
+    """The common part of every action: strict types, no unknown fields, the protocol version."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    v: Annotated[int, Field(ge=LEGACY_PROTOCOL_VERSION, le=1000)] | None = None
+
+    @property
+    def version(self) -> int:
+        return self.v if self.v is not None else LEGACY_PROTOCOL_VERSION
+
+
+class _GameAction(_Message):
+    """An action on one game by its id."""
+    game_id: Id
+
+
+class JoinQueue(_Message):
+    base_time_ms: Annotated[int, Field(ge=0, le=MAX_BASE_TIME_MS)] = 180_000
+    increment_ms: Annotated[int, Field(ge=0, le=MAX_INCREMENT_MS)] = 0
+    min_rating: Annotated[int, Field(ge=0, le=MAX_RATING)] | None = None
+    max_rating: Annotated[int, Field(ge=0, le=MAX_RATING)] | None = None
+    rated: bool = True
+
+
+class LeaveQueue(_Message):
+    pass
+
+
+class AcceptChallenge(_Message):
+    target_user_id: Id
+
+
+class CreateInvite(_Message):
+    base_time_ms: Annotated[int, Field(ge=0, le=MAX_BASE_TIME_MS)] = 180_000
+    increment_ms: Annotated[int, Field(ge=0, le=MAX_INCREMENT_MS)] = 2_000
+    color_pref: Annotated[str, Field(max_length=MAX_OPTION_CHARS)] = "random"
+    rated: bool = True
+    odds_kind: Annotated[str, Field(max_length=MAX_OPTION_CHARS)] = ""
+    odds_giver: Annotated[str, Field(max_length=MAX_OPTION_CHARS)] = "creator"
+    variant: Annotated[str, Field(max_length=MAX_OPTION_CHARS)] = "standard"
+
+
+class AcceptInvite(_Message):
+    code: Annotated[str, Field(min_length=1, max_length=MAX_CODE_CHARS)]
+
+
+class Pong(_Message):
+    """The answer to the server's "ping" (task 35.9a): the nonce it carried."""
+    n: Annotated[str, Field(min_length=1, max_length=MAX_OPTION_CHARS)]
+
+
+class LeaveSpectate(_Message):
+    """Without game_id - stop watching every game."""
+    game_id: Id | None = None
+
+
+class ChatMessage(_GameAction):
+    """Own text or a quick phrase code (preset); which presets exist is checked by the handler."""
+    text: Annotated[str, Field(max_length=MAX_CHAT_TEXT_CHARS)] = ""
+    preset: Annotated[str, Field(min_length=1, max_length=MAX_OPTION_CHARS)] | None = None
+
+
+class MakeMove(_GameAction):
+    """
+    A move. ``ply`` is the half-move number of the position the move is made from (game_engine.fen_ply of its FEN);
+    together with ``state_version`` it rejects a move made on a stale board. Version 2 requires ``ply`` and
+    ``command_id`` (the key that makes a resent move apply once).
+    """
+    move: Annotated[str, Field(pattern=UCI_MOVE_PATTERN)]
+    command_id: Annotated[str, Field(min_length=1, max_length=MAX_CODE_CHARS)] | None = None
+    state_version: NonNegativeInt | None = None
+    ply: NonNegativeInt | None = None
+    time_taken_ms: Annotated[float, Field(ge=0, le=MAX_THINK_TIME_MS)] | None = None
+    window_blurred: bool = False
+    is_premove: bool = False
+
+    @model_validator(mode="after")
+    def _version_two_fields(self) -> MakeMove:
+        if self.version >= PROTOCOL_VERSION:
+            if self.ply is None:
+                raise ValueError("ply")
+            if self.command_id is None:
+                raise ValueError("command_id")
+        return self
+
+
+class ClaimAbandoned(_GameAction):
+    """The opponent left: claim a win or a draw (task 41.4; when it is allowed - game_state.abandon_claim)."""
+    claim: Literal["win", "draw"]
+
+
+ACTION_SCHEMAS: dict[str, type[_Message]] = {
+    "join_queue": JoinQueue,
+    "leave_queue": LeaveQueue,
+    "accept_challenge": AcceptChallenge,
+    "create_invite": CreateInvite,
+    "accept_invite": AcceptInvite,
+    "spectate_game": _GameAction,
+    "leave_spectate": LeaveSpectate,
+    "chat_message": ChatMessage,
+    "make_move": MakeMove,
+    "pong": Pong,
+    "claim_abandoned": ClaimAbandoned,
+    **{name: _GameAction for name in (
+        "abort_game", "berserk", "resign",
+        "offer_draw", "accept_draw", "decline_draw",
+        "offer_rematch", "accept_rematch", "decline_rematch",
+    )},
+}
+
+
+@dataclass
+class ProtocolError(Exception):
+    """A refused message: an error code from src/core/errors.py and its parameters."""
+    code: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ParsedAction:
+    """A message that passed its schema: the action name and its fields (unset optional fields are left out)."""
+    name: str
+    fields: dict[str, Any]
+    version: int
+
+
+def parse_action(data: dict[str, Any], *, allow_legacy: bool = True) -> ParsedAction:
+    """
+    Checks one decoded message against the schema of its action. Raises ProtocolError: unknown_action for an action
+    the server does not know, invalid_message (with the action and the first offending field) for anything else.
+    allow_legacy=False (the feature flag ws_protocol_v1_clients switched off) refuses a message without a version.
+    """
+    name = data.get("action")
+    schema = ACTION_SCHEMAS.get(name) if isinstance(name, str) else None
+    if schema is None or not isinstance(name, str):
+        raise ProtocolError("unknown_action", {"action": str(name)[:MAX_FIELD_NAME_CHARS]})
+    payload = {key: value for key, value in data.items() if key != "action"}
+    try:
+        message = schema.model_validate(payload)
+    except ValidationError as err:
+        raise ProtocolError("invalid_message", {"action": name, "field": _first_field(err)}) from None
+    if message.version < PROTOCOL_VERSION and not allow_legacy:
+        raise ProtocolError("invalid_message", {"action": name, "field": "v"})
+    return ParsedAction(name, message.model_dump(exclude_none=True, exclude={"v"}), message.version)
+
+
+def _first_field(err: ValidationError) -> str:
+    """The name of the first field that failed: from its location, or from a whole-message check (MakeMove)."""
+    first = err.errors()[0]
+    if first["loc"]:
+        return str(first["loc"][0])[:MAX_FIELD_NAME_CHARS]
+    ctx_error = first.get("ctx", {}).get("error")
+    return str(ctx_error)[:MAX_FIELD_NAME_CHARS] if ctx_error else "message"
+

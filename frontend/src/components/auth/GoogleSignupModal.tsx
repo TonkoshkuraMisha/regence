@@ -57,8 +57,8 @@ export function GoogleSignupModal({token, inviteOnly, onDone, onClose}: Props) {
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" data-testid="google-signup">
-            <div className="relative w-full max-w-md bg-acacia rounded-lg border-2 border-amber-800 p-5 text-boxwood-light">
+        <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 p-3 sm:p-4 overflow-y-auto" data-testid="google-signup">
+            <div className="relative w-full max-w-md my-auto bg-acacia rounded-lg border-2 border-amber-800 p-5 text-boxwood-light">
                 <button type="button" onClick={onClose} aria-label={t('common.close')} className="absolute top-3 right-3 text-boxwood/70">
                     <X size={18}/>
                 </button>

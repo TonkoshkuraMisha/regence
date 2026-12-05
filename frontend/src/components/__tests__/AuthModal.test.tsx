@@ -72,6 +72,26 @@ describe('AuthModal: age and kid mode (task 23.1)', () => {
         });
     });
 
+    it('the bot check (task 41.2): sign-up waits for the Turnstile token and sends it', async () => {
+        const render_ = vi.fn((_el: HTMLElement, options: Record<string, unknown>) => {
+            (options.callback as (token: string) => void)('cf-token');
+            return 'widget-1';
+        });
+        window.turnstile = {render: render_, remove: vi.fn()};
+        const fetchMock = vi.fn(async (url: string) => (String(url).endsWith('/auth/login')
+            ? response(200, {access_token: 'jwt'}) : response(201, {id: 3, username: 'human', blitz_rating: 1200})));
+        vi.stubGlobal('fetch', fetchMock);
+        render(<AuthModal onSuccess={vi.fn()} turnstileSiteKey="site-key"/>);
+        fireEvent.click(screen.getByRole('button', {name: 'No account? Sign up'}));
+        expect(await screen.findByTestId('turnstile-widget')).toBeInTheDocument();
+        await vi.waitFor(() => expect(render_).toHaveBeenCalledWith(expect.any(HTMLElement), expect.objectContaining({sitekey: 'site-key'})));
+        fillAndSubmit('human', 'secret-pass', /Sign up/);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+        expect(JSON.parse(String(init.body))).toMatchObject({username: 'human', captcha_token: 'cf-token'});
+        delete window.turnstile;
+    });
+
     it('an account waiting for deletion — the date and a button that restores it and logs in', async () => {
         const fetchMock = vi.fn(async (url: string) => (String(url).endsWith('/auth/restore')
             ? response(200, {access_token: 'jwt-back'})
@@ -324,5 +344,33 @@ describe('AuthModal: forgot password (task 17.5)', () => {
         expect(JSON.parse(String(init.body))).toEqual({email: 'alice@example.com', language: 'en'});
         fireEvent.click(screen.getByTestId('auth-forgot'));
         expect(screen.getByRole('heading', {name: /Log in/})).toBeInTheDocument();
+    });
+});
+
+describe('AuthModal: two-step sign-in (task 35.13)', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('asks for the code when the server wants it and sends it with the form', async () => {
+        const bodies: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (!String(url).endsWith('/auth/login')) return response(200, {created: [], skipped: []});
+            const body = String(init?.body ?? '');
+            bodies.push(body);
+            return body.includes('otp=')
+                ? response(200, {access_token: 'jwt-2fa'})
+                : response(401, {detail: {code: 'two_factor_required', params: {}, message: 'code'}});
+        }));
+        const onSuccess = vi.fn();
+        render(<AuthModal onSuccess={onSuccess}/>);
+        expect(screen.queryByTestId('auth-otp')).toBeNull();
+
+        fillAndSubmit('alice', 'secret-pass', /Log in/);
+        const field = await screen.findByTestId('auth-otp');
+        expect(screen.getByText('Enter the code from your authenticator app')).toBeInTheDocument();
+
+        fireEvent.change(field, {target: {value: '123 456'}});
+        fireEvent.click(screen.getByRole('button', {name: /Log in/}));
+        await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledWith('jwt-2fa'));
+        expect(bodies[1]).toContain('otp=123+456');
     });
 });

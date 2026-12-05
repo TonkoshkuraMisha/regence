@@ -40,9 +40,15 @@ const modules = import.meta.glob<ClassicGame>('./*.json', {import: 'default'});
 
 export const CLASSIC_IDS: string[] = Object.keys(modules).map((path) => path.slice(2, -5)).sort();
 
+/**
+ * The game by its id; null for an unknown id. The id comes from the page address, so only the folder's own files are
+ * looked up (Object.hasOwn) - never a property inherited by the modules object (CodeQL: user-controlled method call).
+ */
 export async function loadClassic(id: string): Promise<ClassicGame | null> {
-    const load = modules[`./${id}.json`];
-    return load ? load() : null;
+    const key = `./${id}.json`;
+    if (!Object.hasOwn(modules, key)) return null;
+    const load = modules[key];
+    return typeof load === 'function' ? load() : null;
 }
 
 export async function loadAllClassics(): Promise<ClassicGame[]> {

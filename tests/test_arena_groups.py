@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
+from src.core.moments import as_utc
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
 from src.services import arena
@@ -80,7 +81,7 @@ async def test_overflow_opens_a_new_division(client, db_session, test_user_1, to
     assert second != item.id
     division = await db_session.get(Arena, second)
     assert (division.parent_id, division.division) == (item.id, 2)
-    assert arena._aware(division.ends_at) == arena._aware(item.ends_at)                # same time and rules
+    assert as_utc(division.ends_at) == as_utc(item.ends_at)                # same time and rules
     # Joining again — the same place; from the first arena's page the client learns where the player is.
     assert client.post(f"{API}/{item.id}/join", headers=auth(token_user_1)).json()["arena_id"] == second
     me = client.get(f"{API}/{item.id}", headers=auth(token_user_1)).json()["me"]

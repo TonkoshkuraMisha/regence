@@ -7,7 +7,7 @@ uniqueness and case-insensitive login, reserved names.
 import pytest
 from sqlalchemy import select
 
-from src.api import auth as auth_module
+from src.core import security
 from src.core.config import settings
 from src.models.user import User
 
@@ -94,9 +94,9 @@ def test_unknown_user_still_runs_password_check(client, monkeypatch):
         checked.append(hashed)
         return False
 
-    monkeypatch.setattr(auth_module, "verify_password", spy_verify)
+    monkeypatch.setattr(security, "verify_password", spy_verify)
     assert _login(client, "nobody_here").status_code == 401
-    assert checked == [auth_module._DUMMY_PASSWORD_HASH]
+    assert checked == [security.DUMMY_PASSWORD_HASH]
 
 
 def test_failed_logins_lock_the_account_temporarily(client, monkeypatch, freeze_rate_limit_window):
@@ -134,3 +134,34 @@ def test_registrations_are_limited_per_ip(client, monkeypatch, freeze_rate_limit
     assert _register(client, "first_one").status_code == 201
     assert _register(client, "second_one").status_code == 201
     assert _register(client, "third_one").status_code == 429
+
+
+async def test_an_attempt_counted_while_redis_was_down_is_given_back_in_the_process(monkeypatch):
+    """Review of #540: counted in the in-process fallback, it is given back there - never as a -1 in a recovered Redis."""
+    from src.api import rate_limit
+    from src.db import redis as redis_module
+
+    class DownThenUp:
+        def __init__(self):
+            self.down = True
+            self.calls: list[str] = []
+
+        async def set(self, *args, **kwargs):
+            if self.down:
+                raise ConnectionError("redis down")
+            self.calls.append("set")
+
+        async def incr(self, *args, **kwargs):
+            raise ConnectionError("redis down")
+
+        async def decr(self, *args, **kwargs):
+            self.calls.append("decr")
+
+    flaky = DownThenUp()
+    monkeypatch.setattr(redis_module, "redis_client", flaky)
+    rate_limit._local.clear()
+    guard = rate_limit.FailedAttemptGuard("login_failures", "account:flaky", 5, 900, "account_login_locked")
+    async with guard:
+        flaky.down = False  # Redis is back before the check ends
+    assert flaky.calls == []
+    assert rate_limit._local.get(guard._key) == 0

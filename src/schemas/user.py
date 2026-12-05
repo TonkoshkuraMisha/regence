@@ -2,13 +2,15 @@
 The format of registration and of a response with a player's data, the name rules.
 
 The name: from USERNAME_MIN_LENGTH to USERNAME_MAX_LENGTH characters, only Latin or Cyrillic letters, digits, "_" and
-"-"; mixing alphabets is not allowed (otherwise "Morphy" with a Cyrillic first letter would look like a foreign name). Names
+"-", NFKC-normalised; mixing alphabets is not allowed (otherwise "Morphy" with a Cyrillic first letter would look like a
+foreign name), and a name that only looks like a taken one is refused at registration (src/core/name_skeleton.py). Names
 are compared
 case-insensitively - username_key. Reserved names (routes, bots, champions, staff words) are checked by
 src/services/registration.py. A name that insults or upsets other players is refused (src/services/username_policy.py).
 """
 
 import re
+import unicodedata
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -40,8 +42,10 @@ def validate_username(value: str) -> str:
     The name must contain at least one letter and must not insult or upset (username_policy.offensive_name). A violation
     is a validation error with a code from src/core/errors.py (username_invalid_chars, username_mixed_scripts,
     username_no_letters, username_offensive). The same rules apply to the names of workshop
-    opponents (src/api/personalities.py).
+    opponents (src/api/personalities.py). The name is NFKC-normalised first (task 35.13): a letter typed as a base
+    letter plus a combining mark becomes the one letter, and compatibility forms (full-width letters) become plain ones.
     """
+    value = unicodedata.normalize("NFKC", value)
     if not _USERNAME_RE.fullmatch(value):
         raise validation_error("username_invalid_chars")
     if _LATIN_RE.search(value) and _CYRILLIC_RE.search(value):
@@ -91,6 +95,8 @@ class AccountFields(BaseModel):
 class UserCreate(AccountFields):
     """Registration data (POST /auth/register): the account fields and the password."""
     password: str = Field(..., min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, description="Strong password")
+    # The Turnstile widget's token (task 41.2): required while the bot protection is on (src/services/turnstile.py).
+    captcha_token: str | None = Field(None, max_length=2048)
 
 
 class UserResponse(BaseModel):

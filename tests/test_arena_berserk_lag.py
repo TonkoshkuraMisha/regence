@@ -58,25 +58,35 @@ async def _rewind(game_id: int, now_ms: int, ms: int) -> None:
     await state_manager.update_game_state(game_id, {"last_move_at": now_ms - ms})
 
 
+# A slow connection the server has measured (task 35.9a): the quota rules below are about the quota, not about the cap
+# for a side not measured yet (UNMEASURED_LAG_MS, task 39.19 - tests/test_lag_probe.py).
+SLOW_LINK = {"white_rtt_ms": "2000", "black_rtt_ms": "2000"}
+
+
+async def _measured(game_id: int) -> None:
+    await state_manager.update_game_state(game_id, SLOW_LINK)
+
+
 # --- Lag quota -----------------------------------------------------------------------------------------------
 
 
 def test_lag_credit_is_capped_per_move_and_per_game():
-    fresh = {"white_lag_ms": 0}
+    fresh = {"white_lag_ms": 0, **SLOW_LINK}
     assert lag_credit_ms(fresh, "white", 1000, 900) == 100                      # lag of 100 ms is returned in full
     assert lag_credit_ms(fresh, "white", 1000, 0) == LAG_PER_MOVE_MS            # no more than the per-move quota
     assert lag_credit_ms(fresh, "white", 1000, 5000) == 0                       # the client "thought longer" than the server
     assert lag_credit_ms(fresh, "white", 1000, None) == 0                       # the client did not report a time
     assert lag_credit_ms(fresh, "white", 1000, -400) == LAG_PER_MOVE_MS         # negative time — treated as zero
-    nearly_spent = {"white_lag_ms": LAG_PER_GAME_MS - 120}
+    nearly_spent = {"white_lag_ms": LAG_PER_GAME_MS - 120, **SLOW_LINK}
     assert lag_allowance_ms(nearly_spent, "white") == 120
     assert lag_credit_ms(nearly_spent, "white", 1000, 0) == 120                 # the remainder of the game quota
-    assert lag_credit_ms({"white_lag_ms": LAG_PER_GAME_MS}, "white", 1000, 0) == 0
+    assert lag_credit_ms({"white_lag_ms": LAG_PER_GAME_MS, **SLOW_LINK}, "white", 1000, 0) == 0
     assert lag_allowance_ms({}, "black") == LAG_PER_MOVE_MS                     # state of an old game without the field
 
 
 async def test_move_gets_lag_back_and_quota_runs_out(frozen_clock):
     await state_manager.initialize_game(game_id=3301, white_id=11, black_id=12, base_time_ms=60_000, increment_ms=0)
+    await _measured(3301)
     await _rewind(3301, frozen_clock, 1000)
     first = await state_manager.process_atomic_move(3301, 11, "c1", "e2e4", client_elapsed_ms=800)
     assert (first["lag_credit_ms"], first["white_time_ms"]) == (200, 59_200)    # 60 s - 1 s + 200 ms of lag
@@ -110,7 +120,7 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
     for game_id, client_ms, outcome in ((3302, 900, "success"), (3303, None, "game_over")):
         await state_manager.initialize_game(game_id=game_id, white_id=11, black_id=12, base_time_ms=60_000,
                                             increment_ms=0)
-        await state_manager.update_game_state(game_id, {"white_time_ms": 1000})
+        await state_manager.update_game_state(game_id, {"white_time_ms": 1000, **SLOW_LINK})
         await _rewind(game_id, frozen_clock, 1150)                              # the move arrived 150 ms after the flag
         res = await state_manager.process_atomic_move(game_id, 11, "c1", "e2e4", client_elapsed_ms=client_ms)
         assert res["status"] == outcome
@@ -120,11 +130,12 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
             assert (res["result"], res["termination"]) == ("0-1", "timeout")
 
 
-@pytest.mark.parametrize(("time_taken", "refunded"), [(700, True), ("abc", False), (True, False), (-5, False),
-                                                      (None, False)])
+@pytest.mark.parametrize(("time_taken", "refunded"), [(700, True), (None, False)])
 async def test_client_move_message_carries_the_thinking_time(frozen_clock, time_taken, refunded):
-    """The real client path: make_move with time_taken_ms; garbage instead of a number — no time is returned."""
+    """The real client path: make_move with time_taken_ms; without it no time is returned (garbage is refused by the
+    protocol schema - tests/test_ws_protocol.py)."""
     await state_manager.initialize_game(game_id=3304, white_id=921, black_id=922, base_time_ms=60_000, increment_ms=0)
+    await _measured(3304)
     await _rewind(3304, frozen_clock, 1000)
     socket = await _run(_user(921), [{"action": "make_move", "game_id": 3304, "move": "e2e4", "state_version": 0,
                                       "time_taken_ms": time_taken}])

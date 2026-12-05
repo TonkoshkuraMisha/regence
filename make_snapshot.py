@@ -9,6 +9,8 @@ Run from the project root:
     python make_snapshot.py --scope backend  # backend only (ToDo, migrations, src, scripts)
     python make_snapshot.py --scope frontend # frontend only
     python make_snapshot.py --status         # project status summary only, no snapshot
+    python make_snapshot.py --core           # ONE file with the core of the project for an external review
+                                             # (_project_snapshot/regence_core_for_review.txt, ~14k lines)
 
 Each part is capped at 80 KiB by default so chat attachments are never
 truncated by upload limits.
@@ -52,8 +54,9 @@ EXCLUDED_FILES = {
     "id_rsa", "id_ed25519", "known_hosts",
     "unreadable_files.txt",
     "style_bonus_golden.json",
-    # Duplicate localization dictionaries (the full structure and texts stay in ru.ts)
-    "en.ts", "uk.ts",
+    # The translation catalog: en.ts is the source with every key and text, uk.ts repeats its structure
+    # (--all-i18n includes it).
+    "uk.ts",
 }
 
 EXCLUDED_SUFFIXES = {
@@ -130,7 +133,7 @@ def is_text_candidate(
     rel_lower = rel_posix.lower()
     rel_parts = {part.lower() for part in Path(rel_posix).parts}
 
-    if name in EXCLUDED_FILES and not (include_all_i18n and name in {"en.ts", "uk.ts"}):
+    if name in EXCLUDED_FILES and not (include_all_i18n and name == "uk.ts"):
         return False
     if "snapshot" in name_lower and suffix == ".txt":
         return False
@@ -385,6 +388,125 @@ def pack_parts(
     return parts or [([], "[No suitable text files found]\n")]
 
 
+# --- The core file for an external review (--core) --------------------------------------------------
+# One file that a model can analyse without losing detail (about 14k lines, ~180k tokens): the rules and architecture,
+# the full code of the live-game core, infrastructure and the client side of a live game. A new core module is added
+# to its section here; everything else stays reachable through the map of source files at the top of the file.
+CORE_FILE_NAME = "regence_core_for_review.txt"
+CORE_SECTIONS: list[tuple[str, list[str]]] = [
+    ("1. Rules and architecture", [
+        "CLAUDE.md", "docs/STANDARD.md", "docs/ARCHITECTURE.md",
+    ]),
+    ("2. Domain models", [
+        "src/models/game_outcome.py", "src/models/game.py", "src/models/user.py", "src/models/active_game.py",
+        "src/models/rating_history.py", "src/models/arena.py",
+    ]),
+    ("3. Configuration, errors, security", [
+        "src/core/config.py", "src/core/errors.py", "src/core/security.py", "src/core/feature_flags.py", "src/main.py",
+    ]),
+    ("4. API layer: WebSocket, auth, limits, fair play", [
+        "src/api/websockets.py", "src/api/ws_protocol.py", "src/api/deps.py", "src/api/auth.py",
+        "src/api/rate_limit.py", "src/api/fair_play.py",
+    ]),
+    ("5. Game core services", [
+        "src/services/game_engine.py", "src/services/game_state.py", "src/services/matchmaker.py",
+        "src/services/connection_manager.py", "src/services/drain.py", "src/services/rating.py",
+        "src/services/rating_ledger.py", "src/services/anticheat.py", "src/services/odds.py", "src/services/arena.py",
+        "src/services/engine_pool.py", "src/services/auth_sessions.py", "src/services/account.py",
+        "src/services/kid_mode.py",
+    ]),
+    ("6. Infrastructure and CI", [
+        "Dockerfile", "docker-compose.prod.yml", "frontend/nginx_locations.inc", "scripts/backup/pg_backup.sh",
+        ".github/workflows/ci.yml", ".github/workflows/security.yml", ".github/workflows/nightly.yml",
+    ]),
+    ("7. Client: the live game", [
+        "frontend/src/services/http.ts", "frontend/src/services/gameSocket.ts", "frontend/src/services/wsProtocol.ts",
+        "frontend/src/components/chessboard/hooks/useGameSocket.ts",
+        "frontend/src/components/chessboard/hooks/useClock.ts",
+        "frontend/src/components/chessboard/hooks/usePremoves.ts",
+    ]),
+]
+# The width of the rows of the file map.
+CORE_MAP_WIDTH = 118
+
+
+def _git_lines(root: Path, *args: str) -> list[str]:
+    """Output lines of a git command in the project, or [] outside a git checkout."""
+    import subprocess
+
+    try:
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return result.stdout.splitlines()
+
+
+def build_core(root: Path, output: Path) -> Path:
+    """
+    Writes the core file: a header (what the project is, what is in and out, what to review), the contents, a map of
+    every source file of the server, the client and the migrations (tests and lesson content left out), then the
+    files of CORE_SECTIONS in full between "=== FILE: path ===" separators. A listed file that does not exist (yet) is
+    skipped. The working tree is read as it is - run it on an up-to-date dev.
+    """
+    present = [(title, [f for f in files if (root / f).is_file()]) for title, files in CORE_SECTIONS]
+    contents = {f: decode_file(root / f).replace("\r\n", "\n") for _, files in present for f in files}
+    commit = " ".join(_git_lines(root, "log", "-1", "--format=%h %cs %s"))[:100] or "unknown"
+    tracked = _git_lines(root, "ls-files") or [p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()]
+    sources = [p for p in tracked if p.startswith(("src/", "frontend/src/", "migrations/versions/"))
+               and "__tests__" not in p and ".test." not in p and "/content/" not in p]
+    by_dir: dict[str, list[str]] = {}
+    for p in sources:
+        folder, _, name = p.rpartition("/")
+        by_dir.setdefault(folder, []).append(name)
+    code_lines = sum(len(contents[f].splitlines()) for f in contents)
+
+    out: list[str] = [
+        "REGENCE - CORE SNAPSHOT FOR AN EXTERNAL REVIEW",
+        "=" * 78,
+        f"Source: {commit}",
+        "Regence (regence.club) is an online chess club in the browser: live games between people with clocks and",
+        "ratings, historical bots, arenas and tournaments, puzzles, a school.",
+        "Stack: Python 3.14, FastAPI, SQLAlchemy 2 (asyncpg), PostgreSQL 16, Redis 7 (game state, WATCH/MULTI),",
+        "Celery, python-chess, Stockfish; React 19 + TypeScript, Vite, Tailwind v4; Docker Compose; GitHub Actions.",
+        "",
+        f"WHAT IS IN THIS FILE ({code_lines} lines of the project's files): the rules the project holds itself to, the",
+        "architecture, and the full code of the live-game core - protocol, moves, clocks, results, rating, matchmaking,",
+        "fair play, accounts and child safety - plus infrastructure, CI and the client side of a live game. NOT",
+        "included: bots, mentor, puzzles, school, library, social features, UI pages (the board component only",
+        "renders; its game logic is in the hooks included here), translations, lesson content, tests, migrations.",
+        "Their file names are in the map below; ask for any file by its path.",
+        "",
+        "SUGGESTED REVIEW FOCUS: correctness and races of the live game (moves, clocks, game end, rating applied once),",
+        "security (auth, WebSocket, rate limits, personal data), operability (deploy, backups, health), and gaps",
+        "against docs/STANDARD.md, the standard the project follows (section 1 of this file).",
+        "",
+        "CONTENTS",
+    ]
+    for title, files in present:
+        out.append(f"  {title}")
+        out += [f"      {f}  ({len(contents[f].splitlines())} lines)" for f in files]
+    out += ["", "MAP OF SOURCE FILES (server, client, migrations; tests and lesson content left out)"]
+    for folder in sorted(by_dir):
+        out.append(f"  {folder}/")
+        row = "      "
+        for name in sorted(by_dir[folder]):
+            if len(row) + len(name) + 2 > CORE_MAP_WIDTH:
+                out.append(row.rstrip())
+                row = "      "
+            row += name + "  "
+        out.append(row.rstrip())
+    out.append("")
+    for title, files in present:
+        out += ["#" * 78, f"# {title}", "#" * 78, ""]
+        for f in files:
+            out += [f"=== FILE: {f} ===", contents[f].rstrip("\n"), f"=== END FILE: {f} ===", ""]
+
+    output.mkdir(parents=True, exist_ok=True)
+    target = output / CORE_FILE_NAME
+    target.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return target
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Create a multi-part project snapshot without truncation in chat."
@@ -421,12 +543,17 @@ def main() -> int:
     parser.add_argument(
         "--all-i18n",
         action="store_true",
-        help="Include all language catalogs (en.ts, uk.ts, ru.ts), not just the reference ru.ts.",
+        help="Include both language catalogs (en.ts and uk.ts), not just the source en.ts.",
     )
     parser.add_argument(
         "--full-json",
         action="store_true",
         help="Do not collapse large JSON opening books.",
+    )
+    parser.add_argument(
+        "--core",
+        action="store_true",
+        help=f"Write one file with the core of the project for an external review ({CORE_FILE_NAME}).",
     )
     parser.add_argument(
         "--status",
@@ -452,6 +579,13 @@ def main() -> int:
     status = build_status(root)
     if args.status:
         print(status)
+        return 0
+
+    if args.core:
+        target = build_core(root, args.output.expanduser().resolve() if args.output else root / OUTPUT_DIR_NAME)
+        size = target.stat().st_size
+        lines = len(target.read_text(encoding="utf-8").splitlines())
+        print(f"{target}: {lines} lines, {size // 1024} KiB, ~{size // 4 // 1000}k tokens")
         return 0
 
     if args.max_mb is not None:

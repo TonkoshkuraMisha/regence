@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/Indicators.tsx ---
-// Small indicators (shared design components, owner plan of 18.11; docs/design-system.md): Badge - a status
+// Small indicators (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): Badge - a status
 // label (tone by meaning: success - completed, accent - new/current, danger - error/closed, neutral - info),
 // ProgressBar - a progress bar with a "3 / 10" caption (role="progressbar" for accessibility), EmptyState - an empty
 // list: icon, text and a single action so that an empty page hints at what to do next.

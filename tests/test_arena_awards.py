@@ -90,3 +90,55 @@ async def test_arena_page_tells_the_winner_its_place(client, db_session, test_us
     page = client.get(f"/api/v1/arenas/{arena.id}", headers=headers).json()
     assert (page["status"], page["me"]["podium_place"]) == ("finished", 1)
     assert client.get(f"/api/v1/arenas/{arena.id}").json()["me"] is None
+
+
+async def test_marking_a_cheater_moves_the_others_up_and_clearing_restores_them(db_session):
+    """
+    Task 41.5: a moderator marks the arena winner for unfair play - the podium is written again without them (the
+    others move up, only the moved players are told), the table leaves them out; clearing the mark restores it.
+    """
+    from src.services import arena as arena_service
+
+    arena, users = await _arena(db_session, [(9, 5), (6, 4), (4, 3), (1, 2)])
+    cheater, second, third, fourth = users
+    await arena_awards.award_finished(db_session, NOW)
+    await db_session.execute(Notification.__table__.delete())
+    await db_session.commit()
+
+    async def podium() -> list[int]:
+        rows = (await db_session.execute(select(ArenaAward).where(ArenaAward.arena_id == arena.id)
+                                         .order_by(ArenaAward.place))).scalars().all()
+        return [a.user_id for a in rows]
+
+    cheater.is_cheater = True
+    await db_session.flush()
+    assert await arena_awards.revise_for_player(db_session, cheater.id) == 1
+    await db_session.commit()
+    assert await podium() == [second.id, third.id, fourth.id]
+    assert cheater.id not in [p.user_id for p, _, _ in await arena_service.ranked(db_session, arena.id)]
+    told = (await db_session.execute(select(Notification.user_id).where(Notification.kind == "arena_podium"))).scalars()
+    assert sorted(told) == sorted([second.id, third.id, fourth.id])
+
+    cheater.is_cheater = False
+    await db_session.flush()
+    await arena_awards.revise_for_player(db_session, cheater.id)
+    await db_session.commit()
+    assert await podium() == [cheater.id, second.id, third.id]
+
+
+async def test_the_moderators_mark_revises_the_awards(client, db_session):
+    """The moderator's mark_cheater decision runs the revision (src/services/moderation.py)."""
+    from src.models.moderation import Report
+    from src.services import moderation
+    from tests.moderators import ACTING_MODERATOR
+
+    arena, users = await _arena(db_session, [(9, 5), (6, 4)])
+    await arena_awards.award_finished(db_session, NOW)
+    mod = User(username="awmod", hashed_password="x", **ACTING_MODERATOR)
+    db_session.add(mod)
+    report = Report(kind="player", reporter_id=None, target_id=users[0].id, reason="cheating")
+    db_session.add(report)
+    await db_session.commit()
+    await moderation.resolve(db_session, mod, report.id, "mark_cheater", note="engine moves in the arena")
+    winners = (await db_session.execute(select(ArenaAward.user_id).where(ArenaAward.arena_id == arena.id))).scalars()
+    assert list(winners) == [users[1].id]

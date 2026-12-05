@@ -29,6 +29,11 @@ export interface QueueItem {
     comment: string | null;
     /** Copy of the text being reported (saved at the moment of the report). */
     message_text: string | null;
+    /**
+     * A game chat message report: true - the server's copy of the chat holds this text from the reported player, false -
+     * it does not (the reporter's words only, task 39.14); null - a text the server recorded itself or an older report.
+     */
+    message_verified?: boolean | null;
     /** For translation: "language:key" and page. */
     subject?: string | null;
     context?: string | null;
@@ -44,7 +49,12 @@ export interface QueueItem {
 
 /** State of the player themself (GET /moderation/me): role, unfair play flag, open appeal, chat ban. */
 export interface ModerationMe {
+    /** The role acts: the moderator role and the two-step setup the owner endorsed (tasks 35.13, 39.1). */
     is_moderator: boolean;
+    /** The role is given but waits for two-step sign-in. */
+    moderator_needs_two_factor: boolean;
+    /** Two-step sign-in is on, but the owner has not endorsed this setup (made after the appointment, task 39.1). */
+    moderator_needs_appointment: boolean;
     is_cheater: boolean;
     open_appeal: boolean;
     /** Until when chat is disabled (ISO); null — chat is not disabled. */
@@ -93,7 +103,27 @@ export interface ProductMetrics {
     total_users: number;
 }
 
+/** The periods of the public moderation report, days (src/services/moderation_report.TRANSPARENCY_PERIODS). */
+export const TRANSPARENCY_PERIODS = [30, 365] as const;
+export type TransparencyPeriod = typeof TRANSPARENCY_PERIODS[number];
+
+/** The public moderation report (task 36.5, DSA): counts only, no names (GET /moderation/transparency). */
+export interface ModerationTransparencyReport {
+    days: number;
+    notices: number;
+    notices_by_reason: Record<string, number>;
+    /** Requests raised by automation: held (the civility filter) and cheat_review (the fair-play check). */
+    automated: Record<string, number>;
+    decisions: number;
+    decisions_by_action: Record<string, number>;
+    appeals_filed: number;
+    appeals_upheld: number;
+    median_hours_to_decision: number | null;
+}
+
 export const moderationApi = {
+    /** The public moderation report for 30 or 365 days; open without sign-in. */
+    transparency: (days: TransparencyPeriod) => call<ModerationTransparencyReport>(`/transparency?days=${days}`),
     me: () => call<ModerationMe>('/me'),
     /** Report on a player or on a game chat message (message_text — a copy of the message). */
     report: (body: { target: string; kind: 'player' | 'message'; reason: ReportReason; comment?: string; message_text?: string; game_id?: number | null }) =>

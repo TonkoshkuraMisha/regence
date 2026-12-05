@@ -53,3 +53,34 @@ def test_record_consent_is_empty_without_acceptance():
     stamp = datetime(2026, 11, 21, tzinfo=UTC)
     legal.record_consent(user, True, now=stamp)
     assert (user.terms_version, user.terms_accepted_at) == (legal.TERMS_VERSION, stamp)
+
+
+# Re-acceptance of a new edition (task 36.4): the pure rule and the client path (GET /profile/me, POST /account/accept-terms).
+
+def test_consent_outdated_rule():
+    player = User(username="p", is_bot=False, is_archive=False, terms_version="2026-11-24")
+    assert legal.consent_outdated(player, required=True)
+    assert not legal.consent_outdated(player, required=False)
+    player.terms_version = None  # registered before consent was recorded
+    assert legal.consent_outdated(player, required=True)
+    player.terms_version = legal.TERMS_VERSION
+    assert not legal.consent_outdated(player, required=True)
+    bot = User(username="b", is_bot=True, is_archive=False, terms_version=None)
+    assert not legal.consent_outdated(bot, required=True)
+
+
+@pytest.mark.asyncio
+async def test_player_with_an_old_edition_is_asked_and_accepts(client, db_session, test_user_1, token_user_1,
+                                                               consent_required):
+    test_user_1.terms_version = "2026-11-24"
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {token_user_1}"}
+    me = client.get("/api/v1/profile/me", headers=headers).json()
+    assert me["consent_outdated"] is True and me["terms_version"] == legal.TERMS_VERSION
+    res = client.post("/api/v1/account/accept-terms", headers=headers)
+    assert res.status_code == 200 and res.json()["terms_version"] == legal.TERMS_VERSION
+    assert client.get("/api/v1/profile/me", headers=headers).json()["consent_outdated"] is False
+
+
+def test_accept_terms_requires_login(client):
+    assert client.post("/api/v1/account/accept-terms").status_code == 401

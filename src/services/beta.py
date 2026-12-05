@@ -27,6 +27,7 @@ from src.core.errors import DomainError
 from src.models.beta import Feedback, Invite
 from src.models.game import Game, GameStatus
 from src.models.user import User
+from src.services import two_factor
 
 # Without lookalike characters (0/O, 1/I/L): the code is dictated and retyped by hand.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -68,11 +69,6 @@ def _aware(value: datetime | None) -> datetime | None:
 def _iso(value: datetime | None) -> str | None:
     value = _aware(value)
     return value.isoformat() if value is not None else None
-
-
-def _moderator(user: User) -> None:
-    if not user.is_moderator:
-        raise DomainError("moderator_only")
 
 
 def community_url() -> str | None:
@@ -117,7 +113,7 @@ async def create_invite(db: AsyncSession, moderator: User, note: str | None, max
     request
     schema (src/api/beta.py); an empty value means no limit or no expiry. The note mark is up to 100 characters.
     """
-    _moderator(moderator)
+    two_factor.require_moderator(moderator)
     now = _now()
     invite = Invite(
         code="".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH)),
@@ -149,7 +145,7 @@ async def my_invite(db: AsyncSession, user: User) -> dict:
 
 async def list_invites(db: AsyncSession, moderator: User) -> list[dict]:
     """All invitations, newest first: how many people came through each and whether it is valid."""
-    _moderator(moderator)
+    two_factor.require_moderator(moderator)
     now = _now()
     rows = (await db.execute(select(Invite).order_by(Invite.created_at.desc(), Invite.id.desc()))).scalars().all()
     active = await active_counts(db, [invite.id for invite in rows])
@@ -174,7 +170,7 @@ async def active_counts(db: AsyncSession, invite_ids: list[int]) -> dict[int, in
 
 async def revoke_invite(db: AsyncSession, moderator: User, invite_id: int) -> dict:
     """Revocation of an invitation code by a moderator: the code stops being accepted. Revoking again changes nothing."""
-    _moderator(moderator)
+    two_factor.require_moderator(moderator)
     invite = await db.get(Invite, invite_id)
     if invite is None:
         raise DomainError("beta_invite_not_found")
@@ -256,7 +252,7 @@ async def feedback_queue(db: AsyncSession, moderator: User, status: str | None =
     Reports for the moderator: without status — the unhandled ones (new and in_progress), oldest first; with status — only
     that one, newest first. At most FEEDBACK_PAGE_SIZE reports. counts is how many reports there are in total in each status.
     """
-    _moderator(moderator)
+    two_factor.require_moderator(moderator)
     if status is not None and status not in FEEDBACK_STATUSES:
         raise DomainError("feedback_invalid")
     query = select(Feedback, User.username).outerjoin(User, Feedback.user_id == User.id)
@@ -277,7 +273,7 @@ async def set_feedback_status(db: AsyncSession, moderator: User, feedback_id: in
     A problem report's status is changed by a moderator (values — FEEDBACK_STATUSES); the reviewer and the time are
     remembered.
     """
-    _moderator(moderator)
+    two_factor.require_moderator(moderator)
     if status not in FEEDBACK_STATUSES:
         raise DomainError("feedback_invalid")
     item = await db.get(Feedback, feedback_id)

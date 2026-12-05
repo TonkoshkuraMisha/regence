@@ -26,6 +26,7 @@ from src.models.user import RatingCategory, User
 from src.services import arena as service
 from src.services import arena_awards, arena_league, conferences
 from src.services.matchmaker import MatchmakingError
+from src.services.switches import switch_guard
 
 router = APIRouter()
 
@@ -125,15 +126,18 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
               "reminder": await service.has_reminder(db, arena.id, user_id),
               # Prize place (33.5) - only when awards are handed out, i.e. the results are final.
               "podium_place": await arena_awards.place_of(db, arena.id, user_id) if joined else None}
-    return {**service.view(arena, None, await service.open_games(db, arena.id)),
-            "standings": await service.standings(db, arena.id),
+    card = service.view(arena, None, await service.open_games(db, arena.id))
+    # One read of the arena's games for the table and, once the arena is over, the numbers under the podium (task 33.7,
+    # src/services/arena_results.py); a running arena gets none - the page polls it every few seconds (task 39.13).
+    table, numbers = await service.results(db, arena.id, with_summary=card["status"] == "finished")
+    return {**card, "standings": table, "summary": numbers,
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
             "match": await service.match_view(db, arena) if arena.format == "match" else None}
 
 
-@router.post("/{arena_id}/join")
+@router.post("/{arena_id}/join", dependencies=[Depends(switch_guard("arenas"))])
 async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """
     Joining an arena - any registered player without the unfair-play flag; on overflow the player goes into
@@ -164,7 +168,7 @@ async def forget_reminder(arena_id: int, db: AsyncSession = Depends(get_db), use
         raise _http(exc) from None
 
 
-@router.post("/{arena_id}/ready")
+@router.post("/{arena_id}/ready", dependencies=[Depends(switch_guard("arenas"))])
 async def ready(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     """
     "Play": a pairing with another waiting player or waiting (the client repeats the request). The waiting mark in Redis is

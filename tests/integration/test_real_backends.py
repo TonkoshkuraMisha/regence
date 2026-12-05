@@ -17,7 +17,6 @@ import asyncio
 import os
 
 import pytest
-import redis.asyncio as redis_asyncio
 from sqlalchemy import func, select
 
 from src.models.game import Game, GameStatus
@@ -35,18 +34,6 @@ pytestmark = [
         reason="TEST_DATABASE_URL / TEST_REDIS_URL not set (real PostgreSQL and Redis required)",
     ),
 ]
-
-
-@pytest.fixture
-async def real_redis(monkeypatch):
-    client = redis_asyncio.from_url(REDIS_URL, decode_responses=True)
-    await client.flushdb()
-    monkeypatch.setattr(state_manager, "redis", client)
-    monkeypatch.setattr("src.db.redis.redis_client", client)
-    # Publishing background analysis to the Celery broker is disabled by the shared no_celery_publish fixture (conftest).
-    yield client
-    await client.flushdb()
-    await client.aclose()
 
 
 async def _create_users(pg, *ratings: int) -> list[int]:
@@ -143,3 +130,27 @@ async def test_challenge_accepted_once_on_real_backends(pg, real_redis):
     async with pg() as db:
         games = (await db.execute(select(func.count(Game.id)))).scalar()
     assert games == 1
+
+
+async def test_a_player_accepting_two_challenges_at_once_is_booked_once(pg, real_redis):
+    """
+    Launch gate G-5, double booking: one player accepts two different lobby challenges at the same moment. The players
+    are reserved in Redis (matchmaking:reserve:<id>, SET NX) while a game starts, so they get exactly one game.
+    """
+    first, second, acceptor = await _create_users(pg, 1500, 1500, 1500)
+    async with pg() as db:
+        # Different time controls: two challenges of the same one would pair their two authors with each other.
+        await matchmaker.join_queue(first, "first", 1500, 180000, 0, db=db)
+        await matchmaker.join_queue(second, "second", 1500, 600000, 0, db=db)
+
+    async def accept(challenger_id: int):
+        async with pg() as db:
+            return await matchmaker.accept_challenge(challenger_id, acceptor, None, db=db)
+
+    results = await asyncio.gather(accept(first), accept(second), return_exceptions=True)
+
+    assert sum(isinstance(r, int) for r in results) == 1
+    assert all(isinstance(r, (int, MatchmakingError)) for r in results)
+    async with pg() as db:
+        games = (await db.execute(select(Game.white_player_id, Game.black_player_id))).all()
+    assert len(games) == 1 and acceptor in games[0]

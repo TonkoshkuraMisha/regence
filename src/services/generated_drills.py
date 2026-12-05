@@ -28,6 +28,7 @@ from src.db import redis as redis_module
 from src.models.puzzle import DrillRecord
 from src.models.user import User
 from src.services import drill_generator as gen
+from src.services.game_engine import legal_move
 from src.services.puzzles import PuzzleError
 
 # The table of verified seeds: "kind.piece.level" -> a list of seeds (built by scripts/dev/build_drill_seeds.py).
@@ -102,11 +103,8 @@ def _restore(key: str) -> gen.Drill:
 
 
 def _legal(board: chess.Board, uci: str) -> chess.Move:
-    try:
-        move = chess.Move.from_uci(uci)
-    except ValueError:
-        raise PuzzleError("illegal_move", 400, move=uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, uci)
+    if move is None:
         raise PuzzleError("illegal_move", 400, move=uci)
     return move
 

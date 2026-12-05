@@ -9,6 +9,8 @@ once, and the deadline of the side to move is checked by a scheduled task (src/s
 * correspondence_games - a game in progress or finished: the moves (UCI separated by spaces) and the current position,
   the deadline of the side to move, a pending draw offer, the result. When the game ends, a finished copy is written to
   games (game_id): the archive, the game review and personal puzzles work with it like with any other game.
+* correspondence_vacations - a vacation a player booked (task 35.19, owner decision 03.12.2026: 14 days a year): from
+  starts_at for days whole days the player's deadlines do not run;
 * simuls, simul_entries - simultaneous exhibitions (src/services/simuls.py): a host, the players who joined, and once
   it starts one correspondence_games row per player with simul_id and no deadline (days_per_move NULL).
 """
@@ -98,6 +100,9 @@ class CorrespondenceGame(Base):
     status: Mapped[str] = mapped_column(String(10), default="active", server_default="active", index=True)
     # When the side to move loses on time; NULL once the game is over. The scheduled task reads it by the index.
     turn_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    # The deadline the side to move was already reminded of (task 35.19): one reminder per deadline; a move sets a new
+    # deadline, so the next one is reminded again.
+    reminded_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The colour that offered a draw and waits for an answer; a move of the other side declines it.
     draw_offer: Mapped[str | None] = mapped_column(String(5), nullable=True)
     result: Mapped[str | None] = mapped_column(String(7), nullable=True)
@@ -108,3 +113,19 @@ class CorrespondenceGame(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_move_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CorrespondenceVacation(Base):
+    """
+    A correspondence vacation (task 35.19): booked for whole days from starts_at; the days count against the calendar
+    year (UTC) it starts in, correspondence_rules.VACATION_DAYS_PER_YEAR at most. While it lasts, the player's running
+    deadlines are moved by its length and a new deadline starts when it ends (src/services/correspondence.py).
+    """
+    __tablename__ = "correspondence_vacations"
+    __table_args__ = (CheckConstraint("days > 0", name="ck_correspondence_vacations_days"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    days: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

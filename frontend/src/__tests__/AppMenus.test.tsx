@@ -162,11 +162,30 @@ describe('App: "Chess legends" in the School menu', () => {
         await act(async () => {
             fireEvent.click(within(screen.getByTestId('nav-panel-learn')).getByRole('menuitem', {name: 'Chess legends'}));
         });
-        expect(screen.getByTestId('where')).toHaveTextContent('/champions');
+        await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/champions'));
     });
 });
 
 describe('App: profile and session', () => {
+    it('a new edition of the terms: the window asks, the answer goes to the server, the window closes', async () => {
+        const calls = stubFetch({'/profile/me': ok({...PROFILE, consent_outdated: true, terms_version: '2026-12-02'}),
+            '/account/accept-terms': ok({terms_version: '2026-12-02'})});
+        await renderApp('/about');
+        expect(await screen.findByTestId('terms-update')).toHaveTextContent('2026-12-02');
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('terms-accept'));
+        });
+        expect(calls.some((c) => c.url.includes('/account/accept-terms') && c.method === 'POST')).toBe(true);
+        await waitFor(() => expect(screen.queryByTestId('terms-update')).not.toBeInTheDocument());
+    });
+
+    it('the terms window does not cover the documents and the settings (where the player may delete instead)', async () => {
+        stubFetch({'/profile/me': ok({...PROFILE, consent_outdated: true, terms_version: '2026-12-02'})});
+        await renderApp('/privacy');
+        expect(await screen.findByTestId('privacy-page')).toBeInTheDocument();
+        expect(screen.queryByTestId('terms-update')).not.toBeInTheDocument();
+    });
+
     it('the server answered 500 — the profile is requested again after three seconds, no logout', async () => {
         let attempt = 0;
         const calls = stubFetch({'/profile/me': () => (++attempt === 1 ? {ok: false, status: 500} : ok(PROFILE))});

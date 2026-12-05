@@ -1,20 +1,32 @@
 // --- FILE: frontend/src/services/gameSocket.ts ---
 // WebSocket connection to the server (/api/v1/ws/matchmaking) — one per tab: games, lobby, notifications. Login is by a
 // one-time ticket (POST /auth/ws-ticket); the token never appears in the URL. On a drop the connection is restored
-// automatically (pause RECONNECT_DELAY_MS; longer after a "too often" refusal); messages sent while offline are flushed
+// automatically (a pause from RECONNECT_DELAY_MS doubling up to MAX_RECONNECT_DELAY_MS, with a random spread; longer after
+// a "too often" refusal) with the newest access token - a 401 on the ticket refreshes the session once before it means
+// logout, and a refreshed token of the same player never reopens the socket (review 03.12.2026, C-03); messages sent
+// while offline are flushed
 // once connected. Components subscribe to events by name (on / off) and send actions via send(name,
 // data). Server — src/api/websockets.py: the action name is looked up in ACTION_HANDLERS, replies and broadcasts arrive
 // as messages {event: name, ...data}; a subscription to '*' receives all events.
+// The connection state (task 36.7: online / reconnecting / offline) is a local event connection_state that the client
+// raises itself whenever it changes - the game shows it (chessboard/ConnectionBadge.tsx), so a dropped connection is
+// never silent. The browser's offline/online events are listened to: back online, the reconnect starts at once.
+// The server's "ping" (task 35.9a, src/services/lag_probe.py) is answered with "pong" here, at once.
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
-import {clearToken, getToken} from './authToken';
+import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
+import {CONNECTION_STATE_EVENT} from './connectionState';
+import {PROTOCOL_VERSION} from './wsProtocol';
+import type {ConnectionState} from './connectionState';
 
 type EventCallback = (data: any) => void;
 
-/** Pause before reconnecting after a drop or a failed ticket issue. */
+/** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
+/** The longest pause between reconnects, however many failed in a row. */
+const MAX_RECONNECT_DELAY_MS = 30_000;
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
 const RATE_LIMITED_RECONNECT_DELAY_MS = 15000;
 
@@ -42,25 +54,78 @@ async function fetchWsTicket(token: string): Promise<string> {
 
 class GameWebSocketService {
     private ws: WebSocket | null = null;
+    // The latest access token of the connected player (refreshed tokens replace it) and whose it is (the JWT sub):
+    // the connection belongs to the player, not to one 15-minute token (review 03.12.2026, C-03).
     private currentToken: string | null = null;
+    private currentUser: string | null = null;
+    // Reconnects failed in a row since the last open connection: the pause grows with it.
+    private failures = 0;
     private listeners: { [event: string]: EventCallback[] } = {};
     private pendingMessages: string[] = [];
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
     private attempt = 0;
+    private state: ConnectionState = 'reconnecting';
 
-    /** Open a connection (or keep the already open one); on a token change the previous connection is closed. */
+    constructor() {
+        // A refreshed token of the same player only replaces the one used for the next ticket - the open game socket
+        // is not touched.
+        onTokenChange((token) => {
+            const subject = tokenSubject(token);
+            if (token && subject !== null && subject === this.currentUser) this.currentToken = token;
+        });
+        if (typeof window === 'undefined') return;
+        window.addEventListener('offline', () => this.setState('offline'));
+        window.addEventListener('online', () => {
+            if (!this.currentToken) return;
+            // A short loss may leave the socket open: then the connection is simply back.
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.setState('online');
+                return;
+            }
+            this.setState('reconnecting');
+            if (this.reconnectTimer) {
+                clearTimeout(this.reconnectTimer);
+                this.reconnectTimer = null;
+            }
+            this.connect(this.currentToken);
+        });
+    }
+
+    /** Changes the state and tells the subscribers of CONNECTION_STATE_EVENT; an unchanged state is not repeated. */
+    private setState(next: ConnectionState) {
+        if (this.state === next) return;
+        this.state = next;
+        (this.listeners[CONNECTION_STATE_EVENT] ?? []).forEach((cb) => cb({event: CONNECTION_STATE_EVENT, state: next}));
+    }
+
+    /** The socket is open right now: an action sent through it arrives without waiting for a reconnect. */
+    isOnline(): boolean {
+        return this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+    }
+
+    /** The state while a reconnect is pending: offline when the device itself has no network. */
+    private lostState(): ConnectionState {
+        return typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'reconnecting';
+    }
+
+    /**
+     * Open a connection (or keep the already open one). Only another player (logout and login as someone else) reopens
+     * it; a refreshed token of the same player is just kept for the next ticket.
+     */
     connect(token: string) {
         if (!token) return;
+        const user = tokenSubject(token) ?? token;
 
-        // If the token changed (logout and login as another player), reopen the connection
-        if (this.currentToken && this.currentToken !== token) {
+        if (this.currentUser && this.currentUser !== user) {
             this.closeSocket();
             this.attempt += 1;
             this.connecting = false;
+            this.failures = 0;
         }
 
+        this.currentUser = user;
         this.currentToken = token;
 
         if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
@@ -76,14 +141,26 @@ class GameWebSocketService {
         void this.openSocket(token);
     }
 
-    /** Get a ticket and open the socket; a ticket error means logout (401) or a retry after a pause (429 and others). */
+    /**
+     * Get a ticket and open the socket. A 401 first refreshes the session once (the access token lives 15 minutes, a
+     * game longer) and only then means logout; 429 and other errors retry after a growing pause.
+     */
     private async openSocket(token: string) {
         this.connecting = true;
         const attempt = ++this.attempt;
+        const user = this.currentUser;
 
         let ticket: string;
         try {
-            ticket = await fetchWsTicket(token);
+            try {
+                ticket = await fetchWsTicket(getToken() ?? token);
+            } catch (err) {
+                if (!(err instanceof AuthExpiredError)) throw err;
+                const outcome = await refreshOutcome();
+                if (outcome.kind === 'unavailable') throw new Error('session refresh unanswered');  // retried, no logout
+                if (outcome.kind === 'none' || attempt !== this.attempt) throw err;
+                ticket = await fetchWsTicket(outcome.token);
+            }
         } catch (err) {
             if (attempt !== this.attempt) return;
             this.connecting = false;
@@ -91,12 +168,13 @@ class GameWebSocketService {
                 this.handleAuthExpired();
             } else {
                 console.warn('Failed to get a WebSocket ticket:', err);
+                this.setState(this.lostState());
                 this.scheduleReconnect(err instanceof RateLimitedError ? RATE_LIMITED_RECONNECT_DELAY_MS : RECONNECT_DELAY_MS);
             }
             return;
         }
 
-        if (attempt !== this.attempt || this.currentToken !== token) return;  // disconnected while waiting
+        if (attempt !== this.attempt || this.currentUser !== user) return;  // disconnected or another player meanwhile
         this.connecting = false;
 
         const wsUrl = `${WS_BASE_URL}/api/v1/ws/matchmaking?ticket=${encodeURIComponent(ticket)}`;
@@ -110,6 +188,7 @@ class GameWebSocketService {
         socket.onopen = () => {
             if (this.ws !== socket) return;
             addBreadcrumb('socket', 'open');
+            this.setState('online');
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
                 if (msg) {
@@ -120,9 +199,18 @@ class GameWebSocketService {
 
         socket.onmessage = (event) => {
             if (this.ws !== socket) return;
+            // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
+            // accepts and closes at once must still meet a growing pause (independent review of C-03).
+            this.failures = 0;
             try {
                 const data = JSON.parse(event.data);
                 const eventType = data.event;
+                // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
+                // listener, so the round trip is not stretched by the page's own work.
+                if (eventType === 'ping') {
+                    this.send('pong', {n: data.n});
+                    return;
+                }
                 if (eventType !== 'clock_update') addBreadcrumb('socket', `event ${String(eventType)}`);
 
                 if (this.listeners[eventType]) {
@@ -141,12 +229,15 @@ class GameWebSocketService {
             addBreadcrumb('socket', `close ${event.code}`);
             this.ws = null;
             if (event.code === 1008) {
-                // The ticket is invalid or tokens were revoked (password change, logout on all devices)
-                this.handleAuthExpired();
+                // 1008: the tokens were revoked (password change, logout everywhere) - or only this ticket was refused (too
+                // old after a slow connect, lost in a Redis restart). The refresh cookie tells which: a refused session logs
+                // out, a working one reconnects, no answer retries (independent review of C-03).
+                void this.recheckSession();
                 return;
             }
             // 1000 — normal close (the client itself closes the socket this way in closeSocket): no need to reconnect.
             if (this.currentToken && event.code !== 1000) {
+                this.setState(this.lostState());
                 this.scheduleReconnect(RECONNECT_DELAY_MS);
             }
         };
@@ -156,20 +247,42 @@ class GameWebSocketService {
         };
     }
 
+    /**
+     * A reconnect after delayMs, doubled with every failure in a row up to MAX_RECONNECT_DELAY_MS, with a random spread
+     * of up to a half - so many tabs after a server restart do not all come back in the same instant. The newest token is
+     * used.
+     */
     private scheduleReconnect(delayMs: number) {
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+        const grown = Math.min(MAX_RECONNECT_DELAY_MS, delayMs * 2 ** this.failures);
+        this.failures += 1;
         this.reconnectTimer = setTimeout(() => {
             this.reconnectTimer = null;
-            if (this.currentToken) {
-                this.connect(this.currentToken);
+            const token = getToken() ?? this.currentToken;
+            if (token && this.currentToken) {
+                this.connect(token);
             }
-        }, delayMs);
+        }, grown * (0.5 + Math.random() / 2));
+    }
+
+    /** After a 1008 close: log out only if the session itself is gone; otherwise reconnect. */
+    private async recheckSession() {
+        const user = this.currentUser;
+        const outcome = await refreshOutcome();
+        if (this.currentUser !== user || user === null) return;  // logged out or another player meanwhile: not ours
+        if (outcome.kind === 'none') {
+            this.handleAuthExpired();
+            return;
+        }
+        this.setState(this.lostState());
+        this.scheduleReconnect(RECONNECT_DELAY_MS);
     }
 
     private handleAuthExpired() {
-        // The token expired or was revoked — clear it and notify the app. The UI logs out via clearToken()
+        // The session could not be refreshed or was revoked — clear it and notify the app. The UI logs out via clearToken()
         // (onTokenChange subscription in App.tsx); the regence-auth-expired event is listened to only by tests.
         this.currentToken = null;
+        this.currentUser = null;
         this.pendingMessages = [];
         clearToken();
         window.dispatchEvent(new Event('regence-auth-expired'));
@@ -202,11 +315,11 @@ class GameWebSocketService {
     }
 
     /**
-     * Send an action {action, ...payload}. Without an open connection the message waits in the queue and is sent after
+     * Send an action {action, v, ...payload} (v - the protocol version, services/wsProtocol.ts). Without an open connection the message waits in the queue and is sent after
      * connecting (the connection is started right here); if the player is not logged in, the message is lost with a console entry.
      */
     send(action: string, payload: any = {}) {
-        const serialized = JSON.stringify({action, ...payload});
+        const serialized = JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(serialized);
@@ -225,6 +338,8 @@ class GameWebSocketService {
     /** Close the connection for good (player logout): the message queue and the scheduled reconnect are dropped. */
     disconnect() {
         this.currentToken = null;
+        this.currentUser = null;
+        this.failures = 0;
         this.pendingMessages = [];
         this.attempt += 1;  // cancels the ticket request if it is still in flight
         this.connecting = false;
@@ -238,3 +353,20 @@ class GameWebSocketService {
 
 /** The single instance per tab: used by the board and its hooks, the header and direct messages, Fischer chess. */
 export const gameSocket = new GameWebSocketService();
+
+/**
+ * Runs an action that revokes every session (a password change, turning two-step sign-in on): the socket is closed first,
+ * because the server closes it as "session revoked" before the answer with the new token arrives and that closing would
+ * sign the player out. If the action fails nothing was revoked, so the socket comes back with the current token (review
+ * of task 39.4: a mistyped code left the page without live moves and notifications until a reload).
+ */
+export async function withSessionsRevoked<T>(action: () => Promise<T>, currentToken: string | null): Promise<T> {
+    gameSocket.disconnect();
+    try {
+        return await action();
+    } catch (err) {
+        if (currentToken) gameSocket.connect(currentToken);
+        throw err;
+    }
+}
+

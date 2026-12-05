@@ -1,7 +1,9 @@
 # --- FILE: ops/prometheus/alerts.yml ---
 # Prometheus alert rules for Regence (task 23.2). Included from prometheus.yml:
 #   rule_files: ["/etc/prometheus/alerts.yml"]
-# Metrics - src/core/observability.py (api:8000, worker:9101, worker-simulation:9101, job_name "regence") and the standard
+# Every alert has runbook_url: its runbook is a section of DEPLOY.md ("Runbooks", task 35.17).
+# Metrics - src/core/observability.py (api:8000, worker:9101, worker-simulation:9101, worker-notify:9101, job_name
+# "regence") and the standard
 # node_exporter (job_name "node") for CPU. Thresholds leave headroom for a single server; tune them to the load.
 # File check: docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml
 groups:
@@ -14,6 +16,7 @@ groups:
         annotations:
           summary: "{{ $labels.instance }} is not responding on /metrics"
           description: "The API or a worker has been unavailable for more than two minutes: check the container (docker compose ps, logs)."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencetargetdown"
 
       - alert: RegenceHigh5xxRate
         # Share of 5xx responses among all requests; /metrics itself is not counted.
@@ -25,6 +28,7 @@ groups:
         annotations:
           summary: "More than 2% of requests end with a server error"
           description: "See Sentry and the log: python scripts/trace_logs.py --level ERROR."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencehigh5xxrate"
 
       - alert: RegenceDbCopyLagging
         # Task 35.1: games whose database copy could not be written after a move and is still not caught up.
@@ -34,6 +38,7 @@ groups:
         annotations:
           summary: "{{ $value }} game(s) have a database copy older than their Redis state"
           description: "Moves are safe in Redis, but a Redis loss now would lose them: check the database (pool, disk, locks) and the log line 'Catching up the database copy'."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencedbcopylagging"
 
       - alert: RegenceMoveLatencyHigh
         expr: histogram_quantile(0.95, sum by (le) (rate(regence_ws_action_seconds_bucket{action="make_move"}[5m]))) > 0.5
@@ -42,6 +47,17 @@ groups:
         annotations:
           summary: "95% of moves take longer than 0.5 s to process"
           description: "Players notice move latency: check CPU load, the DB pool and Redis."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencemovelatencyhigh"
+
+      - alert: RegenceEventLoopLagHigh
+        # Task 35.17; the standard's scaling trigger: a steady event-loop lag above 20 ms.
+        expr: histogram_quantile(0.99, sum by (le) (rate(regence_event_loop_lag_seconds_bucket[5m]))) > 0.02
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The API event loop wakes up more than 20 ms late (p99)"
+          description: "Something blocks the loop or the host is overloaded: every move, clock and socket waits."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regenceeventlooplaghigh"
 
   - name: regence-capacity
     rules:
@@ -52,6 +68,7 @@ groups:
         annotations:
           summary: "The game analysis queue is growing: {{ $value }} tasks"
           description: "The analysis worker cannot keep up; increase the number of processes or move the worker to a separate host."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celeryanalysisqueuebacklog"
 
       - alert: CeleryTournamentSimulationBacklog
         expr: regence_celery_queue_length{queue="simulation"} > 500
@@ -60,6 +77,18 @@ groups:
         annotations:
           summary: "The tournament bot-game queue is growing: {{ $value }} tasks"
           description: "The simulation worker cannot keep up: tournaments finish slowly."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celerytournamentsimulationbacklog"
+
+      - alert: CeleryNotifyQueueBacklog
+        # Letters and pushes are seconds of work each (task 39.22): a standing queue means the notify worker is down or
+        # the mail provider is refusing.
+        expr: regence_celery_queue_length{queue="notify"} > 20
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Letters and pushes are waiting: {{ $value }} in the notify queue"
+          description: "Password-reset links, guardian consents and move notifications are late."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#celerynotifyqueuebacklog"
 
       - alert: RegenceDbPoolNearLimit
         # Limit - (DB_POOL_SIZE + DB_MAX_OVERFLOW) × WEB_CONCURRENCY = (10 + 20) × 2 = 60 connections; threshold - 80%.
@@ -69,6 +98,7 @@ groups:
         annotations:
           summary: "{{ $value }} of 60 DB pool connections in use"
           description: "The pool is almost exhausted: look for slow queries or increase DB_POOL_SIZE and max_connections in Postgres."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencedbpoolnearlimit"
 
       - alert: RegenceEnginePoolBusy
         expr: sum(increase(regence_engine_busy_total[10m])) > 0
@@ -76,6 +106,7 @@ groups:
         annotations:
           summary: "The engine pool refused access (all engines busy)"
           description: "Analysis and bots are waiting for Stockfish; more cores or fewer concurrent tasks are needed (engine budget, 23.3)."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regenceenginepoolbusy"
 
       - alert: HostCpuHigh
         # Requires node_exporter (job "node").
@@ -85,6 +116,7 @@ groups:
         annotations:
           summary: "CPU of {{ $labels.instance }} is loaded at {{ $value | printf \"%.0f\" }}%"
           description: "Above 85% for more than ten minutes: consider moving the engine workers to a separate host."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#hostcpuhigh"
 
   - name: regence-correctness
     rules:
@@ -95,3 +127,13 @@ groups:
         annotations:
           summary: "The flag and no-show check has been failing"
           description: "Games may not finish on time: look at the api log for `timeout`."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencetimeoutchecksfailing"
+
+      - alert: RegenceGameRecordFailing
+        # Task 35.17: a game result with its rating could not be written; the reconciliation retries it.
+        expr: sum(increase(regence_game_record_failures_total[10m])) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "A game result and its rating could not be recorded"
+          description: "Players see the game over but not the rating change yet: look at the api log for 'finish_game'."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencegamerecordfailing"

@@ -15,7 +15,7 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   (matchmaker.start_pvp_game), White goes to whoever has played White less often in this arena (on a tie — the one who pressed
   "Play");
 * points: win 2, draw 1, loss 0; with FIRE_AFTER wins in a row ("fire") — doubled; a draw or loss breaks the streak;
-* fair end (task 33.1, docs/research/arenas.md): new pairs only until the "last start" (end minus the
+* fair end (task 33.1, docs/RESEARCH.md): new pairs only until the "last start" (end minus the
   game length: 2 x (base + GAME_MOVES x increment)); results are final when the last game has finished (until then
   the status is closing); every game played is counted;
 * no-show: the first move is not made and the game is cancelled by timeout — a loss for the side to move, a
@@ -48,19 +48,24 @@ the games of all boards are created at once, the next round starts when the curr
 draw or berserk); the match score is match_view. There are no trophies for a match (src/services/arena_awards.py).
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.moments import as_utc
 from src.db import redis as redis_module
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import arena_schedule
+from src.services import arena_results, arena_schedule
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
+
+logger = logging.getLogger(__name__)
 
 # After this many wins in a row the points for the following games are doubled ("fire").
 FIRE_AFTER = 2
@@ -89,10 +94,6 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _aware(moment: datetime) -> datetime:
-    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
-
-
 def game_length(arena: Arena) -> timedelta:
     """How long a game of the arena's time control lasts: both players spend base and increment on GAME_MOVES moves."""
     return timedelta(milliseconds=2 * (arena.base_time_ms + GAME_MOVES * arena.increment_ms))
@@ -100,7 +101,7 @@ def game_length(arena: Arena) -> timedelta:
 
 def last_start(arena: Arena) -> datetime:
     """The last moment when the arena still creates pairs: a game manages to finish by the announced end."""
-    return max(_aware(arena.starts_at), _aware(arena.ends_at) - game_length(arena))
+    return max(as_utc(arena.starts_at), as_utc(arena.ends_at) - game_length(arena))
 
 
 def berserk_allowed(arena: Arena) -> bool:
@@ -114,7 +115,7 @@ def berserk_allowed(arena: Arena) -> bool:
 def pairing_open(arena: Arena, now: datetime | None = None) -> bool:
     """The arena is creating pairs now: format arena, the start has come, the "last start" has not yet."""
     now = now or _now()
-    return (arena.format or "arena") == "arena" and _aware(arena.starts_at) <= now < last_start(arena)
+    return (arena.format or "arena") == "arena" and as_utc(arena.starts_at) <= now < last_start(arena)
 
 
 def status(arena: Arena, now: datetime | None = None, open_games: int = 0) -> str:
@@ -126,13 +127,13 @@ def status(arena: Arena, now: datetime | None = None, open_games: int = 0) -> st
     the last round has been played), its announced end does not affect the status.
     """
     now = now or _now()
-    if now < _aware(arena.starts_at):
+    if now < as_utc(arena.starts_at):
         return "scheduled"
     if arena.format in ROUND_FORMATS:
         return "finished" if arena.finished_at is not None else "running"
     if now < last_start(arena):
         return "running"
-    return "closing" if open_games > 0 or now < _aware(arena.ends_at) else "finished"
+    return "closing" if open_games > 0 or now < as_utc(arena.ends_at) else "finished"
 
 
 async def open_games(db: AsyncSession, arena_id: int) -> int:
@@ -165,12 +166,17 @@ async def ensure_schedule(db: AsyncSession, now: datetime | None = None) -> None
             ends_at=match.ends_at, format=slot.format, rounds=slot.rounds)
     rows = (await db.execute(select(Arena.id, Arena.schedule_key, Arena.starts_at).where(
         Arena.schedule_key.is_not(None), Arena.ends_at > now, Arena.starts_at < now + horizon))).all()
-    existing = {(key, _aware(starts_at)) for _, key, starts_at in rows}
+    existing = {(key, as_utc(starts_at)) for _, key, starts_at in rows}
     for slot_key, new_arena in plan.items():
         if slot_key not in existing:
-            db.add(new_arena)
+            try:
+                async with db.begin_nested():  # a savepoint: a lost race rolls back only this arena
+                    db.add(new_arena)
+            except IntegrityError:
+                # A parallel request created this slot a moment ago (uq_arenas_schedule_slot): it exists, nothing to do.
+                logger.debug("Arena slot %s at %s already created by a parallel request", *slot_key)
     stale = [arena_id for arena_id, key, starts_at in rows
-             if _aware(starts_at) > now and (key, _aware(starts_at)) not in plan]
+             if as_utc(starts_at) > now and (key, as_utc(starts_at)) not in plan]
     if stale:
         taken = set((await db.execute(select(ArenaPlayer.arena_id).where(ArenaPlayer.arena_id.in_(stale)))).scalars())
         empty = [arena_id for arena_id in stale if arena_id not in taken]
@@ -185,7 +191,7 @@ def points(result_for_player: float, streak_before: int) -> int:
     Points for a game: win 2, draw 1; on "fire" (FIRE_AFTER wins in a row) — doubled. result_for_player is 1.0, 0.5 or
     0.0; streak_before is the player's win streak before this game (in Swiss 0 is passed — there is no "fire" there).
     """
-    base = {1.0: 2, 0.5: 1, 0.0: 0}[result_for_player]
+    base = arena_results.BASE_POINTS[result_for_player]
     return base * 2 if streak_before >= FIRE_AFTER else base
 
 
@@ -273,7 +279,7 @@ def check_match_entry(arena: Arena, user: User, now: datetime) -> None:
     from src.services import conferences
 
     check_entry(user)
-    if not match_rules.entry_open(_aware(arena.starts_at), now):
+    if not match_rules.entry_open(as_utc(arena.starts_at), now):
         raise DomainError("match_entry_closed")
     conference = conferences.conference_of(user.country)
     if conference is None:
@@ -335,7 +341,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User) -> dict:
     from src.services.matchmaker import matchmaker
 
     now = _now()
-    if arena.format != "arena" or now < _aware(arena.starts_at) or now >= _aware(arena.ends_at):
+    if arena.format != "arena" or now < as_utc(arena.starts_at) or now >= as_utc(arena.ends_at):
         raise DomainError("arena_not_running")
     if not pairing_open(arena, now):
         raise DomainError("arena_pairing_closed")
@@ -479,6 +485,7 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
     early_draw = (result == "1/2-1/2" and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
     game.result = result
+    game.plies = plies
     sides = ((game.white_id, white_score, "white"), (game.black_id, 1.0 - white_score, "black"))
     arena = await db.get(Arena, game.arena_id)
     swiss = arena is not None and arena.format in ROUND_FORMATS
@@ -533,10 +540,13 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     from src.services import tournament_rules as rules
 
     now = now or _now()
-    if arena.format not in ROUND_FORMATS or arena.finished_at is not None or now < _aware(arena.starts_at):
+    if arena.format not in ROUND_FORMATS or arena.finished_at is not None or now < as_utc(arena.starts_at):
         return
     if await _round_in_progress(db, arena):
         return
+    from src.services import drain
+    if await drain.is_draining():
+        return  # the next round waits until the restart is over (task 35.10), instead of draws without play
     locked = (await db.execute(select(Arena).where(Arena.id == arena.id).with_for_update()
                                .execution_options(populate_existing=True))).scalar_one()
     if locked.finished_at is not None or await _round_in_progress(db, locked):
@@ -582,7 +592,7 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
     colours are match_rules.board_colors.
     """
     if arena.current_round == 0:
-        order = [p.user_id for p in sorted(players, key=lambda p: (_aware(p.joined_at) if p.joined_at else now, p.id))]
+        order = [p.user_id for p in sorted(players, key=lambda p: (as_utc(p.joined_at) if p.joined_at else now, p.id))]
         boards = match_rules.lineup(players, arena.conference or "", arena.opponent_conference or "", order)
         for number, (home, guest) in enumerate(boards, 1):
             home.board = guest.board = number  # type: ignore[attr-defined]
@@ -626,7 +636,7 @@ async def match_view(db: AsyncSession, arena: Arena) -> dict:
     return {"home": home_key, "guest": guest_key, "home_score": total(home_key), "guest_score": total(guest_key),
             "home_players": sum(p.conference == home_key for p in players),
             "guest_players": sum(p.conference == guest_key for p in players),
-            "entry_open": match_rules.entry_open(_aware(arena.starts_at), _now()),
+            "entry_open": match_rules.entry_open(as_utc(arena.starts_at), _now()),
             "boards": [{"board": n, "home": seat(h), "guest": seat(g)} for n, (h, g) in enumerate(pairs, 1)]}
 
 
@@ -674,29 +684,60 @@ def performance(results: list[tuple[int, float]]) -> int | None:
     return round((total + 400 * balance) / len(results))
 
 
-async def standings(db: AsyncSession, arena_id: int) -> list[dict]:
-    """Results table for the arena page — in ranked order; place is the row number."""
-    return [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
-             "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference}
-            for i, (p, name, perf) in enumerate(await ranked(db, arena_id))]
+async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.PlayedGame]:
+    """
+    The arena's finished games in the order they were paired (for the score lines, performance and the summary, task
+    33.7): one query of the needed columns, not ORM objects - the arena page polls it every few seconds (task 39.13).
+    """
+    rows = (await db.execute(select(
+        ArenaGame.white_id, ArenaGame.black_id, ArenaGame.result, ArenaGame.white_points, ArenaGame.black_points,
+        ArenaGame.white_berserk, ArenaGame.black_berserk, ArenaGame.plies,
+    ).where(ArenaGame.arena_id == arena_id, ArenaGame.result.in_(arena_results.FINISHED_RESULTS))
+        .order_by(ArenaGame.id))).all()
+    return [arena_results.PlayedGame(white, black, result or "", wp, bp, bool(wb), bool(bb), plies)
+            for white, black, result, wp, bp, wb, bb, plies in rows]
 
 
-async def ranked(db: AsyncSession, arena_id: int) -> list[tuple[ArenaPlayer, str, int | None]]:
+async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[dict], dict | None]:
+    """
+    The arena page's results from one read of the games (task 39.13): the table in ranked order - place is the row
+    number, each row with its score line and berserk count (task 33.7, src/services/arena_results.py) - and, only when
+    asked (a finished arena), the tournament's numbers: players, average rating, games, moves, wins, draws, berserks.
+    """
+    games = await _played_games(db, arena_id)
+    rows = await ranked(db, arena_id, games)
+    sheets, berserk_counts = arena_results.score_sheets(games), arena_results.berserks(games)
+    fire_marks = arena_results.fire_sheets(games)
+    # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
+    # the client can tell the games actually played (games counts the bye too).
+    bye_points = points(1.0, 0)
+    table = [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
+              "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
+              "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
+              "bye_points": [bye_points] * (p.byes or 0), "berserks": berserk_counts.get(p.user_id, 0)}
+             for i, (p, name, perf) in enumerate(rows)]
+    numbers = arena_results.summary(games, [p.rating for p, _, _ in rows]) if with_summary else None
+    return table, numbers
+
+
+async def ranked(db: AsyncSession, arena_id: int,
+                 games: list[arena_results.PlayedGame] | None = None) -> list[tuple[ArenaPlayer, str, int | None]]:
     """
     Participants by place: (participant, name, performance). Order: points; on a tie — performance in the arena, then fewer
     games (the same points faster), then the earlier joiner. Games closed without points ("*") do not count towards
-    performance.
+    performance. `games` - the finished games when the caller has already read them (results), else they are read here.
+    A player a moderator marked for unfair play (users.is_cheater) is left out of the places (task 41.5): the table, the
+    podium and the awards are computed without them - their games still count for the others' performance.
     Used by the results table and by awards (src/services/arena_awards.py).
     """
-    rows = (await db.execute(
-        select(ArenaPlayer, User.username).join(User, User.id == ArenaPlayer.user_id)
+    everyone = (await db.execute(
+        select(ArenaPlayer, User.username, User.is_cheater).join(User, User.id == ArenaPlayer.user_id)
         .where(ArenaPlayer.arena_id == arena_id)
     )).all()
-    rating_of = {p.user_id: p.rating for p, _ in rows}
-    results: dict[int, list[tuple[int, float]]] = {uid: [] for uid in rating_of}
-    finished = await db.execute(select(ArenaGame).where(
-        ArenaGame.arena_id == arena_id, ArenaGame.result.in_(("1-0", "0-1", "1/2-1/2"))))
-    for g in finished.scalars():
+    rows = [(p, name) for p, name, cheater in everyone if not cheater]
+    rating_of = {p.user_id: p.rating for p, _, _ in everyone}
+    results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
+    for g in games if games is not None else await _played_games(db, arena_id):
         white_score = {"1-0": 1.0, "0-1": 0.0}.get(g.result or "", 0.5)
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))
@@ -706,7 +747,7 @@ async def ranked(db: AsyncSession, arena_id: int) -> list[tuple[ArenaPlayer, str
 
     def key(row) -> tuple:
         p = row[0]
-        joined = _aware(p.joined_at) if p.joined_at else _now()
+        joined = as_utc(p.joined_at) if p.joined_at else _now()
         return (-p.score, -(perf[p.user_id] or 0), p.games, joined)
 
     return [(p, name, perf[p.user_id]) for p, name in sorted(rows, key=key)]
@@ -719,8 +760,8 @@ def view(arena: Arena, now: datetime | None = None, open_games: int = 0) -> dict
     """
     out = {"id": arena.id, "schedule_key": arena.schedule_key, "format": arena.format, "rounds": arena.rounds,
            "current_round": arena.current_round, "base_time_ms": arena.base_time_ms,
-           "increment_ms": arena.increment_ms, "starts_at": _aware(arena.starts_at).isoformat(),
-           "ends_at": _aware(arena.ends_at).isoformat(), "status": status(arena, now, open_games),
+           "increment_ms": arena.increment_ms, "starts_at": as_utc(arena.starts_at).isoformat(),
+           "ends_at": as_utc(arena.ends_at).isoformat(), "status": status(arena, now, open_games),
            "open_games": open_games}
     if arena.format == "arena":
         out["last_start_at"] = last_start(arena).isoformat()
@@ -795,7 +836,7 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
         reminder.sent_at = now
         notification = await notifications.record(db, reminder.user_id, "arena_reminder", {
             "arena_id": arena.id, "base_time_ms": arena.base_time_ms, "increment_ms": arena.increment_ms,
-            "starts_at": _aware(arena.starts_at).isoformat(),
+            "starts_at": as_utc(arena.starts_at).isoformat(),
         })
         await notifications.deliver(reminder.user_id, notification)
         sent += 1

@@ -1,11 +1,13 @@
 # --- FILE: tests/test_moderation_edges.py ---
 """Moderation: internal-function rejections: bad complaint kind/reason, translation suggestions, repeat appeal, decisions."""
 
+
 import pytest
 
 from src.core.errors import DomainError
 from src.models.user import User
 from src.services import moderation
+from tests.moderators import ACTING_MODERATOR
 
 
 async def _code(awaitable) -> str:
@@ -39,7 +41,7 @@ async def test_appeal_needs_a_flag_and_only_one_is_open(db_session, test_user_1)
 
 
 async def test_resolve_refusals(db_session, test_user_1):
-    moderator = User(username="mod2", hashed_password="x", is_moderator=True)
+    moderator = User(username="mod2", hashed_password="x", **ACTING_MODERATOR)
     db_session.add(moderator)
     await db_session.commit()
     assert await _code(moderation.resolve(db_session, test_user_1, 1, "dismiss")) == "moderator_only"

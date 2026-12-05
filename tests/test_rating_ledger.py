@@ -6,6 +6,7 @@ writes nothing. When a moderator marks a player as a cheater, every opponent who
 compensation row and the same change of the current rating - exactly once.
 """
 
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +17,7 @@ from src.models.rating_history import RatingHistory
 from src.models.user import User
 from src.services import moderation, rating_ledger
 from src.services.game_state import state_manager
+from tests.moderators import ACTING_MODERATOR
 
 
 async def _user(db_session, name: str, **extra) -> User:
@@ -73,7 +75,7 @@ async def test_an_unrated_game_writes_nothing(db_session, no_celery_publish):
 
 async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_session, no_celery_publish):
     cheater, victim = await _user(db_session, "led_cheat"), await _user(db_session, "led_victim")
-    moderator = await _user(db_session, "led_mod", is_moderator=True)
+    moderator = await _user(db_session, "led_mod", **ACTING_MODERATOR)
     game = await _game(db_session, cheater, victim)
     await state_manager.finish_game(db_session, game.id, "1-0", "checkmate")
     await db_session.refresh(victim)
@@ -95,3 +97,12 @@ async def test_marking_a_cheater_gives_the_victims_their_rating_back_once(db_ses
     await db_session.commit()
     await db_session.refresh(victim)
     assert victim.blitz_rating == 1500
+
+
+def test_the_delta_at_the_rating_floor_is_the_change_actually_applied():
+    """Review 2, C-07: at the floor of 100 the ledger's rating_after must equal the stored rating."""
+    from src.services.rating import RATING_FLOOR, elo_calculator
+
+    new_white, delta_white, new_black, delta_black = elo_calculator.calculate_new_ratings(105, 100, "0-1")
+    assert new_white == RATING_FLOOR and delta_white == RATING_FLOOR - 105  # -5, not the formula's larger loss
+    assert new_black == 100 + delta_black

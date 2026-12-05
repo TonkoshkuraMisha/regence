@@ -9,7 +9,11 @@ Invariants:
 - the rating is taken from the DB at the moment of matching, not from the user object cached by a
   long-lived WebSocket session;
 - the rating range of a challenge is respected: auto-matching pairs only mutually suitable players,
-  and with manual acceptance the accepting player's rating must fall within the challenge range.
+  and with manual acceptance the accepting player's rating must fall within the challenge range; the range of a
+  waiting challenge widens with its wait (task 35.14, src/services/matchmaking_rules.py);
+- players blocked either way are never paired: not by auto-matching, not by accepting a lobby challenge, not by an
+  invitation link (task 35.14, src/services/contact_rules.py);
+- colours are drawn from the matchmaker's own random source (Matchmaker.rng), so tests fix them with a seed.
 
 Atomicity between workers is provided by Redis: a challenge or an invitation is "captured" by the one
 whose DELETE of the key returned 1.
@@ -45,8 +49,9 @@ from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import player_marks
+from src.services import contact_rules, drain, lag_probe, player_marks
 from src.services.game_engine import game_variant
+from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control
 
@@ -158,6 +163,17 @@ def _odds_start(invite: dict, creator_id: int, white_id: int) -> dict | None:
 class Matchmaker:
     """Manager of open challenges, automatic pairing and private links."""
 
+    def __init__(self, rng: random.Random | None = None, clock=time.time):
+        # The random source of colours and Fischer positions (a seeded one in tests) and the clock of challenge waits.
+        self.rng = rng or random.SystemRandom()
+        self.clock = clock
+
+    def _waiting_window(self, prefs: dict) -> tuple[int, int]:
+        """A published challenge's rating window, widened by how long it has waited (matchmaking_rules.widened)."""
+        window = (int(prefs.get("min_rating", 0)), int(prefs.get("max_rating", UNBOUNDED_MAX_RATING)))
+        published = float(prefs.get("published_at", self.clock()))
+        return widened(window, self.clock() - published, UNBOUNDED_MAX_RATING)
+
     @property
     def redis(self):
         from src.db.redis import redis_client
@@ -262,6 +278,7 @@ class Matchmaker:
         player's previous
         challenge: a player has at most one challenge in the lobby.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         uid = int(user_id)
         rating = int(rating)
         base_ms, inc_ms = validate_time_control(base_time_ms, increment_ms)
@@ -279,9 +296,12 @@ class Matchmaker:
             if not prefs:
                 continue
             cand_rating = int(prefs.get("rating", 0))
-            cand_window = (int(prefs.get("min_rating", 0)), int(prefs.get("max_rating", UNBOUNDED_MAX_RATING)))
-            if _ratings_compatible(rating, window, cand_rating, cand_window):
+            if _ratings_compatible(rating, window, cand_rating, self._waiting_window(prefs)):
                 candidates.append((abs(cand_rating - rating), cand_id))
+        if candidates:
+            async with self._session(db) as session:
+                blocked = await contact_rules.blocked_among(session, uid, (c[1] for c in candidates))
+            candidates = [c for c in candidates if c[1] not in blocked]
 
         from src.services.connection_manager import manager
         for _, cand_id in sorted(candidates):
@@ -306,6 +326,8 @@ class Matchmaker:
             "base_time_ms": str(base_ms),
             "increment_ms": str(inc_ms),
             "rated": "1" if rated else "0",
+            # When the challenge was published: its rating window widens with the wait (task 35.14).
+            "published_at": str(self.clock()),
         })
         logger.info(
             "User %s (%s) published %s challenge in lobby (%s+%s)",
@@ -457,7 +479,7 @@ class Matchmaker:
             is_rated: bool = True,
     ) -> dict | None:
         """A lobby game: colours are random."""
-        white_id, black_id = (c_id, a_id) if random.random() > 0.5 else (a_id, c_id)
+        white_id, black_id = (c_id, a_id) if self.rng.random() > 0.5 else (a_id, c_id)
         return await self._create_game_record(session, white_id, black_id, base_time, inc_time, now_ms, is_rated)
 
     async def _notify_match_found(self, connection_manager, created: dict, base_time: int, inc_time: int,
@@ -502,6 +524,13 @@ class Matchmaker:
         await connection_manager.send_personal_message(
             {**match_payload, "color": "black", "opponent_id": created["white_id"]}, created["black_id"],
         )
+        # Measure both players' round trips as the game starts (task 39.19): until a side is measured its lag refund is
+        # only UNMEASURED_LAG_MS, and the connection's own pinger may be up to PING_EVERY_S away.
+        for player_id in (created["white_id"], created["black_id"]):
+            try:
+                await connection_manager.send_personal_message(await lag_probe.new_ping(player_id), player_id)
+            except Exception as exc:  # a probe must never stop a game from starting
+                logger.warning("Start-of-game ping for user %s failed: %s", player_id, exc)
 
     async def _start_reserved_game(
             self,
@@ -568,6 +597,7 @@ class Matchmaker:
         both players
         count as initiators). Both players are reserved for the start; the reservation is released in any case.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         white_id, black_id = int(white_id), int(black_id)
         if white_id == black_id:
             raise MatchmakingError("self_play")
@@ -611,6 +641,7 @@ class Matchmaker:
         A challenge of a player who is already playing another game is considered stale and removed from the lobby. Colours
         are random.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         c_id = int(challenger_id)
         a_id = int(acceptor_id)
         if c_id == a_id:
@@ -638,8 +669,9 @@ class Matchmaker:
                 acceptor_rating = await self._fresh_rating(session, a_id, category)
                 if acceptor_rating is None:
                     raise MatchmakingError("player_not_found")
-                lo = int(prefs.get("min_rating", 0))
-                hi = int(prefs.get("max_rating", UNBOUNDED_MAX_RATING))
+                if await contact_rules.blocked_either_way(session, c_id, a_id):
+                    raise MatchmakingError("challenge_closed")
+                lo, hi = self._waiting_window(prefs)
                 if not lo <= acceptor_rating <= hi:
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
 
@@ -682,6 +714,7 @@ class Matchmaker:
         invitations
         are not revoked by this method: each lives until its own expiry.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         from src.services.odds import GIVERS, KINDS
 
         await self._ensure_not_in_game(user_id, is_self=True)
@@ -753,7 +786,7 @@ class Matchmaker:
         elif color_pref == "black":
             white_id, black_id = int(acceptor_id), creator_id
         else:
-            if random.random() < 0.5:
+            if self.rng.random() < 0.5:
                 white_id, black_id = creator_id, int(acceptor_id)
             else:
                 white_id, black_id = int(acceptor_id), creator_id
@@ -783,11 +816,18 @@ class Matchmaker:
         in a game or busy with another start), the invitation is returned to Redis so that it can be
         used later -- with a new full INVITE_TTL_S lifetime.
         """
+        await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         await self._ensure_not_in_game(acceptor_id, is_self=True)
 
         accepted = await self.accept_private_invite(code, acceptor_id)
         if not accepted:
             raise MatchmakingError("invite_invalid")
+        async with self._session(db) as session:
+            blocked = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
+        if blocked:
+            # The link stays for others: a block closes it only between these two players (task 35.14).
+            await self.redis.set(f"invite:{code}", accepted["_raw"], ex=INVITE_TTL_S)
+            raise MatchmakingError("challenge_closed")
 
         try:
             return await self.start_pvp_game(

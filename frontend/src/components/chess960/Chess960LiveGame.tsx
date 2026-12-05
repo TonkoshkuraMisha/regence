@@ -15,6 +15,7 @@ import {getToken} from '../../services/authToken';
 import {GameChatPanel} from '../chessboard/GameChatPanel';
 import {useGameChat} from '../chessboard/gameChat';
 import {gameSocket} from '../../services/gameSocket';
+import {fenPly} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {clickStep} from './Chess960Page';
@@ -211,7 +212,7 @@ export function Chess960LiveGame() {
         const current = gameRef.current;
         if (!current) return;
         gameSocket.send('make_move', {
-            game_id: current.gameId, move, command_id: commandId(), state_version: current.version,
+            game_id: current.gameId, move, command_id: commandId(), state_version: current.version, ply: fenPly(current.fen),
             time_taken_ms: Date.now() - updatedAt.current, window_blurred: document.hidden, is_premove: isPremove,
         });
     }, []);

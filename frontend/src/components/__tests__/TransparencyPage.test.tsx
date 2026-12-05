@@ -31,8 +31,13 @@ const TUNING = {
 };
 const PUBLIC = {
     version: 1, rate_limit: {requests: 60, window_s: 60},
-    endpoints: ['/api/v1/public', '/api/v1/public/players/{username}/games.pgn', '/api/v1/public/new-thing'],
+    endpoints: ['/api/v1/public', '/api/v1/public/players/{username}/games.pgn', '/api/v1/public/new-thing',
+        '/api/v1/public/openapi.json'],
 };
+
+// The moderation report section (task 36.5): an empty period.
+const MODERATION = {days: 30, notices: 0, notices_by_reason: {}, automated: {}, decisions: 0, decisions_by_action: {},
+    appeals_filed: 0, appeals_upheld: 0, median_hours_to_decision: null};
 
 function stub(pgn = '[Event "a"]\n\n1. e4 *\n\n[Event "b"]\n\n1. d4 *\n') {
     const calls: [string, RequestInit | undefined][] = [];
@@ -44,7 +49,7 @@ function stub(pgn = '[Event "a"]\n\n1. e4 *\n\n[Event "b"]\n\n1. d4 *\n') {
         }
         if (u.includes('/calibration/runs/')) return {ok: true, text: async () => '[1/2] morphy — anchor:1850: 1-0'} as Response;
         const body = u.endsWith('/bots/catalog') ? CATALOG : u.endsWith('/calibration/runs') ? RUNS
-            : u.endsWith('/bots/tuning-log') ? TUNING : PUBLIC;
+            : u.endsWith('/bots/tuning-log') ? TUNING : u.includes('/moderation/transparency') ? MODERATION : PUBLIC;
         return {ok: true, json: async () => body} as Response;
     }));
     return calls;
@@ -118,6 +123,10 @@ describe('transparency', () => {
         expect(screen.getByTestId('transparency-api-limit')).toHaveTextContent('Limit: 60 requests per 60 s');
         expect(screen.getByText('GET /api/v1/public/players/{username}/games.pgn').parentElement).toHaveTextContent('the same games as one PGN file');
         expect(screen.getByText('GET /api/v1/public/new-thing').parentElement?.children).toHaveLength(1);
+        // The OpenAPI description (task 38.2) is a link that opens the document itself.
+        const openapi = screen.getByTestId('transparency-openapi');
+        expect(openapi.getAttribute('href')).toMatch(/\/api\/v1\/public\/openapi\.json$/);
+        expect(openapi.parentElement).toHaveTextContent('OpenAPI 3 description');
     });
 
     it('own games: without a login — a hint instead of the button, we do not go to the server for games', async () => {
@@ -142,5 +151,12 @@ describe('transparency', () => {
         await act(async () => fireEvent.click(screen.getByTestId('transparency-export')));
         expect(screen.getByTestId('transparency-export-note')).toHaveTextContent('You have no finished games yet.');
         expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    });
+
+    it('the moderation report (task 36.5): an empty period says no report was decided', async () => {
+        stub();
+        await renderPage();
+        expect(screen.getByTestId('transparency-moderation')).toHaveTextContent('Moderation report');
+        expect(await screen.findByText('No report was decided in this period.')).toBeInTheDocument();
     });
 });

@@ -23,10 +23,12 @@ class EmailToken(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    purpose: Mapped[str] = mapped_column(String(16), nullable=False)  # verify | reset
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)  # verify | reset | club
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     # For confirmation - the address being confirmed; for reset - the address the e-mail was sent to.
     email: Mapped[str] = mapped_column(String(254), nullable=False)
+    # What the link is about, for a purpose that needs it: the club of a guardian's consent (purpose club, task 36.2b).
+    subject_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

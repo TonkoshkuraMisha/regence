@@ -1,9 +1,11 @@
 """Library game annotations (task 27.4): auto and approved are visible to everyone, drafts only to moderators."""
 
+
 from sqlalchemy import select
 
 from src.models.library import LibraryAnnotation, LibraryGame
 from src.services import library
+from tests.moderators import make_acting_moderator
 
 API = "/api/v1/library"
 PGN = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n'
@@ -27,7 +29,7 @@ async def test_auto_annotation_is_public(client, db_session):
 
 async def test_draft_is_for_moderators_only(client, db_session, test_user_2, token_user_1, token_user_2):
     game_id = await _game(db_session, "draft")
-    test_user_2.is_moderator = True
+    make_acting_moderator(test_user_2)  # the role with the endorsed two-step setup (35.13, 39.1)
     await db_session.commit()
     assert client.get(f"{API}/games/{game_id}").json()["annotation"] is None
     player = client.get(f"{API}/games/{game_id}", headers={"Authorization": f"Bearer {token_user_1}"}).json()

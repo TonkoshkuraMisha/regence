@@ -2,15 +2,22 @@
 """
 The API entry point: assembles the FastAPI application and connects all routes.
 
-* create_app - the list of routes by section (`src/api/*.py`), CORS from the CORS_ORIGINS setting, HTTP metrics collection,
+* create_app - the list of routes by section (`src/api/*.py`), CORS from settings.allowed_origins, HTTP metrics collection,
   a single format of request validation errors (without echoing submitted values - a password, for example, would end up in the
   response).
   The API description (/docs) is published only outside production.
 * lifespan - at startup runs the game clock check loop (flags, no-shows, abandoned games -
-  game_state.check_timeouts_loop; of several processes one leader runs it), at shutdown closes the Stockfish engines
+  game_state.check_timeouts_loop; of several processes one leader runs it) and the event-loop lag metric
+  (observability.watch_event_loop_lag, every process), at shutdown closes the Stockfish engines
   and the Redis connection.
-* /health - whether PostgreSQL and Redis respond (503 if not): Docker and the balancer use it to decide whether
-  the instance can be loaded. /metrics - Prometheus metrics, not published outside through nginx.
+* /health/live - the process answers (no dependencies): a restart is needed only when this fails.
+* /health/ready (and its old name /health) - whether PostgreSQL and Redis respond (503 if not): Docker and the
+  balancer use it to decide whether the instance can be loaded. It also reports the engine binary and the drain
+  (task 35.10) without failing on them: a drain keeps serving the running games, and the engine is needed only by
+  bots and analysis. /metrics - Prometheus metrics, not published outside through nginx.
+* Shutdown (SIGTERM): uvicorn stops taking connections and waits up to --timeout-graceful-shutdown (Dockerfile); the
+  WebSockets are closed with 1012 "service restart" so the clients reconnect to the new process at once. The deploy
+  steps with the drain - DEPLOY.md.
 """
 
 import asyncio
@@ -52,6 +59,7 @@ from src.api import (
     puzzles,
     repertoire,
     simuls,
+    site_status,
     skills,
     social,
     study,
@@ -60,6 +68,7 @@ from src.api import (
     themes,
     tournaments,
     trainers,
+    two_factor,
     watch,
     workout,
 )
@@ -68,17 +77,22 @@ from src.api.auth import router as auth_router
 from src.api.profile import router as profile_router
 from src.api.websockets import router as ws_router
 from src.core.config import settings
-from src.core.errors import validation_error_items
+from src.core.errors import error_payload, validation_error_items
 from src.core.logging_setup import REQUEST_ID_HEADER, request_log_middleware, setup_logging
 from src.core.observability import (
     http_metrics_middleware,
     init_sentry,
     metrics_response,
+    refresh_active_games,
     refresh_active_players,
     refresh_queue_lengths,
+    watch_event_loop_lag,
 )
+from src.core.security import PasswordHasherBusyError
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
+from src.services import drain
+from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
 from src.services.engine_pool import close_all_engine_pools
 from src.services.game_state import state_manager
@@ -107,12 +121,16 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Outage compensation at startup failed; the timeout loop will retry")
     timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
+    loop_lag_task = asyncio.create_task(watch_event_loop_lag())  # the event-loop lag metric (task 35.17)
 
     yield
 
+    # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
+    await manager.close_all_local()
     timeout_task.cancel()
+    loop_lag_task.cancel()
     try:
-        await asyncio.gather(timeout_task, return_exceptions=True)
+        await asyncio.gather(timeout_task, loop_lag_task, return_exceptions=True)
     except asyncio.CancelledError:
         pass
 
@@ -139,7 +157,7 @@ def create_app() -> FastAPI:
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS,
+        allow_origins=settings.allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -157,7 +175,14 @@ def create_app() -> FastAPI:
         # parameters from which the client assembles the text in the player's language.
         return JSONResponse(status_code=422, content={"detail": validation_error_items(exc.errors())})
 
+    @app.exception_handler(PasswordHasherBusyError)
+    async def _hashing_busy(_request: Request, _exc: PasswordHasherBusyError) -> JSONResponse:
+        # Every route that checks or sets a password gets the same refusal (src/core/security.py, review 2, N-12).
+        return JSONResponse(status_code=503, content={"detail": error_payload("password_hashing_busy")},
+                            headers={"Retry-After": "2"})
+
     app.include_router(auth_router, prefix=settings.API_V1_STR)
+    app.include_router(two_factor.router, prefix=settings.API_V1_STR)
     app.include_router(ws_router, prefix=settings.API_V1_STR)
     app.include_router(profile_router, prefix=settings.API_V1_STR)
     app.include_router(analysis_router, prefix=settings.API_V1_STR)
@@ -191,6 +216,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router, prefix="/api/v1/library", tags=["library"])
     app.include_router(game_import.router, prefix="/api/v1/imports", tags=["library"])
     app.include_router(public.router, prefix="/api/v1/public", tags=["public"])
+    app.include_router(site_status.router, prefix="/api/v1/site-status", tags=["public"])
     app.include_router(beta.router, prefix="/api/v1/beta", tags=["beta"])
     app.include_router(support.router, prefix="/api/v1/support", tags=["beta"])
     app.include_router(skills.router, prefix="/api/v1/skills", tags=["training"])
@@ -214,35 +240,66 @@ async def _check_redis() -> None:
     await redis_module.redis_client.ping()
 
 
+async def _drain_state() -> str:
+    """The drain for the readiness report: "draining", "off" or "unknown" (Redis did not answer)."""
+    try:
+        return "draining" if await asyncio.wait_for(drain.is_draining(), timeout=HEALTH_CHECK_TIMEOUT_S) else "off"
+    except Exception as exc:
+        logger.warning("Drain state unavailable for the health report: %s", exc)
+        return "unknown"
+
+
+@app.get("/health/live")
+async def health_live():
+    """Liveness: the process and its event loop answer. No dependencies - a database outage must not restart the API."""
+    return {"status": "alive", "version": settings.VERSION}
+
+
 @app.get("/health")
+@app.get("/health/ready")
 async def health_check():
     """
-    Service readiness: whether PostgreSQL and Redis respond. 503 if anything is unavailable -
-    by this code Docker and the balancer understand that the instance must not be loaded.
+    Readiness: whether PostgreSQL and Redis respond. 503 if anything is unavailable - by this code Docker and the
+    balancer understand that the instance must not be loaded. The engine binary and the drain are reported for the
+    operator but do not fail readiness (the module description says why).
     """
+    names = ("database", "redis")
+    # Both at once (review 03.12.2026): the answer takes at most HEALTH_CHECK_TIMEOUT_S, not the sum of the timeouts.
+    outcomes = await asyncio.gather(
+        *(asyncio.wait_for(check(), timeout=HEALTH_CHECK_TIMEOUT_S) for check in (_check_database, _check_redis)),
+        return_exceptions=True,
+    )
     checks: dict[str, str] = {}
-    for name, check in (("database", _check_database), ("redis", _check_redis)):
-        try:
-            await asyncio.wait_for(check(), timeout=HEALTH_CHECK_TIMEOUT_S)
-            checks[name] = "ok"
-        except Exception as exc:
-            logger.warning("Health check '%s' failed: %s", name, exc)
+    for name, outcome in zip(names, outcomes, strict=True):
+        if isinstance(outcome, BaseException):
+            logger.warning("Health check '%s' failed: %s", name, outcome)
             checks[name] = "unavailable"
+        else:
+            checks[name] = "ok"
 
     healthy = all(status == "ok" for status in checks.values())
+    # The drain flag lives in Redis: with Redis down it is not asked again (another timeout) - it is simply unknown.
+    drain_state = await _drain_state() if checks["redis"] == "ok" else "unknown"
+    info = {"engine": "ok" if resolve_stockfish_path() else "missing", "drain": drain_state}
     return JSONResponse(
         status_code=200 if healthy else 503,
-        content={"status": "healthy" if healthy else "degraded", "version": settings.VERSION, "checks": checks},
+        content={"status": "healthy" if healthy else "degraded", "version": settings.VERSION, "checks": checks,
+                 "info": info},
     )
 
 @app.get("/metrics", include_in_schema=False)
 async def metrics():
     """
     Prometheus metrics (src/core/observability.py). Not published outside through nginx - only inside the compose network.
-    Before serving, the number of players today (a counter in Redis) and the Celery queue lengths are refreshed.
+    Before serving, the number of players today (a counter in Redis), the games in progress and the Celery queue lengths
+    are refreshed.
     """
-    await refresh_active_players()
-    await refresh_queue_lengths()
+    # The refreshes read Redis; a stuck Redis must not hang the scrape - the gauges keep their last values then.
+    try:
+        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths()),
+                               timeout=HEALTH_CHECK_TIMEOUT_S)
+    except TimeoutError:
+        logger.warning("Metric refresh from Redis timed out; serving the last values")
     return metrics_response()
 
 

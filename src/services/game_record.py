@@ -11,7 +11,7 @@ Code that needs the moves of a game (personal puzzles, repertoire deviations, th
 GameRecord instead of parsing the PGN in its own way: the same start board (chess960 too), the same main line, the
 same result and names. A record is built from a row by from_game, from_library or from_imported; a PGN that cannot be
 read gives None. What is stored as a PGN string and what in separate tables is decided in
-docs/research/chess-data-model.md: positions for search live in position_games / position_stats (position_index.py),
+docs/RESEARCH.md: positions for search live in position_games / position_stats (position_index.py),
 the moves table is only the anti-cheat telemetry buffer (telemetry_retention.py).
 """
 

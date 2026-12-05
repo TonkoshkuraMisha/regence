@@ -1,0 +1,340 @@
+# Regence platform guide
+
+What is on regence.club, where to find it, how to use it - and what the site deliberately does not do. For players,
+coaches, moderators and anyone who helps with the project. Ukrainian version: [PLATFORM_GUIDE.uk.md](PLATFORM_GUIDE.uk.md).
+
+State of the site: December 2026, version 0.x (beta). Addresses in `code` are the page paths on regence.club; menu
+paths are written as **Group → Item**.
+
+---
+
+## 1. What Regence is
+
+Regence is a chess club in the browser: live games with people, historical bots that play in the style of the great
+masters, arenas and tournaments, puzzles, a school with a full course, and a community with clubs and coaches.
+
+Principles that shape everything below:
+
+- **Free.** There are no paid plans. The project lives on voluntary support (`/support`); the supporter's badge gives
+  nothing in play.
+- **Open to everyone.** Any registered player may enter any arena or tournament and challenge any other player. There
+  are no rating or game-count thresholds - a beginner may meet the strongest player. The only barrier is a confirmed
+  fair-play violation.
+- **Fair play first.** During your own live game the site gives you no engine evaluations or moves.
+- **Two languages.** English and Ukrainian, chosen in Settings.
+
+---
+
+## 2. Getting started
+
+### Without an account (guest)
+
+A guest can play the bots and the free board, solve rated puzzles, the daily puzzle and theme training, read the
+school, watch games and browse the library. Nothing of a guest is saved: no rating, progress or history.
+
+### Creating an account
+
+Open **Log in → Sign up**. You choose a username and a password and accept the terms, community rules and privacy
+summary. During the beta, sign-up may need an invite code.
+
+- **Age.** Players aged 16 and older register themselves. A younger player is registered by a parent or guardian in
+  **kid mode** (section 13), with a guardian code.
+- **Sign-in with Google** works when it is enabled on the site; an account with the same confirmed e-mail is linked
+  automatically.
+- **E-mail is optional**, but without a confirmed e-mail a forgotten password cannot be recovered.
+- Two optional questions (how long you play, how strong you are) only set your starting point. Your starting rating
+  is provisional for the first 30 games in each time control.
+
+### First steps
+
+- New to chess: **School → Chess basics** (`/learn/basics`) - from the board to your first mate in a few minutes.
+- Know the rules: **Play → New game** (`/`), or the **Daily workout** (`/workout`).
+- Not sure of your level: **Trainers → Diagnostic exam** (`/exam`).
+
+---
+
+## 3. The screen
+
+- **The header menu** has seven groups: **Play, Puzzles, School, Trainers, Watch, Community, Tools.** Each opens a list
+  of pages. On a phone the menu opens as a panel.
+- **Your avatar** (top right): Profile, Settings, Log out, Log out on all devices.
+- **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
+- **Report a problem** sends a description and the technical trail of the page to the team.
+- **The connection indicator** shows the delay to the server. During a game a badge over the board tells you when the
+  connection is lost or restored.
+
+Board pages never need scrolling: the board always fits the window.
+
+---
+
+## 4. Map of the site
+
+| Menu | Page | Address | What you can do there |
+|---|---|---|---|
+| Play | New game | `/` | Play a person (lobby, quick pairing, invitation link) or a bot; the free board |
+| Play | Tournaments | `/tournaments` | Round-robin and knockout tournaments against bots; the career ladder |
+| Play | Arenas | `/arenas` | Timed arenas and Swiss events against people; the monthly league |
+| Play | Time machine | `/time-machine` | Play famous tournaments of the past with their full historical field; legends of the week and season |
+| Play | Masters of the past | `/masters` | Play individual historical masters |
+| Play | Chess960 | `/play/960` | Fischer random chess against a bot or a person |
+| Play | Correspondence | `/correspondence` | Games with days per move (signed in) |
+| Play | Simultaneous exhibitions | `/simuls` | Host or join a simul (signed in) |
+| Puzzles | Rated, daily, timed, themes, defence, save the game, own mistakes | `/puzzles` | Puzzle modes (section 6) |
+| School | The big course | `/learn/course` | The full study programme, levels 0-5 |
+| School | Chess basics, mating patterns, endgame trainer, master games explained | `/learn/...` | Lessons and exercises |
+| School | Guess the master's move | `/guess` | Predict the master's move in a real game |
+| School | Chess legends | `/champions` | The world champions and their games |
+| Trainers | Daily workout, programmes, diagnostic exam | `/workout`, `/programs`, `/exam` | Your personal training plan |
+| Trainers | Opening repertoire | `/repertoire` | Build and drill your openings |
+| Trainers | Coaches' games, all trainers | `/train/games`, `/train` | Vision, memory and calculation trainers, mini-games |
+| Watch | Live games, game library | `/watch`, `/library` | Watch games in progress; the archive and the library |
+| Community | Leaderboard, conferences, teams | `/leaderboard`, `/conferences`, `/teams` | Rankings and team competitions |
+| Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
+| Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
+| Community | Support the project | `/support` | Voluntary support and the supporter's badge |
+| Tools | Analysis board | `/tools` | Analyse any position with the engine |
+| Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
+| Tools | Shared analysis | `/study` | A room where several people analyse one board |
+
+Other pages: your profile `/profile/<name>`, settings `/settings`, a finished game `/game/<id>` (a new game's link is a random short id; old numeric links still open), rules `/rules`,
+privacy `/privacy`, terms `/terms`, moderation transparency `/transparency`, about and licences `/about`.
+
+---
+
+## 5. Playing
+
+### 5.1 A game against a person
+
+On **Play → New game** (`/`):
+
+- **Your activity.** Signed in, you see your last three months in the left column: one square per day, greener for
+  more games, plus today's games, how many days in a row you have played and your best run of the year. A day not yet played does not
+  break the run; the day changes at 00:00 UTC. The calendar hides while a game is on; the whole year is in your profile.
+- **Lobby.** Open challenges of other players, filtered by time control (bullet, blitz, rapid, classical) and by
+  rated or casual. Click a challenge to accept it.
+- **Quick pairing.** Pick a time control; you are paired with a waiting player, or your challenge appears in the
+  lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
+  withdrawn).
+- **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
+- **Challenge a player** from their profile.
+- **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
+  does not change ratings.
+
+You can play **one live game at a time**. Correspondence games and simuls are separate and do not count.
+
+**During the game**
+
+- Move by clicking or dragging. **Premoves** are allowed. The whole board works from the **keyboard**: Tab to the
+  board, arrows to move between squares, Enter or Space to pick a square.
+- **← → ↑ ↓ / Home / End** page through the moves of the game.
+- **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
+- **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language.
+- **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
+  up to 0.3 s per move and 2 s per game of network delay is given back.
+- **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect for
+  3 minutes, you lose the game. A lost connection does not stop your clock. When your opponent disconnects, the board
+  says so; after 30 seconds in bullet and blitz (60 seconds in rapid and classical) you may claim the win or call it a
+  draw at once, or keep waiting for the automatic win. If they come back first, the game goes on.
+
+**After the game:** rematch, the game summary (accuracy, mistakes, evaluation graph), the full review, and up to
+three "club coach" cards: a puzzle from your costliest mistake, the place you left your repertoire, a lesson on the
+theme of your mistake.
+
+### 5.2 Ratings
+
+There are separate ratings for **bullet, blitz, rapid and classical**. The category is set by the estimated game
+length "base + 40 × increment" (boundaries at 3, 8 and 25 minutes). Elo: K = 40 for your first 30 games in a
+category, then 20, and 10 from 2400. Casual games, games with odds, correspondence and bot games do not change these ratings (the
+bot ladder and puzzles have their own ratings).
+
+### 5.3 Bots
+
+Historical bots play in the style of their prototypes (an opening book from their games, a style of choosing moves)
+at a measured strength. Where: **Play → New game** (choose a bot), **Masters of the past**, **Tournaments**, **Time
+machine**. You can also build your own opponent from sliders (style and strength) in the workshop. Against a bot you
+may play with the mentor (each of your moves is checked) - such a game does not count for the bot ladder.
+
+### 5.4 Chess960
+
+**Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
+king, then the rook.
+
+---
+
+## 6. Puzzles
+
+**Puzzles** (`/puzzles`) has these modes:
+
+- **Rated** - your puzzle rating rises and falls with each puzzle.
+- **Daily** - one puzzle a day for everyone.
+- **Timed** - as many as you can in 3 or 5 minutes; a weekly leaderboard (signed in).
+- **Themes** - 127 tactical themes in 12 sections.
+- **Defence** - find the only move that saves the position (signed in).
+- **Save the game** - hold a worse position.
+- **Own mistakes** - puzzles made from your own games, repeated after 1, 3, 7 and 21 days (signed in).
+
+The solution is checked on the server move by move; a wrong move ends the attempt.
+
+---
+
+## 7. School and trainers
+
+- **The big course** (`/learn/course`): one programme from the rules to master level, levels 0-5 by branch. Steps
+  lead into the right section and are credited automatically when you complete them; level exams confirm a level.
+- **Chess basics, mating patterns, endgame trainer, master games explained** - lessons with questions on the board.
+- **Guess the master's move** - play through a master game and predict the moves.
+- **Daily workout** (`/workout`) - a short plan for today and "My week" with your results.
+- **Training programmes** (`/programs`) and the **diagnostic exam** (`/exam`).
+- **All trainers** (`/train`) - board vision, memory, calculation, "plan in this position", "recognise the
+  structure", mini-games; some can be played with a friend by link.
+
+---
+
+## 8. Openings, library and watching
+
+- **Opening repertoire** (`/repertoire`): your lines as a tree, drilled by spaced repetition; play against your
+  repertoire; after a game the site shows where you left it.
+- **Opening explorer** (in the analysis board): moves from a position with statistics and master games.
+- **Live games** (`/watch`): watch games in progress, the game of the day, themed collections.
+- **Game library** (`/library`): collections of master games, filters by pawn structure and tactical theme.
+- **Chess legends** (`/champions`): the world champions and their games.
+- **Import** (`/import`): your games from lichess and chess.com by nickname or pasted PGN; an optional daily import.
+  Imported games are reviewed and give you personal puzzles.
+
+---
+
+## 9. Events
+
+- **Arenas** (`/arenas`): play game after game during a set time. A win is 2 points, a draw 1; two wins in a row
+  double your points. **Berserk** before your first move: half the time, no increment, an extra point for a win.
+  Swiss arenas are played in rounds. The top three get trophies in their profile. A finished arena shows the podium
+  with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
+  draws, berserks) and, in the table, each player's points game by game.
+- **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
+  schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
+  conferences play a match. Your conference can be changed once a season. A conference shows in the Cup and its matches
+  once 8 players have chosen one of its countries; until then the page tells you how many your conference has.
+- **Monthly league** (on `/arenas`): arena points of the month per time control.
+- **Tournaments against bots** (`/tournaments`): round-robin and knockout, and a career of tournaments of rising
+  strength.
+- **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
+  week** (one event a week for everyone) and the monthly **legends season**.
+- **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or
+  open a challenge for all. Casual (no rating). A day before your deadline (12 hours in one-day games) the bell and,
+  if turned on, a system notification remind you that it is your move. Going away? Take a **vacation** on the
+  correspondence page: up to 14 days a year; while it lasts your move deadlines do not run (it cannot be cut short).
+  Book it before a deadline passes: a game whose deadline has already passed is lost on time, and a vacation or a late
+  move does not bring it back.
+- **Simuls** (`/simuls`): a host plays 2-30 boards at once; boards are played like correspondence games.
+
+---
+
+## 10. Community
+
+- **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
+  name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
+- **Follow, challenge, block** from a profile. A block in either direction closes challenges, simuls and clubs
+  between you.
+- **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
+- **Teams** (`/teams`): a monthly league; points for games between players of different teams.
+- **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
+  and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
+  public catalogue. Free for everyone.
+- **Shared analysis** (`/study`): a room where the host moves the board and everyone sees it.
+- **Leaderboard** (`/leaderboard`): rankings by time control.
+- **Reports and moderation.** Report a message, post or player; moderators decide, and every penalising decision
+  comes with its reasons and a link to object within 180 days - another moderator reviews the objection. Public
+  statistics of moderation: `/transparency`.
+
+---
+
+## 11. Tools
+
+- **Analysis board** (`/tools`): set up any position (FEN, editor), engine lines, the opening explorer, "find the
+  mate". Not available for the position of your own live game.
+- **Game review** of any finished game from its page (`/game/<id>`): accuracy, mistakes, moves explained in words,
+  "I disagree" with an evaluation.
+- **Games from other sites** (`/import`) and **Shared analysis** (`/study`) - see above.
+
+---
+
+## 12. Settings and your data
+
+**Settings** (`/settings`):
+
+- **Appearance:** board colours and textures, piece sets, theme bundles, backgrounds, sounds; move list in letters or
+  figurines.
+- **Language:** English or Ukrainian.
+- **Notifications on this device** (system notifications) for correspondence moves, simuls, clubs and comments.
+- **Sign-in methods:** password, Google; log out on all devices.
+- **Two-step sign-in:** after the password, sign-in also asks for a code from an authenticator app on your phone; you
+  get 8 one-time recovery codes for a lost phone. Turning it on (and off) asks for your password; an account made with
+  Google sets a password first (Sign in → Forgot password). Required for moderators: after you turn it on, the site owner
+  confirms the appointment, and if you turn it off and on again the owner confirms it once more (the moderation page
+  says when it waits for that).
+- **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
+  sign out any one of them. A copied sign-in is closed automatically.
+- **My data:** download everything the site holds about you; delete your account.
+
+**Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
+messages and posts are erased; your games stay in your opponents' history under an anonymous name.
+
+**On a phone:** open the site and choose "Add to home screen" / "Install" - it works like an app.
+
+---
+
+## 13. Kid mode
+
+A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
+and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
+follow the other player first. Only the guardian code turns kid mode off. A child joins only the club of a coach the
+site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
+"I agree"; until then the coach does not see
+the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
+(Settings → E-mail), and signing a child up with Google does not take the child's Google address. Setting a guardian
+code on an existing account unlinks the address linked before it (the child may have linked their own); the guardian
+then links theirs with the code. A forgotten guardian
+code: Settings → Kid mode → "Forgot the guardian code?" sends a letter with a link (valid for an hour) to the guardian's
+address linked with the code. Without a linked address no letter is sent (the child could otherwise type their own):
+the guardian should link their e-mail right after setting the code, and a code lost without one is reset by the site's
+support. The link sets a new code; kid mode stays on.
+
+---
+
+## 14. Fair play
+
+- During your live game against a person you get no engine evaluations, hints or bot moves from the site.
+- Using outside help (an engine, another person) in a game against a person is forbidden.
+- The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
+  a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
+  back.
+- Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count.
+
+---
+
+## 15. What Regence does not do
+
+| You might look for | Regence | Instead |
+|---|---|---|
+| A paid premium plan | No paid plans; everything is free | Support the project voluntarily (`/support`) |
+| Engine help during a live game | Never, by design | Review the game after it ends |
+| Takebacks in a game against a person | Not available | Casual games and bots for practice |
+| Tournaments only for your rating | No strength-gated events | Arena pairing prefers close scores and ratings |
+| Several live games at once | One live game at a time | Correspondence and simuls run alongside |
+| Variants other than Chess960 and odds | Not available | Chess960 (`/play/960`), odds in invitations |
+| A native phone app | Not in stores | Install the site to the home screen |
+| A course builder for coaches | Not yet (planned, frozen until the platform is stable) | Clubs with homework from the course and trainers |
+| Recovering a password without e-mail | Not possible | Confirm an e-mail in Settings |
+| Free-text chat for children | Off in kid mode | Quick phrases |
+| Rated correspondence games | Correspondence is casual | Live rated games |
+| Ratings linked to FIDE or another site | Regence ratings are its own | Import your games to train on them |
+
+---
+
+## 16. Help and rules
+
+- **Report a problem** - from the menu, on any page.
+- **Rules** (`/rules`), **Terms of use** (`/terms`), **Privacy** (`/privacy`), **Moderation transparency**
+  (`/transparency`), **About and licences** (`/about`).
+- **Open data** - the transparency page lists the read-only open API and links to its OpenAPI 3 description
+  (`/api/v1/public/openapi.json`), which code generators and API tools read as is.

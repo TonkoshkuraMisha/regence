@@ -24,6 +24,8 @@ import {ArenaLeague} from './ArenaLeague';
 import {conferenceName, MatchBoards} from './ConferenceMatches';
 import {arenaRows} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournaments/TournamentCelebration';
+import {ArenaPodium, ScoreLine} from './ArenaPodium';
+import {showFailure} from '../../services/failures';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -76,7 +78,7 @@ export function ArenasPage() {
     const now = useNow();
     const [arenas, setArenas] = useState<ArenaInfo[]>([]);
     useEffect(() => {
-        arenasApi.list().then((r) => setArenas(r.arenas)).catch(() => undefined);
+        arenasApi.list().then((r) => setArenas(r.arenas)).catch(showFailure('common.networkError'));
     }, []);
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arenas-page">
@@ -131,11 +133,16 @@ export function ArenaPage() {
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, [id, navigate]);
 
+    // A finished arena no longer changes: the page stops polling it (task 39.13).
+    const finished = arena?.status === 'finished';
     useEffect(() => {
         load();
+    }, [load]);
+    useEffect(() => {
+        if (finished) return;
         const timer = window.setInterval(load, REFRESH_MS);
         return () => window.clearInterval(timer);
-    }, [load]);
+    }, [load, finished]);
 
     useEffect(() => {
         if (!searching) return;
@@ -175,7 +182,7 @@ export function ArenaPage() {
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     const stop = () => {
         setSearching(false);
-        arenasApi.leaveWaiting(id).catch(() => undefined);
+        arenasApi.leaveWaiting(id).catch(showFailure());
     };
     const remind = (on: boolean) => (on ? arenasApi.remind(id) : arenasApi.forgetReminder(id))
         .then(load).catch((err) => setError(errorMessage(err, 'common.networkError')));
@@ -232,6 +239,9 @@ export function ArenaPage() {
                 </div>
             )}
             {arena.match && <MatchBoards match={arena.match}/>}
+            {!arena.match && arena.status === 'finished' && arena.summary && arena.standings.some((s) => s.games > 0) && (
+                <ArenaPodium standings={arena.standings} summary={arena.summary}/>
+            )}
             {!arena.match && <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
                 <h2 className="font-bold text-amber-200 mb-2 flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</h2>
                 {arena.standings.length === 0 ? <p className="text-sm text-boxwood/70">{t('arenas.empty')}</p> : (
@@ -241,6 +251,7 @@ export function ArenaPage() {
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
                                 <th className="text-right">{t('arenas.games')}</th>
                                 <th className="text-right">{t('arenas.performance')}</th>
+                                <th className="text-right hidden sm:table-cell">{t('arenas.scoreLine')}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -262,6 +273,7 @@ export function ArenaPage() {
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
                                         {s.performance ?? '—'}
                                     </td>
+                                    <td className="text-right hidden sm:table-cell"><ScoreLine sheet={s.sheet ?? []} fire={s.fire_sheet} byes={s.bye_points}/></td>
                                 </tr>
                             ))}
                         </tbody>
@@ -310,7 +322,7 @@ export function ArenaBanner() {
     const now = useNow();
     const [arena, setArena] = useState<ArenaInfo | null>(null);
     useEffect(() => {
-        arenasApi.current().then((r) => setArena(r.arena)).catch(() => undefined);
+        arenasApi.current().then((r) => setArena(r.arena)).catch(showFailure('common.networkError'));
     }, []);
     if (!arena) return null;
     return (

@@ -72,6 +72,27 @@ export interface ArenaStanding {
     performance?: number | null;
     /** The player's conference at the moment of joining the arena (33.6); null — no country in the profile. */
     conference?: string | null;
+    /** The points of each finished game in turn (33.7). */
+    sheet?: number[];
+    /** For each game of sheet: whether its points were doubled by «fire» (39.19; a doubled draw is 2, like a plain win). */
+    fire_sheet?: boolean[];
+    /** The points of each Swiss bye (39.19): a round without a game; games counts byes too. */
+    bye_points?: number[];
+    /** How many games the player started with berserk (33.7). */
+    berserks?: number;
+}
+
+/** The tournament's numbers under the podium (33.7, src/services/arena_results.py); shares are whole percent, null - no games. */
+export interface ArenaSummary {
+    players: number;
+    average_rating: number | null;
+    games: number;
+    /** Half-moves recorded since 33.7. */
+    moves: number;
+    white_wins: number | null;
+    black_wins: number | null;
+    draws: number | null;
+    berserk_rate: number | null;
 }
 
 /** Conference standings row of an arena (33.6): the sum of points of the conference's best participants. */
@@ -108,6 +129,8 @@ export interface MatchDetail {
 /** Arena page (GET /arenas/{id}): card, standings, conference standings and the joined player's state. */
 export interface ArenaDetail extends ArenaInfo {
     standings: ArenaStanding[];
+    /** The tournament's numbers: only for a finished arena (null while it runs, task 39.13). */
+    summary?: ArenaSummary | null;
     conferences?: ArenaConferenceRow[];
     /** Only for a conference match (format 'match'). */
     match?: MatchDetail | null;

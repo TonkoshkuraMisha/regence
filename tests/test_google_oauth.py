@@ -109,6 +109,20 @@ async def test_new_player_signs_up_then_signs_in_directly(client, google, db_ses
     assert again.cookies.get(auth_sessions.REFRESH_COOKIE)
 
 
+async def test_a_childs_google_address_is_not_taken_as_the_guardians(client, google, db_session):
+    """Task 39.2: a child signing up with Google gets no e-mail on the account - the club consent letters must go to an
+    address the guardian binds with the guardian code, not to the child's own mailbox."""
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce)
+    token = _signup_token(_callback(client, state))
+    done = client.post(f"{API}/google/signup", json={
+        "token": token, "username": "kiddo", "accept_terms": True, "under_16": True, "guardian_consent": True,
+        "guardian_code": "guardian-code-42"})
+    assert done.status_code == 200, done.text
+    user = (await db_session.execute(select(User).where(User.username == "kiddo"))).scalar_one()
+    assert user.kid_mode and user.email is None
+
+
 async def test_verified_email_links_an_existing_player(client, google, db_session, test_user_1):
     test_user_1.email = "ann@example.org"
     await db_session.commit()
@@ -183,3 +197,16 @@ async def test_unlink_with_a_confirmed_email(client, google, db_session, test_us
     assert client.delete(f"{API}/identities/google", headers=headers).status_code == 204
     db_session.expire_all()
     assert (await db_session.execute(select(OAuthIdentity))).scalars().all() == []
+
+
+async def test_an_account_with_two_step_sign_in_is_refused_by_google(client, google, db_session, test_user_1):
+    # Google would skip the second step (task 35.13): the player is sent back with a code and no session.
+    test_user_1.totp_enabled_at = datetime.now(UTC)
+    db_session.add(OAuthIdentity(provider="google", subject="g-2fa", user_id=test_user_1.id))
+    await db_session.commit()
+    state, nonce = await _start(client)
+    google["id_token"] = _id_token(nonce, sub="g-2fa")
+    response = _callback(client, state)
+    assert response.status_code == 303
+    assert "oauth_error=two_factor_use_password" in response.headers["location"]
+    assert auth_sessions.REFRESH_COOKIE not in response.cookies

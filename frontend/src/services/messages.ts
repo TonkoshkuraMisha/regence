@@ -19,6 +19,8 @@ export type DmPolicy = 'all' | 'following' | 'nobody';
 export interface Attachment {
     kind: AttachmentKind;
     ref: string;
+    /** A game's random public id (task 35.14b): its link uses it when there is one. */
+    public_id?: string | null;
     white?: string | null;
     black?: string | null;
     result?: string | null;
@@ -117,7 +119,8 @@ export function detectAttachment(raw: string): { kind: AttachmentKind; ref: stri
     if (FEN_RE.test(text)) return {kind: 'position', ref: text};
     const library = text.match(/\/library\/game\/(\d+)(?:[/?#]|$)/);
     if (library) return {kind: 'library', ref: library[1]};
-    const game = text.match(/\/game\/(\d+)(?:[/?#]|$)/);
+    // A game link: the old numeric id or the new random public one (task 35.14b).
+    const game = text.match(/\/game\/(\d+|[a-z][a-z0-9]{9})(?:[/?#]|$)/);
     if (game) return {kind: 'game', ref: game[1]};
     const tournament = text.match(/\/tournaments\/(\d+)(?:[/?#]|$)/);
     if (tournament) return {kind: 'tournament', ref: tournament[1]};
@@ -128,7 +131,7 @@ export function detectAttachment(raw: string): { kind: AttachmentKind; ref: stri
 
 /** Where the card leads (null — a card without a page: position and puzzle are shown as a diagram). */
 export function attachmentLink(a: Attachment): string | null {
-    if (a.kind === 'game') return `/game/${a.ref}`;
+    if (a.kind === 'game') return `/game/${a.public_id ?? a.ref}`;
     if (a.kind === 'tournament') return `/tournaments/${a.ref}`;
     if (a.kind === 'lesson') return `/learn/${a.ref}`;
     if (a.kind === 'library') return `/library/game/${a.ref}`;

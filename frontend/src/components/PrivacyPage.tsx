@@ -7,8 +7,11 @@
 import {Lock} from 'lucide-react';
 import {useI18n} from '../i18n';
 
-// s6 - the data of the Google sign-in (task 23.4, src/services/google_oauth.py).
-const SECTIONS = ['s1', 's2', 's3', 's4', 's5', 's6'] as const;
+// s6 - the data of the Google sign-in (task 23.4, src/services/google_oauth.py). s7-s10 (task 36.4, the edition of
+// 02.12.2026): social data and reports; network addresses (rate limits src/api/rate_limit.py, the 12-hour fair-play
+// memory PLAYER_IP_TTL_S in src/api/fair_play.py), size-rotated logs (docker-compose.prod.yml), Cloudflare, web push
+// (src/services/web_push.py); mail, Patreon matching (src/services/patreon.py), imports; children (kid_mode.py).
+const SECTIONS = ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10'] as const;
 
 export function PrivacyPage() {
     const {t} = useI18n();

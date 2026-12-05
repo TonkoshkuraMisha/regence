@@ -12,8 +12,14 @@ The pool is synchronous and thread-safe: it is used from asyncio.to_thread (API)
 
 Settings (src/core/config.py): ENGINE_POOL_SIZE -- the process limit, ENGINE_ACQUIRE_TIMEOUT_S -- how many seconds to wait
 for a
-free engine. The pool lives in process memory: every API process and every Celery worker has its own pool, so
-the limit applies per process, not to the whole server. The path to the binary is passed by the caller
+free engine. Guards (task 41.13): every process starts with a bounded hash and thread count (ENGINE_HASH_MB,
+ENGINE_THREADS), every hand-out clears the hash table ("Clear Hash"), so one player's positions never shape another
+player's answer, and the background review runs lighter while the analysis queue is long (light_analysis, the fuse;
+the queue length is checked by src/worker/tasks.py). Positions from players are checked before they reach an engine
+(game_engine.board_from_start_fen: syntax, a possible position, piece counts).
+
+The pool lives in process memory: every API process and every Celery worker has its own pool, so the limit applies
+per process, not to the whole server. The path to the binary is passed by the caller
 (bots/base.resolve_stockfish_path). Prometheus metrics -- engine busy time, waiting and refusals by kind of work.
 """
 
@@ -49,6 +55,8 @@ _DEFAULT_OPTIONS: dict[str, int | bool] = {
 
 ENGINE_WORK_KINDS = ("bot_move", "analysis", "coach", "simulation", "puzzles", "other")
 _work_kind: ContextVar[str] = ContextVar("engine_work_kind", default="other")
+# The fuse (task 41.13): while set, the review asks the engine for less (analysis_service).
+_light: ContextVar[bool] = ContextVar("engine_light_analysis", default=False)
 
 ENGINE_SECONDS = Counter(
     "regence_engine_seconds_total", "Time Stockfish engines were held from the pool, by kind of work", ["kind"],
@@ -84,6 +92,21 @@ def current_engine_work() -> str:
     return _work_kind.get()
 
 
+@contextmanager
+def light_analysis(on: bool) -> Iterator[None]:
+    """Inside the block (when on) the game review runs lighter: the fuse for a long analysis queue (task 41.13)."""
+    token = _light.set(on)
+    try:
+        yield
+    finally:
+        _light.reset(token)
+
+
+def is_light_analysis() -> bool:
+    """Whether the current context asked for the lighter review."""
+    return _light.get()
+
+
 class EngineUnavailableError(RuntimeError):
     """The Stockfish binary is missing or does not start."""
 
@@ -111,9 +134,12 @@ class EnginePool:
         if not os.path.exists(self.engine_path):
             raise EngineUnavailableError(f"Stockfish not found: {self.engine_path}")
         try:
-            return chess.engine.SimpleEngine.popen_uci(self.engine_path)
+            engine = chess.engine.SimpleEngine.popen_uci(self.engine_path)
         except Exception as exc:
             raise EngineUnavailableError(f"Cannot start Stockfish ({self.engine_path}): {exc}") from exc
+        # Memory and threads once per process (task 41.13): setting Hash again on every hand-out would reallocate it.
+        self._configure(engine, {"Hash": settings.ENGINE_HASH_MB, "Threads": settings.ENGINE_THREADS})
+        return engine
 
     @staticmethod
     def _quit(engine: chess.engine.SimpleEngine) -> None:
@@ -122,8 +148,16 @@ class EnginePool:
         except Exception:
             try:
                 engine.close()
-            except Exception:
-                pass
+            except Exception as exc:  # the engine is being thrown away; nothing more can be done with a dead process
+                logger.warning("Stockfish close failed after a failed quit: %r", exc)
+
+    @staticmethod
+    def _kill(engine: chess.engine.SimpleEngine) -> None:
+        """An unhealthy engine is closed at once: a polite UCI quit could wait on a process that no longer reads."""
+        try:
+            engine.close()
+        except Exception as exc:  # the process is being thrown away; nothing more can be done with it
+            logger.warning("Stockfish close of an unhealthy engine failed: %r", exc)
 
     @staticmethod
     def _is_alive(engine: chess.engine.SimpleEngine) -> bool:
@@ -190,13 +224,21 @@ class EnginePool:
                 engine = self._spawn()
 
             self._configure(engine, options or {})
+            # A clean hash for every hand-out (task 41.13): the previous request - maybe another player's - leaves no
+            # trace in this one's answer.
+            if "Clear Hash" in engine.options:
+                engine.configure({"Clear Hash": None})
             yield engine
-        except (chess.engine.EngineError, TimeoutError):
+        except BaseException:
+            # Any failure while the engine was out - not only an engine error: a broken pipe, a cancelled caller, a
+            # reply that could not be read - may leave it mid-command. It never goes back to the pool (review 03.12.2026).
             healthy = False
             raise
         finally:
             if engine is not None:
-                if healthy and not self._closed and self._is_alive(engine):
+                if not healthy:
+                    self._kill(engine)
+                elif not self._closed and self._is_alive(engine):
                     self._idle.put(engine)
                 else:
                     self._quit(engine)
@@ -224,8 +266,9 @@ class EngineLease:
     waited for an engine 2-3 times and could get EngineBusyError in the middle.
 
     The engine is taken on the first use() (if the engine is never needed the pool is not touched) and held until close().
-    UCI options are set anew on every use() on top of full strength, as in acquire(). A protocol error or a timeout
-    inside use() immediately returns the engine to the pool as broken; the next use() takes a new one.
+    UCI options are set anew on every use() on top of full strength, as in acquire(). Any error inside use() ends the
+    lease and the pool kills its engine (even a caller's own error: a fresh process is cheaper than a possibly
+    mid-command one); the next use() takes a new one.
     """
 
     def __init__(self, engine_path: str | None):
@@ -238,7 +281,7 @@ class EngineLease:
         """
         The lease's engine: on first access it is taken from the pool and stays with the lease until its end, on later ones
         it is only
-        reconfigured. An engine error returns it to the pool.
+        reconfigured. Any error ends the lease: the pool kills its engine instead of reusing it.
         """
         fresh = self._engine is None
         if self._engine is None:
@@ -249,7 +292,8 @@ class EngineLease:
             if not fresh:
                 EnginePool._configure(self._engine, options or {})
             yield self._engine
-        except (chess.engine.EngineError, TimeoutError):
+        except BaseException:
+            # Any failure (as in EnginePool.acquire) ends the lease and the pool kills its engine.
             self._release(*sys.exc_info())
             raise
 

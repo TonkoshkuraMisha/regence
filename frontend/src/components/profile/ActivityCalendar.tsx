@@ -4,18 +4,22 @@
 // the days they were on the site without a game (the lightest shade). Data: GET /profile/{username}/activity
 // (services/profile.ts, src/services/activity.py - visits are sent only to the player); layout and shade levels are the
 // pure rules of activityGrid.ts. The newest week is on the right; on a narrow screen the grid scrolls inside its own
-// strip and opens at the newest week.
+// strip and opens at the newest week. Under the grid: today's games, the current run of game days and the best run
+// (computed by the server). The compact form (owner request 03.12.2026: the player's own calendar on the main page,
+// in the left column of the game hall, Chessboard.tsx) shows only the last quarter (COMPACT_WEEKS) with larger fixed
+// cells; the whole year stays in the profile.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {useI18n} from '../../i18n';
 import {profileApi} from '../../services/profile';
 import type {ActivityCalendarData} from '../../services/profile';
-import {buildActivityWeeks, monthStarts} from './activityGrid';
+import {buildActivityWeeks, monthStarts, recentWeeks} from './activityGrid';
 import type {ActivityLevel} from './activityGrid';
+import {quietFailure} from '../../services/failures';
 
 /** Shades of the levels: an empty day, a visit without a game, then more and more games (greens of the logo's laurel). */
 const LEVEL_COLORS: Record<ActivityLevel, string> = {
-    0: '#2A1E15',
+    0: '#3A2B1F',
     1: '#3B5A2E',
     2: '#2F8A4A',
     3: '#4DB76A',
@@ -31,8 +35,13 @@ const MONTH_ROW_PX = 15;
 /** A day "YYYY-MM-DD" as a UTC date for the formatter. */
 const asDate = (day: string) => new Date(`${day}T00:00:00Z`);
 
+/** Weeks shown by the compact form on the main page: one quarter (owner request 03.12.2026). */
+const COMPACT_WEEKS = 13;
+/** A cell's side in the compact form, px: 13 weeks with the weekday labels fit a 320 px phone screen. */
+const COMPACT_CELL_PX = 16;
+
 /** The calendar block; nothing inside until the data arrive (its height is reserved, so the page does not jump). */
-export function ActivityCalendar({username}: { username: string }) {
+export function ActivityCalendar({username, compact = false}: { username: string; compact?: boolean }) {
     const {t, tp, language} = useI18n();
     const [data, setData] = useState<ActivityCalendarData | null>(null);
     const strip = useRef<HTMLDivElement>(null);
@@ -41,15 +50,18 @@ export function ActivityCalendar({username}: { username: string }) {
         let alive = true;
         profileApi.activity(username).then((value) => {
             if (alive) setData(value);
-        }).catch(() => undefined);
+        }).catch(quietFailure('activity calendar'));
         return () => {
             alive = false;
         };
     }, [username]);
 
     // An answer without the period or the days (an old server, a failed request) draws no grid instead of breaking the profile.
-    const grid = useMemo(() => (data?.from && data.to && Array.isArray(data.days) ? buildActivityWeeks(data.from, data.to, data.days) : null),
-        [data]);
+    const grid = useMemo(() => {
+        if (!data?.from || !data.to || !Array.isArray(data.days)) return null;
+        const year = buildActivityWeeks(data.from, data.to, data.days);
+        return compact ? recentWeeks(year.weeks, COMPACT_WEEKS) : year;
+    }, [data, compact]);
     const months = useMemo(() => (grid ? monthStarts(grid.weeks) : []), [grid]);
 
     useEffect(() => {
@@ -70,12 +82,12 @@ export function ActivityCalendar({username}: { username: string }) {
     };
 
     return (
-        <section className="bg-[#1A120B] border border-amber-900/60 rounded px-3 py-2.5 min-h-[170px] min-w-0"
+        <section className={`bg-[#1A120B] border border-amber-900/60 rounded min-w-0 ${compact ? 'px-2.5 py-2 min-h-[190px] shrink-0' : 'px-3 py-2.5 min-h-[170px]'}`}
                  aria-label={t('profile.activity.label')} data-testid="activity-calendar">
             {grid && (
                 <>
-                    <h3 className="text-sm font-semibold text-boxwood-light mb-2" data-testid="activity-total">
-                        {tp('profile.activity.title', grid.total)}
+                    <h3 className={`font-semibold text-boxwood-light ${compact ? 'text-xs mb-1' : 'text-sm mb-2'}`} data-testid="activity-total">
+                        {tp(compact ? 'profile.activity.titleQuarter' : 'profile.activity.title', grid.total)}
                     </h3>
                     <div className="flex gap-1.5 min-w-0">
                         <div className="grid grid-rows-7 gap-[3px] text-[11px] text-boxwood/70 shrink-0" style={{paddingTop: MONTH_ROW_PX + 3}}
@@ -88,12 +100,14 @@ export function ActivityCalendar({username}: { username: string }) {
                         </div>
                         <div ref={strip} className="overflow-x-auto min-w-0 flex-1 pb-1">
                             <div className="grid gap-[3px]"
-                                 style={{gridTemplateColumns: `repeat(${grid.weeks.length}, minmax(${MIN_CELL_PX}px, 1fr))`}}>
+                                 style={{gridTemplateColumns: compact ? `repeat(${grid.weeks.length}, ${COMPACT_CELL_PX}px)`
+                                     : `repeat(${grid.weeks.length}, minmax(${MIN_CELL_PX}px, 1fr))`}}>
                                 {grid.weeks.map((_, column) => {
                                     const start = months.find((m) => m.column === column);
                                     return (
                                         <span key={`m${column}`} className="text-[11px] text-boxwood/70 whitespace-nowrap leading-none"
-                                              style={{height: MONTH_ROW_PX, gridColumn: column + 1, gridRow: 1}} aria-hidden>
+                                              // Compact: a zero-width label runs over the next narrow column instead of widening its own.
+                                              style={{height: MONTH_ROW_PX, gridColumn: column + 1, gridRow: 1, ...(compact ? {width: 0} : {})}} aria-hidden>
                                             {start ? monthFormat.format(new Date(Date.UTC(2024, start.month, 1))) : ''}
                                         </span>
                                     );
@@ -109,13 +123,23 @@ export function ActivityCalendar({username}: { username: string }) {
                             </div>
                         </div>
                     </div>
-                    <div className="flex items-center justify-end gap-1 mt-1.5 text-[11px] text-boxwood/70" aria-hidden>
-                        {t('profile.activity.less')}
-                        {([0, 1, 2, 3, 4] as const).map((level) => (
-                            <span key={level} className="w-[11px] h-[11px] rounded-[2px] border border-black/30"
-                                  style={{backgroundColor: LEVEL_COLORS[level]}}/>
-                        ))}
-                        {t('profile.activity.more')}
+                    <div className="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-boxwood/70">
+                        {typeof data?.streak === 'number' ? (
+                            <div className="flex flex-wrap gap-x-2 gap-y-0.5 min-w-0" data-testid="activity-stats"
+                                 title={t('profile.activity.dayChanges')}>
+                                <span className="text-boxwood-light font-semibold">{tp('profile.activity.today', data.today_games ?? 0)}</span>
+                                <span>{tp('profile.activity.streak', data.streak)}</span>
+                                <span>{tp('profile.activity.bestStreak', data.best_streak ?? data.streak)}</span>
+                            </div>
+                        ) : <span/>}
+                        <div className="flex items-center gap-1 shrink-0" aria-hidden>
+                            {t('profile.activity.less')}
+                            {([0, 1, 2, 3, 4] as const).map((level) => (
+                                <span key={level} className="w-[11px] h-[11px] rounded-[2px] border border-black/30"
+                                      style={{backgroundColor: LEVEL_COLORS[level]}}/>
+                            ))}
+                            {t('profile.activity.more')}
+                        </div>
                     </div>
                 </>
             )}

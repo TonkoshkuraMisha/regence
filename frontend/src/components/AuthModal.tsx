@@ -9,8 +9,9 @@
 // the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
 
 import {useEffect, useState} from 'react';
+import {TurnstileWidget} from './auth/TurnstileWidget';
 import {LogIn, UserPlus, X} from 'lucide-react';
-import {accountApi, isDeletionPending} from '../services/account';
+import {accountApi, isDeletionPending, needsTwoStepCode} from '../services/account';
 import {errorMessage, serverErrorMessage} from '../services/apiErrors';
 import {offerGuestPersonalityTransfer} from '../services/personalities';
 import {EXPERIENCES, PROVISIONAL_GAMES, STRENGTH_BANDS} from '../services/onboarding';
@@ -23,6 +24,7 @@ import {betaApi} from '../services/beta';
 import {googleStartUrl} from '../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
 import type {ConsentState} from './auth/ConsentFields';
+import {quietFailure} from '../services/failures';
 
 /** Message under the heading: an error (a server response by code or its own) or registration success. */
 type Feedback = { tone: 'error' | 'success'; message: UiMessage };
@@ -43,14 +45,19 @@ interface AuthModalProps {
     notice?: UiMessage | null;
     /** The Google sign-in is set up on the site (task 23.4, the site config): show "Continue with Google". */
     googleSignIn?: boolean;
+    /** The Turnstile site key (task 41.2, the site config): registration shows the bot check and sends its token. */
+    turnstileSiteKey?: string | null;
 }
 
 /**
  * Sign-in and registration window. Sign-in is POST /auth/login (an OAuth2 form), registration is POST /auth/register, password
  * reset is POST /account/password-reset; after registration a welcome is shown, and sign-in is done at once.
  */
-export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false}: AuthModalProps) {
+export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false,
+                                      turnstileSiteKey = null}: AuthModalProps) {
     const {t, tp, language} = useI18n();
+    // The bot check's token (task 41.2): registration waits for it while the check is on.
+    const [captcha, setCaptcha] = useState<string | null>(null);
     const [isLogin, setIsLogin] = useState(!inviteCode);
     const [invite, setInvite] = useState(inviteCode ?? '');
     // Age and consent to the rules and privacy policy (task 23.1): without them registration is not submitted.
@@ -64,7 +71,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
         let cancelled = false;
         betaApi.checkInvite(inviteCode).then((valid) => {
             if (!cancelled) setInviteValid(valid);
-        }).catch(() => undefined);
+        }).catch(quietFailure('invite code check'));
         return () => {
             cancelled = true;
         };
@@ -80,6 +87,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    // Two-step sign-in (task 35.13): the code field appears once the server asks for it (two_factor_required).
+    const [otp, setOtp] = useState('');
+    const [needsOtp, setNeedsOtp] = useState(false);
     const [feedback, setFeedback] = useState<Feedback | null>(notice ? {tone: 'error', message: notice} : null);
     const [loading, setLoading] = useState(false);
 
@@ -109,7 +119,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     /** Sign-in by name and password from the form: the token is saved, guest opponents are offered for transfer. */
     const signIn = async (restore = false): Promise<string> => {
         // An OAuth2 form and the refresh cookie of a long sign-in (task 17.5); 429 says how long to wait, not "wrong password".
-        const accessToken = await (restore ? accountApi.restore : accountApi.login)(username, password);
+        const accessToken = await (restore ? accountApi.restore : accountApi.login)(username, password, needsOtp ? otp.trim() : undefined);
         setToken(accessToken);
         // Opponents built by a guest in this browser: offer to transfer them to the profile.
         offerGuestPersonalityTransfer(accessToken)
@@ -146,6 +156,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     ...(experience ? {experience} : {}),
                     ...(strength && experience !== 'new' ? {strength} : {}),
                     ...(showInvite && invite.trim() ? {invite_code: invite.trim()} : {}),
+                    ...(captcha ? {captcha_token: captcha} : {}),
                 });
                 // Sign-in and a welcome with an offer of the first game at once.
                 try {
@@ -158,6 +169,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
         } catch (err) {
             const message = errorMessage(err, 'common.noConnection');
             setCanRestore(isLogin && isDeletionPending(message));
+            if (isLogin && needsTwoStepCode(message)) setNeedsOtp(true);
             setFeedback({tone: 'error', message});
         } finally {
             setLoading(false);
@@ -178,7 +190,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
 
     return (
         <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-start sm:items-center justify-center z-50 p-3 sm:p-4 overflow-y-auto"
             onMouseDown={(e) => {
                 // Only a click on the backdrop itself: a text selection in a field that ended
                 // outside the window must not close it.
@@ -189,7 +201,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="auth-modal-title"
-                className="relative bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-6 w-full max-w-md shadow-heavy text-boxwood-light font-serif">
+                className="relative bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-5 w-full max-w-md shadow-heavy text-boxwood-light font-serif my-auto">
 
                 {onClose && (
                     <button
@@ -203,9 +215,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     </button>
                 )}
 
-                <div className="flex justify-center mb-4">
+                <div className="flex justify-center mb-2">
                     <div
-                        className="w-12 h-12 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-2xl shadow-inner border border-amber-600/40">
+                        className="w-10 h-10 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-2xl shadow-inner border border-amber-600/40">
                         ♞
                     </div>
                 </div>
@@ -215,7 +227,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
                 </h2>
                 {!welcome && (
-                    <p className="text-xs text-center text-boxwood/70 mb-6">
+                    <p className="text-xs text-center text-boxwood/70 mb-4">
                         {t(forgot ? 'auth.forgotNote' : isLogin ? 'auth.loginSubtitle' : 'auth.registerSubtitle')}
                     </p>
                 )}
@@ -280,7 +292,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         </button>
                     </form>
                 ) : (
-                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                <form onSubmit={handleSubmit} className="flex flex-col gap-3">
                     <div>
                         <label htmlFor="auth-username" className="block text-xs text-boxwood/80 mb-1">{t('auth.username')}</label>
                         <input
@@ -309,6 +321,15 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         />
                     </div>
 
+                    {isLogin && needsOtp && (
+                        <div>
+                            <label htmlFor="auth-otp" className="block text-xs text-boxwood/80 mb-1">{t('auth.twoStepCode')}</label>
+                            <input id="auth-otp" type="text" inputMode="numeric" autoComplete="one-time-code" required autoFocus
+                                   maxLength={32} value={otp} onChange={(e) => setOtp(e.target.value)} data-testid="auth-otp"
+                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono focus:outline-none focus:border-amber-600"/>
+                        </div>
+                    )}
+
                     {!isLogin && showInvite && (
                         <div>
                             <label htmlFor="auth-invite" className="block text-xs text-boxwood/80 mb-1">{t('auth.inviteCode')}</label>
@@ -330,6 +351,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
 
                     {!isLogin && (
                         <>
+                            {/* The two optional questions side by side: the registration window fits a 600 px high screen
+                                without a scroll (owner's remark of 02.12). */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label htmlFor="auth-experience" className="block text-xs text-boxwood/80 mb-1">{t('auth.experienceLabel')}</label>
                                 <select id="auth-experience" value={experience}
@@ -350,13 +374,15 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                     </select>
                                 </div>
                             )}
+                            </div>
                             <ConsentFields value={consent} onChange={setConsent}/>
+                            {turnstileSiteKey && <TurnstileWidget siteKey={turnstileSiteKey} onToken={setCaptcha}/>}
                         </>
                     )}
 
                     <button
                         type="submit"
-                        disabled={loading}
+                        disabled={loading || (!isLogin && Boolean(turnstileSiteKey) && !captcha)}
                         className="mt-2 flex items-center justify-center gap-2 py-2.5 bg-boxwood text-acacia-dark font-bold rounded hover:bg-boxwood-light transition shadow border border-amber-600/40 disabled:opacity-50"
                     >
                         {isLogin ? <LogIn size={18}/> : <UserPlus size={18}/>}
@@ -393,6 +419,8 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         type="button"
                         onClick={() => {
                             setIsLogin(!isLogin);
+                            setNeedsOtp(false);
+                            setOtp('');
                             setForgot(false);
                             setFeedback(null);
                             setCanRestore(false);

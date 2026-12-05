@@ -16,6 +16,7 @@ vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
         disconnect: vi.fn(),
+        isOnline: vi.fn(() => true),
         send: vi.fn(),
         on: vi.fn(),
         off: vi.fn(),
@@ -354,7 +355,7 @@ describe('rematch', () => {
 });
 
 describe('casual games', () => {
-    it('the chosen type goes to the server over WebSocket and HTTP and returns after a reconnect', async () => {
+    it('the chosen type goes to the server over the open WebSocket only and returns after a reconnect', async () => {
         renderBoard();
         await openHuman();
         await act(async () => {
@@ -367,8 +368,8 @@ describe('casual games', () => {
         const joins = () => sendMock.mock.calls.filter(([action]) => action === 'join_queue');
         expect(joins()[0][1]).toMatchObject({rated: false});
         const fetchMock = fetch as unknown as Mock;
-        const httpJoin = fetchMock.mock.calls.find(([url]) => String(url).includes('/matchmaking/join'));
-        expect(JSON.parse(httpJoin![1].body)).toMatchObject({rated: false});
+        // One channel (review 2, C-15): with the socket open no HTTP join races the WebSocket one.
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/join'))).toBe(false);
         expect(screen.getByText(/casual challenge/)).toBeInTheDocument();
         // While the search is on the type cannot be changed — the challenge is already published.
         expect(screen.getByRole('radio', {name: 'Rated'})).toBeDisabled();
@@ -423,9 +424,13 @@ describe('casual games', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(5000);
         });
-        // White thinks for 5 seconds: they have 02:55, Black has 03:05.
-        expect(screen.getAllByText('02:55').length).toBeGreaterThan(0);
-        expect(screen.getAllByText('03:05').length).toBeGreaterThan(0);
+        // White thinks for 5 seconds (and the timers also follow real time - shouldAdvanceTime - so a loaded machine adds a
+        // little): White has lost at least 5 s, and the hourglass keeps the sum of both clocks at 6:00 whatever the delay.
+        const seconds = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
+        const clocks = [...new Set(screen.getAllByText(/^0[23]:\d\d$/).map((el) => el.textContent ?? ''))].map(seconds);
+        const [white, black] = [Math.min(...clocks), Math.max(...clocks)];
+        expect(white).toBeLessThanOrEqual(175);
+        expect(Math.abs(white + black - 360)).toBeLessThanOrEqual(1);  // each display rounds to whole seconds
     });
 
     it('a Fischer game (21.3): the variant goes to the server, the odds are hidden; match_found 960 leads to its own page', async () => {
@@ -528,7 +533,12 @@ describe('a direct challenge from the profile (17.1)', () => {
         await act(async () => undefined);
         expect(sendMock).toHaveBeenCalledWith('create_invite', expect.objectContaining({color_pref: expect.any(String)}));
         await emitAct('invite_created', {code: 'abc12345'});
-        expect(await screen.findByTestId('challenge-sent')).toHaveTextContent('magnus');
+        // "Your challenge": who challenges whom and on what terms (the default control, rated).
+        const card = await screen.findByTestId('own-challenge');
+        expect(card).toHaveTextContent('TestPlayer');
+        expect(card).toHaveTextContent('magnus');
+        expect(screen.getByTestId('own-challenge-terms')).toHaveTextContent('3 min + 2 sec/move · Blitz · Rated');
+        expect(screen.queryByTestId('own-challenge-cancel')).toBeNull();
         const call = (fetchMock as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls
             .find(([url]) => String(url).includes('/social/challenge/magnus'))!;
         expect(JSON.parse(String(call[1].body))).toEqual({code: 'abc12345'});

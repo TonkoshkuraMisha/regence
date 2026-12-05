@@ -11,7 +11,7 @@ yet written to the DB games:pending_finish, the games whose DB copy lags behind 
 timeout loop leader timeouts:leader. Into the games table the state is copied after every move
 (sync_authoritative_state_to_db); if the hash is lost it is restored from it (_recover_state_from_db).
 
-Durability of a move (task 35.1, docs/engineering-standard.md): a move is acknowledged after the Redis transaction, and
+Durability of a move (task 35.1, docs/STANDARD.md): a move is acknowledged after the Redis transaction, and
 in production Redis writes every change to disk before answering (AOF with appendfsync always, checked at startup by
 check_redis_durability). The games-table copy is a projection: if writing it fails right after a move, the game goes
 into games:db_sync_pending and the timeout loop leader catches it up (sync_pending_games) - the copy is never older
@@ -35,7 +35,9 @@ remainder.
 Completion: mate and draws -- on a move (the flag also falls there if the player managed to move after the deadline); a flag
 without a move,
 a no-show for the first move (30 s) and an abandoned game (ABANDON_TIMEOUT_MS) are handled by the
-loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come.
+loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
+the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
+the WebSocket action claim_abandoned).
 Only one claimant can finish a game (claim_game_end). finish_game records the result: rating
 (src/services/rating.py), moves with telemetry into moves, the anti-cheat assessment, arena points, queuing the analysis in
 the background.
@@ -48,13 +50,16 @@ import datetime
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC
-from typing import Protocol
+from typing import Any, Protocol
 
 import chess
 import chess.pgn
 from redis.exceptions import WatchError
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import func
 
 from src.core.config import settings
@@ -62,7 +67,10 @@ from src.core.instance import WORKER_ID
 from src.core.observability import (
     DB_SYNC_FAILURES,
     DB_SYNC_PENDING,
+    GAME_RECORD_FAILURES,
     GAMES_FINISHED,
+    LAG_REFUND_MS,
+    MOVES_REJECTED,
     TIMEOUT_CHECK_FAILURES,
     bounded_label,
 )
@@ -70,17 +78,18 @@ from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import Termination
+from src.models.game_outcome import PGN_TERMINATION, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
 from src.services import openings, product_metrics, rating_ledger
-from src.services.anticheat import evaluate_game_telemetry
+from src.services.anticheat import evaluate_game_telemetry, trusted_premove
 from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-exported for tests)
     FLAG_DRAW_TERMINATION,
     STARTING_FEN,
     board_from_fen,
     engine,
+    fen_ply,
     flag_outcome,
     side_has_mating_material,
 )
@@ -96,14 +105,19 @@ _INT_STATE_KEYS = (
     "white_id", "black_id", "white_time_ms", "black_time_ms",
     "base_time_ms", "increment_ms", "last_move_at",
     "white_disconnect_started_at", "black_disconnect_started_at",
-    "state_version", "white_lag_ms", "black_lag_ms",
+    "state_version", "white_lag_ms", "black_lag_ms", "white_rtt_ms", "black_rtt_ms",
 )
 
-# Lag quota (task 33.3, docs/research/arenas.md): time lost on sending a move over the network is returned to the player --
+# Lag quota (task 33.3, docs/RESEARCH.md): time lost on sending a move over the network is returned to the player --
 # no more than LAG_PER_MOVE_MS per move and LAG_PER_GAME_MS per game. Move lag = server clock time minus the
-# thinking time stated by the client; the client is trusted only within the quota, so one cannot gain more than it.
+# thinking time stated by the client; the client is trusted only within the quota, so one cannot gain more than it,
+# and once the server has measured the side's round trip (src/services/lag_probe.py, task 35.9a) no more than that.
 LAG_PER_MOVE_MS = 300
 LAG_PER_GAME_MS = 2000
+# The most refunded per move while the server has not measured the side's round trip (task 39.19): a client that never
+# answers "pong" used to get the full per-move quota on its own word. The first ping goes out as the socket connects,
+# so an honest client is measured within a round trip; until then a typical delay is refunded, not the quota.
+UNMEASURED_LAG_MS = 100
 
 # How many seconds the hash of an already finished game stays in Redis after restoration from the DB (for a rematch and chat).
 FINISHED_STATE_TTL_S = 6 * 60 * 60
@@ -111,6 +125,15 @@ FINISHED_STATE_TTL_S = 6 * 60 * 60
 ABANDON_TIMEOUT_MS = 3 * 60 * 1000
 # The result code when a game is abandoned but the remaining player has no material to mate: a draw instead of a win.
 ABANDON_DRAW_TERMINATION = Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL
+# How long the opponent must be gone before the remaining player may claim a win or a draw at once (task 41.4, owner
+# decision P6): 30 s in bullet and blitz, 60 s in rapid and classical (rating.classify_time_control). The automatic
+# win after ABANDON_TIMEOUT_MS stays for a player who does not claim.
+CLAIM_AFTER_FAST_MS = 30 * 1000
+CLAIM_AFTER_SLOW_MS = 60 * 1000
+FAST_CATEGORIES = ("bullet", "blitz")
+# What the remaining player may claim: a win (a draw when they cannot mate, as with the automatic ending) or a draw.
+CLAIM_WIN = "win"
+CLAIM_DRAW = "draw"
 
 # The key of the timeout loop leader and its lifetime: the leader renews the key on every pass (every 0.5 s), so
 # a crashed leader loses the role in no more than TIMEOUTS_LEADER_TTL_MS.
@@ -146,6 +169,27 @@ OUTAGE_LOCK_POLL_S = 0.05
 CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_disconnect_started_at")
 
 
+type GameState = dict[str, Any]
+"""The game:{id}:state hash after _coerce_state: the fields of _INT_STATE_KEYS are ints, the rest are strings."""
+
+type JsonObject = dict[str, Any]
+"""A JSON object: a message to players, the result of an action, or a set of fields to write."""
+
+type StateGuard = Callable[[GameState], bool]
+"""An extra condition on the fresh state, rechecked inside the transaction that finishes or aborts a game."""
+
+
+class GameNotifier(Protocol):
+    """
+    What the game state needs from the connection manager (src/services/connection_manager.py): a message to one
+    player and a broadcast to the spectators of a game. A Protocol, so tests pass a small recorder instead.
+    """
+
+    async def send_personal_message(self, message: JsonObject, user_id: int) -> None: ...
+
+    async def broadcast_to_spectators(self, game_id: int, message: JsonObject) -> None: ...
+
+
 class Clock(Protocol):
     """The time source of game clocks (ms). Injected so tests control time; see SystemClock."""
 
@@ -156,7 +200,7 @@ class SystemClock:
     """
     Wall-clock milliseconds. Not monotonic on purpose: deadlines are shared by several processes through Redis, so all
     of them must read the same time line; the permitted skew between processes and the handling of jumps
-    (compensate_outage catches a forward jump as an outage) are in docs/engineering-standard.md.
+    (compensate_outage catches a forward jump as an outage) are in docs/STANDARD.md.
     """
 
     def now_ms(self) -> int:
@@ -174,7 +218,7 @@ DB_SYNC_BATCH = 50
 REQUIRED_REDIS_PERSISTENCE = {"appendonly": "yes", "appendfsync": "always"}
 
 
-def _coerce_state(raw: dict) -> dict:
+def _coerce_state(raw: GameState) -> GameState:
     """Converts the numeric fields of a raw Redis hash to int (returns a new dict)."""
     state = dict(raw)
     for key in _INT_STATE_KEYS:
@@ -186,18 +230,18 @@ def _coerce_state(raw: dict) -> dict:
     return state
 
 
-def is_rated_state(state: dict) -> bool:
+def is_rated_state(state: GameState) -> bool:
     """Whether the game is rated. States created before friendly games appeared have no such field -- they are rated."""
     return str(state.get("is_rated", "1")) != "0"
 
 
-def pending_draw_offer(state: dict) -> int | None:
+def pending_draw_offer(state: GameState) -> int | None:
     """The id of the player whose draw offer is currently in force, or None."""
     offer = str(state.get("draw_offer") or "")
     return int(offer) if offer.isdigit() else None
 
 
-def _move_rejection(reason: str, raw_state: dict) -> dict:
+def _move_rejection(reason: str, raw_state: GameState) -> JsonObject:
     """
     A refusal of a move together with the current position. The client shows its own move at once without waiting for
     the server, so without the position in the response the rejected move would stay on its board.
@@ -212,17 +256,17 @@ def _move_rejection(reason: str, raw_state: dict) -> dict:
     }
 
 
-def side_to_move(state: dict) -> str:
+def side_to_move(state: GameState) -> str:
     """Whose move: "white" or "black" (the turn field may also be "w"; White moves by default)."""
     return "white" if state.get("turn", "white") in ("white", "w") else "black"
 
 
-def is_hourglass(state: dict) -> bool:
+def is_hourglass(state: GameState) -> bool:
     """A game with an "hourglass" clock (odds, 21.1): the time spent by the mover is added to the opponent."""
     return str(state.get("hourglass") or "") == "1"
 
 
-def live_clock_ms(state: dict, color: str, now_ms: int) -> int:
+def live_clock_ms(state: GameState, color: str, now_ms: int) -> int:
     """
     The player's actual remaining time. The clock runs only for the side to move and is always
     counted from last_move_at -- a connection break does not affect it. With an "hourglass" clock the waiting side's
@@ -246,25 +290,60 @@ def clocks_after_move(
     return mover_ms - spent_ms + increment_ms, waiting_ms + (spent_ms if hourglass else 0)
 
 
-def lag_allowance_ms(state: dict, color: str) -> int:
+def lag_allowance_ms(state: GameState, color: str) -> int:
     """How much lag can still be returned to a side for one move: the remaining game quota, but no more than the move quota."""
     used = int(state.get(f"{color}_lag_ms") or 0)
     return max(0, min(LAG_PER_MOVE_MS, LAG_PER_GAME_MS - used))
 
 
-def lag_credit_ms(state: dict, color: str, elapsed_ms: int, client_elapsed_ms: int | None) -> int:
-    """Time refund for a move: lag (the server counted more than the client thought) within the quota; without data -- 0."""
+def lag_credit_ms(state: GameState, color: str, elapsed_ms: int, client_elapsed_ms: int | None) -> int:
+    """
+    Time refund for a move: lag (the server counted more than the client thought) within the quota and no more than this
+    side's round trip as the server measured it ({color}_rtt_ms, task 35.9a) - or, before any measurement, no more than
+    UNMEASURED_LAG_MS (task 39.19); without the client's data -- 0. A client that delays its "pong" can still raise its
+    measured round trip, but never past the per-move and per-game quota.
+    """
     if client_elapsed_ms is None:
         return 0
-    return max(0, min(elapsed_ms - max(0, client_elapsed_ms), lag_allowance_ms(state, color)))
+    claimed = elapsed_ms - max(0, client_elapsed_ms)
+    measured = state.get(f"{color}_rtt_ms")
+    claimed = min(claimed, UNMEASURED_LAG_MS if measured is None or measured == "" else int(measured))
+    return max(0, min(claimed, lag_allowance_ms(state, color)))
 
 
-def is_berserk(state: dict, color: str) -> bool:
+def move_telemetry_row(player_id: int, move_data: JsonObject, move_str: str, elapsed_ms: int, clock_after_ms: int,
+                       client: JsonObject | None) -> JsonObject:
+    """
+    The telemetry row of an applied move (a pure rule), written in the move's own transaction (task 39.19): a separate
+    RPUSH after the move could fail and lose the row - the Moves record and every [%clk] of the PGN. The time per move
+    is by the server clock; the client's own figure (client["time_taken_ms"]) only gives the network delay estimate; a
+    premove flag counts only for an almost instant move (anticheat.trusted_premove). move_number is the fullmove number.
+    """
+    client = client or {}
+    try:
+        client_time_ms = int(client.get("time_taken_ms", elapsed_ms))
+    except (TypeError, ValueError):
+        client_time_ms = elapsed_ms
+    return {
+        "player_id": player_id,
+        "move_number": move_data.get("fullmove_number", 1),
+        "notation": move_data.get("uci", move_str),
+        "san": move_data.get("san", move_str),
+        "fen_after": move_data.get("new_fen", ""),
+        "time_taken_ms": elapsed_ms,
+        "window_blurred_before_move": bool(client.get("window_blurred", False)),
+        "is_premove": trusted_premove(client.get("is_premove", False), elapsed_ms),
+        "network_lag_ms": max(0, elapsed_ms - client_time_ms),
+        "clock_after_ms": clock_after_ms,
+    }
+
+
+def is_berserk(state: GameState, color: str) -> bool:
     """The side played "berserk" (33.3): half the base time, no increment."""
     return str(state.get(f"{color}_berserk") or "") == "1"
 
 
-def berserk_fields(state: dict) -> dict:
+def berserk_fields(state: GameState) -> JsonObject:
     """Game snapshot fields for the client: whether berserk is available in this game and who has already played it."""
     return {
         "berserk_allowed": state.get("berserk_allowed") == "1",
@@ -273,7 +352,7 @@ def berserk_fields(state: dict) -> dict:
     }
 
 
-def abandon_wait_ms(state: dict, color: str, now_ms: int) -> int:
+def abandon_wait_ms(state: GameState, color: str, now_ms: int) -> int:
     """How much longer a disconnected player may be absent before losing (for the opponent's countdown)."""
     wait = ABANDON_TIMEOUT_MS
     if color == side_to_move(state):
@@ -281,7 +360,53 @@ def abandon_wait_ms(state: dict, color: str, now_ms: int) -> int:
     return wait
 
 
-def evaluate_clock_expiry(state: dict, now_ms: int) -> tuple[str, int | None, str] | None:
+def claim_after_ms(state: GameState) -> int:
+    """How long the opponent must be gone before a claim (CLAIM_AFTER_FAST_MS / _SLOW_MS by the game's time control)."""
+    category = classify_time_control(int(state.get("base_time_ms") or 0), int(state.get("increment_ms") or 0))
+    return CLAIM_AFTER_FAST_MS if category in FAST_CATEGORIES else CLAIM_AFTER_SLOW_MS
+
+
+def opponent_gone_fields(state: GameState, color: str, now_ms: int) -> JsonObject:
+    """
+    For the reconnect snapshot of the player of color (task 41.4): when their opponent is disconnected - how long ago
+    (opponent_gone_ms), when a claim opens (claim_after_ms, from the disconnect) and how much longer until the automatic
+    ending (max_wait_ms, from now); otherwise nothing. A page reload of the remaining player keeps the claim panel.
+    """
+    gone = "black" if color == "white" else "white"
+    started_at = int(state.get(f"{gone}_disconnect_started_at") or 0)
+    if state.get(f"{gone}_disconnected") != "true" or started_at <= 0:
+        return {}
+    away = max(0, now_ms - started_at)
+    remaining = ABANDON_TIMEOUT_MS - away
+    if gone == side_to_move(state):  # their own clock may end it sooner (as in abandon_wait_ms)
+        remaining = min(remaining, live_clock_ms(state, gone, now_ms))
+    return {"opponent_gone_ms": away, "claim_after_ms": claim_after_ms(state), "max_wait_ms": max(0, remaining)}
+
+
+def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int) -> tuple[str, str] | None:
+    """
+    Pure rule of a claim when the opponent left (task 41.4): (result, termination) if the opponent has been
+    disconnected for at least claim_after_ms, else None (too early, or they are back). A win claim by a player without
+    mating material is a draw (ABANDON_DRAW_TERMINATION), as the automatic ending would give; a draw claim is
+    Termination.ABANDONED_DRAW. A clock that has already decided the game (a flag not yet processed by the timeout loop,
+    or the automatic abandonment) comes first: no claim then. Rechecked on the fresh state inside claim_game_end.
+    """
+    if evaluate_clock_expiry(state, now_ms) is not None:
+        return None
+    gone = "black" if claimant_color == "white" else "white"
+    if state.get(f"{gone}_disconnected") != "true":
+        return None
+    started_at = int(state.get(f"{gone}_disconnect_started_at") or 0)
+    if started_at <= 0 or now_ms - started_at < claim_after_ms(state):
+        return None
+    if claim == CLAIM_DRAW:
+        return "1/2-1/2", Termination.ABANDONED_DRAW
+    if not side_has_mating_material(state.get("board_fen"), claimant_color):
+        return "1/2-1/2", ABANDON_DRAW_TERMINATION
+    return ("1-0" if claimant_color == "white" else "0-1"), Termination.ABANDONED
+
+
+def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
     """
     Pure check of a flag / abandoned game by state (already converted by _coerce_state).
     Returns (result, winner_id, reason) or None if the game continues.
@@ -318,10 +443,41 @@ def evaluate_clock_expiry(state: dict, now_ms: int) -> tuple[str, int | None, st
 
 
 # A sorted set "game id -> the nearest clock check deadline (ms)"; maintained via next_timeout_deadline_ms.
+def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[str],
+                 telemetry: list[JsonObject]) -> str | None:
+    """
+    The finished game's PGN: the Seven Tag Roster and the other headers as given, the moves of line (UCI) replayed from
+    the start position (a 960 or odds start gets SetUp/FEN and Variant), and [%clk] after a move when the telemetry is
+    exactly this line (task 35.19). None - a move of the line is not legal there: the caller keeps the stored record
+    instead of writing a truncated one.
+    """
+    pgn_game = chess.pgn.Game()
+    for name, value in headers.items():
+        pgn_game.headers[name] = value
+    if initial_fen:
+        pgn_game.setup(board_from_fen(initial_fen))
+    board = board_from_fen(initial_fen) if initial_fen else chess.Board()
+    same_line = [str(m.get("notation")) for m in telemetry] == line
+    node: chess.pgn.GameNode = pgn_game
+    for index, uci in enumerate(line):
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            return None
+        if move not in board.legal_moves:
+            return None
+        board.push(move)
+        node = node.add_variation(move)
+        clock = telemetry[index].get("clock_after_ms") if same_line else None
+        if clock is not None:
+            node.set_clock(int(clock) / 1000)
+    return str(pgn_game)
+
+
 GAME_DEADLINES_KEY = "game_deadlines"
 
 
-def next_timeout_deadline_ms(state: dict) -> int:
+def next_timeout_deadline_ms(state: GameState) -> int:
     """
     The next moment (absolute ms) when a game may see a flag, abandonment or
     a first-move no-show -- the minimum of the applicable deadlines. Used only as the score in
@@ -346,7 +502,7 @@ def next_timeout_deadline_ms(state: dict) -> int:
     return min(deadlines)
 
 
-async def release_live_slots(db, game_id: int) -> None:
+async def release_live_slots(db: AsyncSession, game_id: int) -> None:
     """The game is over: its players' active_game_players rows go in the same transaction (task 35.6)."""
     await db.execute(delete(ActiveGamePlayer).where(ActiveGamePlayer.game_id == game_id))
 
@@ -356,7 +512,7 @@ class GameStateManager:
     The state of running games in Redis and their completion (details in the module description). The only instance --
     state_manager.
     """
-    def __init__(self):
+    def __init__(self) -> None:
         self.redis = redis_client
         # game_id -> (failures in a row, do not check before, ms) -- for the timeout check
         self._timeout_failures: dict[int, tuple[int, int]] = {}
@@ -371,8 +527,8 @@ class GameStateManager:
     async def initialize_game(
             self, game_id: int, white_id: int, black_id: int, base_time_ms: int, increment_ms: int,
             is_rated: bool = True, start_fen: str | None = None, white_time_ms: int | None = None,
-            black_time_ms: int | None = None, arena: dict | None = None, hourglass: bool = False,
-    ):
+            black_time_ms: int | None = None, arena: JsonObject | None = None, hourglass: bool = False,
+    ) -> None:
         """
         Creates the state of a new game in Redis, adds it to active_games, game_deadlines and sets the players'
         user:{id}:current_game. Clocks -- base_time_ms for each side unless a custom time is passed (odds).
@@ -434,7 +590,39 @@ class GameStateManager:
             await self.redis.delete(key)
         return None
 
-    async def get_game_state(self, game_id: int) -> dict | None:
+    async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
+        """
+        Folds a measured round trip of the player into their side's smoothed {color}_rtt_ms (src/services/lag_probe.py);
+        None - the game or the player is not there. Read and write are one WATCH/MULTI on the existing hash (task 39.10):
+        a plain HSET after clear_game_state recreated game:{id}:state as a one-field stub without a TTL, and every later
+        load of that game (rematch, chat, spectating) failed on the missing players.
+        """
+        from src.services import lag_probe
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    raw = await pipe.hgetall(key)
+                    if not raw:
+                        await pipe.unwatch()
+                        return None
+                    state = _coerce_state(raw)
+                    color = ("white" if state.get("white_id") == user_id
+                             else "black" if state.get("black_id") == user_id else None)
+                    if color is None:
+                        await pipe.unwatch()
+                        return None
+                    previous = state.get(f"{color}_rtt_ms")
+                    value = lag_probe.smoothed(None if previous in (None, "") else int(previous), sample_ms)
+                    pipe.multi()
+                    pipe.hset(key, f"{color}_rtt_ms", str(value))
+                    await pipe.execute()
+                    return value
+                except WatchError:
+                    continue
+
+    async def get_game_state(self, game_id: int) -> GameState | None:
         """The game state from Redis (numbers converted to int); if the hash is missing -- restoration from the DB or None."""
         state = await self.redis.hgetall(self._get_key(game_id))
         if not state:
@@ -447,8 +635,8 @@ class GameStateManager:
             result: str,
             termination: str,
             status: str = "completed",
-            guard=None,
-    ) -> dict | None:
+            guard: StateGuard | None = None,
+    ) -> JsonObject | None:
         """
         Atomically moves a game from in_progress to a final status (WATCH/MULTI).
 
@@ -493,7 +681,7 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def _recover_state_from_db(self, game_id: int) -> dict | None:
+    async def _recover_state_from_db(self, game_id: int) -> GameState | None:
         """
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
         saved). For a running game it sets active_games, the check deadline and the players' links anew; for
@@ -561,12 +749,53 @@ class GameStateManager:
             logger.error("Failed to recover game %s from DB: %s", game_id, e)
             return None
 
-    async def update_game_state(self, game_id: int, updates: dict):
+    async def set_rematch_offer(self, game_id: int, value: str) -> bool:
+        """
+        Writes the rematch mark ("" - none) into the game hash only while the hash exists: a finished game's state
+        expires after FINISHED_STATE_TTL_S, and a late offer must not recreate it as a stub with no players. False - gone.
+        """
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    if not await pipe.hgetall(key):
+                        await pipe.unwatch()
+                        return False
+                    pipe.multi()
+                    pipe.hset(key, "rematch_offer", value)
+                    await pipe.execute()
+                    return True
+                except WatchError:
+                    continue
+
+    async def take_rematch_offer(self, game_id: int, accepter_id: int) -> int | None:
+        """
+        Atomically takes the opponent's rematch offer: returns the offerer and clears the mark in one transaction, so a
+        double click, two tabs or accept racing decline start at most one rematch. None - no offer from the opponent.
+        """
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    offer = str((await pipe.hgetall(key)).get("rematch_offer") or "")
+                    if not offer.isdigit() or int(offer) == accepter_id:
+                        await pipe.unwatch()
+                        return None
+                    pipe.multi()
+                    pipe.hset(key, "rematch_offer", "")
+                    await pipe.execute()
+                    return int(offer)
+                except WatchError:
+                    continue
+
+    async def update_game_state(self, game_id: int, updates: JsonObject) -> None:
         """Writes fields into the game hash without checking the status; for a running game update_if_in_progress is better."""
         str_updates = {k: str(v) for k, v in updates.items()}
         await self.redis.hset(self._get_key(game_id), mapping=str_updates)
 
-    async def clear_game_state(self, game_id: int):
+    async def clear_game_state(self, game_id: int) -> None:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
         marks, the clock
@@ -582,18 +811,31 @@ class GameStateManager:
         await self.redis.srem("active_games", str(game_id))
         await self.redis.zrem(GAME_DEADLINES_KEY, str(game_id))
 
-    async def save_move_telemetry(self, game_id: int, move_data: dict):
-        """Appends move telemetry to the game:{id}:moves log; it reaches the moves table in finish_game."""
+    async def save_move_telemetry(self, game_id: int, move_data: JsonObject) -> None:
+        """
+        Appends a telemetry row to the game:{id}:moves log; it reaches the moves table in finish_game. A move applied by
+        process_atomic_move writes its row in its own transaction; this is for rows made outside a move (fixtures,
+        imports).
+        """
         key = f"game:{game_id}:moves"
         await self.redis.rpush(key, json.dumps(move_data))
 
-    async def read_all_moves(self, game_id: int) -> list[dict]:
+    async def read_all_moves(self, game_id: int) -> list[JsonObject]:
         """
         Game move telemetry. Does not delete it: deletion happens after the result is committed to the DB
         (clear_game_state), otherwise on a commit failure the retry would be left without moves.
         """
         moves_raw = await self.redis.lrange(f"game:{game_id}:moves", 0, -1)
         return [json.loads(m) for m in moves_raw]
+
+    @staticmethod
+    def move_rows(game_id: int, telemetry: list[JsonObject]) -> list[Move]:
+        """
+        The moves rows of a finished game from its telemetry, keeping only the keys that are columns of Move: a key a
+        newer release writes into Redis must not break an older one after a rollback (cold audit, task 39.19).
+        """
+        columns = set(Move.__table__.columns.keys()) - {"id", "game_id"}
+        return [Move(game_id=game_id, **{key: value for key, value in m.items() if key in columns}) for m in telemetry]
 
     async def _mark_finished_in_db(self, game_id: int) -> None:
         """The game result is written to the DB -- reconciliation no longer needs to complete it."""
@@ -607,18 +849,48 @@ class GameStateManager:
             move_str: str,
             expected_version: int | None = None,
             client_elapsed_ms: int | None = None,
-    ) -> dict:
+            expected_ply: int | None = None,
+            client_facts: JsonObject | None = None,
+    ) -> JsonObject:
+        """
+        Applies a player's move (_apply_move) and records its metrics in one place (task 35.17): a refusal by its
+        reason, an accepted move by the lag refunded to the mover. client_facts - what the client says about the move
+        (time_taken_ms, window_blurred, is_premove) for its telemetry row (move_telemetry_row).
+        """
+        res = await self._apply_move(game_id, user_id, command_id, move_str, expected_version, client_elapsed_ms,
+                                     expected_ply, client_facts)
+        if res.get("status") == "error":
+            MOVES_REJECTED.labels(bounded_label(res.get("reason"))).inc()
+        elif "lag_credit_ms" in res:
+            LAG_REFUND_MS.observe(int(res["lag_credit_ms"]))
+        return res
+
+    async def _apply_move(
+            self,
+            game_id: int,
+            user_id: int,
+            command_id: str,
+            move_str: str,
+            expected_version: int | None = None,
+            client_elapsed_ms: int | None = None,
+            expected_ply: int | None = None,
+            client_facts: JsonObject | None = None,
+    ) -> JsonObject:
         """
         Atomically (WATCH/MULTI) applies a player's move: command_id repeat, version, move order, legality,
-        time deduction and the lag quota, the position change, removal of the opponent's draw offer.
+        time deduction and the lag quota, the position change, removal of the opponent's draw offer, and the move's
+        telemetry row (game:{id}:moves, task 39.19) - all in one transaction, so an accepted move always has its row.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
         closed in Redis but not in the DB), "ignored" (a command repeat) or "error" with a code in reason; on a player refusal
         the current position is put into the response.
+        expected_ply -- the half-move number the client made the move from (protocol v2, task 35.9): a move made on a
+        board of another half-move is refused with ply_mismatch and the current position. None -- not checked.
         client_elapsed_ms -- the move thinking time by the client's clock: the difference from the server clock is lag, which
         is returned to the player within the quota (lag_credit_ms). None -- no refund.
         """
         game_key = self._get_key(game_id)
         cmd_key = f"game:{game_id}:commands"
+        moves_key = f"game:{game_id}:moves"
 
         async with self.redis.pipeline(transaction=True) as pipe:
             while True:
@@ -639,6 +911,9 @@ class GameStateManager:
                     if expected_version is not None and int(expected_version) != current_version:
                         await pipe.unwatch()
                         return _move_rejection("version_mismatch", state)
+                    if expected_ply is not None and expected_ply != fen_ply(state.get("board_fen") or ""):
+                        await pipe.unwatch()
+                        return _move_rejection("ply_mismatch", state)
 
                     turn = state.get("turn", "white")
                     white_id = int(state["white_id"])
@@ -724,8 +999,12 @@ class GameStateManager:
 
                     new_version = current_version + 1
                     new_turn = "black" if is_white_turn else "white"
+                    telemetry_row = move_telemetry_row(
+                        user_id, move_data, move_str, elapsed_ms,
+                        new_white_time if is_white_turn else new_black_time, client_facts)
 
                     pipe.multi()
+                    pipe.rpush(moves_key, json.dumps(telemetry_row))
 
                     if move_data["is_game_over"]:
                         updates = {
@@ -758,6 +1037,7 @@ class GameStateManager:
                             "white_id": white_id,
                             "black_id": black_id,
                             "elapsed_ms": elapsed_ms,
+                            "lag_credit_ms": lag_credit,
                             "now_ms": now_ms,
                         }
 
@@ -802,7 +1082,7 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def apply_berserk(self, game_id: int, user_id: int) -> dict:
+    async def apply_berserk(self, game_id: int, user_id: int) -> JsonObject:
         """
         "Berserk" (33.3): before their first move a player of an arena game keeps half the base time and
         gives up the increment (for a win the arena gives an extra point -- src/services/arena.py). Atomic (WATCH/MULTI):
@@ -845,7 +1125,7 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def sync_authoritative_state_to_db(self, db, game_id: int, res: dict):
+    async def sync_authoritative_state_to_db(self, db: AsyncSession, game_id: int, res: JsonObject) -> None:
         """
         Copies the state after a move into the games table (position, move record, version, move order, clocks): from it
         the game is restored if it disappears from Redis. The row is locked and an older version never overwrites a
@@ -863,7 +1143,7 @@ class GameStateManager:
         })
 
     @staticmethod
-    async def _write_db_copy(db, game_id: int, fields: dict) -> bool:
+    async def _write_db_copy(db: AsyncSession, game_id: int, fields: JsonObject) -> bool:
         """
         Writes the given state fields (None - leave as is) into the games row under a row lock, unless the row already
         holds the same or a newer state_version or the game is finished there. True - the row holds the version now.
@@ -1032,12 +1312,67 @@ class GameStateManager:
             return False
         return True
 
-    async def finish_game(self, db, game_id: int, result: str, termination: str,
-                          final_pgn: str | None = None) -> dict:
+    async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                          final_pgn: str | None = None) -> JsonObject:
+        """
+        Records the result and runs the follow-up work at once (finish_game_deferred + its follow-up). Used by tests
+        and by any caller that broadcasts nothing itself; a caller that broadcasts the result uses finish_game_deferred.
+        """
+        updates, followup = await self.finish_game_deferred(db, game_id, result, termination, final_pgn)
+        await followup()
+        return updates
+
+    async def finish_game_deferred(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                                   final_pgn: str | None = None) -> tuple[JsonObject, Callable[[], Awaitable[None]]]:
+        """
+        Records the result (_record_finish) and returns it with the follow-up work still to run: the anti-cheat
+        assessment, the next Swiss round and queuing the analysis (_after_finish, in its own session). A caller that
+        broadcasts the result sends the last move and game_over FIRST and only then awaits the follow-up (task 39.11):
+        the opponent must not wait seconds to see the mate while the clock runs, and the next round's match_found must
+        not arrive before game_over. Counts a failed record (task 35.17): the transaction with the result and the
+        ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        """
+        try:
+            updates = await self._record_finish(db, game_id, result, termination, final_pgn)
+        except Exception as exc:
+            GAME_RECORD_FAILURES.labels("constraint" if isinstance(exc, IntegrityError) else "error").inc()
+            raise
+        rated = bool(updates.pop("_rated", False))
+        recorded = bool(updates.pop("_recorded", False))
+
+        async def followup() -> None:
+            # Only for a result recorded now: a repeated call (a game already recorded, or none) has nothing to follow.
+            if recorded:
+                await self._after_finish(game_id, rated)
+        return updates, followup
+
+    async def _after_finish(self, game_id: int, rated: bool) -> None:
+        """
+        The work that may wait until the result is broadcast: the telemetry anti-cheat (rated games), the next Swiss
+        round (17.2) and queuing the analysis. Its own session: the caller's one is released before network I/O. Each
+        step is logged and skipped on failure - the result is already recorded.
+        """
+        from src.services import arena as arena_service
+        async with AsyncSessionLocal() as db:
+            if rated:
+                try:
+                    await evaluate_game_telemetry(db, game_id)
+                except Exception as ac_err:
+                    logger.error("Telemetry anti-cheat evaluation failed for game %s: %s", game_id, ac_err)
+            # A Swiss between humans (17.2): the next round -- when the players are already free.
+            try:
+                await arena_service.advance_after_game(db, game_id)
+            except Exception as arena_err:
+                logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
+        # We do not wait for the broker: publishing runs in a thread.
+        schedule_game_analysis_in_background(game_id)
+
+    async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                             final_pgn: str | None = None) -> JsonObject:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
-        PGN, ECO, product events, arena points, the anti-cheat assessment, Redis cleanup and queuing the analysis in the
-        background.
+        PGN, ECO, product events, arena points, then the Redis cleanup. The anti-cheat assessment, the next Swiss round
+        and queuing the analysis are not here: they run after the broadcast (finish_game_deferred, _after_finish).
         Returns the changes and the players' new ratings (for an already recorded game -- only the changes).
 
         Call only after a successful claim_game_end (or from the game_over branch of process_atomic_move,
@@ -1070,7 +1405,10 @@ class GameStateManager:
         # do not lose a rating update and do not deadlock.
         locked_users: dict[int, User] = {}
         for uid in sorted({db_game.white_player_id, db_game.black_player_id}):
-            locked_users[uid] = await db.get(User, uid, with_for_update=True, populate_existing=True)
+            locked = await db.get(User, uid, with_for_update=True, populate_existing=True)
+            if locked is None:  # games.*_player_id are foreign keys: a missing user row means a broken database
+                raise LookupError(f"game {game_id}: player {uid} has no users row")
+            locked_users[uid] = locked
         white_user = locked_users[db_game.white_player_id]
         black_user = locked_users[db_game.black_player_id]
 
@@ -1137,43 +1475,32 @@ class GameStateManager:
 
         moves_telemetry = await self.read_all_moves(game_id)
         if moves_telemetry:
-            db_moves = [Move(game_id=game_id, **m) for m in moves_telemetry]
-            db.add_all(db_moves)
+            db.add_all(self.move_rows(game_id, moves_telemetry))
 
-            uci_seq = [m.get("notation", "") for m in moves_telemetry if m.get("notation")]
-            eco_code = openings.eco_code(uci_seq)
-            db_game.eco = eco_code
-
-            pgn_game = chess.pgn.Game()
-            pgn_game.headers["Event"] = "Regence Rated Game" if db_game.is_rated else "Regence Casual Game"
-            pgn_game.headers["Site"] = "Regence"
-            pgn_game.headers["Date"] = today_str
-            pgn_game.headers["White"] = white_user.username
-            pgn_game.headers["Black"] = black_user.username
-            pgn_game.headers["WhiteElo"] = str(white_initial)
-            pgn_game.headers["BlackElo"] = str(black_initial)
-            pgn_game.headers["Result"] = result
-            pgn_game.headers["ECO"] = eco_code
-            pgn_game.headers["TimeControl"] = f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}"
-            pgn_game.headers["Termination"] = reason.value
-
-            node: chess.pgn.GameNode = pgn_game
-            if db_game.initial_fen:
-                pgn_game.setup(board_from_fen(db_game.initial_fen))  # for a 960 game -- also the Variant header
-            board_for_pgn = board_from_fen(db_game.initial_fen) if db_game.initial_fen else chess.Board()
-            for m in moves_telemetry:
-                try:
-                    move_obj = chess.Move.from_uci(m["notation"])
-                    if move_obj in board_for_pgn.legal_moves:
-                        board_for_pgn.push(move_obj)
-                        node = node.add_variation(move_obj)
-                    else:
-                        break
-                except ValueError:
-                    break
-            db_game.pgn = str(pgn_game)
+        # The record is built from the authoritative move line - the game state's moves_uci (task 35.3), or for a state
+        # from before it the telemetry list. The telemetry only adds [%clk], and only when it is the same line move for
+        # move: after a Redis loss the list holds just the moves made since the recovery (review 03.12.2026, C-01).
+        line = str((state or {}).get("moves_uci") or "").split() or [
+            str(m.get("notation")) for m in moves_telemetry if m.get("notation")]
+        recorded = None
+        if line:
+            headers = {
+                "Event": "Regence Rated Game" if db_game.is_rated else "Regence Casual Game",
+                "Site": "Regence", "Date": today_str, "Round": "-",
+                "White": white_user.username, "Black": black_user.username,
+                "WhiteElo": str(white_initial), "BlackElo": str(black_initial), "Result": result,
+                "ECO": openings.eco_code(line),
+                "TimeControl": f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}",
+                "Termination": PGN_TERMINATION[reason],
+            }
+            recorded = recorded_pgn(headers, db_game.initial_fen, line, moves_telemetry)
+            if recorded is None:
+                logger.error("Game %s: the move line does not replay from the start; keeping the stored record", game_id)
+        if recorded is not None:
+            db_game.pgn = recorded
+            db_game.eco = openings.eco_code(line)
         elif final_pgn:
-            db_game.pgn = final_pgn
+            db_game.pgn = final_pgn  # no replayable line: the record the game kept itself is never truncated
             from src.db.seed import extract_pgn_metadata
             meta = extract_pgn_metadata(final_pgn, fallback_result=result)
             if meta["pgn_date"]:
@@ -1186,39 +1513,28 @@ class GameStateManager:
         for player in (white_user, black_user):
             if player is not None and not player.is_bot:
                 await product_metrics.record_event(db, player.id, product_metrics.GAME_FINISHED)
-        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result.
+        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result. The
+        # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
+        # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        await arena_service.on_game_finished(db, game_id, result, termination=reason.value,
-                                             plies=len(moves_telemetry) if moves_telemetry else 0)
+        await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
         await db.commit()
         await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
 
-        if db_game.is_rated:
-            try:
-                await evaluate_game_telemetry(db, game_id)
-            except Exception as ac_err:
-                logger.error("Telemetry anti-cheat evaluation failed for game %s: %s", game_id, ac_err)
-
         await self.clear_game_state(game_id)
 
-        # A Swiss between humans (17.2): the next round -- when the players are already free.
-        try:
-            await arena_service.advance_after_game(db, game_id)
-        except Exception as arena_err:
-            logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
-
-        # We do not wait for the broker: publishing runs in a thread, the game result is broadcast at once.
-        schedule_game_analysis_in_background(game_id)
-
+        # The anti-cheat, the next Swiss round and the analysis run after the broadcast (finish_game_deferred).
         return {
             "white_delta": delta_w,
             "black_delta": delta_b,
             "white_new_rating": new_w,
-            "black_new_rating": new_b
+            "black_new_rating": new_b,
+            "_rated": bool(db_game.is_rated),
+            "_recorded": True,
         }
 
-    async def handle_player_disconnect(self, user_id: int, manager):
+    async def handle_player_disconnect(self, user_id: int, manager: GameNotifier) -> None:
         """
         A player disconnected during the game: a mark and the disconnect moment are set in the state, the opponent is told
         how long remains to wait before the disconnected player loses. The clocks keep running.
@@ -1249,11 +1565,13 @@ class GameStateManager:
                 "event": "opponent_disconnected",
                 "game_id": game_id,
                 "max_wait_ms": abandon_wait_ms(fresh, color, now_ms),
+                # From this moment the remaining player may claim a win or a draw (task 41.4).
+                "claim_after_ms": claim_after_ms(fresh),
             },
             opponent_id,
         )
 
-    async def handle_player_reconnect(self, user_id: int, manager):
+    async def handle_player_reconnect(self, user_id: int, manager: GameNotifier) -> None:
         """
         A player returned to the game: the disconnect mark is cleared, the opponent gets a notification. The clocks are not
         touched -- they
@@ -1284,11 +1602,11 @@ class GameStateManager:
                     {"event": "opponent_reconnected", "game_id": game_id}, opponent_id,
                 )
 
-    async def update_if_in_progress(self, game_id: int, updates: dict) -> dict | None:
+    async def update_if_in_progress(self, game_id: int, updates: JsonObject) -> GameState | None:
         """Updates the fields of a running game; None if it is already finished (see _update_if_in_progress)."""
         return await self._update_if_in_progress(game_id, updates)
 
-    async def _update_if_in_progress(self, game_id: int, updates: dict) -> dict | None:
+    async def _update_if_in_progress(self, game_id: int, updates: JsonObject) -> GameState | None:
         """
         Atomically (WATCH/MULTI) updates the game fields only while it is in_progress.
         A plain hset after clear_game_state would recreate a "stub" of the hash without white_id and so on.
@@ -1331,7 +1649,7 @@ class GameStateManager:
             logger.warning("Timeouts leadership check failed, running loop anyway: %s", exc)
             return True
 
-    async def check_timeouts_loop(self, manager):
+    async def check_timeouts_loop(self, manager: GameNotifier) -> None:
         """
         An endless loop, twice a second: if this process is the leader, it checks games whose deadline has come (flag,
         no-show, abandoned game) and periodically reconciles Redis with the database.
@@ -1350,7 +1668,7 @@ class GameStateManager:
 
             await asyncio.sleep(0.5)
 
-    async def check_timeouts_once(self, manager, now_ms: int | None = None) -> None:
+    async def check_timeouts_once(self, manager: GameNotifier, now_ms: int | None = None) -> None:
         """
         One pass: flags, abandoned games, first-move no-shows -- but not over all active
         games, only those whose deadline (GAME_DEADLINES_KEY) has already come. With hundreds of
@@ -1392,7 +1710,7 @@ class GameStateManager:
             else:
                 self._timeout_failures.pop(game_id, None)
 
-    async def _maybe_reconcile(self, manager) -> None:
+    async def _maybe_reconcile(self, manager: GameNotifier) -> None:
         """Runs the Redis/DB reconciliation no more often than once per RECONCILE_INTERVAL_MS."""
         now_ms = self.clock.now_ms()
         if now_ms - self._last_reconcile_ms < RECONCILE_INTERVAL_MS:
@@ -1414,7 +1732,7 @@ class GameStateManager:
                 game_id, count, delay_ms,
             )
 
-    async def _check_game_timeout(self, game_id: int, game_id_str: str, manager, now_ms: int) -> None:
+    async def _check_game_timeout(self, game_id: int, game_id_str: str, manager: GameNotifier, now_ms: int) -> None:
         """
         Check of one game whose deadline has come: a first-move no-show (30 s) -- abort, otherwise a flag or an abandoned
         game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and spectators.
@@ -1443,17 +1761,17 @@ class GameStateManager:
 
         # The decision is rechecked on the fresh state inside the transaction: the player may
         # have managed to move, reconnect or resign while we were reading the state.
-        claimed = await self.claim_game_end(
-            game_id, game_result, reason,
-            guard=lambda fresh, expected=decision: evaluate_clock_expiry(fresh, now_ms) == expected,
-        )
+        def _still_expired(fresh: GameState) -> bool:
+            return evaluate_clock_expiry(fresh, now_ms) == decision
+
+        claimed = await self.claim_game_end(game_id, game_result, reason, guard=_still_expired)
         if not claimed:
             return
 
         logger.info("Game %s ended. Result: %s, Reason: %s", game_id, game_result, reason)
 
         async with AsyncSessionLocal() as db:
-            rating_updates = await self.finish_game(db, game_id, game_result, termination=reason)
+            rating_updates, followup = await self.finish_game_deferred(db, game_id, game_result, termination=reason)
 
         game_over_payload = {
             "event": "game_over",
@@ -1464,12 +1782,15 @@ class GameStateManager:
         }
         game_over_payload.update(rating_updates)
 
-        await manager.send_personal_message(game_over_payload, white_id)
-        await manager.send_personal_message(game_over_payload, black_id)
-        if hasattr(manager, "broadcast_to_spectators"):
-            await manager.broadcast_to_spectators(game_id, game_over_payload)
+        try:
+            await manager.send_personal_message(game_over_payload, white_id)
+            await manager.send_personal_message(game_over_payload, black_id)
+            if hasattr(manager, "broadcast_to_spectators"):
+                await manager.broadcast_to_spectators(game_id, game_over_payload)
+        finally:
+            await followup()  # after game_over, even if a send failed (task 39.11)
 
-    async def abort_game(self, db, game_id: int, guard=None) -> dict:
+    async def abort_game(self, db: AsyncSession, game_id: int, guard: StateGuard | None = None) -> JsonObject:
         """
         Aborts a game on move 1 (up to 2 plies) without a rating change.
         guard(state) -> bool -- an additional condition atomically rechecked on capture.
@@ -1486,7 +1807,7 @@ class GameStateManager:
         white_id = int(state["white_id"])
         black_id = int(state["black_id"])
 
-        def _abort_allowed(fresh: dict) -> bool:
+        def _abort_allowed(fresh: GameState) -> bool:
             if int(fresh.get("state_version", 0)) >= 2:
                 return False
             return guard(fresh) if guard is not None else True
@@ -1519,7 +1840,7 @@ class GameStateManager:
             "black_new_rating": b_rating,
         }
 
-    async def _finalize_abort_in_db(self, db, game_id: int, white_id: int, black_id: int,
+    async def _finalize_abort_in_db(self, db: AsyncSession, game_id: int, white_id: int, black_id: int,
                                     no_show: str | None = None) -> tuple[int, int]:
         """
         Writes a game abort to the DB (idempotently). Called after a successful capture of
@@ -1556,7 +1877,7 @@ class GameStateManager:
 
     # --- Redis and DB reconciliation ------------------------------------------------------------
 
-    async def reconcile_unfinished_games(self, now_ms: int | None = None, manager=None) -> dict:
+    async def reconcile_unfinished_games(self, now_ms: int | None = None, manager: GameNotifier | None = None) -> JsonObject:
         """
         Completes games stuck between Redis and the DB.
 
@@ -1620,7 +1941,7 @@ class GameStateManager:
             logger.warning("Reconciliation report: %s", report)
         return report
 
-    async def _finish_pending_game(self, game_id: int, manager=None) -> str | None:
+    async def _finish_pending_game(self, game_id: int, manager: GameNotifier | None = None) -> str | None:
         """
         Completes one game from the reconciliation registry by its result in Redis and notifies the players.
         Returns "finished", "aborted" or None if there is nothing to complete (the registry entry was removed).
@@ -1632,13 +1953,16 @@ class GameStateManager:
             result = raw.get("result") or "1/2-1/2"
             termination = raw.get("termination") or "unknown"
             async with AsyncSessionLocal() as db:
-                rating_updates = await self.finish_game(db, game_id, result, termination=termination)
+                rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)
             # The regular handler did not manage to broadcast the result -- we tell the players ourselves
             # (the client survives a repeated game_over, but without it the game "hangs" on the screen).
-            await self._notify_reconciled(manager, raw, {
-                "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
-                **rating_updates,
-            })
+            try:
+                await self._notify_reconciled(manager, raw, {
+                    "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
+                    **rating_updates,
+                })
+            finally:
+                await followup()  # after game_over, even if a send failed (task 39.11)
             return "finished"
         if status == "aborted":
             white_id, black_id = int(raw["white_id"]), int(raw["black_id"])
@@ -1658,7 +1982,7 @@ class GameStateManager:
         return None
 
     @staticmethod
-    async def _notify_reconciled(manager, raw_state: dict, payload: dict) -> None:
+    async def _notify_reconciled(manager: GameNotifier | None, raw_state: GameState, payload: JsonObject) -> None:
         """
         Broadcasts the result to the players and spectators of a completed game; without a connection manager does nothing.
         """
@@ -1669,7 +1993,8 @@ class GameStateManager:
         if hasattr(manager, "broadcast_to_spectators"):
             await manager.broadcast_to_spectators(payload["game_id"], payload)
 
-    async def check_first_move_abort_timeout(self, db, game_id: int, manager=None, timeout_ms: int = 30000) -> bool:
+    async def check_first_move_abort_timeout(self, db: AsyncSession, game_id: int, manager: GameNotifier | None = None,
+                                             timeout_ms: int = 30000) -> bool:
         """
         Checks whether timeout_ms (30 s by default) has expired for the first 2 plies of a game; if it has --
         aborts the game (abort_game) and broadcasts game_over. Returns True if the game was aborted.
@@ -1686,7 +2011,7 @@ class GameStateManager:
         if now_ms - last_move_at < timeout_ms:
             return False
 
-        def _still_idle(fresh: dict) -> bool:
+        def _still_idle(fresh: GameState) -> bool:
             return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= timeout_ms
 
         res = await self.abort_game(db, game_id, guard=_still_idle)

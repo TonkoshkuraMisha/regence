@@ -1,0 +1,41 @@
+# --- FILE: .github/workflows/nightly.yml ---
+# Nightly proofs too slow for every pull request (task 35.12; the engineering standard, section 13.1): the full perft set
+# of the rules library - the standard positions to depth 4-5 and the Chess960 positions to depth 4
+# (tests/test_perft.py, marker perft_full). The fast set (depth 1-3) runs in every CI run. A red night means a rules
+# regression: run the failing position with "divide" (perft per first move) against the reference.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perft-full:
+    name: Full perft
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.8"
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Full perft
+        env:
+          SECRET_KEY: test_secret_key_for_ci_only
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_SERVER: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: ci_db
+        run: uv run python -m pytest tests/test_perft.py -m perft_full -v

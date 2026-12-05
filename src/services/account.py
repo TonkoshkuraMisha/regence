@@ -30,55 +30,134 @@ Moderation reports and arena results stay: they are other players' records too. 
 from __future__ import annotations
 
 import logging
-import secrets
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.security import get_password_hash
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaReminder
 from src.models.bot_memory import BotRival, BotRivalStat
 from src.models.club import Club, ClubMember
+from src.models.correspondence import CorrespondenceVacation
 from src.models.email_token import EmailToken
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame, ImportSubscription
 from src.models.lesson import LessonProgress
 from src.models.moderation import Report
 from src.models.oauth import OAuthIdentity
+from src.models.patreon import PatreonEvent
 from src.models.personality import BotPersonality
 from src.models.product_event import ProductEvent
 from src.models.push import PushSubscription
 from src.models.puzzle import DrillRecord, PersonalPuzzle, PuzzleAttempt, PuzzleTimedScore, ThemeProgress
-from src.models.repertoire import Repertoire
+from src.models.rating_history import RatingHistory
+from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
 from src.models.study import StudyMaterial
 from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import clubs, google_oauth, sponsors, web_push
+from src.services import clubs, google_oauth, sponsors, two_factor, web_push
 from src.services.account_state import delete_after
 
 logger = logging.getLogger(__name__)
 
 # Version of the export document structure ("format" field): bumped when the set or meaning of the fields changes.
-EXPORT_FORMAT = 1
+# 2 (task 36.4, 02.12.2026): every table the deletion erases is exported, plus settings, the consent record, the rating
+# ledger and the reports the player filed.
+EXPORT_FORMAT = 2
+# The password column of an anonymised account: no hash, so no password matches it (security.check_password refuses a
+# value that is not a hash, after the same dummy work) - and nothing is hashed while anonymising (review 2, C-14).
+ANONYMISED_PASSWORD_MARKER = "!deleted_no_login!"
 
 
 def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
+# Columns never exported: secrets and internal security or fair-play state, not data about what the player did
+# (password and guardian-code hashes, one-time token hashes, the session generation, the internal trust score, push keys).
+SECRET_COLUMNS = frozenset({"hashed_password", "kid_guardian_hash", "token_hash", "token_version", "trust_factor",
+                            "auth", "p256dh"})
+
+
+def _plain(value: Any) -> Any:
+    """A column value as JSON: dates as ISO text, enums by value."""
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return getattr(value, "value", value)
+
+
+def _row(obj: Any) -> dict:
+    """Every column of a row except SECRET_COLUMNS."""
+    return {column.key: _plain(getattr(obj, column.key)) for column in obj.__table__.columns
+            if column.key not in SECRET_COLUMNS}
+
+
+def _owned(*columns: Any) -> Callable[[int], Any]:
+    """The rows where any of the columns is the player."""
+    return lambda user_id: or_(*(column == user_id for column in columns))
+
+
+# Sections exported row by row with all their columns (_row): section -> (model, which rows are the player's).
+# Together with the sections built by hand in export_data they cover every table that anonymise erases; the test
+# tests/test_account.py checks it, so a new personal table cannot be left out of the export.
+GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
+    "timed_puzzle_scores": (PuzzleTimedScore, _owned(PuzzleTimedScore.user_id)),
+    "activity_days": (ProductEvent, _owned(ProductEvent.user_id)),
+    "arena_reminders": (ArenaReminder, _owned(ArenaReminder.user_id)),
+    "repertoires": (Repertoire, _owned(Repertoire.user_id)),
+    "repertoire_cards": (RepertoireCard, lambda user_id: RepertoireCard.repertoire_id.in_(
+        select(Repertoire.id).where(Repertoire.user_id == user_id))),
+    "achievements": (UserAchievement, _owned(UserAchievement.user_id)),
+    "study_materials": (StudyMaterial, _owned(StudyMaterial.owner_id)),
+    "trainer_results": (TrainerResult, _owned(TrainerResult.user_id)),
+    "exam_results": (ExamResult, _owned(ExamResult.user_id)),
+    "bot_rivalry": (BotRival, _owned(BotRival.user_id)),
+    "bot_rivalry_stats": (BotRivalStat, _owned(BotRivalStat.user_id)),
+    "rating_history": (RatingHistory, _owned(RatingHistory.user_id)),
+    "follows": (Follow, _owned(Follow.follower_id, Follow.followee_id)),
+    "notifications": (Notification, _owned(Notification.user_id)),
+    "direct_messages": (DirectMessage, _owned(DirectMessage.sender_id, DirectMessage.recipient_id)),
+    "blocks": (Block, _owned(Block.blocker_id, Block.blocked_id)),
+    "hidden_conversations": (HiddenConversation, _owned(HiddenConversation.user_id)),
+    "posts": (Post, _owned(Post.author_id)),
+    "post_comments": (PostComment, _owned(PostComment.author_id)),
+    "post_likes": (PostLike, _owned(PostLike.user_id)),
+    "team_memberships": (TeamMember, _owned(TeamMember.user_id)),
+    "patreon_events": (PatreonEvent, _owned(PatreonEvent.user_id)),
+    "correspondence_vacations": (CorrespondenceVacation, _owned(CorrespondenceVacation.user_id)),
+}
+# Personal tables exported by sections built by hand in export_data (or by the service that owns them).
+HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
+                           ImportSubscription, DrillRecord, Tournament, Club, ClubMember, PushSubscription,
+                           OAuthIdentity})
+# Personal tables the export leaves out, with the reason: nothing in them is about what the player did.
+NOT_EXPORTED = {EmailToken: "one-time link secrets (confirmation and password reset), hashed"}
+
+
+async def _generic_sections(db: AsyncSession, user: User) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for section, (model, owned) in GENERIC_SECTIONS.items():
+        rows = (await db.execute(select(model).where(owned(user.id)))).scalars().all()
+        out[section] = [_row(row) for row in rows]
+    return out
+
+
 async def export_data(db: AsyncSession, user: User) -> dict:
     """
-    The player's data as one JSON document: profile with ratings, games (with PGN and opponent name), bot personas,
-    lesson and theme progress, puzzle attempts, personal puzzles, imported games and daily-import subscriptions, drill
-    records and tournaments with bots. Only the listed sections are included; the password and internal profile fields
-    are not exported.
+    The player's data as one JSON document (GDPR access and portability): profile with ratings, settings and the consent
+    record, games (with PGN and opponent name), bot personas, lesson and theme progress, puzzle attempts, personal
+    puzzles, imported games and daily-import subscriptions, drill records, tournaments with bots, clubs, sponsor claims,
+    sign-in identities, reports filed, and every other table that the deletion erases (GENERIC_SECTIONS: messages,
+    posts, comments, likes, follows, blocks, notifications, achievements, repertoires, trainer and exam results, the
+    rating ledger, activity days...). Secrets (SECRET_COLUMNS) are never exported.
     """
     games = (await db.execute(
         select(Game).where(or_(Game.white_player_id == user.id, Game.black_player_id == user.id))
@@ -120,7 +199,26 @@ async def export_data(db: AsyncSession, user: User) -> dict:
                 "ladder": user.ladder_games, "puzzles": user.puzzle_games,
             },
             "sponsor_since": _iso(user.sponsor_since),
+            "country": user.country, "avatar": user.avatar,
+            # Kid mode and whether a guardian code is set (the code itself is a hash and is not exported).
+            "kid_mode": user.kid_mode, "guardian_code_set": user.kid_guardian_hash is not None,
+            "two_step_sign_in": two_factor.is_on(user),
+            "chat_banned_until": _iso(user.chat_banned_until),
         },
+        "settings": {
+            "language": user.language, "translation_helper": user.translation_helper,
+            "theme_preset": user.theme_preset, "dm_policy": user.dm_policy,
+        },
+        # The consent the player gave at registration (task 23.1): which edition of the terms and when.
+        "consent": {"terms_version": user.terms_version, "terms_accepted_at": _iso(user.terms_accepted_at)},
+        # Reports the player filed: what and why, and the decision (moderators' notes and the reported text stay out).
+        "reports_filed": [
+            {"kind": r.kind, "reason": r.reason, "comment": r.comment, "subject": r.subject, "status": r.status,
+             "action": r.action, "created_at": _iso(r.created_at), "resolved_at": _iso(r.resolved_at)}
+            for r in (await db.execute(select(Report).where(Report.reporter_id == user.id)
+                                       .order_by(Report.created_at))).scalars().all()
+        ],
+        **await _generic_sections(db, user),
         # Sponsor claims (task 25.4): the way and the reference the player gave, with the moderator's decision.
         "sponsor_claims": await sponsors.my_claims(db, user),
         "clubs": await clubs.export(db, user),
@@ -215,6 +313,7 @@ PERSONAL_TABLES = (
     (StudyMaterial, StudyMaterial.owner_id), (TrainerResult, TrainerResult.user_id),
     (ExamResult, ExamResult.user_id), (BotRival, BotRival.user_id), (BotRivalStat, BotRivalStat.user_id),
     (Club, Club.coach_id), (PushSubscription, PushSubscription.user_id), (OAuthIdentity, OAuthIdentity.user_id),
+    (PatreonEvent, PatreonEvent.user_id),
 )
 # Social rows: (model, columns - a row goes when any of them is the player). Comments and likes go before posts; posts
 # take the rest of their comments and likes with them (ON DELETE CASCADE).
@@ -293,10 +392,13 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     user.country_season = None
     user.kid_mode = False
     user.kid_guardian_hash = None
+    two_factor.clear(user)  # the authenticator secret and recovery codes (task 35.13)
     # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
     user.sponsor_since = None
     await db.execute(delete(Report).where(Report.kind == sponsors.CLAIM_KIND, Report.reporter_id == user.id))
-    user.hashed_password = get_password_hash(secrets.token_urlsafe(32))
+    # A marker that is no hash: no password matches it (security.check_password), and no hash is computed while the
+    # anonymising transaction holds its locks (review 2, C-14).
+    user.hashed_password = ANONYMISED_PASSWORD_MARKER
     user.deleted_at = now or datetime.now(UTC)
     user.token_version = (user.token_version or 0) + 1
     await db.commit()

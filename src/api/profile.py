@@ -3,6 +3,7 @@
 The player's profile and everything that pages read about games over HTTP (/profile).
 
 * /me and /me/settings - one's own profile: ratings, the provisional rating flag, language, theme, avatar, country.
+  /me also says whether a newer edition of the terms awaits the player (consent_outdated, task 36.4).
 * /leaderboard - the leaderboard by time-control category: without bots and archived players, without deleted
   accounts and players with the unfair-play flag.
 * /{username}, /stats, /rating-history, /games, /achievements - the public profile. The rating history is taken from
@@ -14,6 +15,7 @@ The player's profile and everything that pages read about games over HTTP (/prof
 * /matchmaking/* - the same lobby actions as over WebSocket (challenge, cancel, accept), in case the socket drops;
   protected from a race with the WebSocket message - the game is created by src/services/matchmaker.py. /matchmaking/queue -
   the list of open challenges.
+* /games/ref/{ref} - a game link's numeric and public ids (task 35.14b).
 * /games/{id}/pgn - the game record as a file. /games/{id}/blindfold - the "blindfold" mark on one's own casual game.
 
 Login is required for /me, /me/settings, /games/my-active, /matchmaking/join, /leave and /accept and /games/{id}/blindfold;
@@ -26,7 +28,7 @@ Archived champion pages load their games on first access (src/db/seed.ensure_cha
 import time
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, asc, case, desc, func, or_, select
@@ -35,13 +37,15 @@ from sqlalchemy.orm import aliased
 
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
+from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.public_ids import PUBLIC_ID_RE
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, activity, arena_awards, player_kinds, player_marks, sponsors
+from src.services import account_state, activity, arena_awards, legal, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -112,7 +116,7 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     that has passed since the last move. Built as the WebSocket match_found event (the event field is set), but without the
     fields
     variant and arena_id, which are in the snapshot at WebSocket connection
-    (src/api/websockets._send_active_game_snapshot_if_exists).
+    (src/api/websockets._active_game_snapshot).
     """
     from src.services.game_state import berserk_fields, is_rated_state, pending_draw_offer, state_manager
 
@@ -184,6 +188,9 @@ async def get_my_profile(current_user: User = Depends(get_current_user), db: Asy
         "created_at": current_user.created_at,
         # The confirmed e-mail (task 17.5) - only to the player themselves.
         "email": current_user.email,
+        # Re-acceptance of the terms (task 36.4, src/services/legal.py): true when a newer edition awaits the answer.
+        "consent_outdated": legal.consent_outdated(current_user, settings.REQUIRE_TERMS_CONSENT),
+        "terms_version": legal.TERMS_VERSION,
         # Provisional rating (task 17.8): categories where fewer than PROVISIONAL_GAMES games were played (K = 40).
         "provisional": [c for c in RATING_CATEGORIES if current_user.games_played_for(c) < PROVISIONAL_GAMES],
         # Languages (task 17.7): the interface language from the profile and the "translation helper" mode.
@@ -782,6 +789,28 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
     game.blindfold_peeks = (game.blindfold_peeks or 0) + payload.peeks
     await db.commit()
     return {"blindfold": game.blindfold_level, "peeks": game.blindfold_peeks}
+
+
+# The largest games.id (a PostgreSQL integer): a numeric game link above it is answered 404, never a 500.
+MAX_GAME_ID = 2**31 - 1
+
+@router.get("/games/ref/{ref}")
+async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-9]+$"),
+                           db: AsyncSession = Depends(get_db)):
+    """
+    A game link's id (task 35.14b): an old numeric one or a new random public one -> {"id", "public_id"}. The game page
+    loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
+    """
+    if ref.isdigit():
+        # games.id is a 32-bit integer: a longer number is no game, not a database error (cold audit, task 39.18).
+        game = await db.get(Game, int(ref)) if int(ref) <= MAX_GAME_ID else None
+    elif PUBLIC_ID_RE.match(ref):
+        game = await db.scalar(select(Game).where(Game.public_id == ref))
+    else:
+        game = None
+    if game is None:
+        raise ApiError(404, "game_not_found", game_id=ref)
+    return {"id": game.id, "public_id": game.public_id}
 
 
 @router.get("/games/{game_id}/summary")

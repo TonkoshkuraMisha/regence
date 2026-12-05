@@ -67,6 +67,9 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+// Pages are lazy-loaded (task 36.6): in a loaded full run their import may take longer than findBy's default 1 s.
+const LAZY_PAGE = {timeout: 5000};
+
 describe('App: viewing a game on a single screen', () => {
     // The board and the move panel take exactly one screen: the page does not scroll, the move list scrolls.
     it.each(['/game/5', '/library/game/17321', '/import/game/3'])('%s', (path) => {
@@ -205,7 +208,7 @@ describe('App: navigation', () => {
         fireEvent.click(await within(header).findByText('alice'));
         fireEvent.click(within(header).getByRole('button', {name: /Settings/}));
 
-        expect(await screen.findByRole('heading', {name: 'Settings'})).toBeInTheDocument();
+        expect(await screen.findByRole('heading', {name: 'Settings'}, LAZY_PAGE)).toBeInTheDocument();
         expect(screen.getByText('Account alice')).toBeInTheDocument();
         expect(screen.getByRole('button', {name: 'Change password'})).toBeInTheDocument();
     });
@@ -214,11 +217,11 @@ describe('App: navigation', () => {
         renderApp();
         fireEvent.click(within(screen.getByRole('banner')).getByTitle('Settings'));
         fireEvent.click(within(screen.getByRole('menu')).getByRole('button', {name: /About and licenses/}));
-        expect(await screen.findByRole('heading', {name: 'About and licenses'})).toBeInTheDocument();
+        expect(await screen.findByRole('heading', {name: 'About and licenses'}, LAZY_PAGE)).toBeInTheDocument();
         fireEvent.click(within(screen.getByRole('banner')).getByTitle('Settings'));
         fireEvent.click(within(screen.getByRole('menu')).getByRole('button', {name: /Settings/}));
         // The page appears after an attempt to restore the login (for a guest it ends with nothing).
-        expect(await screen.findByRole('heading', {name: 'Settings'})).toBeInTheDocument();
+        expect(await screen.findByRole('heading', {name: 'Settings'}, LAZY_PAGE)).toBeInTheDocument();
         expect(screen.getByText(/Log in to change your password/)).toBeInTheDocument();
     });
 });

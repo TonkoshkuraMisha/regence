@@ -48,6 +48,7 @@ from src.db import redis as redis_module
 from src.models.puzzle import Puzzle, PuzzleAttempt, PuzzleTheme, ThemeProgress
 from src.models.user import User
 from src.services import product_metrics, puzzle_leaders
+from src.services.game_engine import legal_move
 from src.services.themes import GOAL_THEMES, PUZZLE_GOALS, SECTIONS, THEMES, THEMES_BY_CODE, puzzle_goal
 
 SESSION_TTL_S = 2 * 60 * 60  # an active puzzle without moves lives 2 hours, then counts as abandoned (rating unchanged)
@@ -594,11 +595,8 @@ async def play(db: AsyncSession, user: Solver, puzzle_id: int, uci: str) -> dict
     session, puzzle = await _active(db, user, puzzle_id)
     moves = puzzle.moves.split()
     board = _board_at(puzzle, session.index)
-    try:
-        move = chess.Move.from_uci(uci)
-    except ValueError:
-        raise DomainValueError("illegal_move", move=uci) from None
-    if move not in board.legal_moves:
+    move = legal_move(board, uci)
+    if move is None:
         raise DomainValueError("illegal_move", move=uci)
 
     board.push(move)

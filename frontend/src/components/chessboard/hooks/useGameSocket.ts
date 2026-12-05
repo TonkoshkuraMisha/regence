@@ -8,9 +8,10 @@
 // Where the data comes from. WebSocket (services/gameSocket.ts, the server is src/api/websockets.py), events: connected,
 // match_found (game start or restore), move_made (a move: position, clocks, state version), game_over (the result
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
-// spectate_started, chat_message, error (a refusal with a code from src/core/errors.py). Actions the hook sends:
+// spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
+// refusal with a code from src/core/errors.py). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
-// chat_message, offer_draw, accept_draw, decline_draw, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
+// chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
 // the lists, polled every 1.5 s: GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
@@ -34,11 +35,23 @@ import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
 import {getToken} from '../../../services/authToken';
+import {quietFailure, showFailure} from '../../../services/failures';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
 const DRAW_OFFER_OUTGOING = status('status.drawOfferSent');
 const DRAW_DECLINED = status('status.drawDeclined');
+
+/**
+ * The opponent dropped out of one's own game (task 41.4): when it was seen (Date.now()), after how long a claim opens and
+ * how long until the automatic win - both from the opponent_disconnected event (game_state.claim_after_ms, abandon_wait_ms).
+ */
+export interface OpponentGone {
+    gameId: number;
+    since: number;
+    claimAfterMs: number;
+    maxWaitMs: number;
+}
 
 /** How many polls in a row the server must answer "no active game" for the game to be considered finished. */
 const MISSING_GAME_POLLS = 2;
@@ -101,7 +114,6 @@ export interface UseGameSocketOptions {
     setWhiteTimeMs: (ms: number) => void;
     setBlackTimeMs: (ms: number) => void;
     setLobbyTab: (t: 'lobby' | 'live') => void;
-    setIsTimeDropdownOpen: (v: boolean) => void;
     setShowInvitePanel: (v: boolean) => void;
     moveStartTime: React.MutableRefObject<number>;
     resetLowTimeWarning: () => void;
@@ -161,6 +173,10 @@ export interface UseGameSocketResult {
     handleOfferDraw: () => void;
     acceptDraw: () => void;
     declineDraw: () => void;
+    /** The opponent is disconnected from one's own game; null while they are here (task 41.4). */
+    opponentGone: OpponentGone | null;
+    /** Claims a win or a draw once the opponent has been gone long enough (claim_abandoned). */
+    claimAbandoned: (claim: 'win' | 'draw') => void;
 }
 
 /**
@@ -176,10 +192,11 @@ export function useGameSocket({
     setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
     setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
     setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
-    setLobbyTab, setIsTimeDropdownOpen, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
+    setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
     exitBotGame, playAudio, playOutcomeSound, updateSessionStats,
 }: UseGameSocketOptions): UseGameSocketResult {
     const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
+    const [opponentGone, setOpponentGone] = useState<OpponentGone | null>(null);
     const [chatInput, setChatInput] = useState('');
     const [liveGames, setLiveGames] = useState<LiveGameItem[]>([]);
     const [queuePlayers, setQueuePlayers] = useState<QueuePlayer[]>([]);
@@ -347,6 +364,8 @@ export function useGameSocket({
     const applyMoveMadeSnapshot = useCallback((data: any) => {
         if (data.state_version !== undefined) {
             const ver = Number(data.state_version);
+            // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
+            if (ver <= stateVersionRef.current) return;
             setStateVersion(ver);
             stateVersionRef.current = ver;
         }
@@ -413,6 +432,24 @@ export function useGameSocket({
 
         const handleMatchFound = (data: any) => {
             applyMatchFoundSnapshot(data);
+            // A reconnect snapshot of a game whose opponent is gone (task 41.4) brings the claim panel back.
+            const goneMs = Number(data.opponent_gone_ms);
+            setOpponentGone(data.game_id != null && Number.isFinite(goneMs) && data.opponent_gone_ms != null ? {
+                gameId: Number(data.game_id), since: Date.now() - goneMs,
+                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
+            } : null);
+        };
+
+        // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
+        const handleOpponentDisconnected = (data: any) => {
+            if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
+            setOpponentGone({
+                gameId: Number(data.game_id), since: Date.now(),
+                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: Number(data.max_wait_ms ?? 0),
+            });
+        };
+        const handleOpponentReconnected = (data: any) => {
+            if (isOwnGameEvent(data)) setOpponentGone(null);
         };
 
         const handleMoveMade = (data: any) => {
@@ -422,6 +459,7 @@ export function useGameSocket({
 
         const handleGameOver = (data: any) => {
             if (!isCurrentGameEvent(data)) return;
+            setOpponentGone(null);
             concludeGame(data);
             if (data.white_time_ms !== undefined) setWhiteTimeMs(data.white_time_ms);
             if (data.black_time_ms !== undefined) setBlackTimeMs(data.black_time_ms);
@@ -477,8 +515,7 @@ export function useGameSocket({
                 setCreatedInviteCode(data.code);
                 const url = `${window.location.origin}/challenge/${data.code}`;
                 if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(url).catch(() => {
-                    });
+                    navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
                 }
                 setInviteCopied(true);
                 playAudio('offer');
@@ -487,6 +524,10 @@ export function useGameSocket({
         };
 
         // The server made the player a spectator and sent a snapshot of someone else's game: players, clocks, position.
+        const handleQueueJoined = () => {
+            queueAckRef.current = true;  // the socket delivered the join: no HTTP fallback (startMatchmaking)
+        };
+
         const handleSpectateStarted = (data: any) => {
             if (gameIdRef.current && !gameOverResultRef.current) {
                 // While the response was pending, one's own game started: we do not become a spectator.
@@ -498,6 +539,10 @@ export function useGameSocket({
             setGameId(null);
             spectatingRef.current = Number(data.game_id);
             setSpectatingGameId(Number(data.game_id));
+            // The watched game's own version: move events older than it are ignored (applyMoveMadeSnapshot).
+            const watchedVersion = Number(data.state_version ?? 0);
+            setStateVersion(watchedVersion);
+            stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
             setHourglass(data.hourglass === true);
@@ -603,7 +648,10 @@ export function useGameSocket({
         gameSocket.on('rematch_declined', handleRematchDeclined);
         gameSocket.on('invite_created', handleInviteCreated);
         gameSocket.on('spectate_started', handleSpectateStarted);
+        gameSocket.on('queue_joined', handleQueueJoined);
         gameSocket.on('chat_message', handleChatMessage);
+        gameSocket.on('opponent_disconnected', handleOpponentDisconnected);
+        gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
 
         return () => {
@@ -618,7 +666,10 @@ export function useGameSocket({
             gameSocket.off('rematch_declined', handleRematchDeclined);
             gameSocket.off('invite_created', handleInviteCreated);
             gameSocket.off('spectate_started', handleSpectateStarted);
+            gameSocket.off('queue_joined', handleQueueJoined);
             gameSocket.off('chat_message', handleChatMessage);
+            gameSocket.off('opponent_disconnected', handleOpponentDisconnected);
+            gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
@@ -716,6 +767,51 @@ export function useGameSocket({
         return () => clearInterval(interval);
     }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);
 
+    // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
+    // it had no effect after this long (review 03.12.2026, independent review of C-15).
+    const SOCKET_FALLBACK_MS = 5000;
+    // One pending fallback per action, so a queue join and an accept do not cancel each other's.
+    const fallbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+    // The server answered join_queue with queue_joined: the socket did deliver it, no HTTP repeat is needed.
+    const queueAckRef = useRef(false);
+    useEffect(() => () => {
+        Object.values(fallbackTimersRef.current).forEach(clearTimeout);
+    }, []);
+    /** run once after SOCKET_FALLBACK_MS if stillNeeded() then - the socket message did not get through. */
+    const fallbackLater = useCallback((action: string, stillNeeded: () => boolean, run: () => Promise<void>) => {
+        const timers = fallbackTimersRef.current;
+        if (timers[action]) clearTimeout(timers[action]);
+        timers[action] = setTimeout(() => {
+            delete timers[action];
+            if (stillNeeded()) void run();
+        }, SOCKET_FALLBACK_MS);
+    }, []);
+
+    /** The queue join over HTTP (no socket, or the socket did not deliver); a snapshot of an active game is applied. */
+    const joinOverHttp = useCallback(async (baseMs: number, incMs: number) => {
+        const token = getToken();
+        if (token) {
+            try {
+                const res = await apiResponse(`/profile/matchmaking/join`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice})
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.active && data.game_id) {
+                        applyMatchFoundSnapshot(data);
+                    }
+                }
+            } catch {
+                // A failed HTTP join leaves the search on: the socket's reconnect sends the queue again
+            }
+        }
+    }, [ratedChoice, applyMatchFoundSnapshot]);
+
     const startMatchmaking = useCallback(async () => {
         if (spectatingRef.current) {
             // Searching for an opponent ends spectating of someone else's game: the board is needed for one's own.
@@ -738,7 +834,6 @@ export function useGameSocket({
         isSearchingRef.current = true;
         setIsSearching(true);
         setLobbyTab('lobby');
-        setIsTimeDropdownOpen(false);
         setDrawOfferStatus(status(ratedChoice ? 'status.challengePublishedRated' : 'status.challengePublishedCasual', {
             timeControl: effectiveIncSeconds > 0
                 ? messageParam('timeControl.minutesIncrement', {base: effectiveWhiteBaseMinutes, inc: effectiveIncSeconds})
@@ -749,40 +844,31 @@ export function useGameSocket({
         const incMs = Math.round(effectiveIncSeconds * 1000);
 
         searchParamsRef.current = {base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice};
-        gameSocket.send('join_queue', {
-            base_time_ms: baseMs,
-            increment_ms: incMs,
-            rated: ratedChoice
-        });
-
-        const token = getToken();
-        if (token) {
-            try {
-                const res = await apiResponse(`/profile/matchmaking/join`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                    },
-                    body: JSON.stringify({base_time_ms: baseMs, increment_ms: incMs, rated: ratedChoice})
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data && data.active && data.game_id) {
-                        applyMatchFoundSnapshot(data);
-                    }
-                }
-            } catch {
-                // Ignore the error if the WebSocket fired
-            }
+        // One channel at a time (review 03.12.2026, C-15): the socket when it is open, otherwise HTTP - a queued socket
+        // message would be sent again on reconnect and race the HTTP request. A socket can look open while the network
+        // is gone (a sleeping laptop): if no game started and the search is still on after SOCKET_FALLBACK_MS, the join
+        // goes over HTTP once (the server keeps one queue entry per player).
+        if (gameSocket.isOnline()) {
+            gameSocket.send('join_queue', {
+                base_time_ms: baseMs,
+                increment_ms: incMs,
+                rated: ratedChoice
+            });
+            queueAckRef.current = false;
+            fallbackLater('join_queue', () => !gameIdRef.current && isSearchingRef.current && !queueAckRef.current,
+                () => joinOverHttp(baseMs, incMs));
+            return;
         }
+        await joinOverHttp(baseMs, incMs);
     }, [
         gameIdRef, setGameId, exitBotGame, resetLowTimeWarning, setPendingPromotion, clearPremove,
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
-        setIsTimeDropdownOpen, setDrawOfferStatus, effectiveWhiteBaseMinutes,
-        effectiveIncSeconds, applyMatchFoundSnapshot, gameOverResultRef, setSpectatingGameId, setGame,
-        setHistory, setViewIndex, ratedChoice,
+        setDrawOfferStatus, effectiveWhiteBaseMinutes,
+        effectiveIncSeconds, setSpectatingGameId, setGame,
+        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp,
     ]);
+
+
 
     const cancelMatchmaking = useCallback(async () => {
         searchParamsRef.current = null;
@@ -795,18 +881,12 @@ export function useGameSocket({
             apiResponse(`/profile/matchmaking/leave`, {
                 method: 'POST',
                 headers: {'Authorization': `Bearer ${token}`}
-            }).catch(() => {
-            });
+            }).catch(quietFailure('leave the matchmaking queue'));  // the socket message above already left it
         }
     }, [setIsSearching, setDrawOfferStatus]);
 
-    const acceptChallenge = useCallback(async (targetUserId: number) => {
-        exitBotGame();
-        setPendingPromotion(null);
-        clearPremove();
-
-        gameSocket.send('accept_challenge', {target_user_id: targetUserId});
-
+    /** Accepting a challenge over HTTP (no socket, or the socket did not deliver); the answer's game is applied. */
+    const acceptOverHttp = useCallback(async (targetUserId: number) => {
         const token = getToken();
         if (!token) return;
 
@@ -827,7 +907,20 @@ export function useGameSocket({
         } catch (err) {
             console.error('Failed to accept the challenge over HTTP:', err);
         }
-    }, [exitBotGame, setPendingPromotion, clearPremove, applyMatchFoundSnapshot]);
+    }, [applyMatchFoundSnapshot]);
+
+    const acceptChallenge = useCallback(async (targetUserId: number) => {
+        exitBotGame();
+        setPendingPromotion(null);
+        clearPremove();
+
+        if (gameSocket.isOnline()) {  // one channel at a time, with the same delayed HTTP fallback as startMatchmaking
+            gameSocket.send('accept_challenge', {target_user_id: targetUserId});
+            fallbackLater('accept_challenge', () => !gameIdRef.current, () => acceptOverHttp(targetUserId));
+            return;
+        }
+        await acceptOverHttp(targetUserId);
+    }, [exitBotGame, setPendingPromotion, clearPremove, fallbackLater, acceptOverHttp, gameIdRef]);
 
     const handleCreatePrivateInvite = useCallback(() => {
         gameSocket.send('create_invite', {
@@ -843,8 +936,7 @@ export function useGameSocket({
         if (!createdInviteCode) return;
         const url = `${window.location.origin}/challenge/${createdInviteCode}`;
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).catch(() => {
-            });
+            navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
         }
         setInviteCopied(true);
         setTimeout(() => setInviteCopied(false), 2500);
@@ -895,6 +987,11 @@ export function useGameSocket({
         setDrawOfferStatus(null);
     }, [gameId, setDrawOfferStatus]);
 
+    const claimAbandoned = useCallback((claim: 'win' | 'draw') => {
+        if (!gameId || gameOverResult) return;
+        gameSocket.send('claim_abandoned', {game_id: gameId, claim});
+    }, [gameId, gameOverResult]);
+
     const declineDraw = useCallback(() => {
         if (!gameId) return;
         gameSocket.send('decline_draw', {game_id: gameId});
@@ -908,5 +1005,7 @@ export function useGameSocket({
         handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
         berserk, handleBerserk,
+        opponentGone: opponentGone && opponentGone.gameId === gameId && !gameOverResult ? opponentGone : null,
+        claimAbandoned,
     };
 }

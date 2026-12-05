@@ -6,10 +6,11 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 
 | Service   | What it does                                                      | Exposed      |
 |-----------|-------------------------------------------------------------------|--------------|
-| `web`     | nginx: frontend static files, proxy for `/api/` and WebSocket, CSP | port 80      |
+| `web`     | nginx: frontend static files, proxy for `/api/` and WebSocket, CSP, per-address limit on login and password reset | port 80      |
 | `api`     | FastAPI (uvicorn, `WEB_CONCURRENCY` processes)                     | —            |
 | `worker`  | Celery, `analysis` queue: background analysis of finished games     | —            |
 | `worker-simulation` | Celery, `simulation` queue: bot-vs-bot games in tournaments, bot self-play | — |
+| `worker-notify` | Celery, `notify` queue: letters and Web Push, never behind game analysis (task 39.22) | — |
 | `beat`    | Celery beat: scheduled tasks (section 8c); exactly one process per stack | —            |
 | `migrate` | one-shot: applies Alembic migrations and loads puzzles before api and worker start | — |
 | `db`      | PostgreSQL 16                                                      | —            |
@@ -23,11 +24,38 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 You must change in `.env`:
 
 - `SECRET_KEY` — a random string of at least 32 characters. With a weak key the API in production
-  **does not start** (the tokens of all users are signed with it):
+  **does not start** (the tokens of all users are signed with it). The two-step sign-in secrets are encrypted with a key
+  derived from it, so rotating `SECRET_KEY` makes them unreadable (task 35.13; the log names each such player, task
+  39.7). Such a player signs in with one of their recovery codes and sets two-step sign-in up again in Settings (the old
+  setup stays in force until the new code is confirmed); a player without recovery codes is reset by the owner after
+  confirming who they are, outside the site (`python scripts/reset_two_factor.py <name>`, which also signs all their
+  sessions out), and a moderator is appointed again (`scripts/make_moderator.py`). A forgotten guardian code on a
+  child's account with no guardian e-mail linked is reset the same way: `python scripts/reset_guardian_code.py <name>`
+  asks for the new code twice (task 39.21). The rotation ends every access token,
+  but not the refresh sessions (they are random tokens in Redis): to sign everyone out as well, also flush them
+  (`docker compose -f docker-compose.prod.yml exec redis sh -c "redis-cli --scan --pattern 'refresh:*' | xargs -r redis-cli del"`). Warn
+  the players with two-step sign-in before a rotation. A new key:
 
       python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 - `POSTGRES_PASSWORD` — your own DB password.
+- `POSTGRES_APP_USER` / `POSTGRES_APP_PASSWORD` and `POSTGRES_READONLY_USER` / `POSTGRES_READONLY_PASSWORD` — the
+  database roles (task 35.13, least privilege): the API and the workers then connect as the application role, which
+  reads and changes rows but cannot create, alter or drop a table; the read-only role is for analytics and support
+  queries and does not read secrets - password and guardian-code hashes, e-mail addresses, the two-step secret, one-time
+  links, push keys, private messages, invitation codes, payment events, Google account ids, the message quoted in a
+  report and notification payloads (`src/db/roles.py`, task 39.18). `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
+  deploy; migrations and backups stay the owner (`POSTGRES_USER`). Left empty, everything connects as the owner, as
+  before. To switch an existing server: set the four values, `docker compose -f docker-compose.prod.yml up -d`.
+- `AC_THRESHOLDS` — the server's own anti-cheat thresholds (task 41.17). The defaults in the code were public until
+  03.12.2026, and a cheating tool tuned to stay under known thresholds goes unnoticed, so production draws its own:
+  every number shifted randomly by up to 12 % from the default, checked by the same validator the API uses. Run once,
+  keep the line only in `.env` (not in git, not in chats); then `docker compose -f docker-compose.prod.yml up -d`:
+
+      docker compose -f docker-compose.prod.yml run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
+
+  A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the
+  detector.
 
 `ENVIRONMENT=production` and the DB and Redis addresses are set by `docker-compose.prod.yml` itself.
 
@@ -35,16 +63,37 @@ You must change in `.env`:
 
     docker compose -f docker-compose.prod.yml up -d --build
     docker compose -f docker-compose.prod.yml ps
-    curl http://localhost/health      # {"status": "healthy", "checks": {...}}
+    curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}
+    curl http://localhost/health/live   # the process answers (no dependencies)
 
-Loading the archive of world champions' games (once, optional):
+Loading the archive of world champions' games (optional; run it again after an update that adds champions' files to
+the load - for example task 29.3, which reads the own files of nine champions skipped before; games already in the
+database are not added twice):
 
     docker compose -f docker-compose.prod.yml exec api python -m src.db.seed
 
 ## 3. Updating
 
+An update restarts the API, so it is done without losing games (task 35.10): first a drain - no new live games, every
+player sees "the server restarts soon", the running games finish - then the restart.
+
     git pull
-    docker compose -f docker-compose.prod.yml up -d --build
+    docker compose -f docker-compose.prod.yml build
+    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py start
+    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py wait   # exit 0: no games left
+    docker compose -f docker-compose.prod.yml up -d
+    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py stop
+
+- `wait` gives up after `DRAIN_MAX_S` seconds (exit code 1, the number of games still running is printed): restart
+  anyway or wait more. A game caught by a restart is not lost - its state is in Redis, the clocks are compensated for
+  the downtime (35.2), the players reconnect by themselves.
+- The drain ends by itself after `DRAIN_MAX_S` (default 15 minutes), so a forgotten `stop` cannot keep new games
+  closed for long. `drain.py status` shows the state and the number of running games.
+- On `SIGTERM` uvicorn finishes open requests for up to 10 s (`--timeout-graceful-shutdown`, `Dockerfile`), closes the
+  game sockets with 1012 "service restart", and the clients reconnect to the new process; Docker waits
+  `stop_grace_period: 20s` before killing.
+- Risky changes ship behind feature flags (`src/core/feature_flags.py`): `FEATURES_OFF=<name>` in `.env` and
+  `up -d` switch one off without a new release.
 
 Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted.
 
@@ -81,8 +130,10 @@ attempts and on engine requests are counted by client IP.
    from `CF-Connecting-IP`, but only from Cloudflare addresses (from other sources `CF-Connecting-IP` is ignored, so it cannot
    be forged). It then goes to the API as `X-Forwarded-For` — for limits, logs and anti-cheat.
 4. **Launch.** `docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml up -d` — adds port 443
-   (`HTTPS_PORT`) with `frontend/nginx-tls.conf`; HSTS is sent only over HTTPS (30 days; once everything is verified,
-   raise it to a year in `map $hsts_value`, `frontend/nginx.conf`).
+   (`HTTPS_PORT`) with `frontend/nginx-tls.conf`; HSTS is sent only over HTTPS (a year with includeSubDomains since
+   task 36.12, `map $hsts_value` in `frontend/nginx.conf`; no `preload` — the owner's decision, it is hard to undo). The
+   other headers (CSP with `upgrade-insecure-requests` and violation reports to `/api/v1/csp-report`, COOP, CORP) are in
+   `frontend/security_headers.inc`; violations show up in the API log as `csp_violation`.
 5. **Close the origin against bypass.** `sudo scripts/deploy/cloudflare_ips.sh ufw` allows 80/443 only for the Cloudflare
    ranges (allow SSH separately: `ufw allow OpenSSH`, then `ufw default deny incoming`). The ranges change
    rarely: rerun the scripts (`nginx`, `ufw`) once a month, after `nginx` — `docker compose ... restart web`.
@@ -108,6 +159,31 @@ In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` 
 
 ## 5. Backups
 
+### Targets: RPO and RTO (task 35.11)
+
+| What is lost | RPO - data that may be lost | RTO - until the site works again |
+|---|---|---|
+| A mistake in the data (a bad migration, a wrong delete), the server is fine | **≤ 1 minute**: point-in-time recovery to just before the mistake (WAL archive on the server) | **≤ 1 hour** |
+| The whole server or its disk, the off-server copy is on (`--profile offsite`) | **≤ 6 minutes**: WAL is archived at least every minute and copied off the server every 5 | **≤ 4 hours** (a new VPS, `git clone`, `.env`, the copy downloaded, `pitr-restore`) |
+| The whole server, **no** off-server copy | **everything** | - |
+
+**The off-server copy is mandatory before launch** - without it the third row applies. It needs a storage account and its
+keys (the owner, `ToDo.md`, owner section). Games in progress are written to the `games` table on every move (35.1), so they are
+covered by the same RPO; only the clocks of the last seconds and the lobby (Redis) are not.
+
+The numbers are checked by the **restore drill**: once every `BACKUP_DRILL_EVERY_DAYS` days (30) the `backup` service
+restores the latest snapshot and the latest base backup + WAL on the side (the database itself is not touched), times
+both and appends one JSON line to `BACKUP_DIR/drills.log` (`ok`, seconds, user and game counts next to the live
+ones). A failure is an `ERROR` line and an alert (`BACKUP_ALERT_WEBHOOK_URL`). Once a month, read the last line of
+`drills.log`; if a drill took longer than the RTO, or the counts are far from the live ones, that is an incident.
+
+    docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill   # a drill right now
+
+The first drill (02.12.2026, a test database on Docker): the dump restored in 1 s, base backup + WAL in 5 s with every
+row written after the base backup back; a deleted table was brought back to the second before the delete.
+
+### Snapshots
+
 The `backup` service takes a DB snapshot immediately at start and then every `BACKUP_INTERVAL_HOURS` hours
 (24 by default) into the host folder `BACKUP_DIR` (`./backups`): `regence_YYYYmmdd_HHMMSS.dump`,
 `pg_dump -Fc` format. Snapshots older than `BACKUP_KEEP_DAYS` days (14) are deleted.
@@ -125,9 +201,10 @@ a monitoring service).
     docker compose -f docker-compose.prod.yml --profile offsite up -d
 
 The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
-for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_HOURS`
-hours (24) the new `regence_*.dump` files are copied; deletion of old snapshots in the storage is configured by the storage's
-own policy. A storage account and keys are needed — that is on the owner.
+for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
+minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files); deletion of old snapshots in the storage is configured by the storage's
+own policy - keep at least `BACKUP_KEEP_DAYS` days of `base/` and `wal/`. A storage account and keys are needed —
+that is on the owner.
 
     # a snapshot right now (for example, before an update with migrations)
     docker compose -f docker-compose.prod.yml run --rm --no-deps backup once
@@ -138,7 +215,34 @@ own policy. A storage account and keys are needed — that is on the owner.
 Check restoration regularly (at least once a week, for example with a cron job running `verify`):
 a snapshot that cannot be restored will be discovered only on the day of the disaster.
 
-### Restore
+### Point-in-time recovery (WAL archive and base backups)
+
+The `db` service archives every finished WAL segment (the database's change log) into `BACKUP_DIR/wal`, at least
+every `WAL_ARCHIVE_TIMEOUT_S` seconds (60). After every snapshot the `backup` service also takes a base backup
+(`BACKUP_DIR/base/base_YYYYmmdd_HHMMSS`, `pg_basebackup`); base backups older than `BACKUP_KEEP_DAYS` go, and the WAL
+older than the oldest kept one with them. A base backup plus the WAL after it restore the database to any second
+since that base backup.
+
+    docker compose -f docker-compose.prod.yml run --rm --no-deps backup base     # a base backup right now
+
+To undo a mistake or recover after a crash (the time is UTC, just before the mistake; without it - the end of the archive):
+
+    docker compose -f docker-compose.prod.yml stop api worker beat db
+    docker compose -f docker-compose.prod.yml --profile restore run --rm --no-deps backup-restore pitr-restore base_20261202_095632 "2026-12-02 09:57:10+00"
+    docker compose -f docker-compose.prod.yml up -d
+
+Only the `backup-restore` service (the `restore` profile, started on demand) mounts the live database files; the everyday
+`backup` service cannot touch them. After a fresh `initdb` of the database volume (not a restore), move the old
+`BACKUP_DIR/wal` aside first: a new cluster numbers its WAL from the start again, and archiving refuses a segment whose
+name exists with other content - visibly, but `pg_wal` then grows until it is cleared. `pitr-restore` first saves the current database files to `BACKUP_DIR/pre_restore_<time>.tar.gz`, then replaces them;
+the next start of `db` replays the WAL up to that time, logs `recovery stopping before ...` and `archive recovery
+complete` and opens the database. Take the newest base backup older than the target time. On a new server, first put
+the off-server copy back into `BACKUP_DIR` (`rclone copy offsite:<bucket> ./backups`).
+
+The database's network logins (including the base backups' replication login) require a password:
+`scripts/backup/pg_hba.conf`.
+
+### Restoring a snapshot
 
     docker compose -f docker-compose.prod.yml stop api worker
     docker compose -f docker-compose.prod.yml run --rm --no-deps backup restore regence_20261111_094729.dump
@@ -181,7 +285,9 @@ The chain for a complaint: find the `client_error`, take `related_request_ids` a
 **Errors — Sentry.** Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
 GlitchTip) and restart `api` and `worker`. Sentry receives unhandled exceptions and everything that
 is logged as an error: failures of WS actions, of the timeout loop, of background analysis. Cookies, authorization
-headers and IPs are not sent. `SENTRY_TRACES_SAMPLE_RATE` (for example, `0.05`) enables
+headers, request bodies and IPs are not sent; the user is only a numeric id, and e-mail addresses, IPs, tokens and
+link tokens are masked in every message, stack and breadcrumb (`src/core/privacy_scrub.py`, on the page
+`frontend/src/services/sentryScrub.ts`). Log lines pass the same masking. `SENTRY_TRACES_SAMPLE_RATE` (for example, `0.05`) enables
 sampled performance tracing. For the page (project `regence-web`) the DSN is set at image build time:
 `VITE_SENTRY_DSN` in `.env` next to compose (passed as a build argument of the `web` service; in development — `frontend/.env`).
 **Page source maps** (readable traces instead of `index-4f3a.js:1:20431`): when the `web` image is built with a token, the maps
@@ -199,7 +305,7 @@ compose network (or publish the `api` port only on an internal interface):
     scrape_configs:
       - job_name: regence
         static_configs:
-          - targets: ["api:8000", "worker:9101", "worker-simulation:9101"]
+          - targets: ["api:8000", "worker:9101", "worker-simulation:9101", "worker-notify:9101"]
 
 The Celery workers serve their own metrics (port `WORKER_METRICS_PORT`, set by `docker-compose.prod.yml`): these hold the
 engine time in background analysis (`kind="analysis"`) and in bot games (`kind="simulation"`). The total engine budget is
@@ -218,7 +324,12 @@ engine time in background analysis (`kind="analysis"`) and in bot games (`kind="
 | `regence_engine_seconds_total{kind}`       | time the Stockfish engines are busy: `bot_move`, `analysis`, `coach`, `simulation`, `puzzles`, `other` |
 | `regence_engine_acquire_wait_seconds{kind}`, `regence_engine_busy_total{kind}` | waiting for a free engine and "pool busy" refusals |
 | `regence_active_players_today`             | players who logged in during the UTC day (HyperLogLog in Redis) |
-| `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`) not yet taken by a worker |
+| `regence_celery_queue_length{queue}`       | messages in the Celery queue (`analysis`, `simulation`, `notify`) not yet taken by a worker |
+| `regence_moves_rejected_total{reason}`     | moves refused by the game state: `version_mismatch`, `ply_mismatch`, `not_your_turn`, `illegal_move`, `game_inactive` (task 35.17) |
+| `regence_lag_refund_ms`                    | lag refunded per accepted move, ms (quota 300 per move, capped by the measured round trip) |
+| `regence_game_record_failures_total{kind}` | failed records of a game result with its rating: `constraint` (a database constraint refused it) or `error`; should be zero |
+| `regence_active_games`                     | games between people in progress (the Redis set `active_games`) |
+| `regence_event_loop_lag_seconds`           | how late the event loop of an API process wakes up; a steady p99 above 20 ms is a scaling trigger |
 
 It is worth configuring alerts: p95 of `regence_ws_action_seconds{action="make_move"}` above 0.5 s,
 growth of `regence_ws_actions_total{outcome="error"}` and `regence_timeout_check_failures_total`,
@@ -249,6 +360,96 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 `rule_files: ["/etc/prometheus/alerts.yml"]` and add Alertmanager with a receiver (email, Telegram, etc.) — without it
 Prometheus only shows the rules that fired. The thresholds are for a single server; adjust them to the load. Check:
 `docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml`.
+Every rule carries `runbook_url` — a link to its runbook below (`tests/test_alert_runbooks.py` checks that each one exists).
+
+### Runbooks
+
+One per alert (task 35.17; the template is Appendix C.4 of `docs/STANDARD.md`). Safe, reversible steps first. After a
+serious incident (a wrong result, a lost move, a rating error, a false ban, data loss, downtime) write a post-mortem in
+`docs/STANDARD.md`, "Process records".
+
+#### RegenceTargetDown
+- **Players:** if it is `api` — the site and games are down; a worker — reviews or tournament bot games wait.
+- **Check:** `docker compose -f docker-compose.prod.yml ps`; `logs --tail 200 <service>`; `/health/ready`.
+- **Mitigate:** `docker compose -f docker-compose.prod.yml up -d <service>`; if it restarts in a loop, roll back to the
+  previous image (section 3).
+- **Follow-up:** downtime → a post-mortem; running games got their time back by the outage compensation (task 35.2).
+
+#### RegenceHigh5xxRate
+- **Players:** pages and actions fail with "server error".
+- **Check:** Sentry; `python scripts/trace_logs.py --level ERROR`; was there a deploy in the last hour?
+- **Mitigate:** a fresh deploy — roll back; the database or Redis — see `/health/ready` and their containers.
+- **Follow-up:** a test that reproduces the error before the fix.
+
+#### RegenceDbCopyLagging
+- **Players:** nothing yet — moves are safe in Redis; a Redis loss now would lose them.
+- **Check:** the database (pool, disk, locks: `pg_stat_activity`); the log line "Catching up the database copy".
+- **Mitigate:** free the database (end a stuck query, free disk); the timeout-loop leader catches the copies up by itself.
+- **Follow-up:** if it lasted more than minutes — a post-mortem (a near-miss of lost moves).
+
+#### RegenceMoveLatencyHigh
+- **Players:** moves feel slow; in bullet the clock suffers.
+- **Check:** host CPU, `regence_event_loop_lag_seconds`, `regence_db_pool_checked_out`, Redis latency (`redis-cli --latency`).
+- **Mitigate:** stop heavy background work (pause the `simulation` worker); fewer engine processes on the API host.
+- **Follow-up:** a load test (section 7) reproducing the load.
+
+#### RegenceEventLoopLagHigh
+- **Players:** every move, clock tick and message waits for the loop.
+- **Check:** CPU of the host; a synchronous call in an async path (engine, file, heavy loop) — Sentry performance or
+  `py-spy dump` of an API process.
+- **Mitigate:** move the blocking call to a thread or the worker; more uvicorn processes (`WEB_CONCURRENCY`) if CPU allows.
+- **Follow-up:** this is a scaling trigger of the standard — record an ADR if the cause is load, not a bug.
+
+#### CeleryAnalysisQueueBacklog
+- **Players:** game reviews arrive late.
+- **Check:** `docker compose ... logs worker`; engine pool refusals; CPU.
+- **Mitigate:** more worker processes, or move the worker to another host.
+- **Follow-up:** the engine budget (task 23.3).
+
+#### CeleryTournamentSimulationBacklog
+- **Players:** tournaments with bots finish slowly.
+- **Check:** `logs worker-simulation`; how many tournaments are running.
+- **Mitigate:** more processes for `worker-simulation`, or pause new simulated tournaments.
+- **Follow-up:** none unless it repeats.
+
+#### CeleryNotifyQueueBacklog
+- **Players:** password-reset links, guardian consents and move notifications arrive late.
+- **Check:** `logs worker-notify` (is it running; mail provider refusals and retries of `send_mail`).
+- **Mitigate:** restart `worker-notify`; if the provider refuses, check its status and the sending limits.
+- **Follow-up:** the mail queue design (task 41.1).
+
+#### RegenceDbPoolNearLimit
+- **Players:** requests start to wait and time out.
+- **Check:** slow queries (`pg_stat_activity`, `pg_stat_statements`); a request holding a session across a network call.
+- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with Postgres `max_connections`.
+- **Follow-up:** fix the query or the session scope; a test for it.
+
+#### RegenceEnginePoolBusy
+- **Players:** analysis, hints and bot moves are refused with "engine busy".
+- **Check:** `regence_engine_seconds_total` by kind — which work takes the engines.
+- **Mitigate:** `ENGINE_POOL_SIZE` if cores allow (memory: about `ENGINE_POOL_SIZE` x `ENGINE_HASH_MB` per process);
+  pause the `simulation` worker; pause full game analysis (`scripts/site_switches.py pause game_analysis`, once task
+  41.10 is deployed). The background review already runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait.
+- **Follow-up:** the engine budget (task 23.3); ADR-005.
+
+#### HostCpuHigh
+- **Players:** everything slows down.
+- **Check:** `docker stats` — which container; engine work is the usual cause.
+- **Mitigate:** fewer engine processes or workers; move the workers to another host.
+- **Follow-up:** a scaling trigger (CPU > 70 % at peaks) — an ADR.
+
+#### RegenceTimeoutChecksFailing
+- **Players:** flags, no-shows and abandoned games may not end on time.
+- **Check:** the api log for `timeout`; Redis health; who holds `timeouts:leader`.
+- **Mitigate:** restart the api processes (leadership moves); fix Redis.
+- **Follow-up:** a post-mortem if a game ended late; the reconciliation completes stuck games.
+
+#### RegenceGameRecordFailing
+- **Players:** the game is over, but the rating change and the archive entry wait.
+- **Check:** the api log around `finish_game`; `kind="constraint"` — which constraint (a second rating application is
+  refused by the ledger, task 35.4); `kind="error"` — the database itself.
+- **Mitigate:** the reconciliation retries every 30 s (`reconcile_unfinished_games`); fix the database if it is down.
+- **Follow-up:** a rating error is a serious incident — a post-mortem.
 
 ## 7. Load test
 
@@ -285,7 +486,8 @@ and finish almost simultaneously. The worker's Stockfish takes CPU away from the
   compose network (`FORWARDED_ALLOW_IPS=*`) — this is safe as long as the `api` port is not published.
 - **Several API processes** are supported: presence, spectators, event broadcast and the timeout
   loop (with leader election) work through Redis.
-- **Monitoring:** `GET /health` returns 503 if the DB or Redis is unavailable.
+- **Monitoring:** `GET /health/ready` (old name `/health`) returns 503 if the DB or Redis is unavailable; `GET /health/live`
+  only says the process answers.
 - **API documentation** (`/docs`) is disabled in production.
 - **Recreating the API does not require restarting nginx:** the `api` address is re-read from Docker DNS
   every 10 s (`resolver` + `resolve` in `frontend/nginx.conf`).
@@ -295,6 +497,14 @@ and finish almost simultaneously. The worker's Stockfish takes CPU away from the
   only by it. Without it a tournament will get stuck at the first round — bot games will wait in the `simulation` queue.
   The queues are separate so that a tournament of 8 (up to 28 games) does not delay the analysis of players' games
   (`SIMULATION_CONCURRENCY`, `SIMULATION_CPUS`).
+- **The notify worker** (`worker-notify`) delivers letters (`send_mail`) and Web Push. Without it confirmation and
+  password-reset letters, guardian consents and push notifications wait in the `notify` queue (alert
+  `CeleryNotifyQueueBacklog`). It has its own queue so that they never wait behind game analysis after a big arena
+  (task 39.22; `NOTIFY_CONCURRENCY`, `NOTIFY_CPUS`). Letters already queued in `analysis` by the previous release are
+  still delivered by `worker`. **After a rollback** to a release without `worker-notify`, letters and pushes left in
+  `notify` are kept (Redis list, `send_mail` acknowledges late) but nobody takes them: drain the queue once with
+  `docker compose -f docker-compose.prod.yml run --rm worker celery -A src.worker.celery_app worker -Q notify --pool=solo`
+  (stop it with Ctrl+C when `scripts/site_switches.py status` shows `queue notify: 0 waiting`).
 - **Bot strength** is shown as measured if the image contains `src/services/bots/calibration.json`. It is
   updated by `scripts/calibrate_bots.py` (section 9) — after **any** change to the bots' move choice.
 
@@ -306,6 +516,21 @@ in Redis (before 2026-11-19 the cookie had the name `michess_refresh` — it is 
 If the frontend and the API are on different addresses, the frontend address must be in `CORS_ORIGINS` — requests go with
 `credentials: 'include'`. Resetting Redis logs everyone out of long sessions: they must log in again.
 
+## 8i. Incidents: pausing a heavy feature, announcing maintenance
+
+Without a deploy or a restart (task 41.10, `src/services/switches.py`):
+
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py status
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py pause game_analysis
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py resume game_analysis
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py announce 2026-12-05T03:00Z
+    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py clear
+
+`status` lists the switches (`game_analysis`, `game_import`, `arenas`), the announced maintenance and how many tasks
+wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
+of the site keeps working. The announcement shows a banner on every page in the player's language until the moment
+passes. Before the deploy itself use the drain mode (section 3).
+
 ## 8a. Mail: e-mail confirmation and password reset
 
 > **Currently DNS forbids any sending from `regence.club`:** TXT `@` = `v=spf1 -all`, `_dmarc` = `v=DMARC1; p=reject;`.
@@ -315,7 +540,15 @@ If the frontend and the API are on different addresses, the frontend address mus
 > Receiving (`support@regence.club` → Gmail) is Cloudflare Email Routing; it will add its own MX and SPF itself.
 
 A player's e-mail is optional; it is linked via a link from an email and is needed to restore access if the password is
-forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do.
+forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is
+queued for the worker (the Celery task `send_mail`, task 41.1): a temporary failure (network, a 4xx answer) is retried
+after 1, 2, 4 ... minutes up to an hour apart, eight times; a permanent refusal (5xx: no such mailbox) is logged once and
+dropped. With Redis (the broker) down a letter goes directly. So the `worker` service must run for mail to go out.
+The letter's body waits in the queue sealed with a key derived from `SECRET_KEY` (task 39.24): Redis's append-only file
+never holds a reset or guardian link in the clear. Rotating `SECRET_KEY` drops the letters still waiting (one log line
+each; the player asks for a new link). Letters go to the `notify` queue, which only `worker-notify` of the same release
+reads (task 39.22), so a worker of an older release never gets a sealed letter during a deploy; a rollback to a release
+older than 39.24 would send the letters still waiting unreadable - let the queue empty first.
 
 1. Choose a provider (at the start — Brevo: the free volume is enough for the beta, an EU company; later — Amazon SES
    or Postmark) and verify your domain with it: add the **SPF** and **DKIM** records it gives you to DNS, plus
@@ -365,6 +598,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `import_subscriptions` | every hour, at minute 29 | `analysis` | the opt-in daily import from lichess and chess.com: each subscription once a day, at most 50 per run, a busy or unavailable site is left for the next hour; new games go to the background review |
 | `purge_deleted_accounts` | once a day, 04:23 UTC | `analysis` | accounts whose deletion was requested more than `ACCOUNT_DELETION_GRACE_DAYS` (10) days ago are anonymised: personal and social data erased, games kept without the name |
 | `expire_correspondence` | every 10 minutes (minute 3, 13, …) | `analysis` | correspondence games past the deadline of the side to move end on time (a draw if the opponent cannot mate); simul boards have no deadline |
+| `remind_correspondence` | every 10 minutes (minute 8, 18, …) | `analysis` | the side to move is reminded once per deadline, a day before it (12 hours in one-day games) - the bell and a system notification |
 
 There must be exactly one beat process per stack: two processes will send every task twice.
 
@@ -399,6 +633,9 @@ webhook with the address `https://regence.club/api/v1/support/patreon` and the t
 `members:update`, `members:pledge:create`, `members:pledge:update`; copy the webhook's secret into `.env` as
 `PATREON_WEBHOOK_SECRET`. An active patron whose Patreon e-mail equals a player's confirmed e-mail gets the badge at
 once; others send a claim as before. The badge stays when a pledge ends. Without the secret the address answers 404.
+Every applied delivery is written to the `patreon_events` ledger (member id, status, amount, last charge, result; no
+e-mail); the same delivery sent again answers `duplicate` and changes nothing; at most 60 deliveries a minute per
+address (task 36.12).
 
 ## 8g. System notifications (Web Push)
 
@@ -414,10 +651,23 @@ No account at any push service is needed: the browsers' services (Google, Mozill
 this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
 push works only in the site installed to the home screen (iOS 16.4+).
 
+## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
+
+Task 41.2, owner decision P3. In the Cloudflare dashboard → Turnstile → Add site (`regence.club`, mode "Managed"), then
+put both keys into `.env`:
+
+    TURNSTILE_SITE_KEY=0x4AAAA...
+    TURNSTILE_SECRET_KEY=0x4AAAA...
+
+and restart `api`. The sign-up form then shows the check, and `POST /auth/register` passes only with a token Cloudflare
+confirms (an outage towards Cloudflare refuses, `captcha_failed`). Both empty - off. The page's CSP already allows
+`https://challenges.cloudflare.com` (scripts and the widget's frame). The privacy policy should name Turnstile (owner
+item 1.5).
+
 ## 8h. Sign-in with Google
 
 The "Continue with Google" button appears when both `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` are in
-`.env` (how to get them - `docs/owner-decisions/04-oauth-google-apple-instructions.md`, part A). The redirect URI listed
+`.env` (how to get them - `docs/owner-decisions/README.md#113-вхід-через-google-та-apple-що-робите-ви-і-що-роблю-я`, part A). The redirect URI listed
 in the Google client must match `GOOGLE_OAUTH_REDIRECT_URI` exactly; empty means
 `PUBLIC_BASE_URL/api/v1/auth/oauth/google/callback`, which is right behind nginx (`https://regence.club/api/v1/auth/oauth/google/callback`).
 In development the API runs on its own port, so set
@@ -435,7 +685,8 @@ password registration (an invite code too while registration is closed).
 | `scripts/verify_lessons.py` | Checks the answers of the school lessons against Stockfish: the answer is no worse than the best move, it has no near-equal rival, the "wrong" moves are indeed worse | After editing or adding lessons (CI checks only legality) |
 | `scripts/style_metrics.py PGN` | The bots' middlegame character from calibration games (`calibrate_bots.py --pgn`): sacrifices, trades, checks, pressure on the king, attack | After changing the style of the historical bots |
 | `scripts/product_metrics.py [--days N]` | An owner's report from our own database (the `product_events` table, no third-party trackers): registrations, activation (first game within 5 min and within a day), retention D1/D7/D30, whether players reach puzzles, lessons, tournaments | Once a week during the beta; in production — `docker compose exec api python scripts/product_metrics.py` (the same numbers are on `/moderation` for the moderators) |
-| `scripts/make_moderator.py <name> [--revoke]` | Grant or revoke the moderator role (task 17.4): the report queue, review of the unfair-play flag and appeals — the `/moderation` page | As needed. In production: `docker compose exec api python scripts/make_moderator.py <name>` |
+| `scripts/verify_coach.py <name> [--revoke]` | Mark a coach as checked by the owner (task 41.11): children in kid mode join only the clubs of checked coaches. Check the person outside the site first | As needed. In production: `docker compose exec api python scripts/verify_coach.py <name>` |
+| `scripts/make_moderator.py <name> [--revoke]` | Grant or revoke the moderator role (task 17.4): the report queue, review of the unfair-play flag and appeals — the `/moderation` page. Granted only once the player has turned on two-step sign-in, and it endorses that very setup (task 39.1): confirm with the person outside the site that it is theirs; after they turn it off and on again, run it again | As needed; after migration `c7f3b1d5e8a2` run it again for every existing moderator. In production: `docker compose exec api python scripts/make_moderator.py <name>` |
 | `scripts/feedback_digest.py [--days N] [--until YYYY-MM-DD] [--output file]` | A weekly summary of "Report a problem" messages (task 24.4) in a form ready for `ToDo.md`: totals by status and site section, the unhandled ones as items | Once a week during the beta. In production: `docker compose exec api python scripts/feedback_digest.py` |
 | `scripts/build_collections.py` | "Fun collections" of the archive for the "Viewer" page (task 16.3): metrics of all archive games → `collection_entries` (replaces entirely) | After migration `60ae872759c7` and after the archive is extended; 27.6 thousand games ≈ 20 s on 8 processes. In production: `docker compose exec api python scripts/build_collections.py` |
 | `scripts/build_position_index.py` | The position index (task 16.1): the first 30 plies of all finished games → `position_stats`, `position_games`; repeating is safe (the `games.positions_indexed` flag) | Once after migration `79ba65cdf46e`; afterwards a Celery task indexes games on completion; 27.6 thousand games ≈ 5 min, ≈ 180 MB in the database. In production: `docker compose exec api python scripts/build_position_index.py`. With `--library` — library games loaded before migration `a8d3f6c2e5b7` (8b), into `position_library_games`: once after it; new games are indexed by the library import |

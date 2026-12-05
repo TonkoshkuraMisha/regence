@@ -29,9 +29,10 @@ def test_origin_rule(origin, allowed):
 
 
 @pytest.mark.parametrize(("origin", "host", "allowed"), [
-    ("http://localhost:8080", "localhost", True),  # behind nginx: Host without the port
+    ("http://localhost:8080", "localhost:8080", True),  # behind nginx: X-Forwarded-Host carries the port
     ("https://regence.club", "regence.club", True),
     ("https://evil.example", "regence.club", False),
+    ("http://localhost:9999", "localhost:8080", False),  # another port of the same host is another site
 ])
 def test_the_same_site_is_allowed_whatever_its_address(origin, host, allowed):
     assert ws_origin_allowed(origin, set(), host) is allowed
@@ -112,3 +113,13 @@ async def test_a_slow_socket_is_dropped_and_does_not_hold_up_the_others(monkeypa
     assert delivered and fast.sent == ['{"event": "move_made"}']
     assert slow.closed_with == 1013
     assert slow not in manager._user_sockets.get(7, set())
+
+
+def test_production_drops_loopback_cors_origins(monkeypatch):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "CORS_ORIGINS", ["http://localhost:5173", "http://127.0.0.1:3000", "https://app.example"])
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    assert settings.allowed_origins == ["https://app.example"]
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    assert "http://localhost:5173" in settings.allowed_origins

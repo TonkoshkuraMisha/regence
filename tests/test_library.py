@@ -1,8 +1,10 @@
 """Game library (tasks 27.1-27.2): PGN parsing, merging of identical games, collections, visibility, search, PGN."""
 
+
 import pytest
 
 from src.services import library
+from tests.moderators import make_acting_moderator
 
 API = "/api/v1/library"
 
@@ -62,7 +64,7 @@ async def seeded(db_session, test_user_1, test_user_2):
     staff = await library.ensure_collection(db_session, "Staff", visibility="staff")
     await library.import_games(db_session, staff, library.read_text(
         '[White "Secret"]\n[Black "X"]\n[Result "1-0"]\n\n1. d4 d5 1-0\n'))
-    test_user_2.is_moderator = True
+    make_acting_moderator(test_user_2)  # the role with the endorsed two-step setup (35.13, 39.1)
     await db_session.commit()
     return {"public": public.id, "private": private.id, "stats": stats, "again": again}
 

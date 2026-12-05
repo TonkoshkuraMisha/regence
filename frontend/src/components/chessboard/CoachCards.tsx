@@ -19,6 +19,7 @@ import {moduleTitleKey} from '../../content/supercourse';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {sanMoves} from '../puzzles/puzzleNotation';
 import {DeviationItem} from '../repertoire/RepertoireDeviations';
+import {quietFailure, showFailure} from '../../services/failures';
 
 const CARD = 'flex flex-col gap-1.5 pt-2 border-t border-amber-900/40';
 const BUTTON = 'self-start px-2 py-1 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer';
@@ -42,7 +43,7 @@ export function CoachCards({gameId}: { gameId: number }) {
                 if (!alive) return;
                 setCards(next);
                 if (next.analysed && shouldPoll(next, attempt)) timer = setTimeout(() => ask(attempt + 1), POLL_DELAY_MS);
-            }).catch(() => undefined);
+            }).catch(quietFailure('after-game cards'));
         };
         ask(0);
         return () => {
@@ -60,7 +61,7 @@ export function CoachCards({gameId}: { gameId: number }) {
 
     const onMove = async (uci: string) => {
         if (!puzzle || answer) return;
-        setAnswer(await puzzlesApi.personalAnswer(puzzle.id, uci).catch(() => null));
+        setAnswer(await puzzlesApi.personalAnswer(puzzle.id, uci).catch(showFailure()));
     };
 
     return (

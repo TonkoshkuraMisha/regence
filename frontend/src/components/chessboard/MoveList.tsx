@@ -2,12 +2,14 @@
 // Game move list on the main board: a move can be selected to view the position after it, a button returns to the live
 // position. The moves are the chess.js history from Chessboard, laid out in pairs by pairHalfMoves (boardUtils.ts).
 // The active move is marked with the active-move-btn class: Chessboard scrolls the list to it (scrollMove.ts). No column
-// header ("No. / White / Black"): the numbered pairs speak for themselves, as on other chess sites (29.11).
+// header ("No. / White / Black"): the numbered pairs speak for themselves, as on other chess sites (29.11). Moves are
+// written in letters or figurines as chosen in Settings (services/notation.ts, task 36.9).
 
 import type {RefObject} from 'react';
 
 import type {HalfMovePair} from './boardUtils';
 import {useI18n} from '../../i18n';
+import {displaySan, useNotationStyle} from '../../services/notation';
 
 export type MovePair = HalfMovePair;
 
@@ -32,6 +34,7 @@ export function MoveList({
     onSelectMove, onReturnToLive,
 }: MoveListProps) {
     const {t} = useI18n();
+    const notation = useNotationStyle();
     return (
         <div
             className="flex-1 min-h-36 max-h-[50dvh] xl:max-h-none flex flex-col bg-[#1A120B]/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
@@ -76,7 +79,7 @@ export function MoveList({
                                                 : 'text-boxwood-light hover:bg-amber-900/30 hover:text-white'
                                         }`}
                                     >
-                                        {pair.whiteSan}
+                                        {displaySan(pair.whiteSan, notation)}
                                     </button>
                                 )}
 
@@ -90,7 +93,7 @@ export function MoveList({
                                                 : 'text-boxwood-light hover:bg-amber-900/30 hover:text-white'
                                         }`}
                                     >
-                                        {pair.blackSan}
+                                        {displaySan(pair.blackSan, notation)}
                                     </button>
                                 ) : (
                                     <span/>

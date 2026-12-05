@@ -15,7 +15,9 @@ What the module does:
   the latest requests - by them the whole chain is found in the log.
 
 What does NOT go into the log: request and response bodies, passwords, tokens, Authorization and Cookie headers, e-mail - only
-numeric ids and codes. Address parameters are not written: the route template (/games/{game_id}) is logged, not the path
+numeric ids and codes. As a safety net every finished line (with the stack of an error) is masked by
+src/core/privacy_scrub.scrub_text: an e-mail, an IP, a token that slipped into a message or an exception still goes out
+masked (GDPR, task 41.12). Address parameters are not written: the route template (/games/{game_id}) is logged, not the path
 itself.
 """
 
@@ -36,6 +38,7 @@ from starlette.responses import JSONResponse, Response
 
 from src.core.config import settings
 from src.core.errors import error_payload
+from src.core.privacy_scrub import scrub_text, scrub_value
 
 # A request id from the client is accepted only in a safe form: it goes into the log and into the response header.
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
@@ -120,7 +123,8 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False, default=str)
+        # Masked before serialising, so the line stays valid JSON (task 41.12).
+        return json.dumps(scrub_value(payload), ensure_ascii=False, default=str)
 
 
 class TextFormatter(logging.Formatter):
@@ -134,7 +138,7 @@ class TextFormatter(logging.Formatter):
         text = f"{base} [{tail}]" if tail else base
         if record.exc_info:
             text += "\n" + self.formatException(record.exc_info)
-        return text
+        return scrub_text(text)
 
 
 def resolve_format() -> str:
@@ -172,6 +176,12 @@ def setup_logging(component: str) -> None:
         root.addHandler(file_handler)
 
     logging.getLogger("uvicorn.access").disabled = True
+    # uvicorn's own error log (an exception in the app, a failed WebSocket) goes through these handlers too, so it is
+    # formatted and masked like every other line (task 41.12) instead of uvicorn's plain console handler.
+    for name in ("uvicorn", "uvicorn.error"):
+        uvicorn_log = logging.getLogger(name)
+        uvicorn_log.handlers.clear()
+        uvicorn_log.propagate = True
 
 
 def _route_template(request: Request) -> str:

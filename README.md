@@ -84,7 +84,7 @@ client packages, starts PostgreSQL and Redis, applies the migrations, loads the 
 * **Client:** http://127.0.0.1:3000
 * **API description (Swagger):** http://127.0.0.1:8000/docs
 
-Manual start and the checks are in `QUICKSTART.md`.
+Manual start and the checks are in `WORKFLOW.md`, section 4.
 
 ---
 
@@ -93,14 +93,13 @@ Manual start and the checks are in `QUICKSTART.md`.
 | File | What it covers |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Project structure: sections, files, data, tests |
-| [QUICKSTART.md](QUICKSTART.md) | Installing from scratch, daily start, checks |
-| [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers |
+| [WORKFLOW.md](WORKFLOW.md) | Branches, pull requests, migrations, working from several computers; installing from scratch, daily start, checks (section 4) |
+| [docs/guide/PLATFORM_GUIDE.md](docs/guide/PLATFORM_GUIDE.md) | The platform guide: what is on the site, where, how to use it and what it does not do |
 | [DEPLOY.md](DEPLOY.md) | Production: Docker Compose, settings, backups, monitoring, service scripts |
 | [ATTRIBUTION.md](ATTRIBUTION.md) | Licences and sources of data and assets, open questions |
 | [CLAUDE.md](CLAUDE.md) | Short rules and a module map for the AI assistant |
-| `docs/research/` | Designs and the owner's decisions: arenas, the Big course, the library, annotations |
-| `docs/training/tactical-themes.md` | The catalogue of tactical themes and how to add one |
-| `docs/db-audit-2026-11-17.md` | A database review and decisions waiting for the owner |
-| `ToDo.md`, `TodoMe.md`, `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | The studies behind the sections: arenas, the Big course, the library and annotations, tactical themes, the data model and the database audit |
+| [docs/STANDARD.md](docs/STANDARD.md) | The engineering standard every change follows, Regence's profile against it and the audit |
+| `ToDo.md` (with the owner's section), `docs/owner-decisions/` | The owner's working notes and decision papers (in Ukrainian) |
 
 A status summary (git, plan, migrations, bot calibration): `uv run python project_status.py`.

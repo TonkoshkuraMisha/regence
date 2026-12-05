@@ -175,9 +175,16 @@ async def test_invite_acceptance_colors_and_failure_paths(db_session, monkeypatc
     got = await matchmaker.accept_private_invite(inv["code"], b.id)
     assert got["white_id"] == a.id
 
-    # coin toss: random.random() is patched for both sides
+    # coin toss: the matchmaker's own random source (task 35.14) decides the colours
+    class _Roll:
+        def __init__(self, value: float):
+            self.value = value
+
+        def random(self) -> float:
+            return self.value
+
     for roll, white in ((0.1, a.id), (0.9, b.id)):
-        monkeypatch.setattr(mm_module.random, "random", lambda roll=roll: roll)
+        monkeypatch.setattr(matchmaker, "rng", _Roll(roll))
         inv = await matchmaker.create_private_invite(a.id, "a", 1500, 180000, 0)
         got = await matchmaker.accept_private_invite(inv["code"], b.id)
         assert got["white_id"] == white
@@ -197,3 +204,32 @@ async def test_start_game_from_invite_invalid_code(db_session):
     with pytest.raises(MatchmakingError) as err:
         await matchmaker.start_game_from_invite("MISSING", a.id, db=db_session)
     assert err.value.code == "invite_invalid"
+
+
+async def test_blocks_among_candidates_are_found_in_one_query(db_session):
+    """Task 39.19: the matchmaker asks once for the whole candidate list, in both directions of a block."""
+    from sqlalchemy import event
+
+    from src.models.social import Block
+    from src.models.user import User
+    from src.services import contact_rules
+
+    users = [User(username=f"mm_block_{i}", hashed_password="pw") for i in range(4)]
+    db_session.add_all(users)
+    await db_session.commit()
+    me, blocked_by_me, blocking_me, free = users
+    db_session.add_all([Block(blocker_id=me.id, blocked_id=blocked_by_me.id),
+                        Block(blocker_id=blocking_me.id, blocked_id=me.id)])
+    await db_session.commit()
+
+    statements: list[str] = []
+    engine = db_session.bind.sync_engine
+    listener = lambda *args: statements.append(args[2])  # noqa: E731 - (conn, cursor, statement, ...)
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        found = await contact_rules.blocked_among(db_session, me.id, [blocked_by_me.id, blocking_me.id, free.id])
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert found == {blocked_by_me.id, blocking_me.id}
+    assert len(statements) == 1
+    assert await contact_rules.blocked_among(db_session, me.id, []) == set()

@@ -1,6 +1,6 @@
 """
 Pawn structures (task 27.5): detection by pawn placement - for library game tags, search for "games with
-this structure" and future Supercourse modules (C3-C4, `docs/research/supercourse.md`).
+this structure" and future Supercourse modules (C3-C4, `docs/RESEARCH.md`).
 
 The rules are from White's point of view; each rule is also checked on the mirrored position, so a structure is recognised for
 either side (isolated, hanging, stonewall, Carlsbad and others). The order of checking matters: more specific

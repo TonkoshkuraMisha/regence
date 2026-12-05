@@ -81,6 +81,7 @@ import {scrollMoveIntoList} from './chessboard/scrollMove';
 import {NavigationControls} from './gameViewer/NavigationControls';
 import {ViewerAppearancePanel} from './gameViewer/ViewerAppearancePanel';
 import {useKidMode} from '../services/kidMode';
+import {quietFailure} from '../services/failures';
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -88,11 +89,16 @@ import {useKidMode} from '../services/kidMode';
  * imported is a game of a player from another site (task 24.1): PGN and review from /imports (only for the owner, with a token),
  * "a puzzle was made from this move" badges; no "Guess the move" and no repertoire deviations for site games.
  */
-export default function GameViewer({library = false, imported = false}: { library?: boolean; imported?: boolean }) {
+export default function GameViewer({library = false, imported = false, gameId: resolvedId}: {
+    library?: boolean; imported?: boolean;
+    /** The numeric id resolved from a public link (SiteGameRoute, task 35.14b); otherwise the route's own. */
+    gameId?: string;
+}) {
     const {t, dateLocale} = useI18n();
     // Kid mode (task 23.1): no sharing to the feed.
     const kidMode = useKidMode();
-    const {gameId} = useParams<{ gameId: string }>();
+    const {gameId: routeId} = useParams<{ gameId: string }>();
+    const gameId = resolvedId ?? routeId;
     const location = useLocation();
     const navigate = useNavigate();
     const gameDataFromState = location.state?.game;
@@ -267,7 +273,7 @@ export default function GameViewer({library = false, imported = false}: { librar
 
         if (gameId) loadGame();
         setLibraryAnnotation(null);
-        if (gameId && library) libraryApi.annotation(gameId).then(setLibraryAnnotation).catch(() => undefined);
+        if (gameId && library) libraryApi.annotation(gameId).then(setLibraryAnnotation).catch(quietFailure('library annotation'));
     }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleRunFullAnalysis = async () => {
@@ -380,7 +386,7 @@ export default function GameViewer({library = false, imported = false}: { librar
         const plies = imported
             ? importApi.game(gameId).then((body) => body.puzzle_plies)
             : puzzlesApi.personalPlies(Number(gameId)).then((body) => body.plies);
-        plies.then((list) => setPersonalPlies(new Set(list))).catch(() => undefined);
+        plies.then((list) => setPersonalPlies(new Set(list))).catch(quietFailure('personal puzzle plies'));
     }, [gameId]);
     const currentCoach = viewIndex >= 0 ? analysisReport?.moves[viewIndex]?.coach ?? null : null;
     const currentCoachText = coachText(currentCoach, t);

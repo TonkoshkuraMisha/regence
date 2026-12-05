@@ -6,9 +6,8 @@ Values are read from environment variables and the .env file in the project root
 -
 .env.example, production - DEPLOY.md). Each setting below has a default value and a comment saying what it
 changes: PostgreSQL and Redis addresses, token lifetime, engine pool size, request limits per endpoint, e-mail,
-the beta programme, arenas and conferences. The anti-cheat thresholds are set not here but by constants in
-src/services/anticheat.py
-(it reads only AC_PREMOVE_MAX_ELAPSED_MS from here).
+the beta programme, arenas and conferences. The anti-cheat thresholds are one block AC_THRESHOLDS (a JSON object,
+src/core/anticheat_thresholds.py) - kept in the server's .env, not in git (task 41.17).
 
 Startup check: in production (ENVIRONMENT=production) a weak SECRET_KEY, or one taken from the example, stops
 the start - this key signs the tokens of all players.
@@ -16,10 +15,15 @@ the start - this key signs the tokens of all players.
 
 import json
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from src.core.anticheat_thresholds import AntiCheatThresholds
+
+# Host names of the visitor's own machine: such CORS origins are development defaults, dropped in production.
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MIN_SECRET_KEY_LENGTH = 32
 _WEAK_SECRET_KEYS = {"secret", "changeme", "change_me", "your-secret-key", "test", "dev"}
 
@@ -61,6 +65,14 @@ class Settings(BaseSettings):
     POSTGRES_SERVER: str
     POSTGRES_PORT: int
     POSTGRES_DB: str
+    # Separate database roles (task 35.13, src/db/roles.py, scripts/db_roles.py): the application role that the API and
+    # the workers connect as (rows only, no schema changes) and a read-only role for analytics. They are created by the
+    # migrate service as the owner above; empty - not created. In docker-compose.prod.yml the API and the workers take
+    # POSTGRES_APP_USER / POSTGRES_APP_PASSWORD as their POSTGRES_USER / POSTGRES_PASSWORD when they are set.
+    POSTGRES_APP_USER: str = ""
+    POSTGRES_APP_PASSWORD: str = ""
+    POSTGRES_READONLY_USER: str = ""
+    POSTGRES_READONLY_PASSWORD: str = ""
 
     # The database connection pool - per API process (src/db/session.py): permanent connections, how many can be
     # opened beyond them under load, and how many seconds a request waits for a free connection before getting an error.
@@ -87,20 +99,14 @@ class Settings(BaseSettings):
     # The Secure flag of the login cookie; by default - only in production (ENVIRONMENT=production).
     COOKIE_SECURE: bool | None = None
 
-    # Anti-cheat. The six settings below are left over from the first version of anti-cheat and are not read anywhere in the
-    # code now: the rhythm
-    # and trust thresholds are constants in src/services/anticheat.py, and the path to Stockfish is searched by
-    # src/services/bots/base.resolve_stockfish_path (the bin/ folder, PATH, standard Linux paths). Changing them is useless.
-    AC_BLUR_RATE_HIGH: float = 0.8
-    AC_BLUR_RATE_MED: float = 0.5
-    AC_MIN_MOVE_TIME_MS: int = 3000
-    AC_MAX_MOVE_TIME_MS: int = 8000
-    AC_STOCKFISH_PATH: str = "bin/stockfish-windows-x86-64-avx2.exe"
-    AC_MAX_CENTIPAWN_LOSS: int = 15
-    # The only active anti-cheat setting: the server trusts a premove reported by the client only if it itself
-    # saw the move no later than this many milliseconds (anticheat.trusted_premove). Otherwise a dishonest player would mark
+    # Anti-cheat (src/services/anticheat.py). The server trusts a premove reported by the client only if it itself saw
+    # the move no later than this many milliseconds (anticheat.trusted_premove). Otherwise a dishonest player would mark
     # all moves as premoves and take them out of the rhythm estimate.
     AC_PREMOVE_MAX_ELAPSED_MS: int = 600
+    # The rhythm, focus and review thresholds with their penalties (task 41.17): a JSON object in the server's .env,
+    # never in git, so a cheating tool cannot be tuned to stay just under them. Fields left out keep the defaults of
+    # src/core/anticheat_thresholds.py; generate the production block with scripts/make_anticheat_thresholds.py.
+    AC_THRESHOLDS: AntiCheatThresholds = AntiCheatThresholds()
 
     # The lobby (src/services/matchmaker.py): the rating window +-N for a challenge when the client did not send its own
     # bounds;
@@ -131,13 +137,17 @@ class Settings(BaseSettings):
     # off; make one with scripts/dev/make_vapid_keys.py and keep it: a new key ends every subscription), and the contact
     # the push services may use when something is wrong with our messages (a mailto: or https: address).
     WEB_PUSH_PRIVATE_KEY: str = ""
-    # Sign-in with Google (task 23.4, src/services/google_oauth.py; how to get them - docs/owner-decisions/04-...):
+    # Sign-in with Google (task 23.4, src/services/google_oauth.py; how to get them - docs/owner-decisions/README.md, 1.13):
     # both empty - the sign-in is off and its button hidden. The redirect URI must be listed in the Google client exactly;
     # empty - PUBLIC_BASE_URL + /api/v1/auth/oauth/google/callback (right behind nginx; in development set the API
     # address, e.g. http://127.0.0.1:8000/api/v1/auth/oauth/google/callback).
     GOOGLE_OAUTH_CLIENT_ID: str = ""
     GOOGLE_OAUTH_CLIENT_SECRET: str = ""
     GOOGLE_OAUTH_REDIRECT_URI: str = ""
+    # Bot protection of the sign-up (task 41.2, src/services/turnstile.py): the Cloudflare Turnstile widget's site key
+    # (public, sent to the page) and secret key. Both empty - off.
+    TURNSTILE_SITE_KEY: str = ""
+    TURNSTILE_SECRET_KEY: str = ""
     WEB_PUSH_SUBJECT: str = "https://regence.club"
 
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
@@ -164,6 +174,13 @@ class Settings(BaseSettings):
     # worker; a request over the limit waits for a free engine this many seconds and then gets the engine_busy refusal.
     ENGINE_POOL_SIZE: int = 2
     ENGINE_ACQUIRE_TIMEOUT_S: float = 10.0
+    # Memory and threads of every Stockfish process, set once when it starts (task 41.13): a pool of ENGINE_POOL_SIZE
+    # processes per API process and worker needs about ENGINE_POOL_SIZE x ENGINE_HASH_MB of memory for hash tables.
+    ENGINE_HASH_MB: int = 64
+    ENGINE_THREADS: int = 1
+    # The fuse (task 41.13): with more than this many game reviews waiting in the Celery analysis queue the background
+    # review runs lighter (engine_pool.light_analysis) so the queue drains instead of growing; 0 - never.
+    ENGINE_FUSE_QUEUE: int = 50
 
     # Request limits (src/api/rate_limit.py): this many requests per RATE_LIMIT_WINDOW_S seconds window - per player, and
     # without
@@ -248,6 +265,8 @@ class Settings(BaseSettings):
     PUBLIC_BASE_URL: str = "http://localhost:5173"
     EMAIL_VERIFY_TTL_S: int = 24 * 3600
     PASSWORD_RESET_TTL_S: int = 3600
+    # How long a guardian's link to confirm a child's club membership works (task 36.2b): a week, the letter may wait.
+    CLUB_CONSENT_TTL_S: int = 7 * 24 * 3600
 
     # One-time WebSocket tickets (the login token does not end up in the WebSocket address - src/api/deps.py): the ticket
     # lifetime
@@ -260,6 +279,13 @@ class Settings(BaseSettings):
     WS_MAX_CONNECTIONS_PER_USER: int = 8
     WS_MAX_CONNECTIONS_PER_IP: int = 40
     WS_SEND_TIMEOUT_S: float = 2.0
+    # Deploy without losing games (task 35.10): the longest drain - no new games while the running ones finish; the
+    # drain mark expires by itself after this, so a forgotten "drain stop" cannot keep the site closed to new games.
+    DRAIN_MAX_S: int = 900
+    # Feature flags for risky changes (src/core/feature_flags.py): comma-separated names switched off or on against
+    # their registry default, e.g. FEATURES_OFF=ws_protocol_v1_clients.
+    FEATURES_OFF: str = ""
+    FEATURES_ON: str = ""
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -288,13 +314,25 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def allowed_origins(self) -> list[str]:
+        """
+        CORS_ORIGINS as the API applies them (CORS and the WebSocket Origin check). In production the loopback origins of
+        the development defaults (localhost, 127.0.0.1) are dropped, so a forgotten default never opens credentialed
+        requests to a page served from the visitor's own machine (review 03.12.2026).
+        """
+        origins = [origin.rstrip("/") for origin in self.CORS_ORIGINS]
+        if self.is_production:
+            origins = [origin for origin in origins if urlsplit(origin).hostname not in LOOPBACK_HOSTS]
+        return origins
+
+    @property
     def ws_allowed_origins(self) -> set[str]:
         """
         Browser origins allowed to open the game WebSocket (task 35.8, protection against cross-site WebSocket hijacking):
-        the site itself (PUBLIC_BASE_URL) and the development origins of CORS_ORIGINS.
+        the site itself (PUBLIC_BASE_URL) and allowed_origins.
         """
         site = self.PUBLIC_BASE_URL.rstrip("/")
-        return {origin.rstrip("/") for origin in self.CORS_ORIGINS} | {site}
+        return set(self.allowed_origins) | {site}
 
     @property
     def is_production(self) -> bool:

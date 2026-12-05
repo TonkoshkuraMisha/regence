@@ -22,20 +22,25 @@ What is checked:
 * a request with another account from the same address - allowed (different people can be on the same
   network), but counted against the player as an anti-cheat signal. By itself it does not penalise.
 
-When Redis is unavailable the check lets the request through (fail-open), like the rate limit:
-it is better to lose protection for a while than to refuse analysis to everyone.
+When Redis is unavailable the check fails closed (task 35.19, docs/STANDARD.md "no analysis for live games"), but
+not blindly: for a request with a token the database answers instead - the table active_game_players holds a row
+while the player is in a game with a human (task 35.6), so their own game still refuses and everyone else passes; only
+the shared-address signal is skipped. A request without a token needs the address check, which lives in Redis only,
+so it is refused with engine_check_unavailable (503), as is any request when the database fails too.
 """
 
 import logging
 
 from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import user_from_token
 from src.api.rate_limit import client_ip
 from src.core.errors import ApiError
 from src.db import redis as redis_module
-from src.db.session import get_db
+from src.db.session import end_reads, get_db
+from src.models.active_game import ActiveGamePlayer
 
 logger = logging.getLogger(__name__)
 
@@ -120,12 +125,23 @@ async def optional_user_id(request: Request, db: AsyncSession) -> int | None:
 
 async def forbid_engine_help_during_game(request: Request, db: AsyncSession = Depends(get_db)) -> None:
     """
+    The dependency itself: the check (_guard), then the request's read transaction ends - the engine work that follows
+    needs no database, so the pool connection is free while Stockfish thinks (review 2, C-10).
+    """
+    try:
+        await _guard(request, db)
+    finally:
+        await end_reads(db)
+
+
+async def _guard(request: Request, db: AsyncSession) -> None:
+    """
     FastAPI dependency: 409 if the engine request coincides in time with a game with a human - one's own
     (engine_locked_in_game) or, for a request without a token, someone's from the same address (engine_locked_guest_ip).
     A request of another account from the address of the player in a game is let through, but recorded as an anti-cheat signal.
-    Any failure of the check
-    itself (Redis, database) does not block the request.
+    When Redis fails the check falls back to the database (_check_without_redis) and never simply lets the request through.
     """
+    requester_id: int | None = None
     try:
         requester_id = await optional_user_id(request, db)
 
@@ -147,5 +163,24 @@ async def forbid_engine_help_during_game(request: Request, db: AsyncSession = De
             await _record_engine_signal(game_id, player_id, requester_id)
     except HTTPException:
         raise
-    except Exception as exc:
-        logger.warning("Fair play check unavailable, allowing the request: %s", exc)
+    except Exception as exc:  # Redis (or the token check) failed: decide from the database instead
+        logger.warning("Fair play check: Redis unavailable, falling back to the database: %r", exc)
+        await _check_without_redis(db, requester_id)
+
+
+async def _check_without_redis(db: AsyncSession, requester_id: int | None) -> None:
+    """
+    The fail-closed path: the requester's own live game from active_game_players refuses with engine_locked_in_game;
+    a guest (no token, or the token could not be checked) and any database failure refuse with engine_check_unavailable.
+    """
+    if requester_id is None:
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_check_unavailable")
+    try:
+        live_game = await db.scalar(
+            select(ActiveGamePlayer.game_id).where(ActiveGamePlayer.user_id == requester_id)
+        )
+    except Exception as exc:  # neither store can answer: refuse rather than risk engine help in a live game
+        logger.warning("Fair play check: database unavailable too, refusing user %s: %r", requester_id, exc)
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_check_unavailable") from exc
+    if live_game is not None:
+        raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_in_game")

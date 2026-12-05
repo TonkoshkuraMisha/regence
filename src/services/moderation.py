@@ -29,6 +29,11 @@ Moderation (task 17.4).
   moderator other than the one who decided reviews it: overturn reverses the decision (the chat ban is lifted, a hidden
   post comes back - a deleted message or comment cannot - and the decision's action becomes overturn, so it no longer
   makes the player a violator) or dismiss keeps it.
+  Since task 36.5 the statement also carries the moderator's note (the facts and grounds, DSA art. 17(3)): the
+  moderator writes it knowing the player reads it. Setting or removing the fair-play flag (FLAG_ACTIONS) sends the
+  player a fair_play_flag notice with the note; the flagged player appeals from the moderation page (appeal()).
+* Report limit (task 36.5): a player files at most REPORTS_PER_WINDOW reports per REPORT_WINDOW_S (the routes apply
+  it, src/api/moderation.py) - a flood of reports must not bury the queue or harass a player.
 
 Data: all requests are the reports table (src/models/moderation.py), kinds: player, message, cheat_review, appeal,
 translation, content, held, sponsor_claim, decision_appeal. The decision is written into the request itself (status, action,
@@ -49,7 +54,7 @@ from src.core.errors import DomainError
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import notifications, rating_ledger, sponsors
+from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, two_factor
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -75,6 +80,12 @@ RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the star
 # takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
 NOTE_REQUIRED = ("mark_cheater",)
 NOTE_MAX = 300  # the longest moderator note (moderation_actions.note)
+# Decisions on the fair-play flag: the player is told either way, with the moderator's note (task 36.5).
+FLAG_ACTIONS = ("mark_cheater", "clear_cheater")
+FAIR_PLAY_NOTICE = "fair_play_flag"
+# How many reports (about players and about texts together) one player may file per window (task 36.5).
+REPORTS_PER_WINDOW = 20
+REPORT_WINDOW_S = 24 * 60 * 60
 LOG_LIMIT = 100  # how many latest audit log rows GET /moderation/log returns at most
 
 
@@ -99,7 +110,9 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     """
     A report against a player or a chat message. One cannot report oneself; from one player against another there is one open
     report (an open request of any kind counts, including a report on their text). The comment and the copy of the message
-    are truncated to 300 characters.
+    are truncated to 300 characters. A message report is checked against the server's copy of the game chat
+    (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
+    game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
     """
     if kind not in ("player", "message") or reason not in REASONS:
         raise DomainError("report_invalid")
@@ -109,9 +122,13 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
         Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
     if exists is not None:
         raise DomainError("report_duplicate")
+    text = (message_text or "")[:300] or None
+    verified = None
+    if kind == "message" and text is not None:
+        verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
     item = Report(kind=kind, reporter_id=reporter.id, target_id=target.id, reason=reason,
                   comment=" ".join((comment or "").split())[:300] or None,
-                  message_text=(message_text or "")[:300] or None, game_id=game_id)
+                  message_text=text, message_verified=verified, game_id=game_id)
     db.add(item)
     await db.commit()
     await db.refresh(item)
@@ -269,6 +286,7 @@ async def queue(db: AsyncSession) -> list[dict]:
         target = names.get(r.target_id)
         result.append({
             "id": r.id, "kind": r.kind, "reason": r.reason, "comment": r.comment, "message_text": r.message_text,
+            "message_verified": r.message_verified,
             "subject": r.subject, "context": r.context,
             "game_id": r.game_id, "created_at": r.created_at.isoformat() if r.created_at else None,
             "reporter": names[r.reporter_id].username if r.reporter_id in names else None,
@@ -294,8 +312,7 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     only by the author of the request on which the decision was made (automation requests have no author). A decision on a text
     that is not in ``_apply_to_text`` (for example, dismiss) does not change the text itself.
     """
-    if not moderator.is_moderator:
-        raise DomainError("moderator_only")
+    two_factor.require_moderator(moderator)
     if action not in ACTIONS:
         raise DomainError("report_invalid")
     note = " ".join((note or "").split())[:NOTE_MAX] or None
@@ -320,12 +337,19 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         elif action == "chat_ban":
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
-            target.is_cheater = True
-            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows).
+            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows). The ledger
+            # locks this player and the victims together in id order first, and only then is the mark written: a
+            # write before it would lock this player's row early and could deadlock with a finishing game (review 2).
             await rating_ledger.compensate_cheater_victims(db, target.id)
+            target.is_cheater = True
+            # Their arena places go to the others (task 41.5): the podiums are written again without them.
+            await db.flush()
+            await arena_awards.revise_for_player(db, target.id)
         elif action == "clear_cheater":
             target.is_cheater = False
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)
+            await db.flush()
+            await arena_awards.revise_for_player(db, target.id)
     if item.kind in TEXT_KINDS and item.subject:
         await _apply_to_text(db, item.subject, action)
         for other in (await db.execute(select(Report).where(
@@ -348,7 +372,11 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         # The statement of reasons (DSA art. 17): what was done and why, with the way to disagree.
         kind = (item.subject or "").partition(":")[0] if item.kind in TEXT_KINDS else item.kind
         await notifications.push(db, target.id, "moderation_action",
-                                 {"report_id": item.id, "action": action, "reason": item.reason, "about": kind})
+                                 {"report_id": item.id, "action": action, "reason": item.reason, "about": kind,
+                                  "note": note})
+    if action in FLAG_ACTIONS and target is not None and target.id != item.reporter_id:
+        # The flag closes arenas and leaderboards: the player learns of it at once, with the reason (DSA art. 17).
+        await notifications.push(db, target.id, FAIR_PLAY_NOTICE, {"action": action, "note": note})
     return item
 
 
@@ -357,8 +385,7 @@ async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list
     The latest rows of the audit log, newest first (at most LOG_LIMIT): who decided, what, on which request and
     player, when, and the moderator's note. Moderators only (moderator_only); names of deleted accounts are None.
     """
-    if not moderator.is_moderator:
-        raise DomainError("moderator_only")
+    two_factor.require_moderator(moderator)
     rows = (await db.execute(select(ModerationLogEntry).order_by(
         ModerationLogEntry.created_at.desc(), ModerationLogEntry.id.desc()).limit(min(limit, LOG_LIMIT)))).scalars().all()
     ids = {r.moderator_id for r in rows} | {r.target_id for r in rows}

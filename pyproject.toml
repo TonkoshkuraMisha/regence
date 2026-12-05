@@ -13,6 +13,7 @@ dependencies = [
     "annotated-doc==0.0.5",
     "annotated-types==0.8.0",
     "anyio==4.14.2",
+    "argon2-cffi==25.1.0",
     "asyncpg==0.31.0",
     "bcrypt==4.0.1",
     "billiard==4.2.4",
@@ -26,6 +27,7 @@ dependencies = [
     "click-plugins==1.1.1.2",
     "click-repl==0.3.0",
     "colorama==0.4.6",
+    "cryptography==50.0.2",
     "fastapi==0.141.1",
     "greenlet==3.5.4",
     "h11==0.16.0",
@@ -37,7 +39,6 @@ dependencies = [
     "mako==1.4.3",
     "markupsafe==3.0.3",
     "packaging==26.3",
-    "passlib==1.7.4",
     "prometheus-client==0.26.0",
     "prompt-toolkit==3.0.53",
     "pydantic==2.13.4",
@@ -122,6 +123,28 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true
 
+# Strict typing, stage by stage (task 35.16, docs/STANDARD.md): the modules listed here are held to `mypy --strict`
+# (the per-module form of it - `strict` itself is a global-only flag). Add a module once it passes; never remove one.
+[[tool.mypy.overrides]]
+module = [
+    "src.api.deps",
+    "src.api.ws_protocol",
+    "src.core.security",
+    "src.services.connection_manager",
+    "src.services.game_engine",
+    "src.services.game_state",
+    "src.services.rating",
+]
+disallow_any_generics = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true
+
 [tool.coverage.run]
 source = ["src"]
 omit = ["src/db/seed.py"]  # loading game archives from the network, not run in tests
@@ -142,6 +165,7 @@ dev = [
     "aiosqlite==0.22.1",
     "coverage==7.17.2",
     "fakeredis==2.37.0",
+    "hypothesis==6.170.27",
     "iniconfig==2.3.0",
     "mypy==2.4.1",
     "pillow==13.0.0",
@@ -149,6 +173,7 @@ dev = [
     "pytest==9.1.1",
     "pytest-asyncio==1.4.0",
     "pytest-cov==7.1.0",
+    "pytest-timeout==2.4.0",
     "ruff==0.17.4",
     "sortedcontainers==2.4.0",
 ]

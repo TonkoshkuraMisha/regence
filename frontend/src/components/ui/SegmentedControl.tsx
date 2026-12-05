@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/ui/SegmentedControl.tsx ---
-// Tab switcher (shared design components, owner plan of 18.11; docs/design-system.md): modes and filters on
+// Tab switcher (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): modes and filters on
 // one line instead of a scatter of identical buttons. Accessibility - role="tablist"/"tab", aria-selected, left/
 // right arrows move the selection (cyclically). Options are caller data: id, label (already in the player's language), icon and
 // an optional hint.

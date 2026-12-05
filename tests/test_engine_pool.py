@@ -91,10 +91,11 @@ def test_spawn_errors(monkeypatch, tmp_path):
     assert p._spawn() is sentinel
 
 
-def test_quit_falls_back_to_close_and_swallows():
+def test_quit_falls_back_to_close_and_logs_a_failed_close(caplog):
     both_fail = FakeEngine(quit_fails=True, close_fails=True)
     EnginePool._quit(both_fail)  # type: ignore[arg-type]
     assert both_fail.quit_called and both_fail.close_called
+    assert "Stockfish close failed after a failed quit" in caplog.text
     only_quit_fails = FakeEngine(quit_fails=True)
     EnginePool._quit(only_quit_fails)  # type: ignore[arg-type]
     assert only_quit_fails.close_called
@@ -135,7 +136,7 @@ def test_busy_pool_raises(pool):
 def test_engine_error_discards_engine(pool):
     with pytest.raises(chess.engine.EngineError), pool.acquire():
         raise chess.engine.EngineError("protocol")
-    assert pool.spawned[0].quit_called
+    assert pool.spawned[0].close_called  # a broken engine is killed, not asked to quit
     with pool.acquire() as fresh:
         pass
     assert fresh is not pool.spawned[0]
@@ -182,7 +183,7 @@ def test_lease_releases_broken_engine_and_takes_new_one(monkeypatch, pool):
     lease = EngineLease("x")
     with pytest.raises(TimeoutError), lease.use():
         raise TimeoutError
-    assert pool.spawned[0].quit_called
+    assert pool.spawned[0].close_called
     with lease.use() as fresh:
         pass
     lease.close()
@@ -199,3 +200,98 @@ def test_get_engine_pool_registry(monkeypatch):
     assert get_engine_pool("some/path/sf") is not p1  # a closed pool is replaced
     close_all_engine_pools()
     assert engine_pool._pools == {}
+
+
+# --- Review 2 (03.12.2026, C-05): an engine that failed in any way is killed, never reused -----------------------
+
+@pytest.mark.parametrize("failure", [BrokenPipeError("pipe"), OSError("gone"), KeyError("score"), KeyboardInterrupt()])
+def test_any_failure_kills_the_engine_and_frees_the_slot(pool, failure):
+    with pytest.raises(type(failure)), pool.acquire() as engine:
+        raise failure
+    assert engine.close_called and not engine.quit_called  # killed at once, not a polite quit
+    assert pool._idle.empty()
+    with pool.acquire() as fresh:  # the only slot is free again, and a new process is started
+        assert fresh is not engine
+
+
+def test_a_healthy_engine_goes_back_to_the_pool(pool):
+    with pool.acquire() as engine:
+        pass
+    with pool.acquire() as again:
+        assert again is engine
+
+
+# --- Task 41.13: bounded memory, a clean hash per hand-out, the fuse --------------------------------------------------
+
+def test_a_new_process_gets_bounded_hash_and_threads_and_every_hand_out_a_clean_hash(monkeypatch, tmp_path):
+    from src.core.config import settings
+
+    exe = tmp_path / "sf"
+    exe.write_text("x")
+    engines: list[FakeEngine] = []
+
+    def popen(path):
+        engine = FakeEngine()
+        engine.options.update({"Hash": FakeOption("spin", 1, 33554432), "Threads": FakeOption("spin", 1, 1024),
+                               "Clear Hash": FakeOption("button")})
+        engines.append(engine)
+        return engine
+
+    monkeypatch.setattr("chess.engine.SimpleEngine.popen_uci", popen)
+    p = EnginePool(str(exe), 1, 0.1)
+    for _ in range(2):
+        with p.acquire():
+            pass
+    engine = engines[0]
+    assert len(engines) == 1  # one process, handed out twice
+    first = engine.configured[0]
+    assert (first["Hash"], first["Threads"]) == (settings.ENGINE_HASH_MB, settings.ENGINE_THREADS)
+    assert sum(1 for c in engine.configured if c == {"Clear Hash": None}) == 2
+    assert sum(1 for c in engine.configured if "Hash" in c) == 1  # the size is set once, never per hand-out
+
+
+async def test_the_review_runs_lighter_inside_the_fuse(monkeypatch):
+    from src.services import analysis_service
+    from src.services.engine_pool import light_analysis
+
+    depths: list[int] = []
+    monkeypatch.setattr(analysis_service, "_evaluate_board_sequence_sync", lambda pgn, depth: depths.append(depth) or {})
+    await analysis_service.evaluate_pgn("1. e4 e5")
+    with light_analysis(True):
+        await analysis_service.evaluate_pgn("1. e4 e5")
+    assert depths == [analysis_service.REVIEW_DEPTH, analysis_service.LIGHT_REVIEW_DEPTH]
+
+
+@pytest.mark.parametrize(("waiting", "fuse", "long"), [(10, 50, False), (51, 50, True), (500, 0, False)])
+def test_the_fuse_reads_the_analysis_queue(monkeypatch, waiting, fuse, long):
+    import redis
+
+    from src.core.config import settings
+    from src.worker import tasks
+
+    class Client:
+        def __init__(self, **kwargs):
+            pass
+
+        def llen(self, name):
+            return waiting
+
+    monkeypatch.setattr(redis, "Redis", Client)
+    monkeypatch.setattr(settings, "ENGINE_FUSE_QUEUE", fuse)
+    assert tasks.analysis_queue_is_long() is long
+
+
+def test_an_unreachable_broker_never_trips_the_fuse(monkeypatch):
+    import redis
+
+    from src.worker import tasks
+
+    class Down:
+        def __init__(self, **kwargs):
+            pass
+
+        def llen(self, name):
+            raise redis.ConnectionError("down")
+
+    monkeypatch.setattr(redis, "Redis", Down)
+    assert tasks.analysis_queue_is_long() is False

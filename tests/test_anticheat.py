@@ -204,9 +204,10 @@ def test_timing_cv_needs_three_timed_non_premove_moves():
 
 
 def test_penalty_tiers_for_blur_and_rhythm():
-    from src.services.anticheat import MIN_MOVES_FOR_ANALYSIS, compute_telemetry_penalty
+    from src.core.config import settings
+    from src.services.anticheat import compute_telemetry_penalty
 
-    n = max(MIN_MOVES_FOR_ANALYSIS, 12)
+    n = max(settings.AC_THRESHOLDS.min_moves, 12)
     # steady 4 s rhythm without losing focus: only the rhythm penalty
     flat = [_move(i + 10, 4000) for i in range(n)]
     assert compute_telemetry_penalty(flat)["penalty"] == 40

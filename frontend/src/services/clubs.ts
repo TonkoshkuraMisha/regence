@@ -46,6 +46,21 @@ export interface ClubPublicView extends ClubCard {
 
 export interface ClubPreview extends ClubCard {
     joined: boolean;
+    /** A child's request waits for the guardian's e-mailed consent (task 36.2b). */
+    pending_guardian?: boolean;
+}
+
+/** The answer to a child's join (task 36.2b): the letter went to the guardian, shown masked. */
+export interface ClubPending {
+    pending_guardian: true;
+    club_id: number;
+    club: string;
+    email: string;
+}
+
+/** Whether a join answer is a child's pending request rather than the club page. */
+export function isPending(answer: ClubView | ClubPending): answer is ClubPending {
+    return 'pending_guardian' in answer && answer.pending_guardian === true;
 }
 
 export interface MyClubs {
@@ -87,11 +102,13 @@ export const clubsApi = {
     catalog: () => request<{ clubs: ClubCard[] }>('/catalog'),
     update: (id: number, name: string, about: string, listed: boolean) =>
         request<ClubView>(`/${id}`, json('PATCH', {name, about, listed})),
-    joinListed: (id: number) => request<ClubView>(`/${id}/join`, {method: 'POST'}),
+    joinListed: (id: number) => request<ClubView | ClubPending>(`/${id}/join`, {method: 'POST'}),
     disband: (id: number) => request<void>(`/${id}`, {method: 'DELETE'}),
     newCode: (id: number) => request<ClubView>(`/${id}/code`, {method: 'POST'}),
     preview: (code: string) => request<ClubPreview>(`/join/${encodeURIComponent(code)}`),
-    join: (code: string) => request<ClubView>('/join', json('POST', {code})),
+    join: (code: string) => request<ClubView | ClubPending>('/join', json('POST', {code})),
+    /** The guardian's link from the letter (no sign-in needed). */
+    guardianConfirm: (token: string) => request<{ club: string; username: string }>('/guardian-confirm', json('POST', {token})),
     leave: (id: number) => request<void>(`/${id}/membership`, {method: 'DELETE'}),
     remove: (id: number, username: string) =>
         request<ClubView>(`/${id}/members/${encodeURIComponent(username)}`, {method: 'DELETE'}),
