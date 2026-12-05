@@ -14,7 +14,9 @@ opponents):
    password during the grace period answers account_deletion_pending, and POST /auth/restore with the same password
    cancels the request (restore). A game in progress or awaiting start refuses the request (409 account_in_game).
 2. purge_due (the daily task purge_deleted_accounts, src/worker/tasks.py) anonymises the accounts whose grace period
-   (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise.
+   (ACCOUNT_DELETION_GRACE_DAYS) has passed: anonymise. Each account is erased in its own transaction: one that fails is
+   rolled back whole, logged and retried the next day, and the others go on. A request in the same session also erases
+   the long-login sessions (auth_sessions.forget_all); the data export does not load the games' analysis.
 
 Anonymisation is not row removal: games are shared with opponents and stay in their history and rating, but without the
 player's name (deleted_<id>). Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
@@ -378,17 +380,31 @@ async def restore(db: AsyncSession, user: User) -> None:
         await db.commit()
 
 
+async def _anonymous_name(db: AsyncSession, user_id: int) -> str:
+    """
+    deleted_<id>, or deleted_<id>_<n> when an account registered before such names were refused already has it: a
+    taken name would fail the unique username_key and the purge would retry it every day (review 2, C-14).
+    """
+    base = f"{ANONYMISED_NAME_PREFIX}{user_id}"
+    taken = set((await db.execute(select(User.username_key).where(
+        User.id != user_id, User.username_key.like(f"{base}%"),
+    ))).scalars())
+    if base not in taken:
+        return base
+    return next(f"{base}_{n}" for n in range(1, len(taken) + 2) if f"{base}_{n}" not in taken)
+
+
 async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -> None:
     """
     Step 2: erases personal and social data and anonymises the users row (see the module description). The row stays so
-    that games keep their opponent; its name becomes deleted_<id>.
+    that games keep their opponent; its name becomes deleted_<id> (or a free variant of it, see _anonymous_name).
     """
     for model, column in PERSONAL_TABLES:
         await db.execute(delete(model).where(column == user.id))
     for social_model, columns in SOCIAL_TABLES:
         await db.execute(delete(social_model).where(or_(*(column == user.id for column in columns))))
 
-    anonymous = f"{ANONYMISED_NAME_PREFIX}{user.id}"
+    anonymous = await _anonymous_name(db, user.id)
     user.username = anonymous
     user.username_key = anonymous
     user.email = None

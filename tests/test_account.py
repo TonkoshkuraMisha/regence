@@ -3,6 +3,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import func, select
 
 from src.core.config import settings
@@ -187,12 +188,43 @@ async def test_one_account_that_cannot_be_erased_does_not_stop_the_others(db_ses
     assert await account.purge_due(db_session) == 1  # the other account is erased
     await db_session.refresh(test_user_2)
     assert test_user_2.deleted_at is not None
+    await db_session.refresh(test_user_1)
+    assert test_user_1.deleted_at is None and test_user_1.deletion_requested_at is not None   # retried tomorrow
 
 
-def test_a_name_like_an_anonymised_account_cannot_be_registered(client):
+async def test_a_failure_halfway_through_an_erasure_leaves_that_account_whole(db_session, test_user_1, monkeypatch):
+    test_user_1.deletion_requested_at = datetime.now(UTC) - timedelta(days=365)
+    email, name = test_user_1.email, test_user_1.username
+    await db_session.commit()
+
+    async def flush_then_fail(self, *args, **kwargs):   # the erasure's commit fails after its deletes and changes ran
+        await self.flush()
+        raise RuntimeError("the database refused the commit")
+
+    monkeypatch.setattr(type(db_session), "commit", flush_then_fail)
+    assert await account.purge_due(db_session) == 0
+    monkeypatch.undo()
+    await db_session.refresh(test_user_1)
+    assert (test_user_1.email, test_user_1.username, test_user_1.deleted_at) == (email, name, None)
+
+
+@pytest.mark.parametrize("name", ["deleted_42", "Deleted_fan", "DELETED_7"])
+def test_a_name_like_an_anonymised_account_cannot_be_registered(client, name):
     refused = client.post("/api/v1/auth/register", json={
-        "username": "deleted_42", "password": "a-good-password-1", "accept_terms": True})
+        "username": name, "password": "a-good-password-1", "accept_terms": True})
     assert refused.status_code == 400 and refused.json()["detail"]["code"] == "username_reserved"
+
+
+async def test_an_older_account_named_like_the_anonymised_name_does_not_block_the_purge(db_session, test_user_1,
+                                                                                        test_user_2):
+    # Registered before such names were refused: it holds exactly the name the purge would give test_user_1.
+    test_user_2.username = test_user_2.username_key = f"deleted_{test_user_1.id}"
+    test_user_1.deletion_requested_at = datetime.now(UTC) - timedelta(days=365)
+    await db_session.commit()
+    assert await account.purge_due(db_session) == 1
+    await db_session.refresh(test_user_1)
+    assert test_user_1.deleted_at is not None
+    assert test_user_1.username == f"deleted_{test_user_1.id}_1"
 
 
 async def test_a_deletion_request_erases_the_long_login_sessions(client, db_session, test_user_1, token_user_1,
