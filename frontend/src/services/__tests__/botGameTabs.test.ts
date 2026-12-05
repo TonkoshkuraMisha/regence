@@ -1,8 +1,10 @@
-// One bot game per browser across tabs (task 41.8): a tab about to resume asks first; the tab that plays answers, so the
-// game is not resumed twice. A BroadcastChannel stand-in delivers messages between the "tabs" of one test.
+// One owner of the bot game snapshot per browser (task 41.8): with Web Locks exactly one tab takes it, even when two ask
+// at the same moment; without them a fallback asks the other tabs on a BroadcastChannel. Stand-ins for both connect the
+// "tabs" of one test.
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {ASK_WAIT_MS, botGameHeldElsewhere, holdBotGame} from '../botGameTabs';
+import {ASK_WAIT_MS, botGameHeldElsewhere, claimBotGame, holdBotGame} from '../botGameTabs';
+import {asLocks, FakeLocks} from '../../test/fakeLocks';
 
 class FakeChannel {
     static open: FakeChannel[] = [];
@@ -55,3 +57,31 @@ describe('bot game across tabs (41.8)', () => {
         expect(holdBotGame(() => null)).toBeTypeOf('function');
     });
 });
+
+describe('the snapshot owner with Web Locks (41.8)', () => {
+    it('of two tabs asking at the same moment exactly one owns the snapshot', async () => {
+        const locks = asLocks(new FakeLocks());
+        const [first, second] = await Promise.all([claimBotGame(locks), claimBotGame(locks)]);
+        expect([first, second].filter(Boolean)).toHaveLength(1);
+        (first ?? second)!();
+    });
+
+    it('a released snapshot can be taken by another tab', async () => {
+        const locks = asLocks(new FakeLocks());
+        const owner = await claimBotGame(locks);
+        expect(await claimBotGame(locks)).toBeNull();
+        owner!();
+        await Promise.resolve();   // the lock is freed when the holder's promise settles
+        await Promise.resolve();
+        const next = await claimBotGame(locks);
+        expect(next).toBeTypeOf('function');
+        next!();
+    });
+
+    it('without Web Locks the fallback asks the other tabs', async () => {
+        const release = holdBotGame(open);
+        expect(await claimBotGame(null, open)).toBeNull();
+        release();
+    });
+});
+
