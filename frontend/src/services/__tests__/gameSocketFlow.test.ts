@@ -117,6 +117,29 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         gameSocket.off('*', all);
     });
 
+    it('a listener that throws does not keep the event from the others, and the log names the event (task 39.30)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        const broken = vi.fn(() => {
+            throw new Error('a bug in one panel');
+        });
+        const after = vi.fn();
+        const all = vi.fn();
+        gameSocket.on('move_made', broken);
+        gameSocket.on('move_made', after);
+        gameSocket.on('*', all);
+        gameSocket.connect('jwt');
+        await flush();
+        const ws = FakeWebSocket.instances[0];
+        ws.open();
+        ws.onmessage?.({data: JSON.stringify({event: 'move_made', san: 'e4'})});
+        expect(after).toHaveBeenCalledOnce();
+        expect(all).toHaveBeenCalledOnce();
+        expect(console.error).toHaveBeenCalledWith('WebSocket listener for "move_made" failed:', expect.any(Error));
+        gameSocket.off('move_made', broken);
+        gameSocket.off('move_made', after);
+        gameSocket.off('*', all);
+    });
+
     it('invalid JSON does not break receiving and is written to the console', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
         gameSocket.connect('jwt');
