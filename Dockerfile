@@ -2,7 +2,9 @@
 # Backend image: the same one for the API (uvicorn), the Celery worker and migrations -
 # only the start command differs (see docker-compose.prod.yml).
 
-FROM python:3.14-slim
+# Base images are pinned by digest (standard section 10, supply chain): a rebuild gets the exact image CI tested;
+# Dependabot (.github/dependabot.yml) proposes a new digest as a pull request.
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

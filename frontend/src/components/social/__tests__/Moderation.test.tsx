@@ -99,6 +99,18 @@ describe('moderation', () => {
         expect(screen.getByTestId('log-1')).toHaveTextContent('by mod');
     });
 
+    it("the owner's script action shows in the log as the owner's (gate G-9)", async () => {
+        const owner = {id: 3, report_id: null, action: 'reset_2fa', note: 'owner: reset_two_factor.py', moderator: null,
+            by_owner: true, target: 'locked_out', created_at: '2026-12-05T06:00:00+00:00'};
+        stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : url.endsWith('/queue') ? {reports: []} : url.endsWith('/log') ? {entries: [owner]} : SUMMARY));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        const row = await screen.findByTestId('log-3');
+        expect(row).toHaveTextContent('Two-step sign-in reset');
+        expect(row).toHaveTextContent('by the site owner');
+        expect(row).not.toHaveTextContent('deleted account');
+    });
+
     it('violations summary: totals, breakdown by kind and decision, the most frequent reports', async () => {
         stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
             : url.endsWith('/queue') ? {reports: []} : SUMMARY));

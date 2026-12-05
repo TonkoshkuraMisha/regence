@@ -477,7 +477,17 @@ Results of 2026-11-11 (one host: 2 uvicorn processes, PostgreSQL, Redis, a worke
 | worker with `WORKER_CPUS=1.0`       | 18 ms | 136 ms | 499 ms | 0      |
 
 In steady state p95 is 30–55 ms; the tail comes from the synthetic spike — 200 games start
-and finish almost simultaneously. The worker's Stockfish takes CPU away from the API, so the worker is limited by
+and finish almost simultaneously.
+
+**Launch gate G-8 (task 40.7)** is measured on the server itself, not by the client: at least 99% of moves processed
+within 50 ms and 99% of event-loop wake-ups within 20 ms, from the API's own histograms. Take a snapshot before the
+load and check what the load added (inside the `api` container):
+
+    python -m scripts.loadtest.slo_check --save /tmp/before.prom
+    python scripts/loadtest/ws_load.py --base-url http://web --tokens /tmp/tokens.json --games 200
+    python -m scripts.loadtest.slo_check --before /tmp/before.prom     # exit 1 if a target is missed
+
+CI prints the same report after its small load test (`--report-only`: a CI runner is weaker than the server). The worker's Stockfish takes CPU away from the API, so the worker is limited by
 `WORKER_CPUS`; as the load grows, move it to a separate machine.
 
 ## 8. What is important to know
@@ -648,8 +658,28 @@ keep it in the server's `.env` (a new key ends every subscription):
     # WEB_PUSH_PRIVATE_KEY=...      -> .env;  WEB_PUSH_SUBJECT=https://regence.club (or mailto:...)
 
 No account at any push service is needed: the browsers' services (Google, Mozilla, Apple) accept messages signed with
-this key. The worker sends them (`send_web_push`, queue `analysis`), so the worker must be running. On iPhone and iPad
+this key. The notify worker sends them (`send_web_push`, queue `notify`, task 39.22), so `worker-notify` must be running. On iPhone and iPad
 push works only in the site installed to the home screen (iOS 16.4+).
+
+## 8k. Rotating secrets
+
+Rotate a secret on a schedule the owner sets, and **at once** if it may have leaked (a lost laptop, a log or chat that
+showed it, someone who had access leaves). Secrets live only in the server's `.env`; after editing it, recreate the
+services that read it: `docker compose -f docker-compose.prod.yml up -d` (an update restarts the API with a drain,
+section 3). Revoke the old value at its issuer only after the new one works.
+
+| Secret | How to rotate | What players notice |
+|---|---|---|
+| `SECRET_KEY` | section 1 (a new random value) | everyone signs in again; two-step secrets need a new setup (recovery codes work) |
+| `POSTGRES_PASSWORD` (owner role) | `docker compose ... exec db psql -U <owner> -d postgres -c "ALTER ROLE <owner> PASSWORD '<new>'"`, then `.env`, then `up -d` | nothing |
+| `POSTGRES_APP_PASSWORD`, `POSTGRES_READONLY_PASSWORD` | change in `.env`, then `up -d`: `migrate` reruns `scripts/db_roles.py`, which sets the new passwords before the API starts | nothing |
+| `SMTP_PASSWORD` | a new SMTP key at the provider, `.env`, `up -d`, then delete the old key | nothing (queued letters retry) |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | add a second secret in Google Cloud Console, `.env`, `up -d`, then delete the old one | nothing |
+| `TURNSTILE_SECRET_KEY` | "Rotate secret key" in the Cloudflare dashboard (the old one keeps working for a grace period), `.env`, `up -d` | nothing |
+| `SENTRY_DSN` | a new client key in the Sentry project, `.env`, `up -d`, then disable the old key | nothing |
+| `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
+| `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
+| `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
 
 ## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
 
@@ -677,6 +707,9 @@ player's confirmed e-mail is linked to that player; otherwise the player picks a
 password registration (an invite code too while registration is closed).
 
 ## 9. Utility scripts
+
+The owner's account scripts - `make_moderator.py`, `reset_two_factor.py`, `reset_guardian_code.py`, `verify_coach.py` -
+each add a row to the moderation audit log (gate G-9): moderators see it on `/moderation` as "by the site owner".
 
 | Script | What it does | When to run |
 |---|---|---|
