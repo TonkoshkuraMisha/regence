@@ -16,6 +16,7 @@
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
+import {withTimeLimit} from './timeLimit';
 import {clearToken, getToken, onTokenChange, refreshOutcome, tokenSubject} from './authToken';
 import {addBreadcrumb} from './breadcrumbs';
 import {CONNECTION_STATE_EVENT} from './connectionState';
@@ -47,22 +48,19 @@ class RateLimitedError extends Error {}
  * server and proxies. The ticket is obtained over HTTP with the token in a header; it is valid ~30 s and only once.
  */
 async function fetchWsTicket(token: string): Promise<string> {
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(new Error('ws-ticket: no answer in time')), WS_TICKET_TIMEOUT_MS);
-    try {
+    // The body is read under the same time limit: it can stall too.
+    return withTimeLimit(WS_TICKET_TIMEOUT_MS, 'ws-ticket: no answer in time', async (signal) => {
         const res = await apiResponse(`/auth/ws-ticket`, {
             method: 'POST',
             headers: {Authorization: `Bearer ${token}`},
-            signal: abort.signal,
+            signal,
         });
         if (res.status === 401) throw new AuthExpiredError('Session expired');
         if (res.status === 429) throw new RateLimitedError('Too many reconnects');
         if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
-        const data = await res.json();   // the body is read under the same time limit: it can stall too
+        const data = await res.json();
         return data.ticket;
-    } finally {
-        clearTimeout(timer);
-    }
+    });
 }
 
 class GameWebSocketService {
