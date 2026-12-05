@@ -5,7 +5,7 @@
 // is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket} from '../gameSocket';
+import {gameSocket, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
 import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
@@ -115,6 +115,68 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(JSON.parse(ws.sent[ws.sent.length - 1])).toEqual({action: 'pong', v: PROTOCOL_VERSION, n: 'abc123'});
         expect(all).not.toHaveBeenCalled();
         gameSocket.off('*', all);
+    });
+
+    it('a listener that throws does not keep the event from the others, and the log names the event (task 39.30)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        const broken = vi.fn(() => {
+            throw new Error('a bug in one panel');
+        });
+        const after = vi.fn();
+        const all = vi.fn();
+        gameSocket.on('move_made', broken);
+        gameSocket.on('move_made', after);
+        gameSocket.on('*', all);
+        gameSocket.connect('jwt');
+        await flush();
+        const ws = FakeWebSocket.instances[0];
+        ws.open();
+        ws.onmessage?.({data: JSON.stringify({event: 'move_made', san: 'e4'})});
+        expect(after).toHaveBeenCalledOnce();
+        expect(all).toHaveBeenCalledOnce();
+        expect(console.error).toHaveBeenCalledWith('WebSocket listener failed for event', 'move_made', expect.any(Error));
+        gameSocket.off('move_made', broken);
+        gameSocket.off('move_made', after);
+        gameSocket.off('*', all);
+    });
+
+    async function connectingSocket() {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        return FakeWebSocket.instances[0];   // still connecting: actions wait in the queue
+    }
+    const sentActions = (ws: FakeWebSocket) => ws.sent.map((m: string) => JSON.parse(m));
+
+    it('a chat line that waited too long is not sent on reconnect; a fresh one is (task 39.31)', async () => {
+        const ws = await connectingSocket();
+        gameSocket.send('chat', {text: 'old'});
+        vi.advanceTimersByTime(PENDING_MAX_AGE_MS + 1);
+        gameSocket.send('chat', {text: 'fresh'});
+        ws.open();
+        expect(sentActions(ws).map((m) => m.text)).toEqual(['fresh']);
+    });
+
+    it('a move, a resignation and a draw answer are never dropped, however long the wait (task 39.31)', async () => {
+        const ws = await connectingSocket();
+        gameSocket.send('make_move', {game_id: 5, move: 'e2e4'});
+        gameSocket.send('resign', {game_id: 5});
+        gameSocket.send('accept_draw', {game_id: 5});
+        vi.advanceTimersByTime(PENDING_MAX_AGE_MS * 3);
+        for (let i = 0; i < MAX_PENDING_MESSAGES + 5; i += 1) gameSocket.send('chat', {text: `line ${i}`});
+        ws.open();
+        const actions = sentActions(ws).map((m) => m.action);
+        expect(actions.slice(0, 3)).toEqual(['make_move', 'resign', 'accept_draw']);
+    });
+
+    it('at most MAX_PENDING_MESSAGES chat lines wait: a newer one pushes the oldest out (task 39.31)', async () => {
+        const ws = await connectingSocket();
+        for (let i = 0; i < MAX_PENDING_MESSAGES + 5; i += 1) gameSocket.send('chat', {text: `line ${i}`});
+        ws.open();
+        const texts = sentActions(ws).map((m) => m.text);
+        expect(texts).toHaveLength(MAX_PENDING_MESSAGES);
+        expect(texts[0]).toBe('line 5');
+        expect(texts[texts.length - 1]).toBe(`line ${MAX_PENDING_MESSAGES + 4}`);
     });
 
     it('invalid JSON does not break receiving and is written to the console', async () => {
