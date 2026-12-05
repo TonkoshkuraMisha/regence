@@ -70,6 +70,31 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         }
     });
 
+    it('a ticket whose body stalls after the headers is cut off too (task 39.28)', async () => {
+        vi.useFakeTimers();
+        try {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            const fetchMock = vi.fn()
+                .mockImplementationOnce(async (_url: string, init: RequestInit) => ({
+                    ok: true, status: 200,
+                    json: () => new Promise((_resolve, reject) => {
+                        init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+                    }),
+                }))
+                .mockResolvedValue({ok: true, status: 200, json: async () => ({ticket: 'second'})});
+            vi.stubGlobal('fetch', fetchMock);
+
+            gameSocket.connect('jwt.secret.token');
+            await vi.advanceTimersByTimeAsync(WS_TICKET_TIMEOUT_MS);
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(FakeWebSocket.instances[0].url).toContain('ticket=second');
+            warn.mockRestore();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('puts a ticket into the WebSocket address, not the JWT', async () => {
         const fetchMock = vi.fn().mockResolvedValue({ok: true, status: 200, json: async () => ({ticket: 'one-time'})});
         vi.stubGlobal('fetch', fetchMock);

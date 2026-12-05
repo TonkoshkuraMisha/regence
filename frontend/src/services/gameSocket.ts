@@ -49,21 +49,20 @@ class RateLimitedError extends Error {}
 async function fetchWsTicket(token: string): Promise<string> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(new Error('ws-ticket: no answer in time')), WS_TICKET_TIMEOUT_MS);
-    let res: Response;
     try {
-        res = await apiResponse(`/auth/ws-ticket`, {
+        const res = await apiResponse(`/auth/ws-ticket`, {
             method: 'POST',
             headers: {Authorization: `Bearer ${token}`},
             signal: abort.signal,
         });
+        if (res.status === 401) throw new AuthExpiredError('Session expired');
+        if (res.status === 429) throw new RateLimitedError('Too many reconnects');
+        if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
+        const data = await res.json();   // the body is read under the same time limit: it can stall too
+        return data.ticket;
     } finally {
         clearTimeout(timer);
     }
-    if (res.status === 401) throw new AuthExpiredError('Session expired');
-    if (res.status === 429) throw new RateLimitedError('Too many reconnects');
-    if (!res.ok) throw new Error(`ws-ticket: HTTP ${res.status}`);
-    const data = await res.json();
-    return data.ticket;
 }
 
 class GameWebSocketService {
