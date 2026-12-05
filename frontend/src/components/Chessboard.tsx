@@ -1137,6 +1137,10 @@ export default function Chessboard() {
     // soon as a game has started (from the window or from the lobby), the window closes by itself.
     const [newGameOpen, setNewGameOpen] = useState(false);
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    // Hidden in the very render a game starts in: closed only by the effect, the window stayed for one painted frame
+    // with its own game-status line next to the column's (task 39.25). The effect then forgets it was open, so it
+    // does not come back when the game ends.
+    const newGameShown = newGameOpen && !gameRunning;
     useEffect(() => {
         if (gameRunning) setNewGameOpen(false);
     }, [gameRunning]);
@@ -1760,7 +1764,7 @@ export default function Chessboard() {
 
                 {gameId && <PvpGameStatus gameOverResult={gameOverResult} isRatedGame={isRatedGame}/>}
 
-                {isSearching && !newGameOpen && (
+                {isSearching && !newGameShown && (
                     <OwnChallengeCard
                         username={currentUsername}
                         rating={ownLobbyEntry?.rating ?? null}
@@ -1811,7 +1815,7 @@ export default function Chessboard() {
                 </div>
 
                 <NewGameDialog
-                    open={newGameOpen}
+                    open={newGameShown}
                     onClose={() => setNewGameOpen(false)}
                     options={<BlindfoldLevelPicker/>}
                     timeControl={(

@@ -2,6 +2,7 @@
 // PvP and spectating games through WebSocket events: foreign events must not change the board,
 // a lost game_over is restored over HTTP, a challenge returns to the lobby after a connection drop.
 
+import {Profiler} from 'react';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
@@ -87,6 +88,35 @@ function renderBoard(fetchHandlers: Record<string, () => unknown> = {}) {
     );
 }
 
+
+describe('the game-status line at a game start (task 39.25)', () => {
+    it('is shown once in every committed frame, not also inside the closing "New game" window', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+        }));
+        // Profiler's onRender runs in the commit, after the DOM changed and before effects - it sees what the browser
+        // would paint before an effect closes the window.
+        let most = 0;
+        const count = () => {
+            most = Math.max(most, document.querySelectorAll('[data-testid="pvp-game-status"]').length);
+        };
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <Profiler id="board" onRender={count}>
+                    <Chessboard/>
+                </Profiler>
+            </MemoryRouter>,
+        );
+        await openHuman();   // the player waits for the opponent in the open "New game" window
+        await emitAct('match_found', MATCH);
+        expect(screen.queryByTestId('new-game')).toBeNull();
+        expect(screen.getAllByTestId('pvp-game-status')).toHaveLength(1);
+        expect(most).toBe(1);
+    });
+});
 
 beforeEach(() => {
     setToken('test-token');
