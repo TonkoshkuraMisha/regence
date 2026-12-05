@@ -1296,7 +1296,9 @@ Rate Limiting на вхід, DNSSEC, при підключенні пошти �
   `deps`, `security`. Наступні: `websockets.py` (64 помилки), `matchmaker.py` (34), `auth.py` (маршрути FastAPI —
   тип відповіді стає схемою, тож обережно).
 * **Крок 3 (05.12, Містер Блек):** строгий mypy для `matchmaker.py` (34 помилки — анотації, `JsonObject`, типи
-  `ConnectionManager`/`GameStateManager` лише для перевірки). Наступні: `websockets.py`, `auth.py`.
+  `ConnectionManager`/`GameStateManager` лише для перевірки).
+* **Крок 4 (05.12, Містер Блек):** строгий mypy для `src/api/websockets.py` (67 помилок: `JsonObject` замість голого
+  `dict`, типізований декоратор `action`, анотації). Наступний — `auth.py` (маршрути FastAPI, обережно).
 
 ### - [x] Таск 35.17. Спостережуваність (`feat/observability-2`) — 03.12, Містер Ворк
 * Метрики: затримка циклу подій, активні партії, відхилені ходи за причинами, помилки застосування рейтингу,
