@@ -1,7 +1,7 @@
 // The login token in memory and the refresh cookie (task 17.5).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {clearToken, getToken, logout, onTokenChange, refreshSession, restoreSession, setToken} from '../authToken';
+import {clearToken, getToken, logout, onTokenChange, refreshOutcome, refreshSession, REFRESH_TIMEOUT_MS, restoreSession, setToken} from '../authToken';
 
 /** A JWT with an exp field (the client does not need the signature). */
 function jwt(expSeconds: number): string {
@@ -114,3 +114,36 @@ describe('login session', () => {
         expect(init).toMatchObject({method: 'POST', credentials: 'include'});
     });
 });
+
+describe('a refresh that never answers (task 39.28)', () => {
+    /** A request that answers only by failing when its signal aborts: a half-open network. */
+    const hanging = (_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    });
+
+    it('is cut off as "no answer" - retried later, never a logout', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        setToken('kept');
+        vi.stubGlobal('fetch', vi.fn(hanging));
+        const outcome = refreshOutcome();
+        await vi.advanceTimersByTimeAsync(REFRESH_TIMEOUT_MS);
+        expect(await outcome).toEqual({kind: 'unavailable'});
+        expect(getToken()).toBe('kept');
+    });
+
+    it('a body that stalls after the headers is cut off too', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => ({
+            ok: true, status: 200,
+            json: () => new Promise((_resolve, reject) => {
+                init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+            }),
+        }) as unknown as Response));
+        const outcome = refreshOutcome();
+        await vi.advanceTimersByTimeAsync(REFRESH_TIMEOUT_MS);
+        expect(await outcome).toEqual({kind: 'unavailable'});
+    });
+});
+

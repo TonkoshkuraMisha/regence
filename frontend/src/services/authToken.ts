@@ -17,6 +17,11 @@ const REFRESH_AHEAD_MS = 60_000;
  * REFRESH_RETRY_MS doubling up to REFRESH_RETRY_MAX_MS, with a random spread so open tabs do not retry in step. */
 const REFRESH_RETRY_MS = 15_000;
 const REFRESH_RETRY_MAX_MS = 120_000;
+/**
+ * The longest wait for a session refresh, body included. Unanswered, it counts as "no answer" (retried, never a
+ * logout): a refresh hung in a half-open network kept every caller waiting - the WebSocket reconnect too (task 39.28).
+ */
+export const REFRESH_TIMEOUT_MS = 10_000;
 let refreshRetries = 0;
 /**
  * window event: the token could not be refreshed (by the timer here or when issuing a WS ticket in gameSocket.ts).
@@ -125,7 +130,9 @@ function retryLater(): void {
 export function refreshOutcome(): Promise<RefreshOutcome> {
     if (!inFlightOutcome) {
         const before = current;
-        inFlightOutcome = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include'})
+        const abort = new AbortController();
+        const timer = setTimeout(() => abort.abort(new Error('session refresh: no answer in time')), REFRESH_TIMEOUT_MS);
+        inFlightOutcome = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {method: 'POST', credentials: 'include', signal: abort.signal})
             .then(async (res): Promise<RefreshOutcome> => {
                 if (res.ok) {
                     const token = (await res.json().catch(() => ({})))?.access_token;
@@ -150,6 +157,7 @@ export function refreshOutcome(): Promise<RefreshOutcome> {
                 return outcome;
             })
             .finally(() => {
+                clearTimeout(timer);
                 inFlightOutcome = null;
             });
     }
