@@ -302,6 +302,8 @@ describe('podium celebration', () => {
         vi.stubGlobal('fetch', fetchMock);
         routes('/arenas/11');
         expect(await screen.findByTestId('arena-page')).toBeInTheDocument();
+        // The page can be in the DOM before the effect that clears the poll timer has run (task 39.27): settle first.
+        await act(async () => {});
         const calls = fetchMock.mock.calls.length;
         await act(async () => {
             vi.advanceTimersByTime(30_000);
