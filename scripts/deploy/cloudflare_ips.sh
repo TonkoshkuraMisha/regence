@@ -3,7 +3,9 @@
 # to everyone else, so that the origin cannot be reached bypassing Cloudflare.
 #   cloudflare_ips.sh nginx   - writes deploy/cloudflare_real_ip.inc (set_real_ip_from + CF-Connecting-IP); then
 #                               `docker compose ... restart web`;
-#   cloudflare_ips.sh ufw     - allows 80/443 only to these ranges (needs ufw and root); closed to everyone else;
+#   cloudflare_ips.sh ufw     - allows 80/443 only to these ranges in ufw. NOT enough with Docker: published container
+#                               ports bypass ufw, so production closes 80/443 in the Hetzner Cloud Firewall instead
+#                               (DEPLOY.md, sections 0 and 4); kept for a host that runs nginx outside Docker;
 #   cloudflare_ips.sh print   - just the list.
 # The Cloudflare list changes rarely: run it once a month (cron) and after Cloudflare announcements. It stores nothing and
 # uses no tokens - it reads the public lists.
@@ -41,7 +43,7 @@ case "$MODE" in
         while IFS= read -r cidr; do
             ufw allow proto tcp from "$cidr" to any port 80,443 comment 'cloudflare'
         done <<< "$RANGES"
-        echo "Rules added. To close 80/443 to everyone else: ufw default deny incoming (allow SSH separately: ufw allow OpenSSH)." ;;
+        echo "Rules added. Docker's published ports bypass ufw: with the docker compose stack close 80/443 in the Hetzner Cloud Firewall (DEPLOY.md, section 0)." ;;
     *)
         echo "usage: $0 nginx|ufw|print" >&2; exit 2 ;;
 esac
