@@ -17,9 +17,10 @@ from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Tex
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import ALL_RESULTS
 
 # The library game result (src/services/library.py, RESULTS: anything else becomes "*" on import).
-LIBRARY_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+LIBRARY_RESULTS = ALL_RESULTS
 # Annotation statuses (src/services/library.py, ANNOTATION_STATUSES).
 ANNOTATION_STATUSES = ("auto", "draft", "review", "approved")
 

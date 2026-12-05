@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.team import Team, TeamMember
 from src.models.user import User
 from src.services import civility
@@ -153,12 +154,12 @@ async def season_points(db: AsyncSession, season: str | None = None) -> tuple[st
     teams: dict[int, int] = {}
     players: dict[int, int] = {}
     for white, black, result, white_rating, black_rating in rows:
-        if team_by_user[white] == team_by_user[black] or result not in ("1-0", "0-1", "1/2-1/2"):
+        if team_by_user[white] == team_by_user[black] or result not in FINISHED_RESULTS:
             continue
         wr, br = white_rating or 1200, black_rating or 1200
-        if result == "1-0":
+        if result == GameResult.WHITE_WINS:
             earned = {white: win_points(wr, br)}
-        elif result == "0-1":
+        elif result == GameResult.BLACK_WINS:
             earned = {black: win_points(br, wr)}
         else:
             earned = {white: draw_points(wr, br), black: draw_points(br, wr)}

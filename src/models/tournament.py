@@ -15,6 +15,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstr
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import FINISHED_RESULTS
 
 # The tournament format (src/services/tournaments.py, Format) and its state.
 TOURNAMENT_FORMATS = ("round_robin", "knockout", "swiss")
@@ -23,7 +24,7 @@ TOURNAMENT_STATUSES = ("active", "finished")
 TOURNAMENT_PLAYER_KINDS = ("user", "bot", "archetype", "personality")
 # A knockout match game (tournament_rules.Stage) and its result (tournament_rules.Result; "*" does not occur here).
 TOURNAMENT_STAGES = ("main", "rematch", "armageddon")
-TOURNAMENT_RESULTS = ("1-0", "0-1", "1/2-1/2")
+TOURNAMENT_RESULTS = FINISHED_RESULTS
 
 
 class Tournament(Base):

@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
+from src.models.game_outcome import GameResult
 from src.models.user import User
 from src.services import contact_rules, correspondence_rules, notifications
 
@@ -115,9 +116,9 @@ async def view(db: AsyncSession, simul: Simul, viewer: User) -> JsonObject:
 
 def _host_points(result: str, host_color: str) -> float:
     """The host's points for one finished board: 1 for a win, 1/2 for a draw."""
-    if result == "1/2-1/2":
+    if result == GameResult.DRAW:
         return 0.5
-    return 1.0 if (result == "1-0") == (host_color == "white") else 0.0
+    return 1.0 if (result == GameResult.WHITE_WINS) == (host_color == "white") else 0.0
 
 
 async def get(db: AsyncSession, simul_id: int, viewer: User) -> JsonObject:

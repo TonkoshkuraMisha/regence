@@ -20,13 +20,14 @@ from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.collection import CollectionEntry
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.user import User
 from src.services import player_kinds
 from src.services.collections import COLLECTIONS
 
 router = APIRouter(dependencies=[Depends(rate_limit("watch", "RATE_LIMIT_PUZZLES"))])
 
-RESULTS = ("1-0", "0-1", "1/2-1/2")
+RESULTS = FINISHED_RESULTS
 
 
 def _archive_query() -> tuple[Select[tuple[int, str, str, str | None, str | None, str | None, str | None]],
@@ -82,7 +83,7 @@ async def archive(
 async def game_of_the_day(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """One game for everybody for the day: a decisive game of the archive, chosen by date."""
     query, _, _ = _archive_query()
-    query = query.where(Game.result.in_(("1-0", "0-1")))
+    query = query.where(Game.result.in_((GameResult.WHITE_WINS, GameResult.BLACK_WINS)))
     count = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     if count == 0:
         return {"game": None}

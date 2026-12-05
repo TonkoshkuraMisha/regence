@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import GameResult
 from src.models.puzzle import PuzzleAttempt
 from src.models.trainer import TrainerResult
 from src.models.user import User
@@ -56,10 +57,10 @@ async def build(db: AsyncSession, user: User, now: datetime | None = None) -> Js
     days: set[date] = set()
     for white_id, result, white_delta, black_delta, finished_at in rows:
         mine_white = white_id == user.id
-        if result == "1/2-1/2":
+        if result == GameResult.DRAW:
             draws += 1
-        elif result in ("1-0", "0-1"):
-            if (result == "1-0") == mine_white:
+        elif result in (GameResult.WHITE_WINS, GameResult.BLACK_WINS):
+            if (result == GameResult.WHITE_WINS) == mine_white:
                 wins += 1
             else:
                 losses += 1

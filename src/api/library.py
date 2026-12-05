@@ -15,6 +15,7 @@ from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError
 from src.core.types import JsonObject
 from src.db.session import get_db
+from src.models.game_outcome import FINISHED_RESULTS
 from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.user import User
 from src.services import library, pawn_structures
@@ -26,7 +27,7 @@ from src.services.game_themes import decode as decode_themes
 router = APIRouter(dependencies=[Depends(rate_limit("library", "RATE_LIMIT_PUZZLES"))])
 
 PAGE = 50
-RESULTS = ("1-0", "0-1", "1/2-1/2")
+RESULTS = FINISHED_RESULTS
 # Decisive results: in a miniature (mark 27.5) somebody won.
 DECISIVE = RESULTS[:2]
 

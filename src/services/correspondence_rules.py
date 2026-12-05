@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 import chess
 
 from src.core.errors import DomainValueError
+from src.models.game_outcome import GameResult
 from src.services.game_engine import flag_outcome, legal_move, terminal_outcome
 
 # Days a player has for each move (the choice of the challenge), as on Lichess and Chess.com.
@@ -106,7 +107,7 @@ def play(moves: str, uci: str) -> tuple[chess.Board, str, tuple[str, str] | None
 
 def resignation(color: str) -> str:
     """The result when color resigns."""
-    return "0-1" if color == "white" else "1-0"
+    return GameResult.BLACK_WINS if color == "white" else GameResult.WHITE_WINS
 
 
 def timeout(board: chess.Board) -> tuple[str, str]:

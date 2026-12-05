@@ -39,12 +39,38 @@ class Termination(StrEnum):
     ABORTED = "aborted"
 
 
-DECISIVE = ("1-0", "0-1")
-DRAW = ("1/2-1/2",)
-NO_RESULT = ("*",)
+class GameResult(StrEnum):
+    """
+    A game's result in PGN notation (task 35.16). Values are stored in games.result and sent to clients as they are; a
+    StrEnum equals and hashes like its string, so a value read back from the database or Redis compares as the member.
+    """
+
+    WHITE_WINS = "1-0"
+    BLACK_WINS = "0-1"
+    DRAW = "1/2-1/2"
+    UNFINISHED = "*"
+
+
+DECISIVE = (GameResult.WHITE_WINS, GameResult.BLACK_WINS)
+DRAW = (GameResult.DRAW,)
+NO_RESULT = (GameResult.UNFINISHED,)
+# Every finished result, and every result including "*" for a game without one: the value sets of the result columns
+# (CHECK constraints next to the models) and of the services that accept a result.
+FINISHED_RESULTS = DECISIVE + DRAW
+ALL_RESULTS = FINISHED_RESULTS + NO_RESULT
+
+# White's score in a finished game - the input of ratings, standings and self-play calibration: a win 1, a loss 0, and
+# anything else (a draw, or "*" for a game without a result) a half, as every caller counted it before (task 35.16).
+_WHITE_SCORE: dict[str, float] = {GameResult.WHITE_WINS: 1.0, GameResult.BLACK_WINS: 0.0}
+
+
+def white_score(result: str | None) -> float:
+    """White's points for a result (1, 0 or 0.5); Black's are 1 minus this."""
+    return _WHITE_SCORE.get(result or "", 0.5)
+
 
 # The allowed results of every reason (appendix B of the standard). Adjudication may give any result.
-ALLOWED_RESULTS: dict[Termination, tuple[str, ...]] = {
+ALLOWED_RESULTS: dict[Termination, tuple[GameResult, ...]] = {
     Termination.CHECKMATE: DECISIVE,
     Termination.RESIGNATION: DECISIVE,
     Termination.TIMEOUT: DECISIVE,
@@ -137,7 +163,7 @@ def validate(result: str, termination: str) -> Termination:
     """
     reason = normalize(termination)
     if result not in ALLOWED_RESULTS[reason]:
-        raise InvalidOutcome(f"result {result!r} is not allowed for termination {reason.value!r}")
+        raise InvalidOutcome(f"result {str(result)!r} is not allowed for termination {reason.value!r}")
     return reason
 
 
