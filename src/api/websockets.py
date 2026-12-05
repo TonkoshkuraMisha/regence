@@ -61,9 +61,10 @@ from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
 from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
-from src.services.connection_manager import manager
+from src.services.connection_manager import ConnectionManager, manager
 from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
+    JsonObject,
     abandon_claim,
     berserk_fields,
     is_hourglass,
@@ -82,7 +83,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ws", tags=["WebSockets"])
 
 
-def _compute_live_clocks(state: dict) -> tuple[int, int]:
+def _compute_live_clocks(state: JsonObject) -> tuple[int, int]:
     """
     The clocks of both sides at the current moment (ms): the game state stores the remainder at the moment of the last move,
     so for the side that is thinking the time elapsed since last_move_at is subtracted (in an "hourglass" game it is also
@@ -92,7 +93,7 @@ def _compute_live_clocks(state: dict) -> tuple[int, int]:
     return max(0, live_clock_ms(state, "white", now_ms)), max(0, live_clock_ms(state, "black", now_ms))
 
 
-async def _active_game_snapshot(db: AsyncSession, user: User) -> dict | None:
+async def _active_game_snapshot(db: AsyncSession, user: User) -> JsonObject | None:
     """
     If the player reconnected during a game in progress, we restore their board and clocks: a match_found event with
     the full game state from Redis (key user:{id}:current_game -> the game state). Only builds the event - the caller
@@ -145,7 +146,8 @@ async def _active_game_snapshot(db: AsyncSession, user: User) -> dict | None:
     return payload
 
 
-async def create_rematch_game(db: AsyncSession, prev_state: dict, connection_manager=None) -> dict:
+async def create_rematch_game(db: AsyncSession, prev_state: JsonObject,
+                              connection_manager: ConnectionManager | None = None) -> JsonObject:
     """
     Creates a rematch game with swapped colours (white_id <-> black_id), with the same time control
     and of the same type (rated / casual). A rematch of a Fischer game is also a 960 game with the same setup (colours
@@ -185,7 +187,7 @@ async def broadcast_to_game_participants_and_spectators(
         game_id: int,
         white_id: int,
         black_id: int,
-        payload: dict,
+        payload: JsonObject,
 ) -> None:
     """Sends an event to both players and to all spectators watching the game."""
     await manager.send_personal_message(payload, white_id)
@@ -214,12 +216,12 @@ class ActionContext:
     user: User
     db: AsyncSession
 
-    async def send(self, payload: dict) -> None:
+    async def send(self, payload: JsonObject) -> None:
         """A response to the player themselves (to all their tabs); the database connection is released before sending."""
         await self.release_db()
         await manager.send_personal_message(payload, self.user.id)
 
-    async def broadcast(self, game: GameRef, payload: dict) -> None:
+    async def broadcast(self, game: GameRef, payload: JsonObject) -> None:
         """An event to both players and the spectators of the game; the database connection is released first."""
         await self.release_db()
         await game.broadcast(payload)
@@ -244,12 +246,12 @@ class ActionContext:
                 logger.error("Action transaction could not be committed, rolled back: %r", exc)
                 await self.db.rollback()
 
-    async def error(self, code: str, **params) -> None:
+    async def error(self, code: str, **params: Any) -> None:
         """An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
         client."""
         await self.send({"event": "error", **error_payload(code, **params)})
 
-    async def reject_move(self, res: dict) -> None:
+    async def reject_move(self, res: JsonObject) -> None:
         """
         A refusal of a move (illegal_move, not_your_turn, version_mismatch, game_inactive) together with
         the current position: the client returns it to the board. No text is shown to the player.
@@ -267,18 +269,18 @@ class GameRef:
     spectators.
     """
     game_id: int
-    state: dict
+    state: JsonObject
     white_id: int
     black_id: int
 
     def opponent_of(self, user_id: int) -> int:
         return self.black_id if user_id == self.white_id else self.white_id
 
-    async def broadcast(self, payload: dict) -> None:
+    async def broadcast(self, payload: JsonObject) -> None:
         await broadcast_to_game_participants_and_spectators(self.game_id, self.white_id, self.black_id, payload)
 
 
-async def _load_game(data: dict) -> GameRef:
+async def _load_game(data: JsonObject) -> GameRef:
     """
     The game from data["game_id"] by the state in Redis (a lost state is restored from the database); an unknown
     game - the action is ignored. The player's participation is not checked here - see _participant_game.
@@ -290,7 +292,7 @@ async def _load_game(data: dict) -> GameRef:
     return GameRef(gid, state, int(state["white_id"]), int(state["black_id"]))
 
 
-async def _participant_game(ctx: ActionContext, data: dict, *, in_progress: bool | None) -> GameRef:
+async def _participant_game(ctx: ActionContext, data: JsonObject, *, in_progress: bool | None) -> GameRef:
     """
     The game from data["game_id"] in which the current user is a player.
     in_progress=True - only one in progress, False - only a finished one, None - any.
@@ -304,11 +306,11 @@ async def _participant_game(ctx: ActionContext, data: dict, *, in_progress: bool
     return game
 
 
-ActionHandler = Callable[[ActionContext, dict], Awaitable[None]]
+ActionHandler = Callable[[ActionContext, JsonObject], Awaitable[None]]
 ACTION_HANDLERS: dict[str, ActionHandler] = {}
 
 
-def action(name: str):
+def action(name: str) -> Callable[[ActionHandler], ActionHandler]:
     """Decorator: registers the function as the handler of action name in ACTION_HANDLERS."""
     def register(handler: ActionHandler) -> ActionHandler:
         ACTION_HANDLERS[name] = handler
@@ -319,7 +321,7 @@ def action(name: str):
 # --- Lobby and invitations ---------------------------------------------------------------
 
 @action("join_queue")
-async def _join_queue(ctx: ActionContext, data: dict) -> None:
+async def _join_queue(ctx: ActionContext, data: JsonObject) -> None:
     """
     A lobby challenge: the time control (3+0 by default), the opponent rating bounds and the game type. The player's rating
     is taken fresh from the database, in the category of this control. If a suitable challenge was already waiting, the game
@@ -343,14 +345,14 @@ async def _join_queue(ctx: ActionContext, data: dict) -> None:
 
 
 @action("leave_queue")
-async def _leave_queue(ctx: ActionContext, data: dict) -> None:
+async def _leave_queue(ctx: ActionContext, data: JsonObject) -> None:
     """Withdraw one's own challenge from the lobby."""
     await matchmaker.leave_queue(ctx.user.id)
     await ctx.send({"event": "queue_left"})
 
 
 @action("pong")
-async def _pong(ctx: ActionContext, data: dict) -> None:
+async def _pong(ctx: ActionContext, data: JsonObject) -> None:
     """The answer to the server's ping (task 35.9a): the measured round trip is folded into the player's live game."""
     sample = await lag_probe.answered(ctx.user.id, data["n"])
     if sample is None:
@@ -377,14 +379,14 @@ async def _rtt_pinger(user_id: int, websocket: WebSocket) -> None:
 
 
 @action("accept_challenge")
-async def _accept_challenge(ctx: ActionContext, data: dict) -> None:
+async def _accept_challenge(ctx: ActionContext, data: JsonObject) -> None:
     """Accept the challenge of player target_user_id from the lobby; the game is created and both are notified by
     matchmaker."""
     await matchmaker.accept_challenge(data["target_user_id"], ctx.user.id, manager, state_manager, db=ctx.db)
 
 
 @action("create_invite")
-async def _create_invite(ctx: ActionContext, data: dict) -> None:
+async def _create_invite(ctx: ActionContext, data: JsonObject) -> None:
     """
     A private invitation by link: the control (3+2 by default), colour, game type, handicap (odds_kind, who gives it)
     and variant (standard or Fischer chess). The invitation code is returned by the invite_created event; the
@@ -408,7 +410,7 @@ async def _create_invite(ctx: ActionContext, data: dict) -> None:
 
 
 @action("accept_invite")
-async def _accept_invite(ctx: ActionContext, data: dict) -> None:
+async def _accept_invite(ctx: ActionContext, data: JsonObject) -> None:
     """Accept a private invitation by code: the game is started by matchmaker.start_game_from_invite."""
     code = data["code"].strip()
     if not code:
@@ -419,7 +421,7 @@ async def _accept_invite(ctx: ActionContext, data: dict) -> None:
 # --- Spectators and chat ----------------------------------------------------------------------
 
 @action("spectate_game")
-async def _spectate_game(ctx: ActionContext, data: dict) -> None:
+async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     """
     Become a spectator of a game in progress: the player is added to the spectator list and gets spectate_started with the
     current
@@ -466,7 +468,7 @@ async def _spectate_game(ctx: ActionContext, data: dict) -> None:
 
 
 @action("leave_spectate")
-async def _leave_spectate(ctx: ActionContext, data: dict) -> None:
+async def _leave_spectate(ctx: ActionContext, data: JsonObject) -> None:
     """Stop watching the game game_id; without an id - all games the player is watching."""
     if "game_id" in data:
         await manager.remove_spectator(data["game_id"], ctx.user.id)
@@ -481,7 +483,7 @@ CHAT_PRESETS = frozenset({"good_luck", "thanks", "nice_move", "time_trouble"})
 
 
 @action("chat_message")
-async def _chat_message(ctx: ActionContext, data: dict) -> None:
+async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     """
     A message to the game chat: own text (truncated to 140 characters) or a quick phrase code (preset). Only the players
     of the game can write; both players and spectators receive the message - free text skips spectators in kid mode. The
@@ -547,7 +549,7 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
 # --- Ending a game: abort, resignation, draw --------------------------------------------
 
 @action("abort_game")
-async def _abort_game(ctx: ActionContext, data: dict) -> None:
+async def _abort_game(ctx: ActionContext, data: JsonObject) -> None:
     """
     Aborting a game without a rating change - while fewer than two plies have been made (state_manager.abort_game), otherwise
     the refusal abort_too_late. An arena game cannot be aborted.
@@ -577,7 +579,7 @@ async def _abort_game(ctx: ActionContext, data: dict) -> None:
 
 
 @action("berserk")
-async def _berserk(ctx: ActionContext, data: dict) -> None:
+async def _berserk(ctx: ActionContext, data: JsonObject) -> None:
     """"Berserk" in an arena game (33.3): half the time without increment for an extra point - before one's own first move."""
     game = await _participant_game(ctx, data, in_progress=True)
     from src.services import arena as arena_service
@@ -601,7 +603,7 @@ async def _berserk(ctx: ActionContext, data: dict) -> None:
 
 
 @action("resign")
-async def _resign(ctx: ActionContext, data: dict) -> None:
+async def _resign(ctx: ActionContext, data: JsonObject) -> None:
     """
     Resignation: a win for the opponent. Only one claimant can end the game (claim_game_end) - if mate, a flag or a draw
     ended it at the same moment, the resignation changes nothing. The result and rating are written by finish_game.
@@ -629,7 +631,7 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
 
 
 @action("claim_abandoned")
-async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
+async def _claim_abandoned(ctx: ActionContext, data: JsonObject) -> None:
     """
     The opponent left mid-game (task 41.4): after claim_after_ms the remaining player claims a win or a draw at once
     instead of waiting for the automatic ending. The rule (game_state.abandon_claim) is rechecked on the fresh state
@@ -646,7 +648,7 @@ async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
         return
     game_result, termination = outcome
 
-    def _still_gone(fresh: dict) -> bool:
+    def _still_gone(fresh: JsonObject) -> bool:
         return abandon_claim(fresh, color, claim, state_manager.clock.now_ms()) == outcome
 
     if not await state_manager.claim_game_end(game.game_id, game_result, termination, guard=_still_gone):
@@ -670,7 +672,7 @@ async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
 
 
 @action("offer_draw")
-async def _offer_draw(ctx: ActionContext, data: dict) -> None:
+async def _offer_draw(ctx: ActionContext, data: JsonObject) -> None:
     """Offer a draw: the offer is written to the game state (the draw_offer field) and goes to the opponent."""
     game = await _participant_game(ctx, data, in_progress=True)
     # One offer per position: a repeat (or one after a refusal) - only after the next move.
@@ -693,7 +695,7 @@ async def _offer_draw(ctx: ActionContext, data: dict) -> None:
 
 
 @action("accept_draw")
-async def _accept_draw(ctx: ActionContext, data: dict) -> None:
+async def _accept_draw(ctx: ActionContext, data: JsonObject) -> None:
     """
     Accept a draw offered by the opponent. The presence of the offer is re-checked atomically when the game ends
     (the guard in claim_game_end): if by that moment there is no offer any more (a reply move and a refusal remove it),
@@ -705,7 +707,7 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
         await ctx.error("no_draw_offer")
         return
 
-    def _draw_offer_still_valid(fresh: dict, acceptor_id: int = ctx.user.id) -> bool:
+    def _draw_offer_still_valid(fresh: JsonObject, acceptor_id: int = ctx.user.id) -> bool:
         offer = str(fresh.get("draw_offer") or "")
         return offer.isdigit() and int(offer) != acceptor_id
 
@@ -729,7 +731,7 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
 
 
 @action("decline_draw")
-async def _decline_draw(ctx: ActionContext, data: dict) -> None:
+async def _decline_draw(ctx: ActionContext, data: JsonObject) -> None:
     """Decline the opponent's draw: the offer is erased from the game state, the opponent gets draw_declined."""
     game = await _participant_game(ctx, data, in_progress=True)
     if pending_draw_offer(game.state) in (None, ctx.user.id):
@@ -752,7 +754,7 @@ async def _may_invite(ctx: ActionContext, other_id: int) -> bool:
 
 
 @action("offer_rematch")
-async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
+async def _offer_rematch(ctx: ActionContext, data: JsonObject) -> None:
     """
     Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
     is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
@@ -777,7 +779,7 @@ async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
 
 
 @action("accept_rematch")
-async def _accept_rematch(ctx: ActionContext, data: dict) -> None:
+async def _accept_rematch(ctx: ActionContext, data: JsonObject) -> None:
     """Accept the opponent's rematch: a new game with swapped colours, the same control and type (create_rematch_game)."""
     game = await _participant_game(ctx, data, in_progress=False)
     # Taken atomically: of two accepts (a double click, two tabs) or an accept racing a decline only one goes on.
@@ -800,7 +802,7 @@ async def _accept_rematch(ctx: ActionContext, data: dict) -> None:
 
 
 @action("decline_rematch")
-async def _decline_rematch(ctx: ActionContext, data: dict) -> None:
+async def _decline_rematch(ctx: ActionContext, data: JsonObject) -> None:
     """Decline (or withdraw one's own) rematch offer: the mark is erased, the opponent gets rematch_declined."""
     game = await _participant_game(ctx, data, in_progress=None)
     await state_manager.set_rematch_offer(game.game_id, "")
@@ -812,7 +814,8 @@ async def _decline_rematch(ctx: ActionContext, data: dict) -> None:
 
 # --- Move ----------------------------------------------------------------------------------
 
-def _move_payload(ctx: ActionContext, gid: int, command_id: str, res: dict, move_data: dict, game_over: bool) -> dict:
+def _move_payload(ctx: ActionContext, gid: int, command_id: str, res: JsonObject, move_data: JsonObject,
+                  game_over: bool) -> JsonObject:
     """The move_made event for players and spectators: the move, the new position and the game record, clocks, the state
     version."""
     return {
@@ -831,7 +834,7 @@ def _move_payload(ctx: ActionContext, gid: int, command_id: str, res: dict, move
     }
 
 
-async def _sync_move_to_db(ctx: ActionContext, gid: int, res: dict) -> None:
+async def _sync_move_to_db(ctx: ActionContext, gid: int, res: JsonObject) -> None:
     """
     The copy of the state in the games table after an applied move, written after the move is broadcast. A failure is
     only logged: the move is durable in Redis and the timeout-loop leader catches the copy up (games:db_sync_pending).
@@ -851,7 +854,7 @@ async def _sync_move_to_db(ctx: ActionContext, gid: int, res: dict) -> None:
             logger.exception("Could not queue game %s for the database catch-up", gid)
 
 
-async def _move_ack(game_id: int, command_id: str) -> dict:
+async def _move_ack(game_id: int, command_id: str) -> JsonObject:
     """The move_ack event for a resent move: the command id and the current position of the game."""
     state = await state_manager.get_game_state(game_id) or {}
     return {
@@ -862,7 +865,7 @@ async def _move_ack(game_id: int, command_id: str) -> dict:
 
 
 @action("make_move")
-async def _make_move(ctx: ActionContext, data: dict) -> None:
+async def _make_move(ctx: ActionContext, data: JsonObject) -> None:
     """
     A move in a game. The turn order, the state version, legality and clocks are checked and applied atomically by
     state_manager.process_atomic_move (Redis); a repeat of the same command_id is applied once. A refusal returns
@@ -899,7 +902,7 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
         return
 
     game = GameRef(gid, {}, res["white_id"], res["black_id"])
-    move_data: dict = res.get("move_data") or {}
+    move_data: JsonObject = res.get("move_data") or {}
 
     if res["status"] == "success":
         # The move and its telemetry row are durable in Redis already (ADR-001, task 39.19): the opponent's clock is
@@ -954,7 +957,7 @@ async def _dispatch_action(
         user: User,
         action_name: str,
         handler: ActionHandler,
-        data: dict,
+        data: JsonObject,
 ) -> None:
     """
     Performs one action in its own short DB session.
@@ -1031,7 +1034,7 @@ WS_CLOSE_FLOOD = 1013
 class _StrikeCounter:
     """The counter of rejected messages of one connection over the last WS_STRIKE_WINDOW_S seconds (in process memory)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._times: list[float] = []
 
     def add(self) -> int:
@@ -1048,7 +1051,7 @@ async def _within_rate_limit(user_id: int, action_name: str) -> bool:
     return await try_consume(f"ws:{group}", f"user:{user_id}", limit, window_s)
 
 
-async def _reject(user: User, action_name: str, data: dict, code: str, **params: Any) -> None:
+async def _reject(user: User, action_name: str, data: JsonObject, code: str, **params: Any) -> None:
     """
     A refusal of a whole message before its handler (rate_limited, unknown_action, invalid_message); for a move -
     together with the current position so that the client returns it to the board. data is the raw message, so its
@@ -1108,7 +1111,7 @@ async def matchmaking_endpoint(
         websocket: WebSocket,
         current_user: User = Depends(get_current_user_ws),
         session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
-):
+) -> None:
     """
     A player's connection: registers it, remembers the address (for the fair-play rule), sends a snapshot of the game in
     progress
