@@ -477,7 +477,17 @@ Results of 2026-11-11 (one host: 2 uvicorn processes, PostgreSQL, Redis, a worke
 | worker with `WORKER_CPUS=1.0`       | 18 ms | 136 ms | 499 ms | 0      |
 
 In steady state p95 is 30–55 ms; the tail comes from the synthetic spike — 200 games start
-and finish almost simultaneously. The worker's Stockfish takes CPU away from the API, so the worker is limited by
+and finish almost simultaneously.
+
+**Launch gate G-8 (task 40.7)** is measured on the server itself, not by the client: at least 99% of moves processed
+within 50 ms and 99% of event-loop wake-ups within 20 ms, from the API's own histograms. Take a snapshot before the
+load and check what the load added (inside the `api` container):
+
+    python -m scripts.loadtest.slo_check --save /tmp/before.prom
+    python scripts/loadtest/ws_load.py --base-url http://web --tokens /tmp/tokens.json --games 200
+    python -m scripts.loadtest.slo_check --before /tmp/before.prom     # exit 1 if a target is missed
+
+CI prints the same report after its small load test (`--report-only`: a CI runner is weaker than the server). The worker's Stockfish takes CPU away from the API, so the worker is limited by
 `WORKER_CPUS`; as the load grows, move it to a separate machine.
 
 ## 8. What is important to know
