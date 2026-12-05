@@ -1160,7 +1160,7 @@ The gaps cluster in five places:
 | DB constraints duplicate invariants | 🟡 | ~25 CHECKs via `one_of()`; none on `termination`, `turn`, white ≠ black, non-negative times |
 | Source of truth = start + moves | 🟡 | PGN text + `initial_fen` in the DB, Redis during play |
 | Keyset pagination on big tables | 🟡 | feed/messages yes; archive, library, profile games use OFFSET |
-| No implicit lazy loading | 🟡 | no `lazy="raise"` default |
+| No implicit lazy loading | ✅ | every relationship is `lazy="raise"` or loads eagerly on purpose (`selectin`); `tests/test_no_lazy_loading.py` |
 | Expand-and-contract migrations | 🟡 | CI tests upgrade/downgrade; policy not written down |
 | Backups, RPO/RTO, restore drills | 🟡 | daily `pg_dump` + weekly verified restore; no WAL/PITR, off-site optional, no RPO/RTO |
 | Deletion, anonymisation, export | ✅ | 10-day grace then anonymisation; export misses DMs, posts, reports |

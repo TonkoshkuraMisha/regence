@@ -165,6 +165,9 @@ class Game(Base):
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
-    white_player = relationship("User", foreign_keys=[white_player_id])
-    black_player = relationship("User", foreign_keys=[black_player_id])
-    moves = relationship("Move", cascade="all, delete-orphan")
+    # lazy="raise" (task 35.16, standard: no implicit lazy loading): under asyncio an implicit load is a hidden query in
+    # the middle of a request; a code path that needs a player or the moves loads them explicitly (selectinload) or
+    # queries them. tests/test_no_lazy_loading.py holds every relationship to this.
+    white_player = relationship("User", foreign_keys=[white_player_id], lazy="raise")
+    black_player = relationship("User", foreign_keys=[black_player_id], lazy="raise")
+    moves = relationship("Move", cascade="all, delete-orphan", lazy="raise")
