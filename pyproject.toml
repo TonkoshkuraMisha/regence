@@ -64,7 +64,7 @@ dependencies = [
     "tzdata==2026.3",
     "tzlocal==5.4.4",
     "urllib3==2.8.0",
-    "uvicorn==0.52.1",
+    "uvicorn==0.55.0",
     "vine==5.1.0",
     "watchfiles==1.2.0",
     "wcwidth==0.8.2",
