@@ -4,6 +4,7 @@
 // it needs no real WebSocket handshake and uses the same executeMove/clock/premove
 // as a real PvP.
 
+import {StrictMode} from 'react';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -13,8 +14,10 @@ import {DEFAULT_CONFIG} from '../../services/personalities';
 import {resetBotCatalogCache} from '../../services/botCatalog';
 import {setToken} from '../../services/authToken';
 import {openBots} from '../../test/newGame';
-import {saveBotGameSnapshot} from '../../services/botGameSnapshot';
-import {holdBotGame} from '../../services/botGameTabs';
+import {loadBotGameSnapshot, saveBotGameSnapshot} from '../../services/botGameSnapshot';
+import {claimBotGame, holdBotGame} from '../../services/botGameTabs';
+import {asLocks, FakeLocks} from '../../test/fakeLocks';
+import {playMove} from '../../test/boardMoves';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -1114,5 +1117,106 @@ describe('continuing a game with a bot after a reload', () => {
         } finally {
             otherTab();
         }
+    });
+
+    describe('with Web Locks (task 41.8)', () => {
+        const SNAPSHOT = {
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white' as const, pgn: '1. e4 e5 2. Nf3',
+            whiteTimeMs: 200000, blackTimeMs: 250000, baseMinutes: 5, incrementSeconds: 0, odds: null,
+            ladder: false, tournamentGameId: null, tournamentId: null,
+        };
+        let locks: FakeLocks;
+        beforeEach(() => {
+            locks = new FakeLocks();
+            Object.defineProperty(navigator, 'locks', {value: locks, configurable: true});
+        });
+        afterEach(() => {
+            delete (navigator as unknown as {locks?: unknown}).locks;
+        });
+
+        it('a free snapshot is resumed, and this tab then owns it', async () => {
+            vi.stubGlobal('fetch', mockFetchRouter({
+                '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+                '/profile/matchmaking/queue': () => [],
+                '/profile/games/live': () => [],
+                '/profile/games/my-active': () => ({active: false}),
+                '/bots/move': () => new Promise(() => {}),
+            }));
+            saveBotGameSnapshot(SNAPSHOT);
+            renderChessboard();
+            await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
+            expect(locks.held.has('regence-bot-game')).toBe(true);
+            expect(await claimBotGame(asLocks(locks.tab()))).toBeNull();   // a second tab now gets nothing
+        });
+
+        it("StrictMode's double mount resumes the game here, not 'open in another tab'", async () => {
+            vi.stubGlobal('fetch', mockFetchRouter({
+                '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+                '/profile/matchmaking/queue': () => [],
+                '/profile/games/live': () => [],
+                '/profile/games/my-active': () => ({active: false}),
+                '/bots/move': () => new Promise(() => {}),
+            }));
+            saveBotGameSnapshot(SNAPSHOT);
+            render(
+                <StrictMode>
+                    <MemoryRouter initialEntries={['/']}>
+                        <Chessboard/>
+                    </MemoryRouter>
+                </StrictMode>,
+            );
+            await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
+            expect(screen.queryByText(/open in another tab/)).toBeNull();
+            expect(locks.held.has('regence-bot-game')).toBe(true);
+        });
+
+        it('a damaged snapshot is not resumed and the lock is not kept', async () => {
+            vi.stubGlobal('fetch', mockFetchRouter({
+                '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+                '/profile/matchmaking/queue': () => [],
+                '/profile/games/live': () => [],
+                '/profile/games/my-active': () => ({active: false}),
+            }));
+            saveBotGameSnapshot({...SNAPSHOT, pgn: '1. e4 e5 2. Ke9'});
+            renderChessboard();
+            await screen.findByTestId('new-game-open');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            expect(locks.held.has('regence-bot-game')).toBe(false);
+            const other = await claimBotGame(asLocks(locks.tab()));
+            expect(other).toBeTypeOf('function');   // another tab may take it
+            other!();
+        });
+
+        it("a finished game gives the snapshot back: another tab may take it", async () => {
+            await startBotGame('white');
+            await waitFor(() => expect(locks.held.has('regence-bot-game')).toBe(true));
+            vi.spyOn(window, 'confirm').mockReturnValue(true);
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', {name: /Resign/}));
+            });
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(50);
+            });
+            expect(locks.held.has('regence-bot-game')).toBe(false);
+            expect(loadBotGameSnapshot('TestPlayer')).toBeNull();   // the owner cleared it
+        });
+
+        it("a tab that plays its own bot game while another tab owns the snapshot leaves that snapshot alone", async () => {
+            saveBotGameSnapshot(SNAPSHOT);
+            const otherTab = await claimBotGame(asLocks(locks.tab()));   // another tab plays the snapshot's game
+            try {
+                await startBotGame('white');   // this tab's own game: the snapshot stays the other tab's
+                await playMove('d2', 'd4');
+                await act(async () => {
+                    await vi.advanceTimersByTimeAsync(500);
+                });
+                window.dispatchEvent(new Event('pagehide'));
+                expect(loadBotGameSnapshot('TestPlayer')?.pgn).toBe('1. e4 e5 2. Nf3');   // not overwritten
+            } finally {
+                otherTab?.();
+            }
+        });
     });
 });

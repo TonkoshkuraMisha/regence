@@ -208,7 +208,8 @@ export interface UseBotGameResult {
     /** Archetype of the current (or last) workshop opponent, if it is an unchanged archetype. */
     customArchetypeId: () => string | null;
     /** Resumes a game from a snapshot (after a page reload): position, clocks and flags as they were. */
-    resumeBotGame: (snapshot: BotGameSnapshot) => void;
+    /** Puts the snapshot's game on the board; false when its PGN does not load (nothing started). */
+    resumeBotGame: (snapshot: BotGameSnapshot) => boolean;
     /** Flags of the game in progress for a snapshot: ladder, tournament game number, workshop opponent. */
     botGameInfo: () => { ladder: boolean; tournamentGameId: number | null; custom: CustomOpponent | null };
 }
@@ -431,12 +432,12 @@ export function useBotGame({
 
     // Resuming a game from a snapshot (services/botGameSnapshot.ts): the same entry into a game, but the position, clocks and flags
     // of the ladder and tournament come from the snapshot; the server is not notified of the start (for it the game is already running). No start sound.
-    const resumeBotGame = useCallback((snapshot: BotGameSnapshot) => {
+    const resumeBotGame = useCallback((snapshot: BotGameSnapshot): boolean => {
         const restored = new Chess();
         try {
             restored.loadPgn(snapshot.pgn);
         } catch {
-            return;
+            return false;   // a damaged snapshot: the board stays free
         }
         ladderRef.current = snapshot.ladder;
         setIsLadderGame(snapshot.ladder);
@@ -447,6 +448,7 @@ export function useBotGame({
         setHourglass?.(snapshot.odds?.kind === 'hourglass');
         const clocks = clocksAfterGap(snapshot, restored.turn() === 'w');  // on pause the clocks do not run down
         enterBotGame(snapshot.botId as BotOpponentId, snapshot.color, restored, clocks.white, clocks.black);
+        return true;
     }, [enterBotGame, setHourglass]);
 
     const startCustomBotGame = useCallback((
