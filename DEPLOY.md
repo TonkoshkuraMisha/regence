@@ -543,11 +543,15 @@ passes. Before the deploy itself use the drain mode (section 3).
 
 ## 8a. Mail: e-mail confirmation and password reset
 
-> **Currently DNS forbids any sending from `regence.club`:** TXT `@` = `v=spf1 -all`, `_dmarc` = `v=DMARC1; p=reject;`.
-> This is protection against spoofing while there is no mail. When connecting a provider (SES / Resend / Postmark), **first update the records in
-> Cloudflare**: SPF with the provider's `include:`, its DKIM (CNAME/TXT) and DMARC — at first `p=none` or `p=quarantine` with
-> `rua=mailto:…` for reports, and only after delivery is verified back to `reject`. Otherwise the platform's emails will be rejected.
-> Receiving (`support@regence.club` → Gmail) is Cloudflare Email Routing; it will add its own MX and SPF itself.
+> **The provider is Brevo (connected 05.12.2026, owner item 2.5).** DNS in Cloudflare: TXT `@` =
+> `brevo-code:…` (domain ownership) and `v=spf1 include:spf.brevo.com ~all`; CNAME `brevo1._domainkey` and
+> `brevo2._domainkey` → `b1`/`b2.regence-club.dkim.brevo.com`, **DNS only** (a proxied CNAME breaks DKIM); `_dmarc` =
+> `v=DMARC1; p=quarantine; rua=mailto:rua@dmarc.brevo.com` - back to `p=reject` once the reports show no other senders.
+> The sender `noreply@regence.club` is verified; transactional tracking is anonymous. SMTP: `smtp-relay.brevo.com:587`,
+> the login and a key from Brevo's "SMTP & API" page - one key per machine (`regence-dev` on the owner's PC,
+> `regence-prod` on the server), each valid for a year: **renew before it expires**, or mail stops silently.
+> Receiving (`support@regence.club` → Gmail) would be Cloudflare Email Routing; it adds its own MX and an SPF
+> `include:` - merge that into the one SPF record (two SPF records fail the check).
 
 A player's e-mail is optional; it is linked via a link from an email and is needed to restore access if the password is
 forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is
@@ -560,9 +564,8 @@ each; the player asks for a new link). Letters go to the `notify` queue, which o
 reads (task 39.22), so a worker of an older release never gets a sealed letter during a deploy; a rollback to a release
 older than 39.24 would send the letters still waiting unreadable - let the queue empty first.
 
-1. Choose a provider (at the start — Brevo: the free volume is enough for the beta, an EU company; later — Amazon SES
-   or Postmark) and verify your domain with it: add the **SPF** and **DKIM** records it gives you to DNS, plus
-   **DMARC** (`v=DMARC1; p=quarantine; rua=mailto:…`). Without them emails land in spam.
+1. The provider and the domain are set up (Brevo, see the note above). Changing provider later (Amazon SES, Postmark)
+   means verifying the domain with it the same way: its **SPF** and **DKIM** records in DNS, plus **DMARC**.
 2. In `.env`: `SMTP_HOST`, `SMTP_PORT` (usually 587), `SMTP_USER`, `SMTP_PASSWORD` (the provider's SMTP key),
    `SMTP_STARTTLS=true`, `MAIL_FROM` (an address on the verified domain), `PUBLIC_BASE_URL` (the site address — the links in
    emails are built from it).
