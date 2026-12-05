@@ -9,6 +9,9 @@ os.environ["SENTRY_DSN"] = ""
 # Tests sign tokens with their own key of the recommended HS256 length (>= 32 bytes), not with the developer's .env
 # key: a shorter one makes PyJWT warn on every encode and decode and floods the test output.
 os.environ["SECRET_KEY"] = "test-only-signing-key-0123456789abcdef0123456789"
+# Tests check the anti-cheat with its default thresholds, not with the private ones a developer's .env may hold
+# (task 41.17): an empty JSON object keeps every default of src/core/anticheat_thresholds.py.
+os.environ["AC_THRESHOLDS"] = "{}"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient
@@ -73,6 +76,12 @@ class MockPipeline:
     async def unwatch(self):
         pass
 
+    async def get(self, name):
+        return await self.redis.get(name)
+
+    def set(self, name, value, ex=None):
+        self.commands.append(("set", name, value, ex))
+
     def multi(self):
         self.commands = []
 
@@ -91,6 +100,12 @@ class MockPipeline:
     def zrem(self, name, *values):
         self.commands.append(("zrem", name, values))
 
+    def rpush(self, name, *values):
+        self.commands.append(("rpush", name, values))
+
+    def ltrim(self, name, start, end):
+        self.commands.append(("ltrim", name, start, end))
+
     async def execute(self):
         for cmd in self.commands:
             if cmd[0] == "hset":
@@ -104,6 +119,14 @@ class MockPipeline:
                 await self.redis.zadd(cmd[1], cmd[2])
             elif cmd[0] == "zrem":
                 await self.redis.zrem(cmd[1], *cmd[2])
+            elif cmd[0] == "set":
+                await self.redis.set(cmd[1], cmd[2], ex=cmd[3])
+            elif cmd[0] == "rpush":
+                await self.redis.rpush(cmd[1], *cmd[2])
+            elif cmd[0] == "ltrim":
+                await self.redis.ltrim(cmd[1], cmd[2], cmd[3])
+            elif cmd[0] == "expire":
+                await self.redis.expire(cmd[1], cmd[2])
         self.commands = []
 
     async def sismember(self, name, value):
@@ -140,6 +163,9 @@ class MockAsyncRedis:
 
     async def hgetall(self, name):
         return self.store.get(name, {})
+
+    async def hkeys(self, name):
+        return list(self.store.get(name, {}).keys())
 
     async def hdel(self, name, *keys):
         bucket = self.store.get(name, {})
@@ -232,6 +258,9 @@ class MockAsyncRedis:
         value = int(self.kv.get(name, 0)) + amount
         self.kv[name] = str(value)
         return value
+
+    async def decr(self, name, amount=1):
+        return await self.incr(name, -amount)
 
     async def rpush(self, name, *values):
         if name not in self.lists:
@@ -358,6 +387,8 @@ def published_simulations() -> list[int]:
 
 
 _PUBLISHED_PUSHES: list[tuple[int, dict]] = []
+# Addresses of the letters queued for the worker in a test (task 41.1).
+_PUBLISHED_MAIL: list[str] = []
 
 
 @pytest.fixture
@@ -380,6 +411,9 @@ def no_celery_publish(monkeypatch):
     # Web Push (task 24.2): the queued (user id, notification) pairs - the published_pushes fixture.
     monkeypatch.setattr(task_dispatch, "_publish_web_push",
                         lambda user_id, notification: _PUBLISHED_PUSHES.append((user_id, notification)))
+    # Letters (task 41.1) never reach a real broker from a test: a local Redis would otherwise take them.
+    monkeypatch.setattr(task_dispatch, "_publish_mail", lambda to, subject, body: _PUBLISHED_MAIL.append(to))
+    _PUBLISHED_MAIL.clear()
     _PUBLISHED_PUSHES.clear()
     _PUBLISHED_SIMULATIONS.clear()
     task_dispatch.reset_broker_cooldown()

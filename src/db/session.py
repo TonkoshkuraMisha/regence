@@ -8,9 +8,11 @@ DB_MAX_OVERFLOW per API process. Two ways to get a session:
 * get_session_factory - a factory for long-lived connections (WebSocket): the handler opens a short session per
   action, otherwise a pool connection would be busy all the time the player's tab is open.
 
-Celery background tasks create their own engine for each task (src/worker/tasks.py).
+Celery background tasks create their own engine for each task (src/worker/tasks.py). end_reads frees a request's
+connection before slow work that needs no database.
 """
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.core.config import settings
@@ -61,3 +63,18 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     the player is connected. So a WebSocket opens a short session for each action.
     """
     return AsyncSessionLocal
+
+
+async def end_reads(db: AsyncSession) -> None:
+    """
+    Ends the session's open transaction (its reads; nothing pending is expected) so the pool connection is free during
+    slow work that needs no database - a password hash waiting for its slot, an engine call. The session opens a new
+    transaction by itself on its next query; loaded objects stay readable (expire_on_commit=False). Review 2, N-03/C-10.
+    """
+    if db.in_transaction():
+        try:
+            await db.commit()
+        except SQLAlchemyError:
+            # Only reads were expected; a transaction that already failed is undone instead of hiding the real error.
+            await db.rollback()
+

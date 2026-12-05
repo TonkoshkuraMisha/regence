@@ -75,11 +75,11 @@ async def test_password_turns_kid_mode_on_and_off(client, db_session, test_user_
     wrong = client.post(KID_MODE, headers=auth(token_user_1), json={"enabled": True, "password": "nope-nope"})
     assert wrong.status_code == 400 and wrong.json()["detail"]["code"] == "wrong_current_password"
     on = client.post(KID_MODE, headers=auth(token_user_1), json={"enabled": True, "password": PASSWORD})
-    assert on.json() == {"kid_mode": True, "kid_guardian_code": False}
+    assert on.json() == {"kid_mode": True, "kid_guardian_code": False, "email": None}
     me = client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()
     assert me["kid_mode"] is True and me["kid_guardian_code"] is False
     off = client.post(KID_MODE, headers=auth(token_user_1), json={"enabled": False, "password": PASSWORD})
-    assert off.json() == {"kid_mode": False, "kid_guardian_code": False}
+    assert off.json() == {"kid_mode": False, "kid_guardian_code": False, "email": None}
 
 
 async def test_only_the_guardian_code_turns_it_off(client, db_session, test_user_1, token_user_1):

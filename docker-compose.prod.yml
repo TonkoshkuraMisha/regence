@@ -34,10 +34,12 @@ x-backend: &backend
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
     # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
-    # so the archive never holds half a file. The wrapper gives the archive folder to the postgres user first.
+    # so the archive never holds half a file. A segment archived again (a crash after the rename, before PostgreSQL noted
+    # it) is a success when the copy is identical and a visible failure when it differs - "test ! -f" alone failed
+    # forever on the identical copy, and pg_wal grew until the disk was full (review 2, C-11). The wrapper gives the archive folder to the postgres user first.
     entrypoint: ["sh", "-c", "mkdir -p /wal && chown postgres:postgres /wal && exec docker-entrypoint.sh \"$$@\"", "--"]
     command:
       - postgres
@@ -48,7 +50,7 @@ services:
       - -c
       - archive_timeout=${WAL_ARCHIVE_TIMEOUT_S:-60}
       - -c
-      - archive_command=test ! -f /wal/%f && cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f
+      - archive_command=if test -f /wal/%f; then cmp -s %p /wal/%f; else cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f; fi
       - -c
       - hba_file=/etc/postgresql/pg_hba.conf
     environment:
@@ -67,7 +69,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     # AOF: the state of running games and the Celery queue survive a Redis restart.
     # Every write reaches the disk before Redis replies (appendfsync always): an acknowledged move survives a crash
     # (task 35.1; the API checks this at startup - game_state.check_redis_durability).
@@ -160,6 +162,22 @@ services:
       redis:
         condition: service_healthy
 
+  # Letters and Web Push (task 39.22): their own light worker, so a password-reset link or a guardian's consent never
+  # waits behind Stockfish reviews in the analysis queue. No engine here: a small CPU share is enough.
+  worker-notify:
+    <<: *backend
+    command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
+              "--concurrency=${NOTIFY_CONCURRENCY:-2}", "-Q", "notify", "-n", "notify@%h"]
+    environment: *worker-metrics
+    tmpfs:
+      - /tmp/prometheus:mode=1777
+    cpus: ${NOTIFY_CPUS:-0.25}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   # Celery scheduled tasks (DEPLOY.md, section 8c): a daily warm-up reminder, bot self-play every
   # 6 hours, arena start reminders every minute. One beat process for the whole stack.
   beat:
@@ -178,7 +196,7 @@ services:
   # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
   # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     command: ["loop"]
     environment:
@@ -194,11 +212,33 @@ services:
     volumes:
       - ./scripts/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
-      - postgres_data:/pgdata
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Its monthly drill restores a base backup into a temporary server in this container: bounded, so it never takes the
+    # memory or the CPU the API and the database need (review 2, C-20).
+    cpus: "1.0"
+    mem_limit: 1g
     restart: unless-stopped
+
+  # The only service that may write the live database files: pitr-restore (DEPLOY.md, section 5). It runs on demand
+  # under the `restore` profile; the everyday `backup` service no longer mounts them, so a mistake in a routine backup
+  # step cannot touch the live database (review 2, C-11).
+  backup-restore:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    profiles: ["restore"]
+    entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
+    # Never the backup loop: started without arguments (`--profile restore up`) it prints the usage and stops.
+    command: ["pitr-restore"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      PGHOST: db
+    volumes:
+      - ./scripts/backup/pg_backup.sh:/usr/local/bin/pg_backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      - postgres_data:/pgdata
 
   # Off-server copy of snapshots (rclone: S3, Backblaze B2, Google Drive, SFTP, etc.). Enabled by a profile:
   #   docker compose -f docker-compose.prod.yml --profile offsite up -d
@@ -207,7 +247,7 @@ services:
   # minutes (5): rclone sends only new files, and the WAL makes the off-server copy at most that old (RPO, DEPLOY.md);
   # `.partial`/`.tmp` and service files are skipped.
   backup-offsite:
-    image: rclone/rclone:1.68.2
+    image: rclone/rclone:1.68.2@sha256:74c51b8817e5431bd6d7ed27cb2a50d8ee78d77f6807b72a41ef6f898845942b
     profiles: ["offsite"]
     entrypoint: ["sh", "-c"]
     command:

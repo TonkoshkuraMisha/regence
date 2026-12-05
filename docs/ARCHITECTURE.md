@@ -18,11 +18,11 @@ task history — `ToDo.md`, licences and sources — `ATTRIBUTION.md`, short rul
 | Services | Rules and calculations that do not depend on HTTP | `src/services/` |
 | Database | PostgreSQL 16 via SQLAlchemy 2.0 (async), Alembic migrations; roles: owner (migrations), application (rows only), read-only (`src/db/roles.py`, `scripts/db_roles.py`, task 35.13) | `src/models/`, `migrations/versions/` |
 | Redis | State of games in progress, the lobby, presence, rate limits, the evaluation cache, the Celery broker | keys — in §3 |
-| Background tasks | Celery: the `analysis` queue (game review, position index, reminders) and `simulation` (bot games) | `src/worker/` |
+| Background tasks | Celery: the `analysis` queue (game review, position index, reminders), `simulation` (bot games) and `notify` (letters and Web Push, task 39.22) | `src/worker/` |
 | Engine | Stockfish, only through the process pool | `src/services/engine_pool.py` |
 
-In production these are the nine services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
-a proxy to the API), `api`, `worker`, `worker-simulation`, `beat` (the Celery schedule), `migrate`, `db`, `redis` and
+In production these are the ten services of `docker-compose.prod.yml`: `web` (nginx with the client's static files and
+a proxy to the API), `api`, `worker`, `worker-simulation`, `worker-notify` (letters and Web Push), `beat` (the Celery schedule), `migrate`, `db`, `redis` and
 `backup` (daily snapshots and base backups; `db` archives its WAL, so the database can be restored to any minute;
 a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 
@@ -82,7 +82,11 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Beta | `invites`, `feedback`, `users.invite_id` (partner links: who came and started to play) | `beta.py` |
 
 The schema is changed only by migrations (`migrations/versions/`); CI applies them to an empty database and checks them
-against the models with the `alembic check` command. The report on the state of the schema and the open decisions about
+against the models with the `alembic check` command. **Expand, then contract (task 40.10):** a rollback runs the previous
+release on the newer schema, so a release only expands it (new tables and indexes, nullable columns or columns with a
+server default, wider CHECK constraints); dropping, renaming, NOT NULL, a type change or a new unique constraint ship a
+release later, with a `CONTRACT` note saying why it is safe (guard `tests/test_migrations_expand_only.py`). Readers of
+Redis hashes and JSON ignore fields they do not know (`game_state.move_rows`). The report on the state of the schema and the open decisions about
 it — `docs/RESEARCH.md#database-audit-task-291-2026-11-17`. How games, positions and players are stored, the growth plan and the restore
 drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-stored-task-292`: a game of any table is read as one `GameRecord`
 (`src/services/game_record.py`), and which `users` rows are live, ranked or archive players is decided by
@@ -97,6 +101,7 @@ drill — `docs/RESEARCH.md#chess-data-how-games-positions-and-players-are-store
 | Lobby and private challenges | `queue:prefs:{id}` and the queue keys | `matchmaker.py` |
 | Presence and spectators | `presence:user:{id}`, `game:{id}:spectators`, `user:{id}` channels, `broadcast:all` (a message for every player) | `connection_manager.py` |
 | The drain before a restart (no new live games; ends by itself after `DRAIN_MAX_S` — task 35.10) | `server:drain` | `drain.py`, `scripts/deploy/drain.py` |
+| Incident switches (paused heavy features) and the announced maintenance (task 41.10) | `switches:paused`, `site:maintenance_at` | `switches.py`, `scripts/site_switches.py` |
 | Waiting for a pairing in an arena | `arena:{id}:waiting` | `arena.py` |
 | Long-lived sign-in | `refresh:<hash>` | `auth_sessions.py` |
 | Fair-play game sessions (ladder, tournament) and engine requests during a game | `fairplay:*` keys, ladder sessions | `fair_play.py`, `ladder.py` |
@@ -174,7 +179,9 @@ For each section: what it does → files → where the data comes from → how i
   (rules), `src/core/totp.py` (RFC 6238 codes), `src/core/secret_box.py` (the secret encrypted with a key derived from
   `SECRET_KEY`), routes `/auth/2fa` (`src/api/two_factor.py`), the code at `/auth/login` (form field `otp`). A code is
   accepted once (`users.totp_last_step`); 8 recovery codes, stored as hashes. Every moderator check goes through
-  `two_factor.require_moderator` / `acts_as_moderator`: the role without two-step sign-in gives no powers. Google
+  `two_factor.require_moderator` / `acts_as_moderator`: the role acts only with the two-step setup the owner endorsed
+  on appointment (`scripts/make_moderator.py` copies `totp_enabled_at` into `users.moderator_two_factor_at`, task 39.1);
+  no setup, or a later one (`moderator_appointment_required`), gives no powers. Google
   sign-in is refused for such an account (`two_factor_use_password`). Client: `settings/TwoStepSection.tsx`, the code
   field of `AuthModal.tsx`, the notice on the moderation page.
 - **Tests.** `auth_sessions`, `auth_hardening`, `two_factor`, `token_lifecycle`, `account`, `kid_mode`, `email_links`, `onboarding`,
@@ -193,11 +200,20 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
+- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_CONNECTIONS_PER_USER` sockets;
+  every event of the game goes to all of them, and a move may come from any - the server applies the first for a
+  half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
+  player's tabs (`usePremoves`, a `BroadcastChannel` per game): a change in any tab shows in all, only the tab that
+  changed it last executes it, and closing that tab clears it everywhere. Another device has its own queue (no shared
+  channel); its premove for a half-move already played is refused by the server. A bot game lives in one tab: the tab
+  that plays it answers on a `BroadcastChannel` (`services/botGameTabs.ts`), and a tab about to resume its snapshot asks
+  first and leaves the game where it is (otherwise a tournament or ladder result could be reported twice).
 - **Deploy without losing games (task 35.10).** Before a restart the server drains (`src/services/drain.py`): matchmaker
   and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
   `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game
   sockets close with 1012 and the clients reconnect. Probes: `/health/live` (the process) and `/health/ready` (the
-  database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`.
+  database and Redis; the engine and the drain only reported). Risky changes ship behind `src/core/feature_flags.py`; during an incident the owner pauses a heavy feature or announces
+  maintenance without a deploy (`src/services/switches.py`, `scripts/site_switches.py`, task 41.10).
 - **Accessibility of a game (task 36.9).** Low time (`LOW_TIME_MS`, 10 s, `useClock.ts`) is heard and seen: the clock in
   `PlayerInfoBar.tsx` turns red with a named alarm sign and pulses while it runs. The status banner (the result, a draw
   offer) sits in an assertive live region, so the end of a game is spoken at once; moves are spoken by `BoardSpeech.tsx`.
@@ -212,10 +228,13 @@ For each section: what it does → files → where the data comes from → how i
   difference from the server's time (network delay) is returned to the player by the server — no more than 300 ms per
   move and 2 s per game (`LAG_PER_MOVE_MS`, `LAG_PER_GAME_MS`), and the flag falls with a delay equal to the remainder
   of the quota. Once the server has measured the player's round trip itself (task 35.9a, `lag_probe.py`: a "ping"
-  every 5 s of a live game, the client answers "pong"; smoothed into `{color}_rtt_ms`), no more than that is refunded.
+  every 5 s of a live game, the first at once, the client answers "pong"; smoothed into `{color}_rtt_ms`), no more than
+  that is refunded; before any measurement no more than 100 ms (`UNMEASURED_LAG_MS`, task 39.19).
 - **End of the game.** Every finished game carries a (result, termination) pair from one registry, `src/models/game_outcome.py` (task 35.3): services validate it before writing and a CHECK on `games` and `correspondence_games` refuses any other pair; fivefold repetition and the 75-move rule have their own reasons, and repetitions are found from the UCI move list kept in the Redis state (`moves_uci`). Checkmate, stalemate and draws by the rules are determined by `game_engine.py`; the flag, a
   no-show for the first move (30 s) and an abandoned game (the player disconnected for 3 minutes) are handled by the
-  `check_timeouts_loop` cycle, run by a single leader process. Only one of the claimants can finish the game
+  `check_timeouts_loop` cycle, run by a single leader process; before that the remaining player may claim a win or a
+  draw (WebSocket `claim_abandoned`, reason `abandoned_draw` for a draw) once the opponent has been gone 30 s in bullet
+  and blitz or 60 s in rapid and classical (`game_state.abandon_claim`, task 41.4). Only one of the claimants can finish the game
   (`claim_game_end`). The result is written by `finish_game`: rating (with its `rating_history` ledger rows in the same transaction — task 35.4; a moderator's cheater mark compensates the victims, `rating_ledger.py`), archive, anti-cheat telemetry, arena points,
   position index and review — in the background.
 - **Rating.** Separate for bullet, blitz, rapid and classical; the rating category is determined by the estimated
@@ -239,8 +258,9 @@ For each section: what it does → files → where the data comes from → how i
   is also refused.
 - **Anti-cheat** (`src/services/anticheat.py`). After the game, a penalty to the player's trust factor
   (`users.trust_factor`, starting at 100) is computed from the move telemetry: an even "machine" rhythm of moves by the
-  server's clock is the main signal, window focus loss only strengthens it. Below 30 — only a review request to the
-  moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
+  server's clock is the main signal, window focus loss only strengthens it. The tiers, penalties and the review
+  threshold are the setting `AC_THRESHOLDS` (`src/core/anticheat_thresholds.py`; production keeps its own values in
+  `.env`, not in git — task 41.17). Below the review threshold — only a review request to the moderator: the automation never sets `is_cheater` (task 35.5, owner decision 7.5). The flag is a moderator's
   `mark_cheater` decision with a written reason (`src/services/moderation.py`); every decision lands in the append-only
   audit log `moderation_actions` (who, what, when, why; `GET /moderation/log`), and the player may file an appeal.
 - **Move telemetry** (the `moves` table) is only a buffer for the anti-cheat: the per-side summary is written at once to
@@ -252,7 +272,8 @@ For each section: what it does → files → where the data comes from → how i
 
 - **The rule.** The engine is called only through `get_engine_pool(path).acquire()` (`src/services/engine_pool.py`): no
   more than `ENGINE_POOL_SIZE` processes; a request over the limit waits and gets a "pool busy" refusal, not a new
-  process.
+  process. Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
+  hash, and the background review runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait (task 41.13).
 - **Who uses it.** A bot's move, game review, the mentor, "find the mate", tournament simulation, puzzle checking.
   Working time by kind — the metric `regence_engine_seconds_total{kind}`.
 - **There is no engine in tests and CI:** calculations are checked on mocks or on a static analyser with a fixed seed.
@@ -379,12 +400,14 @@ For each section: what it does → files → where the data comes from → how i
   showed (`move_out_of_sync` for an outdated page) under a row lock, and resets the deadline of the other side.
 - **The end.** On the board (`game_engine.terminal_outcome`), resignation, an accepted draw offer, or on time: the beat
   task `expire_correspondence` (every 10 minutes) gives a loss to the side past its deadline, a draw if the opponent
-  cannot mate (`flag_outcome`). A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
+  cannot mate (`flag_outcome`). A passed deadline is final even before that task runs (task 39.3): a player's action
+  (`_active_for`: move, resignation, draw) or a vacation booking ends such a game on time first, and the action is
+  refused with `game_not_in_progress`. A finished unrated copy goes to `games` (`game_id`), so the game is in both archives
   and can be reviewed. The beat task `remind_correspondence` (every 10 minutes) reminds the side to move once per
   deadline, `correspondence_rules.reminder_lead` before it (a day; 12 hours in one-day games), remembered in
   `reminded_deadline` (task 35.19). **Vacation:** `POST /correspondence/vacation` books whole days from now, at most
   `VACATION_DAYS_PER_YEAR` (14) per calendar year (table `correspondence_vacations`); the player's running deadlines move
-  by its length and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
+  by its length (a deadline that has already passed does not move: that game ends on time) and a deadline that starts during it starts at its end (`correspondence_rules.deadline_after`).
 - **Who may challenge.** Anyone may challenge anyone by name or open a challenge for all (invariant 7); a block in
   either direction refuses with `challenge_closed`. Notifications `correspondence_*` tell the opponent; the game page
   also polls while waiting. Games are casual (no rating).
@@ -504,7 +527,9 @@ For each section: what it does → files → where the data comes from → how i
   in kid mode needs the child to follow the other player. Direct challenges (`direct_challenge.py`) have their own limits
   per sender and per target (`too_many_challenges`).
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
-  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). A
+  offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). The
+  game chat is not stored in the database; its free text is kept two days in Redis (`game_chat_log.py`) so a report on
+  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
@@ -524,7 +549,8 @@ For each section: what it does → files → where the data comes from → how i
   with the invite link (an 8-character code the coach may replace), up to 60 per club; the coach is told
   (`club_joined`). A child in kid mode joins only with a guardian's consent (task 36.2b): the membership is pending
   (`club_members.pending_guardian`), a one-time link goes to the account's confirmed address (`email_links`, purpose
-  `club`, `CLUB_CONSENT_TTL_S`), the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
+  `club`, `CLUB_CONSENT_TTL_S`) - on an account with a guardian code only that code binds or changes the address, and a
+  child's Google address is not recorded at sign-up (task 39.2), so the letter reaches the guardian, not the child; the coach sees and hears nothing until `/clubs/guardian` confirms it. A homework is a title, a note, an optional due date and up to 12 exercises from the programmes and
   the Grand Course (`content/homework.ts`, the `Activity` kinds with an outcome); the students are told
   (`club_assignment`). The coach's progress table stores nothing new: per student the ratings, the games of the last 30
   days and the course facts of `course_progress.summary`, matched to the homework by the client's `activityDone` — the
@@ -588,7 +614,9 @@ For each section: what it does → files → where the data comes from → how i
   `services/breadcrumbs.ts`, `services/clientErrors.ts`): JSON lines with the context `request_id` / `user_id` /
   `game_id`, an end-to-end request number client ↔ API ↔ worker, page reports of errors and reloads with a trail of
   events.
-- **Errors and metrics** (`src/core/observability.py`): Sentry when `SENTRY_DSN` is set, Prometheus metrics at
+- **Errors and metrics** (`src/core/observability.py`): Sentry when `SENTRY_DSN` is set (every event first passes
+  `src/core/privacy_scrub.py`, the page's — `services/sentryScrub.ts`; the log lines are masked by the same rules,
+  task 41.12), Prometheus metrics at
   `/metrics` (not published externally). **Product metrics** without third-party trackers (`product_metrics.py`, the
   report — `scripts/product_metrics.py` and, for the moderators, the panel on `/moderation`, `GET /moderation/metrics`;
   both take the same `product_metrics.summary`). **Transparency:** the bot calibration logs and the open API
@@ -671,6 +699,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
 | Engine endpoints are closed during a game | `tests/test_fair_play.py`, `test_engine_endpoints.py` |
 | The engine only through the pool, with a process limit | `tests/test_engine_endpoints.py`, `test_engine_budget.py` |
 | Models and migrations match | `alembic check` in CI |
+| A migration only expands the schema in its release (rollback-safe) | `tests/test_migrations_expand_only.py` |
 | Assets have a free licence and an entry in `ATTRIBUTION.md` | `tests/test_assets_licensing.py` |
 | The layout does not break on a phone and in two languages (en, uk) | `frontend/e2e/layout.e2e.ts` |
 | Entry to an arena is open to any registered player (no selection by strength) | `tests/test_arena_groups.py` |

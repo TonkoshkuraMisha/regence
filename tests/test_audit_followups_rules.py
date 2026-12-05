@@ -174,6 +174,9 @@ class _NoDbSession:
     async def get(self, *args, **kwargs):
         return None
 
+    async def scalar(self, *args, **kwargs):
+        return None  # no row: no block between the players (task 39.9)
+
 
 def _ws_as(monkeypatch, user_id: int):
     from src.api.deps import get_current_user_ws
@@ -282,6 +285,6 @@ def test_every_ws_action_has_a_handler():
         "join_queue", "leave_queue", "accept_challenge", "create_invite", "accept_invite",
         "spectate_game", "leave_spectate", "chat_message", "abort_game", "resign",
         "offer_draw", "accept_draw", "decline_draw", "offer_rematch", "accept_rematch",
-        "decline_rematch", "make_move", "berserk", "pong",
+        "decline_rematch", "make_move", "berserk", "pong", "claim_abandoned",
     }
     assert set(ACTION_HANDLERS) == expected

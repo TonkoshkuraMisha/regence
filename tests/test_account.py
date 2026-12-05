@@ -140,6 +140,8 @@ async def test_purge_anonymises_after_the_grace_period(client, db_session, test_
     db_session.expire_all()
     user = await db_session.get(User, user_id)
     assert user.username == f"deleted_{user_id}" and user.deleted_at is not None and user.email is None
+    # No hash is computed while anonymising (review 2, C-14): a marker no password matches.
+    assert user.hashed_password == account.ANONYMISED_PASSWORD_MARKER
     assert user.country is None                                                 # country from the profile — personal data
     for model, column in ((BotPersonality, BotPersonality.owner_id), (Follow, Follow.followee_id),
                           (DirectMessage, DirectMessage.recipient_id), (Post, Post.author_id)):

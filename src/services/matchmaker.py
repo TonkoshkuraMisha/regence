@@ -49,7 +49,7 @@ from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import contact_rules, drain, player_marks
+from src.services import contact_rules, drain, lag_probe, player_marks
 from src.services.game_engine import game_variant
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
@@ -300,7 +300,8 @@ class Matchmaker:
                 candidates.append((abs(cand_rating - rating), cand_id))
         if candidates:
             async with self._session(db) as session:
-                candidates = [c for c in candidates if not await contact_rules.blocked_either_way(session, uid, c[1])]
+                blocked = await contact_rules.blocked_among(session, uid, (c[1] for c in candidates))
+            candidates = [c for c in candidates if c[1] not in blocked]
 
         from src.services.connection_manager import manager
         for _, cand_id in sorted(candidates):
@@ -523,6 +524,13 @@ class Matchmaker:
         await connection_manager.send_personal_message(
             {**match_payload, "color": "black", "opponent_id": created["white_id"]}, created["black_id"],
         )
+        # Measure both players' round trips as the game starts (task 39.19): until a side is measured its lag refund is
+        # only UNMEASURED_LAG_MS, and the connection's own pinger may be up to PING_EVERY_S away.
+        for player_id in (created["white_id"], created["black_id"]):
+            try:
+                await connection_manager.send_personal_message(await lag_probe.new_ping(player_id), player_id)
+            except Exception as exc:  # a probe must never stop a game from starting
+                logger.warning("Start-of-game ping for user %s failed: %s", player_id, exc)
 
     async def _start_reserved_game(
             self,

@@ -7,6 +7,8 @@
 // matches) and setCountry (PUT /api/v1/conferences/me); the country name comes from the browser (Intl.DisplayNames). Route is App.tsx.
 // The conference is determined only by the country; changing the conference is available no more than once per season (the rule and the can_change flag
 // are computed by the server). The sum of points of the conference's best top_players participants counts toward the arena standings.
+// Only conferences with min_players players show in the Cup and the matches (task 41.14; the server filters): until then
+// the page says how many players the player's own conference has.
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link} from 'react-router-dom';
@@ -51,6 +53,7 @@ export function ConferencesPage() {
     const hinted = data.suggested_country ?? localeCountry();
     const suggestion = me && !me.country && hinted && data.countries[hinted] ? hinted : null;
     const chosenConference = choice ? data.countries[choice] : null;
+    const myConference = data.conferences.find((c) => c.key === me?.conference);
 
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="conferences-page">
@@ -63,7 +66,20 @@ export function ConferencesPage() {
             <p className="text-sm text-boxwood/75">{t('conferences.rules', {n: data.top_players})}</p>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+            {data.table.length === 0 && (
+                <p className="text-sm text-boxwood/85" data-testid="conferences-gathering">
+                    {t('conferences.gathering', {min: data.min_players})}
+                </p>
+            )}
+            {myConference && !myConference.open && (
+                <p className="text-sm text-amber-200" data-testid="my-conference-gathering">
+                    {t('conferences.yoursGathering', {
+                        conference: t(`arenas.conferences.${myConference.key}`), n: myConference.players, min: data.min_players,
+                    })}
+                </p>
+            )}
+
+            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto" hidden={data.table.length === 0}>
                 <h2 className="font-bold text-amber-200 mb-2">{t('conferences.cup', {season: data.season})}</h2>
                 <table className="w-full text-sm" data-testid="conference-cup">
                     <thead>

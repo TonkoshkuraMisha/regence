@@ -26,3 +26,9 @@ updates:
     target-branch: "dev"
     schedule:
       interval: "monthly"
+  # The images of docker-compose.prod.yml (PostgreSQL, Redis, rclone) are pinned by digest too.
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    target-branch: "dev"
+    schedule:
+      interval: "monthly"

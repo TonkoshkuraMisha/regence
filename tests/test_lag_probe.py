@@ -10,7 +10,7 @@ import pytest
 
 from src.api import websockets
 from src.services import lag_probe
-from src.services.game_state import LAG_PER_MOVE_MS, lag_credit_ms, state_manager
+from src.services.game_state import LAG_PER_MOVE_MS, UNMEASURED_LAG_MS, lag_credit_ms, state_manager
 
 
 def test_smoothing_starts_with_the_sample_and_mixes_later_ones():
@@ -21,8 +21,10 @@ def test_smoothing_starts_with_the_sample_and_mixes_later_ones():
 
 def test_the_refund_is_capped_by_the_measured_round_trip():
     state = {"white_lag_ms": 0}
-    # The client claims 290 ms of network delay (900 - 610): without a measurement the quota alone caps it.
-    assert lag_credit_ms(state, "white", 900, 610) == 290
+    # The client claims 290 ms of network delay (900 - 610): without a measurement only UNMEASURED_LAG_MS (task 39.19:
+    # a client that never answers "pong" got the full quota on its own word).
+    assert lag_credit_ms(state, "white", 900, 610) == UNMEASURED_LAG_MS
+    assert lag_credit_ms(state, "white", 900, 850) == 50          # a smaller claim stays as it is
     # The server measured 80 ms: no more than that is refunded.
     assert lag_credit_ms({**state, "white_rtt_ms": 80}, "white", 900, 610) == 80
     # A measured round trip above the claim does not add time, and the per-move quota still holds.
@@ -55,6 +57,17 @@ async def test_a_ping_is_measured_once_and_lands_in_the_live_game(monkeypatch):
     assert (await state_manager.get_game_state(4242))["white_rtt_ms"] == round(0.7 * 140 + 0.3 * 40)
 
 
+async def test_a_cleared_game_is_not_recreated_as_a_stub_by_a_late_round_trip():
+    """Task 39.10: the round trip of a game whose state was just cleared writes nothing - no one-field hash without TTL."""
+    await state_manager.initialize_game(4343, 11, 12, 180_000, 0)
+    await state_manager.redis.delete(state_manager._get_key(4343))
+    assert await state_manager.record_rtt(4343, 11, 90) is None
+    assert await state_manager.redis.hgetall(state_manager._get_key(4343)) == {}
+    # A stranger's round trip on a live game is ignored as well.
+    await state_manager.initialize_game(4344, 11, 12, 180_000, 0)
+    assert await state_manager.record_rtt(4344, 99, 90) is None
+
+
 def _active(game_id: int):
     async def active(user_id: int) -> int | None:
         return game_id
@@ -66,3 +79,22 @@ def test_a_malformed_pong_is_refused_by_the_protocol(payload):
     from src.api.ws_protocol import ProtocolError, parse_action
     with pytest.raises(ProtocolError):
         parse_action({"action": "pong", "v": 2, **payload})
+
+
+async def test_both_players_are_pinged_as_the_game_starts():
+    """
+    Task 39.19: a new game usually starts after the socket connected, so the connection's own pinger could be up to
+    PING_EVERY_S away - and an unmeasured side gets only UNMEASURED_LAG_MS. match_found is followed by a ping to each.
+    """
+    from src.services.matchmaker import matchmaker
+
+    sent: list[tuple[str, int]] = []
+
+    class Manager:
+        async def send_personal_message(self, message, user_id):
+            sent.append((message["event"], user_id))
+
+    created = {"game_id": 5151, "white_id": 31, "black_id": 32, "white_username": "w", "white_rating": 1500,
+               "black_username": "b", "black_rating": 1500, "start_fen": None}
+    await matchmaker._notify_match_found(Manager(), created, 180_000, 0)
+    assert sent == [("match_found", 31), ("match_found", 32), ("ping", 31), ("ping", 32)]

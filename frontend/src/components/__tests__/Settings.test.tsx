@@ -15,9 +15,22 @@ import {setEarnedForTests} from '../../config/unlocks';
 // that the call-order checks below do not expect.
 vi.mock('../settings/DevicesSection', () => ({DevicesSection: () => null}));
 
-vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
-}));
+vi.mock('../../services/gameSocket', () => {
+    const gameSocket = {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()};
+    return {
+        gameSocket,
+        // The real rule over the mocked socket: closed before the action, restored if it fails.
+        withSessionsRevoked: async <T, >(action: () => Promise<T>, token: string | null): Promise<T> => {
+            gameSocket.disconnect();
+            try {
+                return await action();
+            } catch (err) {
+                if (token) gameSocket.connect(token);
+                throw err;
+            }
+        },
+    };
+});
 
 vi.mock('../../services/soundEngine', async (importOriginal) => {
     const original = await importOriginal<typeof import('../../services/soundEngine')>();
@@ -297,23 +310,42 @@ describe('Settings: e-mail (task 17.5)', () => {
         expect(await screen.findByText('E-mail unlinked.')).toBeInTheDocument();
         expect(screen.getByTestId('settings-email-current').textContent).toBe('No e-mail linked.');
     });
+
+    it('a child\'s account: the guardian code, not the password, binds the address (task 39.2)', async () => {
+        const fetchMock = vi.fn(async (url: string) => (url.includes('/profile/me')
+            ? response(200, {email: null, kid_mode: true, kid_guardian_code: true}) : response(202)));
+        vi.stubGlobal('fetch', fetchMock);
+        renderSettings();
+        expect(await screen.findByTestId('settings-email-guardian')).toBeInTheDocument();
+        expect(screen.getByTestId('settings-email-password')).toHaveAttribute('placeholder', 'Guardian code');
+        fireEvent.change(screen.getByTestId('settings-email-input'), {target: {value: 'parent@example.com'}});
+        fireEvent.change(screen.getByTestId('settings-email-password'), {target: {value: 'guardian-42'}});
+        fireEvent.click(screen.getByTestId('settings-email-send'));
+        await screen.findByText(/A letter has been sent to parent@example.com/);
+        const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/account/email')) as unknown as [string, RequestInit];
+        expect(JSON.parse(String(call[1].body))).toEqual({email: 'parent@example.com', guardian_code: 'guardian-42', language: 'en'});
+    });
 });
 
 describe('Settings: kid mode (task 23.1)', () => {
     it('turning it on with the password and a guardian code, then only the code turns it off', async () => {
         const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-            if (url.includes('/profile/me')) return response(200, {email: null, kid_mode: false, kid_guardian_code: false});
+            if (url.includes('/profile/me')) return response(200, {email: 'kid@example.com', kid_mode: false, kid_guardian_code: false});
             const body = JSON.parse(String(init?.body));
-            return response(200, body.enabled ? {kid_mode: true, kid_guardian_code: true} : {kid_mode: false, kid_guardian_code: false});
+            return response(200, body.enabled ? {kid_mode: true, kid_guardian_code: true, email: null}
+                : {kid_mode: false, kid_guardian_code: false, email: null});
         });
         vi.stubGlobal('fetch', fetchMock);
         renderSettings();
         expect(await screen.findByText('Kid mode is off.')).toBeInTheDocument();
+        expect(screen.getByTestId('settings-email-remove')).toBeInTheDocument();
 
         fireEvent.change(screen.getByTestId('settings-kid-password'), {target: {value: 'secret-pass'}});
         fireEvent.change(screen.getByTestId('settings-kid-code'), {target: {value: '4711'}});
         fireEvent.click(screen.getByTestId('settings-kid-toggle'));
         expect(await screen.findByText('Kid mode is on.')).toBeInTheDocument();
+        // Task 39.21: the first guardian code unlinked the child's address - the page drops it without a reload.
+        expect(screen.queryByTestId('settings-email-remove')).toBeNull();
         const call = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/account/kid-mode'));
         expect(JSON.parse(String((call as unknown as [string, RequestInit])[1].body)))
             .toEqual({enabled: true, password: 'secret-pass', guardian_code: '4711'});

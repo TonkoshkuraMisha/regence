@@ -35,7 +35,9 @@ remainder.
 Completion: mate and draws -- on a move (the flag also falls there if the player managed to move after the deadline); a flag
 without a move,
 a no-show for the first move (30 s) and an abandoned game (ABANDON_TIMEOUT_MS) are handled by the
-loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come.
+loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
+the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
+the WebSocket action claim_abandoned).
 Only one claimant can finish a game (claim_game_end). finish_game records the result: rating
 (src/services/rating.py), moves with telemetry into moves, the anti-cheat assessment, arena points, queuing the analysis in
 the background.
@@ -48,7 +50,7 @@ import datetime
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC
 from typing import Any, Protocol
 
@@ -81,7 +83,7 @@ from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
 from src.services import openings, product_metrics, rating_ledger
-from src.services.anticheat import evaluate_game_telemetry
+from src.services.anticheat import evaluate_game_telemetry, trusted_premove
 from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-exported for tests)
     FLAG_DRAW_TERMINATION,
     STARTING_FEN,
@@ -112,6 +114,10 @@ _INT_STATE_KEYS = (
 # and once the server has measured the side's round trip (src/services/lag_probe.py, task 35.9a) no more than that.
 LAG_PER_MOVE_MS = 300
 LAG_PER_GAME_MS = 2000
+# The most refunded per move while the server has not measured the side's round trip (task 39.19): a client that never
+# answers "pong" used to get the full per-move quota on its own word. The first ping goes out as the socket connects,
+# so an honest client is measured within a round trip; until then a typical delay is refunded, not the quota.
+UNMEASURED_LAG_MS = 100
 
 # How many seconds the hash of an already finished game stays in Redis after restoration from the DB (for a rematch and chat).
 FINISHED_STATE_TTL_S = 6 * 60 * 60
@@ -119,6 +125,15 @@ FINISHED_STATE_TTL_S = 6 * 60 * 60
 ABANDON_TIMEOUT_MS = 3 * 60 * 1000
 # The result code when a game is abandoned but the remaining player has no material to mate: a draw instead of a win.
 ABANDON_DRAW_TERMINATION = Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL
+# How long the opponent must be gone before the remaining player may claim a win or a draw at once (task 41.4, owner
+# decision P6): 30 s in bullet and blitz, 60 s in rapid and classical (rating.classify_time_control). The automatic
+# win after ABANDON_TIMEOUT_MS stays for a player who does not claim.
+CLAIM_AFTER_FAST_MS = 30 * 1000
+CLAIM_AFTER_SLOW_MS = 60 * 1000
+FAST_CATEGORIES = ("bullet", "blitz")
+# What the remaining player may claim: a win (a draw when they cannot mate, as with the automatic ending) or a draw.
+CLAIM_WIN = "win"
+CLAIM_DRAW = "draw"
 
 # The key of the timeout loop leader and its lifetime: the leader renews the key on every pass (every 0.5 s), so
 # a crashed leader loses the role in no more than TIMEOUTS_LEADER_TTL_MS.
@@ -283,16 +298,44 @@ def lag_allowance_ms(state: GameState, color: str) -> int:
 
 def lag_credit_ms(state: GameState, color: str, elapsed_ms: int, client_elapsed_ms: int | None) -> int:
     """
-    Time refund for a move: lag (the server counted more than the client thought) within the quota and, when the server
-    has measured this side's round trip ({color}_rtt_ms, task 35.9a), no more than it; without the client's data -- 0.
+    Time refund for a move: lag (the server counted more than the client thought) within the quota and no more than this
+    side's round trip as the server measured it ({color}_rtt_ms, task 35.9a) - or, before any measurement, no more than
+    UNMEASURED_LAG_MS (task 39.19); without the client's data -- 0. A client that delays its "pong" can still raise its
+    measured round trip, but never past the per-move and per-game quota.
     """
     if client_elapsed_ms is None:
         return 0
     claimed = elapsed_ms - max(0, client_elapsed_ms)
     measured = state.get(f"{color}_rtt_ms")
-    if measured is not None and measured != "":
-        claimed = min(claimed, int(measured))
+    claimed = min(claimed, UNMEASURED_LAG_MS if measured is None or measured == "" else int(measured))
     return max(0, min(claimed, lag_allowance_ms(state, color)))
+
+
+def move_telemetry_row(player_id: int, move_data: JsonObject, move_str: str, elapsed_ms: int, clock_after_ms: int,
+                       client: JsonObject | None) -> JsonObject:
+    """
+    The telemetry row of an applied move (a pure rule), written in the move's own transaction (task 39.19): a separate
+    RPUSH after the move could fail and lose the row - the Moves record and every [%clk] of the PGN. The time per move
+    is by the server clock; the client's own figure (client["time_taken_ms"]) only gives the network delay estimate; a
+    premove flag counts only for an almost instant move (anticheat.trusted_premove). move_number is the fullmove number.
+    """
+    client = client or {}
+    try:
+        client_time_ms = int(client.get("time_taken_ms", elapsed_ms))
+    except (TypeError, ValueError):
+        client_time_ms = elapsed_ms
+    return {
+        "player_id": player_id,
+        "move_number": move_data.get("fullmove_number", 1),
+        "notation": move_data.get("uci", move_str),
+        "san": move_data.get("san", move_str),
+        "fen_after": move_data.get("new_fen", ""),
+        "time_taken_ms": elapsed_ms,
+        "window_blurred_before_move": bool(client.get("window_blurred", False)),
+        "is_premove": trusted_premove(client.get("is_premove", False), elapsed_ms),
+        "network_lag_ms": max(0, elapsed_ms - client_time_ms),
+        "clock_after_ms": clock_after_ms,
+    }
 
 
 def is_berserk(state: GameState, color: str) -> bool:
@@ -315,6 +358,52 @@ def abandon_wait_ms(state: GameState, color: str, now_ms: int) -> int:
     if color == side_to_move(state):
         wait = min(wait, max(0, live_clock_ms(state, color, now_ms)))
     return wait
+
+
+def claim_after_ms(state: GameState) -> int:
+    """How long the opponent must be gone before a claim (CLAIM_AFTER_FAST_MS / _SLOW_MS by the game's time control)."""
+    category = classify_time_control(int(state.get("base_time_ms") or 0), int(state.get("increment_ms") or 0))
+    return CLAIM_AFTER_FAST_MS if category in FAST_CATEGORIES else CLAIM_AFTER_SLOW_MS
+
+
+def opponent_gone_fields(state: GameState, color: str, now_ms: int) -> JsonObject:
+    """
+    For the reconnect snapshot of the player of color (task 41.4): when their opponent is disconnected - how long ago
+    (opponent_gone_ms), when a claim opens (claim_after_ms, from the disconnect) and how much longer until the automatic
+    ending (max_wait_ms, from now); otherwise nothing. A page reload of the remaining player keeps the claim panel.
+    """
+    gone = "black" if color == "white" else "white"
+    started_at = int(state.get(f"{gone}_disconnect_started_at") or 0)
+    if state.get(f"{gone}_disconnected") != "true" or started_at <= 0:
+        return {}
+    away = max(0, now_ms - started_at)
+    remaining = ABANDON_TIMEOUT_MS - away
+    if gone == side_to_move(state):  # their own clock may end it sooner (as in abandon_wait_ms)
+        remaining = min(remaining, live_clock_ms(state, gone, now_ms))
+    return {"opponent_gone_ms": away, "claim_after_ms": claim_after_ms(state), "max_wait_ms": max(0, remaining)}
+
+
+def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int) -> tuple[str, str] | None:
+    """
+    Pure rule of a claim when the opponent left (task 41.4): (result, termination) if the opponent has been
+    disconnected for at least claim_after_ms, else None (too early, or they are back). A win claim by a player without
+    mating material is a draw (ABANDON_DRAW_TERMINATION), as the automatic ending would give; a draw claim is
+    Termination.ABANDONED_DRAW. A clock that has already decided the game (a flag not yet processed by the timeout loop,
+    or the automatic abandonment) comes first: no claim then. Rechecked on the fresh state inside claim_game_end.
+    """
+    if evaluate_clock_expiry(state, now_ms) is not None:
+        return None
+    gone = "black" if claimant_color == "white" else "white"
+    if state.get(f"{gone}_disconnected") != "true":
+        return None
+    started_at = int(state.get(f"{gone}_disconnect_started_at") or 0)
+    if started_at <= 0 or now_ms - started_at < claim_after_ms(state):
+        return None
+    if claim == CLAIM_DRAW:
+        return "1/2-1/2", Termination.ABANDONED_DRAW
+    if not side_has_mating_material(state.get("board_fen"), claimant_color):
+        return "1/2-1/2", ABANDON_DRAW_TERMINATION
+    return ("1-0" if claimant_color == "white" else "0-1"), Termination.ABANDONED
 
 
 def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
@@ -504,19 +593,34 @@ class GameStateManager:
     async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
         """
         Folds a measured round trip of the player into their side's smoothed {color}_rtt_ms (src/services/lag_probe.py);
-        None - the game or the player is not there.
+        None - the game or the player is not there. Read and write are one WATCH/MULTI on the existing hash (task 39.10):
+        a plain HSET after clear_game_state recreated game:{id}:state as a one-field stub without a TTL, and every later
+        load of that game (rematch, chat, spectating) failed on the missing players.
         """
         from src.services import lag_probe
-        state = await self.get_game_state(game_id)
-        if not state:
-            return None
-        color = "white" if state.get("white_id") == user_id else "black" if state.get("black_id") == user_id else None
-        if color is None:
-            return None
-        previous = state.get(f"{color}_rtt_ms")
-        value = lag_probe.smoothed(None if previous in (None, "") else int(previous), sample_ms)
-        await self.redis.hset(self._get_key(game_id), mapping={f"{color}_rtt_ms": str(value)})
-        return value
+        key = self._get_key(game_id)
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    raw = await pipe.hgetall(key)
+                    if not raw:
+                        await pipe.unwatch()
+                        return None
+                    state = _coerce_state(raw)
+                    color = ("white" if state.get("white_id") == user_id
+                             else "black" if state.get("black_id") == user_id else None)
+                    if color is None:
+                        await pipe.unwatch()
+                        return None
+                    previous = state.get(f"{color}_rtt_ms")
+                    value = lag_probe.smoothed(None if previous in (None, "") else int(previous), sample_ms)
+                    pipe.multi()
+                    pipe.hset(key, f"{color}_rtt_ms", str(value))
+                    await pipe.execute()
+                    return value
+                except WatchError:
+                    continue
 
     async def get_game_state(self, game_id: int) -> GameState | None:
         """The game state from Redis (numbers converted to int); if the hash is missing -- restoration from the DB or None."""
@@ -708,7 +812,11 @@ class GameStateManager:
         await self.redis.zrem(GAME_DEADLINES_KEY, str(game_id))
 
     async def save_move_telemetry(self, game_id: int, move_data: JsonObject) -> None:
-        """Appends move telemetry to the game:{id}:moves log; it reaches the moves table in finish_game."""
+        """
+        Appends a telemetry row to the game:{id}:moves log; it reaches the moves table in finish_game. A move applied by
+        process_atomic_move writes its row in its own transaction; this is for rows made outside a move (fixtures,
+        imports).
+        """
         key = f"game:{game_id}:moves"
         await self.redis.rpush(key, json.dumps(move_data))
 
@@ -719,6 +827,15 @@ class GameStateManager:
         """
         moves_raw = await self.redis.lrange(f"game:{game_id}:moves", 0, -1)
         return [json.loads(m) for m in moves_raw]
+
+    @staticmethod
+    def move_rows(game_id: int, telemetry: list[JsonObject]) -> list[Move]:
+        """
+        The moves rows of a finished game from its telemetry, keeping only the keys that are columns of Move: a key a
+        newer release writes into Redis must not break an older one after a rollback (cold audit, task 39.19).
+        """
+        columns = set(Move.__table__.columns.keys()) - {"id", "game_id"}
+        return [Move(game_id=game_id, **{key: value for key, value in m.items() if key in columns}) for m in telemetry]
 
     async def _mark_finished_in_db(self, game_id: int) -> None:
         """The game result is written to the DB -- reconciliation no longer needs to complete it."""
@@ -733,13 +850,15 @@ class GameStateManager:
             expected_version: int | None = None,
             client_elapsed_ms: int | None = None,
             expected_ply: int | None = None,
+            client_facts: JsonObject | None = None,
     ) -> JsonObject:
         """
         Applies a player's move (_apply_move) and records its metrics in one place (task 35.17): a refusal by its
-        reason, an accepted move by the lag refunded to the mover.
+        reason, an accepted move by the lag refunded to the mover. client_facts - what the client says about the move
+        (time_taken_ms, window_blurred, is_premove) for its telemetry row (move_telemetry_row).
         """
         res = await self._apply_move(game_id, user_id, command_id, move_str, expected_version, client_elapsed_ms,
-                                     expected_ply)
+                                     expected_ply, client_facts)
         if res.get("status") == "error":
             MOVES_REJECTED.labels(bounded_label(res.get("reason"))).inc()
         elif "lag_credit_ms" in res:
@@ -755,10 +874,12 @@ class GameStateManager:
             expected_version: int | None = None,
             client_elapsed_ms: int | None = None,
             expected_ply: int | None = None,
+            client_facts: JsonObject | None = None,
     ) -> JsonObject:
         """
         Atomically (WATCH/MULTI) applies a player's move: command_id repeat, version, move order, legality,
-        time deduction and the lag quota, the position change, removal of the opponent's draw offer.
+        time deduction and the lag quota, the position change, removal of the opponent's draw offer, and the move's
+        telemetry row (game:{id}:moves, task 39.19) - all in one transaction, so an accepted move always has its row.
         Returns a dict with status: "success" (move accepted), "game_over" (mate, draw or flag, the game is already
         closed in Redis but not in the DB), "ignored" (a command repeat) or "error" with a code in reason; on a player refusal
         the current position is put into the response.
@@ -769,6 +890,7 @@ class GameStateManager:
         """
         game_key = self._get_key(game_id)
         cmd_key = f"game:{game_id}:commands"
+        moves_key = f"game:{game_id}:moves"
 
         async with self.redis.pipeline(transaction=True) as pipe:
             while True:
@@ -877,8 +999,12 @@ class GameStateManager:
 
                     new_version = current_version + 1
                     new_turn = "black" if is_white_turn else "white"
+                    telemetry_row = move_telemetry_row(
+                        user_id, move_data, move_str, elapsed_ms,
+                        new_white_time if is_white_turn else new_black_time, client_facts)
 
                     pipe.multi()
+                    pipe.rpush(moves_key, json.dumps(telemetry_row))
 
                     if move_data["is_game_over"]:
                         updates = {
@@ -1189,21 +1315,64 @@ class GameStateManager:
     async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> JsonObject:
         """
-        Records the result (_record_finish) and counts a failed record (task 35.17): the transaction with the result and
-        the ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        Records the result and runs the follow-up work at once (finish_game_deferred + its follow-up). Used by tests
+        and by any caller that broadcasts nothing itself; a caller that broadcasts the result uses finish_game_deferred.
+        """
+        updates, followup = await self.finish_game_deferred(db, game_id, result, termination, final_pgn)
+        await followup()
+        return updates
+
+    async def finish_game_deferred(self, db: AsyncSession, game_id: int, result: str, termination: str,
+                                   final_pgn: str | None = None) -> tuple[JsonObject, Callable[[], Awaitable[None]]]:
+        """
+        Records the result (_record_finish) and returns it with the follow-up work still to run: the anti-cheat
+        assessment, the next Swiss round and queuing the analysis (_after_finish, in its own session). A caller that
+        broadcasts the result sends the last move and game_over FIRST and only then awaits the follow-up (task 39.11):
+        the opponent must not wait seconds to see the mate while the clock runs, and the next round's match_found must
+        not arrive before game_over. Counts a failed record (task 35.17): the transaction with the result and the
+        ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
         """
         try:
-            return await self._record_finish(db, game_id, result, termination, final_pgn)
+            updates = await self._record_finish(db, game_id, result, termination, final_pgn)
         except Exception as exc:
             GAME_RECORD_FAILURES.labels("constraint" if isinstance(exc, IntegrityError) else "error").inc()
             raise
+        rated = bool(updates.pop("_rated", False))
+        recorded = bool(updates.pop("_recorded", False))
+
+        async def followup() -> None:
+            # Only for a result recorded now: a repeated call (a game already recorded, or none) has nothing to follow.
+            if recorded:
+                await self._after_finish(game_id, rated)
+        return updates, followup
+
+    async def _after_finish(self, game_id: int, rated: bool) -> None:
+        """
+        The work that may wait until the result is broadcast: the telemetry anti-cheat (rated games), the next Swiss
+        round (17.2) and queuing the analysis. Its own session: the caller's one is released before network I/O. Each
+        step is logged and skipped on failure - the result is already recorded.
+        """
+        from src.services import arena as arena_service
+        async with AsyncSessionLocal() as db:
+            if rated:
+                try:
+                    await evaluate_game_telemetry(db, game_id)
+                except Exception as ac_err:
+                    logger.error("Telemetry anti-cheat evaluation failed for game %s: %s", game_id, ac_err)
+            # A Swiss between humans (17.2): the next round -- when the players are already free.
+            try:
+                await arena_service.advance_after_game(db, game_id)
+            except Exception as arena_err:
+                logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
+        # We do not wait for the broker: publishing runs in a thread.
+        schedule_game_analysis_in_background(game_id)
 
     async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
                              final_pgn: str | None = None) -> JsonObject:
         """
         Records the game result in the DB: ratings by time-control category (if the game is rated), moves with telemetry,
-        PGN, ECO, product events, arena points, the anti-cheat assessment, Redis cleanup and queuing the analysis in the
-        background.
+        PGN, ECO, product events, arena points, then the Redis cleanup. The anti-cheat assessment, the next Swiss round
+        and queuing the analysis are not here: they run after the broadcast (finish_game_deferred, _after_finish).
         Returns the changes and the players' new ratings (for an already recorded game -- only the changes).
 
         Call only after a successful claim_game_end (or from the game_over branch of process_atomic_move,
@@ -1306,7 +1475,7 @@ class GameStateManager:
 
         moves_telemetry = await self.read_all_moves(game_id)
         if moves_telemetry:
-            db.add_all([Move(game_id=game_id, **m) for m in moves_telemetry])
+            db.add_all(self.move_rows(game_id, moves_telemetry))
 
         # The record is built from the authoritative move line - the game state's moves_uci (task 35.3), or for a state
         # from before it the telemetry list. The telemetry only adds [%clk], and only when it is the same line move for
@@ -1344,36 +1513,25 @@ class GameStateManager:
         for player in (white_user, black_user):
             if player is not None and not player.is_bot:
                 await product_metrics.record_event(db, player.id, product_metrics.GAME_FINISHED)
-        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result.
+        # An arena game (17.2): points and streaks of participants -- in the same transaction as the game result. The
+        # half-moves are counted on the authoritative line, not the telemetry (task 39.12): after a Redis loss the
+        # telemetry holds only the moves since the recovery, and a long draw would count as an early one - no points.
         from src.services import arena as arena_service
-        await arena_service.on_game_finished(db, game_id, result, termination=reason.value,
-                                             plies=len(moves_telemetry) if moves_telemetry else 0)
+        await arena_service.on_game_finished(db, game_id, result, termination=reason.value, plies=len(line))
         await db.commit()
         await self._mark_finished_in_db(game_id)
         GAMES_FINISHED.labels(bounded_label(reason.value)).inc()
 
-        if db_game.is_rated:
-            try:
-                await evaluate_game_telemetry(db, game_id)
-            except Exception as ac_err:
-                logger.error("Telemetry anti-cheat evaluation failed for game %s: %s", game_id, ac_err)
-
         await self.clear_game_state(game_id)
 
-        # A Swiss between humans (17.2): the next round -- when the players are already free.
-        try:
-            await arena_service.advance_after_game(db, game_id)
-        except Exception as arena_err:
-            logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
-
-        # We do not wait for the broker: publishing runs in a thread, the game result is broadcast at once.
-        schedule_game_analysis_in_background(game_id)
-
+        # The anti-cheat, the next Swiss round and the analysis run after the broadcast (finish_game_deferred).
         return {
             "white_delta": delta_w,
             "black_delta": delta_b,
             "white_new_rating": new_w,
-            "black_new_rating": new_b
+            "black_new_rating": new_b,
+            "_rated": bool(db_game.is_rated),
+            "_recorded": True,
         }
 
     async def handle_player_disconnect(self, user_id: int, manager: GameNotifier) -> None:
@@ -1407,6 +1565,8 @@ class GameStateManager:
                 "event": "opponent_disconnected",
                 "game_id": game_id,
                 "max_wait_ms": abandon_wait_ms(fresh, color, now_ms),
+                # From this moment the remaining player may claim a win or a draw (task 41.4).
+                "claim_after_ms": claim_after_ms(fresh),
             },
             opponent_id,
         )
@@ -1611,7 +1771,7 @@ class GameStateManager:
         logger.info("Game %s ended. Result: %s, Reason: %s", game_id, game_result, reason)
 
         async with AsyncSessionLocal() as db:
-            rating_updates = await self.finish_game(db, game_id, game_result, termination=reason)
+            rating_updates, followup = await self.finish_game_deferred(db, game_id, game_result, termination=reason)
 
         game_over_payload = {
             "event": "game_over",
@@ -1622,10 +1782,13 @@ class GameStateManager:
         }
         game_over_payload.update(rating_updates)
 
-        await manager.send_personal_message(game_over_payload, white_id)
-        await manager.send_personal_message(game_over_payload, black_id)
-        if hasattr(manager, "broadcast_to_spectators"):
-            await manager.broadcast_to_spectators(game_id, game_over_payload)
+        try:
+            await manager.send_personal_message(game_over_payload, white_id)
+            await manager.send_personal_message(game_over_payload, black_id)
+            if hasattr(manager, "broadcast_to_spectators"):
+                await manager.broadcast_to_spectators(game_id, game_over_payload)
+        finally:
+            await followup()  # after game_over, even if a send failed (task 39.11)
 
     async def abort_game(self, db: AsyncSession, game_id: int, guard: StateGuard | None = None) -> JsonObject:
         """
@@ -1790,13 +1953,16 @@ class GameStateManager:
             result = raw.get("result") or "1/2-1/2"
             termination = raw.get("termination") or "unknown"
             async with AsyncSessionLocal() as db:
-                rating_updates = await self.finish_game(db, game_id, result, termination=termination)
+                rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)
             # The regular handler did not manage to broadcast the result -- we tell the players ourselves
             # (the client survives a repeated game_over, but without it the game "hangs" on the screen).
-            await self._notify_reconciled(manager, raw, {
-                "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
-                **rating_updates,
-            })
+            try:
+                await self._notify_reconciled(manager, raw, {
+                    "event": "game_over", "game_id": game_id, "reason": termination, "result": result,
+                    **rating_updates,
+                })
+            finally:
+                await followup()  # after game_over, even if a send failed (task 39.11)
             return "finished"
         if status == "aborted":
             white_id, black_id = int(raw["white_id"]), int(raw["black_id"])

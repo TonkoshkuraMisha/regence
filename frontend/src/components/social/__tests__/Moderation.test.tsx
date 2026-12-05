@@ -51,6 +51,15 @@ describe('moderation', () => {
         expect(screen.getByText('Report sent')).toBeInTheDocument();
     });
 
+    it('a chat quote the server never saw is marked "not verified" (task 39.14)', async () => {
+        const item = {id: 6, kind: 'message', reason: 'abuse', comment: null, message_text: 'invented insult', message_verified: false,
+            game_id: 77, created_at: null, reporter: 'me', target: 'troll', target_is_cheater: false, target_trust: 100, reports_on_target: 1};
+        stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : url.endsWith('/queue') ? {reports: [item]} : url.endsWith('/summary') ? SUMMARY : {}));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        expect(await screen.findByTestId('mod-unverified-6')).toHaveTextContent('Not verified');
+    });
+
     it('the moderator queue and the decision', async () => {
         const item = {id: 5, kind: 'message', reason: 'abuse', comment: null, message_text: 'you are weak', game_id: 77, created_at: null,
             reporter: 'me', target: 'troll', target_is_cheater: false, target_trust: 100, reports_on_target: 3};
@@ -59,6 +68,7 @@ describe('moderation', () => {
         render(<MemoryRouter><ModerationPage/></MemoryRouter>);
         expect(await screen.findByTestId('mod-item-5')).toHaveTextContent('you are weak');
         expect(screen.getByTestId('mod-item-5')).toHaveTextContent('reports on the player: 3');
+        expect(screen.queryByTestId('mod-unverified-5')).toBeNull();   // no check result - no warning
         expect(screen.queryByTestId('act-5-mark_cheater')).toBeNull();   // for a message — no cheating flag
         await act(async () => fireEvent.click(screen.getByTestId('act-5-chat_ban')));
         expect(posts(fetchMock)[0][0]).toContain('/reports/5/resolve');
@@ -89,6 +99,18 @@ describe('moderation', () => {
         expect(screen.getByTestId('log-1')).toHaveTextContent('by mod');
     });
 
+    it("the owner's script action shows in the log as the owner's (gate G-9)", async () => {
+        const owner = {id: 3, report_id: null, action: 'reset_2fa', note: 'owner: reset_two_factor.py', moderator: null,
+            by_owner: true, target: 'locked_out', created_at: '2026-12-05T06:00:00+00:00'};
+        stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : url.endsWith('/queue') ? {reports: []} : url.endsWith('/log') ? {entries: [owner]} : SUMMARY));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        const row = await screen.findByTestId('log-3');
+        expect(row).toHaveTextContent('Two-step sign-in reset');
+        expect(row).toHaveTextContent('by the site owner');
+        expect(row).not.toHaveTextContent('deleted account');
+    });
+
     it('violations summary: totals, breakdown by kind and decision, the most frequent reports', async () => {
         stub((url) => (url.endsWith('/me') ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
             : url.endsWith('/queue') ? {reports: []} : SUMMARY));
@@ -106,5 +128,15 @@ describe('moderation', () => {
         fireEvent.change(await screen.findByTestId('appeal-text'), {target: {value: 'played myself'}});
         await act(async () => fireEvent.click(screen.getByRole('button', {name: 'File an appeal'})));
         expect(JSON.parse(String(posts(fetchMock)[0][1].body))).toEqual({comment: 'played myself'});
+    });
+
+    it('a two-step setup the owner has not endorsed: a notice and no queue (task 39.1)', async () => {
+        stub((url) => (url.endsWith('/me')
+            ? {is_moderator: false, moderator_needs_two_factor: false, moderator_needs_appointment: true,
+                is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : []));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        expect(await screen.findByTestId('mod-needs-appointment')).toHaveTextContent('site owner confirms it');
+        expect(screen.queryByTestId('mod-queue')).not.toBeInTheDocument();
     });
 });

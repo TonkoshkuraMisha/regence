@@ -133,11 +133,16 @@ export function ArenaPage() {
         }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     }, [id, navigate]);
 
+    // A finished arena no longer changes: the page stops polling it (task 39.13).
+    const finished = arena?.status === 'finished';
     useEffect(() => {
         load();
+    }, [load]);
+    useEffect(() => {
+        if (finished) return;
         const timer = window.setInterval(load, REFRESH_MS);
         return () => window.clearInterval(timer);
-    }, [load]);
+    }, [load, finished]);
 
     useEffect(() => {
         if (!searching) return;
@@ -268,7 +273,7 @@ export function ArenaPage() {
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
                                         {s.performance ?? '—'}
                                     </td>
-                                    <td className="text-right hidden sm:table-cell"><ScoreLine sheet={s.sheet ?? []}/></td>
+                                    <td className="text-right hidden sm:table-cell"><ScoreLine sheet={s.sheet ?? []} fire={s.fire_sheet} byes={s.bye_points}/></td>
                                 </tr>
                             ))}
                         </tbody>

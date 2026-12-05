@@ -278,8 +278,9 @@ Start-Job -Name "RegenceWorker" -ScriptBlock {
     param($py, $r)
     Set-Location $r
     $env:LOG_FILE = Join-Path $r "logs\worker.jsonl"
-    # One worker listens to both queues (analysis - game analysis, simulation - bot games in tournaments).
-    & $py -m celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo -Q analysis,simulation
+    # One worker listens to all queues (analysis - game analysis, simulation - bot games in tournaments, notify - letters
+    # and Web Push).
+    & $py -m celery -A src.worker.celery_app worker --loglevel=INFO --pool=solo -Q analysis,simulation,notify
 } -ArgumentList $pythonExe, $root | Out-Null
 
 # 8.1. Start the Vite frontend in a separate visible terminal window

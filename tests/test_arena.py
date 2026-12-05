@@ -71,6 +71,26 @@ async def test_pairing_and_scores(client, db_session, running, test_user_1, test
     assert table[0]["username"] == winner and table[0]["score"] == 2 and table[1]["score"] == 0
 
 
+async def test_a_long_draw_counts_its_half_moves_from_the_game_not_the_telemetry(client, db_session, running,
+                                                                                 token_user_1, token_user_2):
+    """
+    Task 39.12: after a Redis loss the telemetry holds only the moves since the recovery; the arena counts the
+    half-moves of the authoritative line (moves_uci), so an agreed draw on move 30 is not an "early" one with no points.
+    """
+    for token in (token_user_1, token_user_2):
+        client.post(f"{API}/{running.id}/join", headers=auth(token))
+    client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1))
+    game_id = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()["game_id"]
+    shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"] * 15  # 60 half-moves, legal from the start
+    await state_manager.update_game_state(game_id, {"moves_uci": " ".join(shuffle)})
+    assert await state_manager.read_all_moves(game_id) == []  # no telemetry survived
+
+    await state_manager.finish_game(db_session, game_id, "1/2-1/2", termination="draw_agreement")
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
+    await db_session.refresh(record)
+    assert (record.plies, record.white_points, record.black_points) == (60, 1, 1)
+
+
 async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, test_user_2):
     for user in (test_user_1, test_user_2):
         await arena.join(db_session, running, user)
@@ -83,7 +103,7 @@ async def test_fire_doubles_after_two_wins(db_session, running, test_user_1, tes
         await db_session.flush()
         await arena.on_game_finished(db_session, game.id, "1-0")
     await db_session.commit()
-    table = await arena.standings(db_session, running.id)
+    table, _ = await arena.results(db_session, running.id, with_summary=False)
     assert (table[0]["score"], table[0]["wins"], table[0]["fire"]) == (2 + 2 + 4, 3, True)
     assert await arena.on_game_finished(db_session, 999_999, "1-0") is False
 

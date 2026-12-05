@@ -168,6 +168,11 @@ export function ModerationPage() {
                     <Link to="/settings#two-step" className="underline text-amber-300">{t('settings.twoStep.title')}</Link>
                 </p>
             )}
+            {me?.moderator_needs_appointment && (
+                <p role="status" className="rounded border border-amber-600/60 bg-amber-950/40 p-3 text-sm text-amber-100" data-testid="mod-needs-appointment">
+                    {t('moderation.needsAppointment')}
+                </p>
+            )}
             {me?.is_moderator && (
                 <section className="flex flex-col gap-2" data-testid="mod-queue">
                     <h2 className="font-bold text-amber-200">{t('moderation.queue', {n: queue.length})}</h2>
@@ -187,6 +192,10 @@ export function ModerationPage() {
                             )}
                             {item.reason !== 'auto' && item.kind !== 'translation' && <span>{t(`moderation.reasons.${item.reason as ReportReason}`)}</span>}
                             {item.message_text && <blockquote className="border-l-2 border-rose-600 pl-2 italic">{item.message_text}</blockquote>}
+                            {/* The server has no such message from the player (task 39.14): the quote is the reporter's word. */}
+                            {item.message_verified === false && (
+                                <span className="text-xs text-amber-300" data-testid={`mod-unverified-${item.id}`}>{t('moderation.unverified')}</span>
+                            )}
                             {item.comment && <p className="text-boxwood/85">{item.comment}</p>}
                             {item.game_id && <Link to={`/game/${item.game_id}`} className="text-amber-300 underline self-start">{t('moderation.openGame')}</Link>}
                             <input value={notes[item.id] ?? ''} onChange={(e) => setNotes((all) => ({...all, [item.id]: e.target.value}))}

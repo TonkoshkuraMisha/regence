@@ -9,9 +9,12 @@ Player e-mail and password reset (task 17.5).
 * Password reset: a one-time link valid for an hour is sent to a confirmed address. The response to the request is always the
   same --
   it does not reveal whether such an address exists. A new password revokes all tokens and other reset links.
+* A forgotten guardian code (task 41.11): a link to set a new one goes to the guardian's address (see
+  request_guardian_code).
 
 Where it is stored: links -- the email_tokens table (purpose, address, expiry, used mark); the database holds only the
-sha256 of the link secret, the secret itself exists only in the e-mail. Lifetimes are the settings EMAIL_VERIFY_TTL_S (a day)
+sha256 of the link secret, the secret itself exists only in the e-mail (while the letter waits in the mail queue its body
+is sealed, task 39.24, src/services/mailer.py). Lifetimes are the settings EMAIL_VERIFY_TTL_S (a day)
 and
 PASSWORD_RESET_TTL_S (an hour), the site address in the link is PUBLIC_BASE_URL. E-mails are composed and sent by
 src/services/mailer.py (without SMTP_HOST the e-mail is not sent but written to the log). Request limits for e-mails (per
@@ -27,14 +30,16 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
 from src.core.security import hash_password
+from src.db.session import end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import mailer
+from src.services import kid_mode, mailer
 
 # Link purpose (email_tokens.purpose): address confirmation and password reset. A link of one purpose is not
 # accepted where the other is expected.
@@ -42,6 +47,15 @@ VERIFY = "verify"
 RESET = "reset"
 # A guardian's consent to a child's club membership (task 36.2b); the token's subject_id is the club.
 CLUB = "club"
+# A new guardian code for a child's account (task 41.11, owner decision P5); the token's email is where it was sent.
+GUARDIAN = "guardian"
+# Consent letters are not a way to flood the guardian's mailbox (cold audit, task 39.20): asking again for the same club
+# within CLUB_CONSENT_RESEND_S sends no new letter (the last one still works; short, so a lost letter can be asked for
+# again soon), and one address gets at most CLUB_CONSENT_LETTERS_PER_DAY of them in a day, used ones too
+# (too_many_emails). Siblings sharing a guardian's address share that budget.
+CLUB_CONSENT_RESEND_S = 2 * 60
+CLUB_CONSENT_LETTERS_PER_DAY = 5
+DAY_S = 24 * 60 * 60
 
 
 def normalize(email: str) -> str:
@@ -91,15 +105,34 @@ async def request_verification(db: AsyncSession, user: User, email: str, languag
     await mailer.send(email, subject, body)
 
 
-async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
-    """
-    Finds a link by the secret's hash and purpose and marks it used (without commit -- the caller does that).
-    An unknown, already used or expired link -- refusal 400 email_link_invalid.
-    """
+async def _valid_link(db: AsyncSession, token: str, purpose: str) -> EmailToken:
+    """The link by the secret's hash and purpose; an unknown, already used or expired one - refusal email_link_invalid."""
     row = await db.scalar(select(EmailToken).where(EmailToken.token_hash == _hash(token), EmailToken.purpose == purpose))
     if row is None or row.used_at is not None or as_utc(row.expires_at) < _now():
         raise ApiError(400, "email_link_invalid")
-    row.used_at = _now()
+    return row
+
+
+async def _consume(db: AsyncSession, token: str, purpose: str) -> EmailToken:
+    """
+    Marks a link used and returns it (without commit -- the caller does that). An unknown, already used or expired link
+    -- refusal 400 email_link_invalid. The mark is one conditional UPDATE (used_at IS NULL and not expired), not a read
+    and a write: of two parallel uses of one link only the first finds the row, the second waits for its commit and then
+    finds it used (review of #532; it covers password reset and club consent too).
+    """
+    now = _now()
+    row_id = await db.scalar(
+        update(EmailToken)
+        .where(EmailToken.token_hash == _hash(token), EmailToken.purpose == purpose, EmailToken.used_at.is_(None),
+               EmailToken.expires_at > now)
+        .values(used_at=now)
+        .returning(EmailToken.id)
+        .execution_options(synchronize_session=False)
+    )
+    if row_id is None:
+        raise ApiError(400, "email_link_invalid")
+    row = await db.get(EmailToken, row_id, populate_existing=True)
+    assert row is not None  # just updated in this transaction
     return row
 
 
@@ -139,11 +172,16 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     revoked, open
     connections are closed.
     """
+    # The link is checked first (a junk token must not take a hashing slot - independent review of #494), the read
+    # ends, then the slow hash runs with no connection held, and only then the link is consumed (checked again).
+    await _valid_link(db, token, RESET)
+    await end_reads(db)
+    hashed = await hash_password(new_password)
     row = await _consume(db, token, RESET)
     user = await db.get(User, row.user_id)
     if user is None or user.deleted_at is not None:
         raise ApiError(400, "email_link_invalid")
-    user.hashed_password = await hash_password(new_password)
+    user.hashed_password = hashed
     user.token_version = (user.token_version or 0) + 1
     # The player's other reset links are no longer valid.
     await db.execute(update(EmailToken).where(
@@ -164,12 +202,26 @@ def masked(email: str) -> str:
 
 async def request_club_consent(db: AsyncSession, user: User, club_id: int, club: str, coach: str) -> str:
     """
-    A letter to the account's confirmed address (a kid-mode account is registered by its guardian) with a one-time link
+    A letter to the account's confirmed address with a one-time link (on a child's account only the guardian code binds
+    or changes that address, src/api/account.py, and a child's Google address is not recorded at sign-up - task 39.2)
     that confirms the child's membership of the club; returns the masked address. No confirmed address - refusal
-    club_guardian_email_required (the guardian links and confirms it in the settings first).
+    club_guardian_email_required (the guardian links and confirms it in the settings first). A fresh letter for the same
+    club is not sent again for CLUB_CONSENT_RESEND_S, and an address gets at most CLUB_CONSENT_LETTERS_PER_DAY.
     """
     if not user.email:
         raise ApiError(409, "club_guardian_email_required")
+    # A letter's issue time is its expiry minus the lifetime (expires_at is written by this module's clock).
+    ttl = timedelta(seconds=settings.CLUB_CONSENT_TTL_S)
+    issued_after = _now() + ttl
+    recent = select(func.count(EmailToken.id)).where(EmailToken.purpose == CLUB)
+    if await db.scalar(recent.where(EmailToken.user_id == user.id, EmailToken.subject_id == club_id,
+                                    EmailToken.used_at.is_(None),
+                                    EmailToken.expires_at > issued_after - timedelta(seconds=CLUB_CONSENT_RESEND_S))):
+        return masked(user.email)
+    if (await db.scalar(recent.where(EmailToken.email == user.email,
+                                     EmailToken.expires_at > issued_after - timedelta(seconds=DAY_S)))
+            or 0) >= CLUB_CONSENT_LETTERS_PER_DAY:
+        raise ApiError(429, "too_many_emails")
     token = await _issue(db, user, CLUB, user.email, settings.CLUB_CONSENT_TTL_S, subject_id=club_id)
     subject, body = mailer.render(
         "club_consent", user.language or "en", username=user.username, club=club, coach=coach,
@@ -183,3 +235,73 @@ async def request_club_consent(db: AsyncSession, user: User, club_id: int, club:
 async def consume_club_consent(db: AsyncSession, token: str) -> EmailToken:
     """The guardian's link: marked used (without commit); unknown, used or expired - 400 email_link_invalid."""
     return await _consume(db, token, CLUB)
+
+
+async def forget_unguarded_address(db: AsyncSession, user: User) -> None:
+    """
+    A guardian code is set on an account for the first time (cold audit 04.12.2026, task 39.21): the address bound until
+    now was bound with the child's password, so it may be the child's own - and from now on it receives the guardian's
+    letters (a forgotten guardian code, club consent). It is forgotten, and the account's still unused
+    address-confirmation and club-consent links are spent, as migration d8a4c2e6f9b3 did once for the accounts of that
+    day; so are guardian links left from an earlier code. The guardian binds their own address in Settings with the
+    guardian code. The caller commits.
+
+    Order and form matter (review of 39.21): the links are spent first - a confirmation racing this request holds its
+    link row, so it either finishes before (and its address is erased below) or finds the link used - and the address
+    is erased by a plain UPDATE of the row, not through the loaded object, which may still say None from before a
+    confirmation that committed meanwhile (the ORM would then write nothing).
+    """
+    await db.execute(update(EmailToken).where(
+        EmailToken.user_id == user.id, EmailToken.used_at.is_(None), EmailToken.purpose.in_((VERIFY, CLUB, GUARDIAN)),
+    ).values(used_at=_now()).execution_options(synchronize_session=False))
+    await db.execute(update(User).where(User.id == user.id).values(email=None)
+                     .execution_options(synchronize_session=False))
+    set_committed_value(user, "email", None)
+
+
+async def request_guardian_code(db: AsyncSession, user: User) -> str:
+    """
+    A forgotten guardian code (task 41.11): a letter with a one-time link to set a new one; returns the masked address.
+    It goes only to the account's confirmed address, which on a child's account only the guardian code binds (task 39.2).
+    An account without one is refused (guardian_email_required): a typed address let the child, signed in on their own
+    account, send the link to their own mailbox and turn kid mode off (owner decision of 04.12.2026, task 39.21, which
+    replaces decision P5). Such a code is reset by the owner (scripts/reset_guardian_code.py). No guardian code on the
+    account - guardian_code_not_set.
+    """
+    if user.kid_guardian_hash is None:
+        raise ApiError(409, "guardian_code_not_set")
+    if not user.email:
+        raise ApiError(409, "guardian_email_required")
+    target = normalize(user.email)
+    token = await _issue(db, user, GUARDIAN, target, settings.PASSWORD_RESET_TTL_S)
+    subject, body = mailer.render(
+        "guardian_code", user.language or "en", username=user.username,
+        hours=max(1, settings.PASSWORD_RESET_TTL_S // 3600),
+        link=f"{settings.PUBLIC_BASE_URL.rstrip('/')}/guardian-code?token={token}",
+    )
+    await mailer.send(target, subject, body)
+    return masked(target)
+
+
+async def confirm_guardian_code(db: AsyncSession, token: str, new_code: str) -> User:
+    """
+    The guardian's link: the new code replaces the old one, kid mode stays on, the player's other such links are spent.
+    A link to an address the account no longer has (or never had: a letter to a typed address from before task 39.21) -
+    refusal email_link_invalid. The slow hash runs between the check and the consumption, with no
+    connection held, as in confirm_reset.
+    """
+    await _valid_link(db, token, GUARDIAN)
+    await end_reads(db)
+    hashed = await hash_password(new_code)
+    row = await _consume(db, token, GUARDIAN)
+    user = await db.get(User, row.user_id)
+    if user is None or user.deleted_at is not None or user.kid_guardian_hash is None:
+        raise ApiError(400, "email_link_invalid")
+    if user.email is None or normalize(user.email) != row.email:
+        raise ApiError(400, "email_link_invalid")
+    kid_mode.set_guardian_code(user, hashed)
+    await db.execute(update(EmailToken).where(
+        EmailToken.user_id == user.id, EmailToken.purpose == GUARDIAN, EmailToken.used_at.is_(None),
+    ).values(used_at=_now()))
+    await db.commit()
+    return user

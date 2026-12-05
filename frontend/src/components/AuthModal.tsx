@@ -9,6 +9,7 @@
 // the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
 
 import {useEffect, useState} from 'react';
+import {TurnstileWidget} from './auth/TurnstileWidget';
 import {LogIn, UserPlus, X} from 'lucide-react';
 import {accountApi, isDeletionPending, needsTwoStepCode} from '../services/account';
 import {errorMessage, serverErrorMessage} from '../services/apiErrors';
@@ -44,14 +45,19 @@ interface AuthModalProps {
     notice?: UiMessage | null;
     /** The Google sign-in is set up on the site (task 23.4, the site config): show "Continue with Google". */
     googleSignIn?: boolean;
+    /** The Turnstile site key (task 41.2, the site config): registration shows the bot check and sends its token. */
+    turnstileSiteKey?: string | null;
 }
 
 /**
  * Sign-in and registration window. Sign-in is POST /auth/login (an OAuth2 form), registration is POST /auth/register, password
  * reset is POST /account/password-reset; after registration a welcome is shown, and sign-in is done at once.
  */
-export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false}: AuthModalProps) {
+export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false,
+                                      turnstileSiteKey = null}: AuthModalProps) {
     const {t, tp, language} = useI18n();
+    // The bot check's token (task 41.2): registration waits for it while the check is on.
+    const [captcha, setCaptcha] = useState<string | null>(null);
     const [isLogin, setIsLogin] = useState(!inviteCode);
     const [invite, setInvite] = useState(inviteCode ?? '');
     // Age and consent to the rules and privacy policy (task 23.1): without them registration is not submitted.
@@ -150,6 +156,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     ...(experience ? {experience} : {}),
                     ...(strength && experience !== 'new' ? {strength} : {}),
                     ...(showInvite && invite.trim() ? {invite_code: invite.trim()} : {}),
+                    ...(captcha ? {captcha_token: captcha} : {}),
                 });
                 // Sign-in and a welcome with an offer of the first game at once.
                 try {
@@ -369,12 +376,13 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             )}
                             </div>
                             <ConsentFields value={consent} onChange={setConsent}/>
+                            {turnstileSiteKey && <TurnstileWidget siteKey={turnstileSiteKey} onToken={setCaptcha}/>}
                         </>
                     )}
 
                     <button
                         type="submit"
-                        disabled={loading}
+                        disabled={loading || (!isLogin && Boolean(turnstileSiteKey) && !captcha)}
                         className="mt-2 flex items-center justify-center gap-2 py-2.5 bg-boxwood text-acacia-dark font-bold rounded hover:bg-boxwood-light transition shadow border border-amber-600/40 disabled:opacity-50"
                     >
                         {isLogin ? <LogIn size={18}/> : <UserPlus size={18}/>}

@@ -256,3 +256,74 @@ def test_vacation_rules():
     assert correspondence_rules.deadline_after(now, 2, None) == now + dt.timedelta(days=2)
     assert correspondence_rules.deadline_after(now, 2, now + dt.timedelta(days=5)) == now + dt.timedelta(days=7)
     assert correspondence_rules.deadline_after(now, 2, now - dt.timedelta(days=1)) == now + dt.timedelta(days=2)
+
+
+# --- A deadline that has passed is final (cold audit 03.12.2026, task 39.3) -------------------------------------------
+
+async def _overdue(db_session, game_id: int) -> CorrespondenceGame:
+    """Puts the running deadline one minute in the past, as if the deadline task has not run yet."""
+    row = await db_session.get(CorrespondenceGame, game_id)
+    await db_session.refresh(row)
+    row.turn_deadline = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
+    await db_session.commit()
+    return row
+
+
+async def _finished_on_time(db_session, row: CorrespondenceGame) -> tuple:
+    await db_session.refresh(row)
+    return row.status, row.result, row.termination
+
+
+async def test_a_vacation_does_not_revive_a_game_lost_on_time(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)  # player1 is White and must move
+    row = await _overdue(db_session, game["id"])
+    assert client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1)).status_code == 200
+    assert await _finished_on_time(db_session, row) == ("finished", "0-1", "timeout")
+
+
+async def test_no_move_or_accepted_draw_after_the_deadline(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)
+    row = await _overdue(db_session, game["id"])
+    late = _move(client, token_user_1, game["id"], "e2e4", 0)
+    assert late.status_code == 409 and late.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, row) == ("finished", "0-1", "timeout")
+
+    # A draw agreed after the deadline would turn a loss on time into a draw.
+    other = _start(client, token_user_1, token_user_2, days=1)
+    assert client.post(f"{API}/games/{other['id']}/draw", headers=_auth(token_user_2)).status_code == 200
+    late_row = await _overdue(db_session, other["id"])
+    accepted = client.post(f"{API}/games/{other['id']}/draw", headers=_auth(token_user_1))
+    assert accepted.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, late_row) == ("finished", "0-1", "timeout")
+
+
+async def test_no_resignation_or_declined_draw_after_the_deadline(client, token_user_1, token_user_2, db_session):
+    # Black is past the deadline: a resignation after it would turn a loss on time into a loss by resignation.
+    game = _start(client, token_user_1, token_user_2, days=1)
+    _move(client, token_user_1, game["id"], "e2e4", 0)
+    row = await _overdue(db_session, game["id"])
+    late = client.post(f"{API}/games/{game['id']}/resign", headers=_auth(token_user_2))
+    assert late.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, row) == ("finished", "1-0", "timeout")
+
+    other = _start(client, token_user_1, token_user_2, days=1)
+    assert client.post(f"{API}/games/{other['id']}/draw", headers=_auth(token_user_2)).status_code == 200
+    late_row = await _overdue(db_session, other["id"])
+    declined = client.post(f"{API}/games/{other['id']}/draw/decline", headers=_auth(token_user_1))
+    assert declined.json()["detail"]["code"] == "game_not_in_progress"
+    assert await _finished_on_time(db_session, late_row) == ("finished", "0-1", "timeout")
+
+
+async def test_a_vacation_also_ends_the_opponents_overdue_game(client, token_user_1, token_user_2, db_session):
+    game = _start(client, token_user_1, token_user_2, days=1)
+    _move(client, token_user_1, game["id"], "e2e4", 0)  # now Black (player2) must move
+    row = await _overdue(db_session, game["id"])
+    assert client.post(f"{API}/vacation", json={"days": 1}, headers=_auth(token_user_1)).status_code == 200
+    assert await _finished_on_time(db_session, row) == ("finished", "1-0", "timeout")
+
+
+def test_overdue_rule():
+    now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.UTC)
+    assert correspondence_rules.overdue(now - dt.timedelta(seconds=1), now)
+    assert not correspondence_rules.overdue(now, now) and not correspondence_rules.overdue(None, now)
+    assert not correspondence_rules.overdue(now + dt.timedelta(days=1), now)

@@ -8,6 +8,12 @@ on:
   pull_request:
     branches: [ "master", "dev" ]
 
+# A newer push to the same branch or pull request cancels the run still going for the older commit: only the newest
+# commit decides a merge, and the repository is private with a monthly budget of Actions minutes (03.12.2026).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-test:
     name: Backend Tests and Linters
@@ -37,7 +43,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up uv and Python
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.1
         with:
           version: "0.13.8"
           python-version: "3.14"
@@ -189,6 +195,7 @@ jobs:
           docker compose -f docker-compose.prod.yml exec -T api python -c \
             "from src.services.bots.base import resolve_stockfish_path as r; assert r(), 'no stockfish'; print(r())"
           docker compose -f docker-compose.prod.yml ps worker | grep -q "Up"
+          docker compose -f docker-compose.prod.yml ps worker-notify | grep -q "Up"   # letters and Web Push (39.22)
           # Metrics: inside the compose network they are served (sum over uvicorn processes), from outside through nginx - they are not.
           docker compose -f docker-compose.prod.yml exec -T api python -c "import urllib.request as u; b = u.urlopen('http://127.0.0.1:8000/metrics').read().decode(); assert 'route=\"/api/v1/auth/login\"' in b, b[:3000]"
           if curl -fsS http://localhost:8080/metrics | grep -q "regence_"; then
@@ -204,6 +211,14 @@ jobs:
           docker compose -f docker-compose.prod.yml run --rm --no-deps backup once
           docker compose -f docker-compose.prod.yml run --rm --no-deps backup verify | tee verify.log
           grep -Eq "users=[1-9][0-9]* " verify.log
+          # Point-in-time recovery is proved too (review 2, C-20): a base backup, then the drill restores it with the
+          # archived WAL into a temporary server and counts the rows.
+          docker compose -f docker-compose.prod.yml run --rm --no-deps backup base
+          before=$(cat backups/drills.log 2>/dev/null | wc -l)
+          docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill
+          # The lines added since (the stack's own backup loop may add one too): all passed, at least one.
+          tail -n +$((before + 1)) backups/drills.log | tee drill.log
+          grep -q '"ok": true' drill.log && ! grep -q '"ok": false' drill.log
           ls -l backups/
 
       # A running arena for the arena E2E scenario (frontend/e2e/social-arena.e2e.ts): the schedule may not put
@@ -248,7 +263,7 @@ jobs:
       # websockets, httpx and chess are already there. Full run - DEPLOY.md, section 7.
       - name: WebSocket load test (small)
         run: |
-          docker compose -f docker-compose.prod.yml exec -T api sh -c             "python -m scripts.loadtest.seed_users --count 40 > /tmp/tokens.json &&              python scripts/loadtest/ws_load.py --base-url http://web --tokens /tmp/tokens.json                --games 20 --moves 20 --think-min 0.1 --think-max 0.3 --max-p95-ms 1000"
+          docker compose -f docker-compose.prod.yml exec -T api sh -c             "python -m scripts.loadtest.slo_check --save /tmp/before.prom &&              python -m scripts.loadtest.seed_users --count 40 > /tmp/tokens.json &&              python scripts/loadtest/ws_load.py --base-url http://web --tokens /tmp/tokens.json                --games 20 --moves 20 --think-min 0.1 --think-max 0.3 --max-p95-ms 1000 &&              python -m scripts.loadtest.slo_check --before /tmp/before.prom --report-only"
 
       - name: Logs on failure
         if: failure()

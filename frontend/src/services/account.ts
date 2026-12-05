@@ -32,10 +32,15 @@ export interface SignedInDevice {
     current: boolean;
 }
 
+/** Who confirms an e-mail change: the account password, or the guardian code on a child's account (task 39.2). */
+export type EmailSecret = { password: string } | { guardian_code: string };
+
 /** Kid mode state after a change (POST /account/kid-mode). */
 export interface KidModeState {
     kid_mode: boolean;
     kid_guardian_code: boolean;
+    /** The account's address after the change: setting the first guardian code unlinks it (task 39.21). */
+    email: string | null;
 }
 
 /** Strength answers at registration (task 17.8): the server derives the starting rating from them; everything is optional. */
@@ -51,6 +56,8 @@ export interface RegisterRequest {
     under_16?: boolean;
     guardian_consent?: boolean;
     guardian_code?: string;
+    /** The Turnstile token of the sign-up's bot check (task 41.2), when the check is on. */
+    captcha_token?: string;
 }
 
 /** Response of login and password change: the new access token. */
@@ -96,10 +103,11 @@ export const accountApi = {
         return data.access_token;
     },
     me: () => apiRequest<OwnAccount>('/profile/me'),
-    /** Link an email (the message with a link arrives in the player's language) or unlink it; the password is required. */
-    linkEmail: (email: string, password: string, language: Language) =>
-        apiRequest<unknown>('/account/email', post({email, password, language}), 'settings.emailFailed'),
-    removeEmail: (password: string) => apiRequest<unknown>('/account/email/remove', post({password}), 'settings.emailFailed'),
+    /** Link an email (the message with a link arrives in the player's language) or unlink it: the password, or the
+     *  guardian code on a child's account (task 39.2). */
+    linkEmail: (email: string, secret: EmailSecret, language: Language) =>
+        apiRequest<unknown>('/account/email', post({email, ...secret, language}), 'settings.emailFailed'),
+    removeEmail: (secret: EmailSecret) => apiRequest<unknown>('/account/email/remove', post(secret), 'settings.emailFailed'),
     /** Confirm the email via the link from the message; returns the confirmed address. */
     verifyEmail: (token: string) =>
         apiRequest<{ email: string }>('/account/email/verify', post({token}), 'serverErrors.email_link_invalid'),
@@ -107,6 +115,13 @@ export const accountApi = {
         apiRequest<unknown>('/account/password-reset', post({email, language}), 'auth.resetFailed'),
     confirmPasswordReset: (token: string, newPassword: string) =>
         apiRequest<unknown>('/account/password-reset/confirm', post({token, new_password: newPassword}),
+            'serverErrors.email_link_invalid'),
+    /** A forgotten guardian code (task 41.11): a letter to the guardian's address; email only when none is bound. */
+    forgotGuardianCode: () =>
+        apiRequest<{ email: string }>('/account/guardian-code/forgot', post({}), 'settings.kidForgotFailed'),
+    /** The guardian's link from the letter: a new code (no login needed). */
+    confirmGuardianCode: (token: string, newCode: string) =>
+        apiRequest<{ username: string }>('/account/guardian-code/confirm', post({token, new_code: newCode}),
             'serverErrors.email_link_invalid'),
     /** All of one's data as a single JSON (the right to export). */
     exportData: () => apiRequest<unknown>('/account/export', {}, 'settings.exportFailed'),
@@ -136,9 +151,13 @@ export interface TwoStepStatus {
 /** Two-step sign-in (task 35.13, /api/v1/auth/2fa): a new secret, turning it on with a code, turning it off. */
 export const twoStepApi = {
     status: () => apiRequest<TwoStepStatus>('/auth/2fa'),
-    setup: () => apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({}), 'settings.twoStep.failed'),
+    /** The password is asked first (an account made with Google sets one before, task 39.8). */
+    setup: (password: string) =>
+        apiRequest<{ secret: string; otpauth_uri: string }>('/auth/2fa/setup', post({password}), 'settings.twoStep.failed'),
+    /** Turning it on revokes the earlier sessions: the answer carries a new access token (and sets a new refresh cookie). */
     enable: (code: string) =>
-        apiRequest<{ recovery_codes: string[] }>('/auth/2fa/enable', post({code}), 'settings.twoStep.failed'),
+        apiRequest<{ recovery_codes: string[]; access_token: string }>('/auth/2fa/enable',
+            post({code}, {credentials: 'include'}), 'settings.twoStep.failed'),
     disable: (password: string, code: string) =>
         apiRequest<unknown>('/auth/2fa/disable', post({password, code}), 'settings.twoStep.failed'),
 };

@@ -30,6 +30,8 @@ ERROR_MESSAGES: dict[str, str] = {
     # A game WebSocket message refused by its schema (src/api/ws_protocol.py, task 35.9).
     "unknown_action": "Unknown action {action} - please reload the page",
     "invalid_message": "Invalid {field} in the {action} message - please reload the page",
+    # Too many password checks at once in this process (src/core/security.py): a short wait, then this refusal (503).
+    "password_hashing_busy": "The server is busy, please try again in a few seconds",
     "engine_busy": "The engine is busy, please retry in a few seconds",
     "engine_rate_limited": "Too many engine requests, please try again in {retry_after} s",
     "daily_limit_reached": "The free daily limit of {limit} is used up, it renews in {hours} h",
@@ -38,6 +40,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # The fair-play check could not run (Redis down, and no database answer or no token) - it fails closed (task 35.19).
     "engine_check_unavailable": "The engine is temporarily unavailable, please try again in a minute",
     # --- login and registration --------------------------------------------------------------------
+    "captcha_failed": "The check that you are not a bot did not pass - please try again",
     "too_many_registrations": "Too many registrations from this address, please try again in {retry_after} s",
     "too_many_login_attempts": "Too many login attempts, please try again in {retry_after} s",
     "account_login_locked": "Too many failed login attempts for this account, please try again in {retry_after} s",
@@ -53,6 +56,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "two_factor_already_on": "Two-step sign-in is already on",
     "two_factor_use_password": "This account uses two-step sign-in: sign in with your password and code",
     "moderator_two_factor_required": "Moderation needs two-step sign-in: turn it on in the settings",
+    "moderator_appointment_required": "This two-step setup is not confirmed for moderation: ask the site owner",
     "wrong_current_password": "The current password is incorrect",
     "username_invalid_chars": "A name may contain only letters (Latin or Cyrillic), digits, “_” and “-”",
     "username_mixed_scripts": "A name cannot mix Latin and Cyrillic letters",
@@ -81,6 +85,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "dm_kid_mode": "Messages are turned off in kid mode",
     "feed_kid_mode": "Posts and comments are turned off in kid mode",
     "chat_kid_mode": "Only quick phrases can be sent here: a player in this chat is in kid mode",
+    "chat_closed": "You cannot write to this player",
     "dm_empty": "The message is empty",
     "attachment_invalid": "This game, position or material cannot be attached",
     "posting_banned": "A moderator has suspended your posts and comments for now",
@@ -102,6 +107,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "terms_not_accepted": "Accept the community rules and privacy summary to register",
     "guardian_consent_required": "A parent or guardian must agree and set a guardian code to register a player under 16",
     "guardian_code_wrong": "The guardian code is incorrect",
+    # A new guardian code by e-mail (task 41.11): the account has no guardian code, or no address to send the link to.
+    "guardian_code_not_set": "This account has no guardian code",
+    "guardian_email_required": "No guardian e-mail is linked, so the code cannot be recovered by letter: contact support",
     "registration_invite_required": "Registration is by invitation only: enter your invite code",
     "registration_invite_invalid": "This invite code is invalid, expired or already used up",
     "beta_invite_not_found": "Invite not found",
@@ -146,6 +154,9 @@ ERROR_MESSAGES: dict[str, str] = {
     "study_host_only": "Only the host can do this",
     "study_bad_position": "This position is not possible",
     "study_empty_message": "The message is empty",
+    "study_text_flagged": "This message looks insulting - please rewrite it",
+    "study_busy": "The room is busy right now - try again",
+    "feature_paused": "This part of the site is paused for a short while - please try again later",
     "study_bad_question": "The question needs correct answers",
     "study_question_closed": "The question is closed",
     "study_bad_material": "A lesson needs 1 to {max} steps",
@@ -266,6 +277,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "push_subscription_invalid": "The browser gave an invalid push subscription",
     # --- coaching clubs (task 25.3) --------------------------------------------------------------------------
     "club_guardian_email_required": "A child joins with a guardian's consent: confirm their e-mail in the settings first",
+    "club_coach_not_verified": "A child can join only the club of a coach the site has checked",
     "club_not_found": "There is no such club, or you are not in it",
     "club_name_invalid": "A club name must be {min} to {max} characters long",
     "club_limit": "You already lead {max} clubs",
@@ -286,6 +298,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "game_not_in_progress": "The game is not in progress",
     "abort_too_late": "The game can only be aborted before move 2",
     "no_draw_offer": "There is no draw offer to accept",
+    # The opponent left (task 41.4): a win or a draw is claimed only after they have been gone claim_after_ms.
+    "claim_too_early": "The opponent is still within the time to come back",
     "no_rematch_offer": "There is no rematch offer to accept",
     # --- tournaments ---------------------------------------------------------------------------------------
     "account_in_game": "Finish your current game before deleting the account",

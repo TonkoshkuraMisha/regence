@@ -51,10 +51,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
-from src.models.moderation import ModerationLogEntry, Report
+from src.models.moderation import OWNER_ACTIONS, ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.user import User
-from src.services import notifications, rating_ledger, sponsors, two_factor
+from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, two_factor
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -110,7 +110,9 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     """
     A report against a player or a chat message. One cannot report oneself; from one player against another there is one open
     report (an open request of any kind counts, including a report on their text). The comment and the copy of the message
-    are truncated to 300 characters.
+    are truncated to 300 characters. A message report is checked against the server's copy of the game chat
+    (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
+    game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
     """
     if kind not in ("player", "message") or reason not in REASONS:
         raise DomainError("report_invalid")
@@ -120,9 +122,13 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
         Report.reporter_id == reporter.id, Report.target_id == target.id, Report.status == "open"))
     if exists is not None:
         raise DomainError("report_duplicate")
+    text = (message_text or "")[:300] or None
+    verified = None
+    if kind == "message" and text is not None:
+        verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
     item = Report(kind=kind, reporter_id=reporter.id, target_id=target.id, reason=reason,
                   comment=" ".join((comment or "").split())[:300] or None,
-                  message_text=(message_text or "")[:300] or None, game_id=game_id)
+                  message_text=text, message_verified=verified, game_id=game_id)
     db.add(item)
     await db.commit()
     await db.refresh(item)
@@ -280,6 +286,7 @@ async def queue(db: AsyncSession) -> list[dict]:
         target = names.get(r.target_id)
         result.append({
             "id": r.id, "kind": r.kind, "reason": r.reason, "comment": r.comment, "message_text": r.message_text,
+            "message_verified": r.message_verified,
             "subject": r.subject, "context": r.context,
             "game_id": r.game_id, "created_at": r.created_at.isoformat() if r.created_at else None,
             "reporter": names[r.reporter_id].username if r.reporter_id in names else None,
@@ -330,12 +337,19 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
         elif action == "chat_ban":
             target.chat_banned_until = _now() + timedelta(hours=CHAT_BAN_HOURS)
         elif action == "mark_cheater":
-            target.is_cheater = True
-            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows).
+            # The opponents who lost rating to this player get it back (task 35.4, idempotent ledger rows). The ledger
+            # locks this player and the victims together in id order first, and only then is the mark written: a
+            # write before it would lock this player's row early and could deadlock with a finishing game (review 2).
             await rating_ledger.compensate_cheater_victims(db, target.id)
+            target.is_cheater = True
+            # Their arena places go to the others (task 41.5): the podiums are written again without them.
+            await db.flush()
+            await arena_awards.revise_for_player(db, target.id)
         elif action == "clear_cheater":
             target.is_cheater = False
             target.trust_factor = max(target.trust_factor, RESTORED_TRUST)
+            await db.flush()
+            await arena_awards.revise_for_player(db, target.id)
     if item.kind in TEXT_KINDS and item.subject:
         await _apply_to_text(db, item.subject, action)
         for other in (await db.execute(select(Report).where(
@@ -366,6 +380,17 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     return item
 
 
+def log_owner_action(db: AsyncSession, action: str, target: User, script: str) -> None:
+    """
+    An audit row for the owner's action through a server script (gate G-9): no moderator, no request, the script's name
+    as the note. Added to the caller's session, so it is committed - or rolled back - with the action itself.
+    """
+    if action not in OWNER_ACTIONS:
+        raise ValueError(f"not an owner action: {action}")
+    db.add(ModerationLogEntry(moderator_id=None, report_id=None, target_id=target.id, action=action,
+                              note=f"owner: {script}"))
+
+
 async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list[dict]:
     """
     The latest rows of the audit log, newest first (at most LOG_LIMIT): who decided, what, on which request and
@@ -379,6 +404,7 @@ async def log(db: AsyncSession, moderator: User, limit: int = LOG_LIMIT) -> list
     return [{
         "id": r.id, "report_id": r.report_id, "action": r.action, "note": r.note,
         "moderator": names.get(r.moderator_id) if r.moderator_id else None,
+        "by_owner": r.action in OWNER_ACTIONS,
         "target": names.get(r.target_id) if r.target_id else None,
         "created_at": r.created_at.isoformat() if r.created_at else None,
     } for r in rows]

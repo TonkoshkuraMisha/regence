@@ -3,8 +3,15 @@
 // if the premoves were played"; the first premove is executed as soon as the opponent has moved, and if it became illegal,
 // the queue is cleared. The queue lives only in the browser: the server knows nothing about premoves until the next one is
 // sent as an ordinary move (make_move with the is_premove flag). Works in games against a human and a bot.
+//
+// Several tabs of one live game (task 41.8): moves may come from any tab - the server applies the first one for a
+// half-move and refuses the rest (ply_mismatch). Premoves are ONE queue per game across the player's tabs, kept in sync
+// over a BroadcastChannel named after the game (syncKey): setting, extending or clearing it in one tab shows in all, and
+// only the tab that changed it last executes it - so two tabs never fire two premoves for one turn, and a premove set
+// long ago in a forgotten tab does not fire after the player moved elsewhere (a change anywhere takes over the queue).
+// A tab that closes while it owns the queue clears it everywhere. Without BroadcastChannel each tab keeps its own.
 
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Chess} from 'chess.js';
 import type {PromotionPiece} from '../boardUtils';
 import type {SoundEventType} from '../../../services/soundEngine';
@@ -30,6 +37,18 @@ export interface UsePremovesOptions {
     clearSelection: () => void;
     /** Opens the piece choice dialog for a promotion premove (with isPremove: true, the choice comes back here). */
     openPromotionDialog: (p: { from: string; to: string; color: 'w' | 'b'; isPremove: true }) => void;
+    /** The live game the queue belongs to (its id): the queue is shared with the player's other tabs of it (41.8). */
+    syncKey?: string | null;
+}
+
+/** The message one tab sends its sibling tabs: the whole new queue. */
+interface QueueMessage {
+    queue: Premove[];
+}
+
+/** The channel of one game's premove queue (task 41.8); null where BroadcastChannel does not exist. */
+export function premoveChannel(syncKey: string): BroadcastChannel | null {
+    return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`regence-premoves-${syncKey}`);
 }
 
 /** How many premoves can be set in a row. */
@@ -83,11 +102,49 @@ export interface UsePremovesResult {
  */
 export function usePremoves({
     game, myColor, gameOverResult, viewIndex, isOpponentControlled, executeMove, playAudio,
-    clearSelection, openPromotionDialog,
+    clearSelection, openPromotionDialog, syncKey = null,
 }: UsePremovesOptions): UsePremovesResult {
-    const [premoves, setPremoves] = useState<Premove[]>([]);
+    const [premoves, setQueue] = useState<Premove[]>([]);
     const premoveView = useMemo(() => (premoves.length ? applyPremoves(game, premoves) : game), [game, premoves]);
-    const setPremove = useCallback((value: Premove | null) => setPremoves(value ? [value] : []), []);
+    const channelRef = useRef<BroadcastChannel | null>(null);
+    // Whether this tab executes the queue: it changed it last (or no sibling tab ever did).
+    const ownerRef = useRef(true);
+    const queueRef = useRef<Premove[]>([]);
+
+    // A local change: this tab owns the queue now and tells its sibling tabs.
+    const setPremoves = useCallback((update: Premove[] | ((queue: Premove[]) => Premove[])) => {
+        const next = typeof update === 'function' ? update(queueRef.current) : update;
+        queueRef.current = next;
+        ownerRef.current = true;
+        setQueue(next);
+        channelRef.current?.postMessage({queue: next} satisfies QueueMessage);
+    }, []);
+    const setPremove = useCallback((value: Premove | null) => setPremoves(value ? [value] : []), [setPremoves]);
+
+    useEffect(() => {
+        if (!syncKey) return undefined;
+        const channel = premoveChannel(syncKey);
+        if (!channel) return undefined;
+        channelRef.current = channel;
+        channel.onmessage = (event: MessageEvent<QueueMessage>) => {
+            const queue = Array.isArray(event.data?.queue) ? event.data.queue : [];
+            // A sibling tab changed the queue: it executes it; this tab only shows it.
+            queueRef.current = queue;
+            ownerRef.current = false;
+            setQueue(queue);
+        };
+        // Closing the tab that owns a queue: nobody would execute it - clear it in the other tabs.
+        const release = () => {
+            if (ownerRef.current && queueRef.current.length) channel.postMessage({queue: []} satisfies QueueMessage);
+        };
+        window.addEventListener('pagehide', release);
+        return () => {
+            window.removeEventListener('pagehide', release);
+            release();
+            channel.close();
+            channelRef.current = null;
+        };
+    }, [syncKey]);
 
     const scheduleOrPromotePremove = useCallback((from: string, to: string, explicitPromotion?: PromotionPiece) => {
         if (from === to) return;
@@ -120,6 +177,7 @@ export function usePremoves({
     // Execution: fires on every new position; waits until the turn passes to the player and the board shows the live position.
     useEffect(() => {
         if (premoves.length === 0 || gameOverResult || viewIndex !== -1 || !isOpponentControlled) return;
+        if (!ownerRef.current) return;  // a sibling tab owns the queue and executes it (41.8)
 
         const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
         if (currentTurnColor !== myColor) return;
@@ -129,7 +187,7 @@ export function usePremoves({
         const [first, ...rest] = premoves;
         const played = executeMove(first.from, first.to, first.promotion || 'q', true);
         setPremoves(played ? rest : []);
-    }, [game, premoves, isOpponentControlled, myColor, gameOverResult, viewIndex, executeMove]);
+    }, [game, premoves, isOpponentControlled, myColor, gameOverResult, viewIndex, executeMove, setPremoves]);
 
     return {premove: premoves[0] ?? null, premoves, premoveView, setPremove, scheduleOrPromotePremove};
 }

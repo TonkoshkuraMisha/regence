@@ -9,7 +9,7 @@ decision is also a row of the append-only audit log moderation_actions (Moderati
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -23,6 +23,11 @@ REPORT_STATUSES = ("open", "resolved")
 # Moderator decisions (moderation.ACTIONS); NULL - the request has not been reviewed yet.
 REPORT_ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
                   "grant_sponsor", "overturn")
+# The owner's actions through the server scripts (gate G-9: admin actions leave an audit row): appointing or dismissing a
+# moderator, a two-step or guardian-code reset, checking or unchecking a coach. They have no request and no moderator.
+OWNER_ACTIONS = ("appoint_mod", "revoke_mod", "reset_2fa", "reset_guardian", "verify_coach", "unverify_coach")
+# Everything the audit log may record.
+LOG_ACTIONS = REPORT_ACTIONS + OWNER_ACTIONS
 
 
 class Report(Base):
@@ -53,6 +58,10 @@ class Report(Base):
     # The reporter's text and a copy of a chat message (human input - for the moderator, not interface strings).
     comment: Mapped[str | None] = mapped_column(String(300), nullable=True)
     message_text: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # A game chat message report (kind "message"): whether the server's copy of the chat holds this text from the
+    # reported player (src/services/game_chat_log.py, task 39.14) - false is shown to the moderator as "not verified";
+    # null for texts the server recorded itself (held, content) and for reports filed before the check.
+    message_verified: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # For translation: the catalogue "language:key" and the page where it was suggested (context). For content and held subject
     # is
     # a reference to the text: "dm:id", "post:id" or "comment:id".
@@ -76,11 +85,12 @@ class ModerationLogEntry(Base):
     one row per decision - who (moderator_id), what (action on report_id about target_id), when (created_at) and why
     (note, the moderator's own words). Rows are only ever added: the report row keeps just its latest state (an upheld
     decision appeal rewrites the decision's action to overturn), the log keeps every step. Written by
-    src/services/moderation.resolve in the same transaction as the decision; read by GET /moderation/log.
+    src/services/moderation.resolve in the same transaction as the decision, and by the owner's scripts (OWNER_ACTIONS,
+    moderation.log_owner_action: no moderator, no request); read by GET /moderation/log.
     A deleted account leaves its rows with the id set to NULL, so the history of decisions stays complete.
     """
     __tablename__ = "moderation_actions"
-    __table_args__ = (one_of("moderation_actions", "action", REPORT_ACTIONS),)
+    __table_args__ = (one_of("moderation_actions", "action", LOG_ACTIONS),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     moderator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)

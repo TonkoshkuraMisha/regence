@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import WebSocketDisconnect
+from sqlalchemy import select
 
 from src.api import websockets as ws_module
 from src.api.websockets import matchmaking_endpoint
@@ -208,6 +209,17 @@ async def test_chat_rules(duo, db_session):
     assert banned.codes() == ["chat_banned"]
 
 
+async def test_free_chat_text_is_kept_for_checking_reports(duo):
+    """Task 39.14: the relayed text (as sent, cut to 140) is kept for the report check; a quick phrase is not text."""
+    from src.services import game_chat_log
+
+    white, _, _ = duo
+    await _run(white, [{"action": "chat_message", "game_id": GID, "text": "  well played  "},
+                       {"action": "chat_message", "game_id": GID, "preset": next(iter(ws_module.CHAT_PRESETS))}])
+    assert await game_chat_log.said(GID, white.id, "well played")
+    assert not await game_chat_log.said(GID, white.id, "")
+
+
 async def test_chat_with_a_kid_takes_only_quick_phrases(duo, db_session):
     """Kid mode (task 23.1): in a game with a kid neither side sends free text; quick phrases still go through."""
     white, black, _ = duo
@@ -344,6 +356,47 @@ async def test_rematch_flow(duo):
     assert started and started[-1]["color"] == "white"  # Black from the previous game is now White
 
 
+async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_session):
+    """
+    Task 39.9: a block between the players of a finished game refuses the rematch offer (no event, no bell) and the
+    chat; an offer made before the block cannot be accepted after it.
+    """
+    from src.models.social import Block, Notification
+
+    white, black, _ = duo
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])  # offered while they still get on
+    db_session.add(Block(blocker_id=black.id, blocked_id=white.id))
+    await db_session.commit()
+
+    assert (await _run(black, [{"action": "accept_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    await db_session.execute(Notification.__table__.delete())
+    await db_session.commit()
+    offered = await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert offered.codes() == ["challenge_closed"] and not offered.events("rematch_offered")
+    bell = (await db_session.execute(select(Notification).where(Notification.user_id == black.id))).scalars().all()
+    assert bell == []
+    chat = await _run(white, [{"action": "chat_message", "game_id": GID, "text": "hi"},
+                              {"action": "chat_message", "game_id": GID, "preset": next(iter(ws_module.CHAT_PRESETS))}])
+    assert chat.codes() == ["chat_closed", "chat_closed"] and not chat.events("chat_message")
+
+
+async def test_a_child_gets_a_rematch_offer_only_from_a_followed_player(duo, db_session):
+    """Kid mode (owner decision 9.1): a rematch is a personal invitation, so a child only from players it follows."""
+    from src.models.social import Follow
+
+    white, black, _ = duo
+    kid = await db_session.get(User, black.id)
+    kid.kid_mode = True
+    await db_session.commit()
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    assert (await _run(white, [{"action": "offer_rematch", "game_id": GID}])).codes() == ["challenge_closed"]
+    db_session.add(Follow(follower_id=black.id, followee_id=white.id))
+    await db_session.commit()
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    assert (await state_manager.get_game_state(GID))["rematch_offer"] == str(white.id)
+
+
 async def test_create_rematch_for_chess960_and_hourglass(duo, monkeypatch):
     white, black, db = duo[0], duo[1], None
     from src.services import matchmaker as mm_module
@@ -392,16 +445,66 @@ async def test_move_input_validation_and_error_replies(duo):
     assert len(socket.events("move_made")) == 1 and len(socket.events("move_ack")) == 1
 
 
-async def test_move_survives_telemetry_and_sync_failures(duo, monkeypatch):
+async def test_move_survives_a_database_sync_failure(duo, monkeypatch):
     white, _, _ = duo
 
     async def boom(*args, **kwargs):
-        raise RuntimeError("redis/db hiccup")
+        raise RuntimeError("db hiccup")
 
-    monkeypatch.setattr(state_manager, "save_move_telemetry", boom)
     monkeypatch.setattr(state_manager, "sync_authoritative_state_to_db", boom)
     socket = await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4"}])
     assert len(socket.events("move_made")) == 1
+
+
+async def test_a_move_writes_its_telemetry_row_in_its_own_transaction(duo):
+    """
+    Task 39.19: the telemetry row was a separate RPUSH after the move, so a failure lost it - the Moves record and the
+    [%clk] of the PGN. It is now written with the move; the client's facts give the lag estimate and the blur flag, the
+    time per move is the server's, and a premove claim counts only for an instant move.
+    """
+    white, _, _ = duo
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "t1",
+                        "time_taken_ms": 0, "window_blurred": True, "is_premove": True}])
+    rows = await state_manager.read_all_moves(GID)
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["player_id"], row["notation"], row["window_blurred_before_move"]) == (white.id, "e2e4", True)
+    assert row["network_lag_ms"] == row["time_taken_ms"] >= 0 and row["clock_after_ms"] > 0
+    # A repeat of the same command is applied once - and gets no second row.
+    await _run(white, [{"action": "make_move", "game_id": GID, "move": "e2e4", "command_id": "t1"}])
+    assert len(await state_manager.read_all_moves(GID)) == 1
+
+
+async def test_the_mate_and_game_over_go_out_before_the_follow_up_work(duo, monkeypatch, db_session):
+    """
+    Task 39.11: the anti-cheat, the next Swiss round and the analysis wait until the players got the last move and
+    game_over - before, the opponent waited for them with the clock running, and the next match_found could come first.
+    """
+    from src.models.game import Game, GameStatus
+    from src.services.connection_manager import manager
+
+    white, black, _ = duo
+    fen = "6k1/5ppp/8/8/8/8/8/R6K w - - 0 1"
+    db_session.add(Game(id=7004, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                        base_time_ms=180000, increment_ms=0, board_fen=fen, initial_fen=fen))
+    await db_session.commit()
+    await state_manager.initialize_game(7004, white.id, black.id, 180000, 0, start_fen=fen)
+    order: list[str] = []
+    send = manager.send_personal_message
+
+    async def recording_send(message, user_id):
+        if message.get("event") in ("move_made", "game_over"):
+            order.append(f"{message['event']}:{user_id}")
+        return await send(message, user_id)
+
+    async def follow_up(game_id, rated):
+        order.append("follow-up")
+
+    monkeypatch.setattr(manager, "send_personal_message", recording_send)
+    monkeypatch.setattr(state_manager, "_after_finish", follow_up)
+    await _run(white, [{"action": "make_move", "game_id": 7004, "move": "a1a8"}])
+    assert order[-1] == "follow-up"
+    assert f"game_over:{black.id}" in order and f"move_made:{black.id}" in order
 
 
 async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(duo, monkeypatch, db_session):
@@ -429,7 +532,7 @@ async def test_checkmate_finishes_game_and_failed_finish_still_shows_last_move(d
     async def boom(*args, **kwargs):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(state_manager, "finish_game", boom)
+    monkeypatch.setattr(state_manager, "finish_game_deferred", boom)
     socket = await _run(white, [{"action": "make_move", "game_id": 7003, "move": "a1a8"}])
     assert socket.events("move_made") and socket.codes() == ["internal_error"]
 
@@ -521,6 +624,28 @@ async def test_the_rtt_ping_goes_to_this_connection_only(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await ws_module._rtt_pinger(1, Socket())  # type: ignore[arg-type]
     assert json.loads(sent[0])["event"] == "ping"
+
+
+async def test_the_first_rtt_ping_goes_out_as_the_socket_connects(monkeypatch):
+    """Task 39.19: the side is measured at once - until then its lag refund is only UNMEASURED_LAG_MS."""
+    sent: list[str] = []
+
+    class Socket:
+        async def send_text(self, text):
+            sent.append(text)
+
+    async def in_game(user_id):
+        return GID
+
+    async def stop(seconds):
+        raise asyncio.CancelledError  # the first wait: by now the first ping must have gone
+
+    monkeypatch.setattr(ws_module.lag_probe, "PING_EVERY_S", 3600)
+    monkeypatch.setattr(state_manager, "get_active_game_id", in_game)
+    monkeypatch.setattr(ws_module.asyncio, "sleep", stop)
+    with pytest.raises(asyncio.CancelledError):
+        await ws_module._rtt_pinger(1, Socket())  # type: ignore[arg-type]
+    assert [json.loads(text)["event"] for text in sent] == ["ping"]
 
 
 async def test_free_chat_text_skips_a_spectator_in_kid_mode(duo, db_session, monkeypatch):

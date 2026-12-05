@@ -165,7 +165,14 @@ async def test_send_without_smtp_host_only_logs(monkeypatch, caplog):
     assert called == [] and "not sent" in caplog.text
 
 
+async def _broker_down(*args):
+    return False  # the letter goes directly (task 41.1): these tests check the direct SMTP path
+
+
 async def test_send_builds_message_and_uses_smtp(monkeypatch):
+    from src.services import task_dispatch
+
+    monkeypatch.setattr(task_dispatch, "schedule_mail", _broker_down)
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
     monkeypatch.setattr(settings, "MAIL_FROM", "noreply@test")
     sent: list = []
@@ -176,6 +183,9 @@ async def test_send_builds_message_and_uses_smtp(monkeypatch):
 
 @pytest.mark.parametrize("error", [OSError("net"), smtplib.SMTPException("smtp")])
 async def test_send_swallows_transport_errors(monkeypatch, caplog, error):
+    from src.services import task_dispatch
+
+    monkeypatch.setattr(task_dispatch, "schedule_mail", _broker_down)
     monkeypatch.setattr(settings, "SMTP_HOST", "smtp.test")
 
     def fail(_message):
@@ -262,7 +272,6 @@ async def test_try_consume_counts_and_unlimited(freeze_rate_limit_window):
 async def test_rate_limiter_fails_open_when_redis_down(monkeypatch, freeze_rate_limit_window):
     monkeypatch.setattr(rate_limit.redis_module, "redis_client", _BrokenRedis())
     assert await rate_limit.try_consume("s", "ip:1", 1, 60) is True
-    await rate_limit.ensure_below_limit("s", "ip:1", 1, 60, "code")
     await rate_limit.record_attempt("s", "ip:1", 60)
     quota = rate_limit.DailyQuota("x", "RATE_LIMIT_WINDOW_S")
     monkeypatch.setattr(settings, "FREE_TIER_LIMITS", True)
@@ -276,14 +285,11 @@ async def test_enforce_rate_limit_raises_429_with_retry_after(freeze_rate_limit_
     assert caught.value.status_code == 429 and "Retry-After" in caught.value.headers
 
 
-async def test_ensure_below_limit_and_record_attempt(freeze_rate_limit_window):
-    await rate_limit.ensure_below_limit("f", "ip:1", 0, 60, "rate_limited")  # limit disabled
-    await rate_limit.ensure_below_limit("f", "ip:1", 2, 60, "rate_limited")
-    await rate_limit.record_attempt("f", "ip:1", 60)
-    await rate_limit.record_attempt("f", "ip:1", 60)
-    with pytest.raises(HTTPException) as caught:
-        await rate_limit.ensure_below_limit("f", "ip:1", 2, 60, "rate_limited")
-    assert caught.value.status_code == 429
+async def test_account_attempt_guard_uses_the_failed_login_settings(freeze_rate_limit_window):
+    guard = rate_limit.account_attempt_guard("account:someone", "too_many_password_attempts")
+    assert (guard._scope, guard._limit, guard._window_s, guard._code) == (
+        "login_failures", settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT, settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S,
+        "too_many_password_attempts")
 
 
 async def test_daily_quota_off_then_on(monkeypatch, freeze_rate_limit_window):
@@ -346,3 +352,37 @@ async def test_game_analysis_background_task_is_tracked(cooldown_reset):
     assert await task is True  # publishing is stubbed by the conftest fixture
     await asyncio.sleep(0)
     assert task not in task_dispatch._background_tasks
+
+
+async def test_a_rate_limit_key_is_created_with_its_expiry_before_it_is_counted(monkeypatch, freeze_rate_limit_window):
+    """Review 2, C-12: INCR then a separate EXPIRE left an eternal key when the connection dropped in between."""
+    calls: list[tuple] = []
+    real = rate_limit.redis_module.redis_client
+
+    class Recorder:
+        async def set(self, key, value, **kwargs):
+            calls.append(("set", kwargs.get("ex"), kwargs.get("nx")))
+            return await real.set(key, value, **kwargs)
+
+        async def incr(self, key):
+            calls.append(("incr",))
+            return await real.incr(key)
+
+    monkeypatch.setattr(rate_limit.redis_module, "redis_client", Recorder())
+    assert await rate_limit.try_consume("s", "ip:9", 5, 60) is True
+    await rate_limit.record_attempt("s", "ip:9", 60)
+    assert calls == [("set", 61, True), ("incr",), ("set", 61, True), ("incr",)]
+
+
+def test_the_local_fallback_keeps_its_memory_bounded_and_never_evicts_a_live_counter(monkeypatch):
+    """Review 2, C-12, and its independent review: memory stays bounded under many identities, but no live counter is
+    dropped (that would give a guessed account a fresh allowance) - a new identity is refused instead."""
+    monkeypatch.setattr(rate_limit, "LOCAL_COUNTERS_PURGE_AT", 100)
+    counters = rate_limit._LocalCounters()
+    for _ in range(3):
+        counters.incr("login_failures:victim", 600)  # the attacked account, counted first
+    for n in range(1000):
+        counters.incr(f"k{n}", 600)
+    assert len(counters._counts) <= 100
+    assert counters.get("login_failures:victim") == 3  # still counted
+    assert counters.incr("new-identity", 600) > 10**6  # refused while full

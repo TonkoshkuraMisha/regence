@@ -59,6 +59,7 @@ from src.api import (
     puzzles,
     repertoire,
     simuls,
+    site_status,
     skills,
     social,
     study,
@@ -76,7 +77,7 @@ from src.api.auth import router as auth_router
 from src.api.profile import router as profile_router
 from src.api.websockets import router as ws_router
 from src.core.config import settings
-from src.core.errors import validation_error_items
+from src.core.errors import error_payload, validation_error_items
 from src.core.logging_setup import REQUEST_ID_HEADER, request_log_middleware, setup_logging
 from src.core.observability import (
     http_metrics_middleware,
@@ -87,6 +88,7 @@ from src.core.observability import (
     refresh_queue_lengths,
     watch_event_loop_lag,
 )
+from src.core.security import PasswordHasherBusyError
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
 from src.services import drain
@@ -173,6 +175,12 @@ def create_app() -> FastAPI:
         # parameters from which the client assembles the text in the player's language.
         return JSONResponse(status_code=422, content={"detail": validation_error_items(exc.errors())})
 
+    @app.exception_handler(PasswordHasherBusyError)
+    async def _hashing_busy(_request: Request, _exc: PasswordHasherBusyError) -> JSONResponse:
+        # Every route that checks or sets a password gets the same refusal (src/core/security.py, review 2, N-12).
+        return JSONResponse(status_code=503, content={"detail": error_payload("password_hashing_busy")},
+                            headers={"Retry-After": "2"})
+
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(two_factor.router, prefix=settings.API_V1_STR)
     app.include_router(ws_router, prefix=settings.API_V1_STR)
@@ -208,6 +216,7 @@ def create_app() -> FastAPI:
     app.include_router(library.router, prefix="/api/v1/library", tags=["library"])
     app.include_router(game_import.router, prefix="/api/v1/imports", tags=["library"])
     app.include_router(public.router, prefix="/api/v1/public", tags=["public"])
+    app.include_router(site_status.router, prefix="/api/v1/site-status", tags=["public"])
     app.include_router(beta.router, prefix="/api/v1/beta", tags=["beta"])
     app.include_router(support.router, prefix="/api/v1/support", tags=["beta"])
     app.include_router(skills.router, prefix="/api/v1/skills", tags=["training"])

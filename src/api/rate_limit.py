@@ -14,11 +14,17 @@ except the scopes that guard accounts (ACCOUNT_GUARD_SCOPES: login, failed login
 standard section 10 "login protection must not disappear"). They fall back to counters in the memory of the process
 (_LocalCounters); nginx limit_req on /api/v1/auth/ (frontend/nginx.conf) caps the address in front of all processes.
 
+Failed attempts (wrong passwords and codes, scope login_failures) - FailedAttemptGuard: the attempt is counted before the
+slow check and given back unless it fails, so parallel guesses cannot outrun the limit (task 39.6). Every check of an
+account's secret - the sign-in, a password confirmation, a guardian code, a second-step code - takes the account's guard
+from account_attempt_guard, so they all share one counter.
+
 DailyQuota - daily quotas of the free tier; while FREE_TIER_LIMITS is off, they limit nothing.
 """
 
 import logging
 import time
+from typing import Any
 
 import jwt
 from fastapi import HTTPException, Request, status
@@ -35,6 +41,8 @@ ACCOUNT_GUARD_SCOPES = frozenset({"login", "login_failures", "register", "mail"}
 # How many keys the in-process fallback keeps before it drops the expired ones (each key is one address or account in
 # one window, so this bounds the memory of a long outage under an attack from many addresses).
 LOCAL_COUNTERS_PURGE_AT = 10_000
+# The count a new identity gets while the fallback is full of live counters: above any limit, so it is refused.
+LOCAL_COUNTERS_REFUSED = 1 << 30
 
 
 class _LocalCounters:
@@ -50,13 +58,24 @@ class _LocalCounters:
     def incr(self, key: str, window_s: int) -> int:
         """Counts one more attempt under key (a key already carries its window number) and returns the total."""
         now = time.time()
-        if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
+        if key not in self._counts and len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
             self._counts = {k: v for k, v in self._counts.items() if v[1] > now}
+            if len(self._counts) >= LOCAL_COUNTERS_PURGE_AT:
+                # Still full of live counters (an attack from many identities while Redis is down): no counter is ever
+                # evicted - that would hand a guessed account a fresh allowance - and a new identity is refused until
+                # windows end. These scopes guard accounts, so refusing is the safe side (independent review, C-12).
+                return LOCAL_COUNTERS_REFUSED
         count, expires = self._counts.get(key, (0, now + window_s + 1))
         if expires <= now:
             count, expires = 0, now + window_s + 1
         self._counts[key] = (count + 1, expires)
         return count + 1
+
+    def decr(self, key: str) -> None:
+        """Gives one counted attempt back (a reserved attempt that turned out not to be a failure)."""
+        count, expires = self._counts.get(key, (0, 0.0))
+        if count > 0:
+            self._counts[key] = (count - 1, expires)
 
     def get(self, key: str) -> int:
         """The attempts counted under key, 0 once its window has passed."""
@@ -125,9 +144,7 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     redis_client = redis_module.redis_client
     try:
-        count = await redis_client.incr(key)
-        if count == 1:
-            await redis_client.expire(key, window_s + 1)
+        count = await _count_in_window(redis_client, key, window_s)
     except Exception as exc:
         # Redis is unavailable: an account guard counts in this process, anything else is let through (fail-open).
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
@@ -137,40 +154,103 @@ async def try_consume(scope: str, identity: str, limit: int, window_s: int) -> b
     return count <= limit
 
 
+async def _count_in_window(redis_client: Any, key: str, window_s: int) -> int:
+    """
+    One more attempt under key. The key is created with its expiry first (SET NX EX), then counted: an INCR followed
+    by a separate EXPIRE left a counter with no expiry in Redis forever when the connection dropped in between
+    (review 2, C-12).
+    """
+    await redis_client.set(key, 0, ex=window_s + 1, nx=True)
+    return int(await redis_client.incr(key))
+
+
 async def enforce_rate_limit(scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
     """Like try_consume, but for HTTP: raises 429 with Retry-After."""
     if not await try_consume(scope, identity, limit, window_s):
         raise _too_many(code, _window(window_s)[1])
 
 
-async def ensure_below_limit(scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
-    """Checks the counter without increasing it (for example of failed logins): 429 if the limit is exhausted."""
-    if limit <= 0:
-        return
-    window_id, retry_after = _window(window_s)
-    key = f"ratelimit:{scope}:{identity}:{window_id}"
-    try:
-        count = int(await redis_module.redis_client.get(key) or 0)
-    except Exception as exc:
-        logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
-        if scope not in ACCOUNT_GUARD_SCOPES:
+class FailedAttemptGuard:
+    """
+    A failed-attempt limit that parallel requests cannot outrun (cold audit, task 39.6): the attempt is counted BEFORE
+    the slow check (one INCR - of N parallel guesses at most `limit` get past it), and given back when the check did not
+    fail. Use as `async with FailedAttemptGuard(...) as attempt:`; call attempt.failed() on a wrong password or code -
+    then the attempt stays counted; any other way out (success, a missing second step, an error) gives it back.
+    Over the limit - 429 with Retry-After, the attempt not counted. Redis down: the in-process fallback of
+    ACCOUNT_GUARD_SCOPES, like try_consume.
+    """
+
+    def __init__(self, scope: str, identity: str, limit: int, window_s: int, code: str) -> None:
+        self._scope, self._limit, self._window_s, self._code = scope, limit, window_s, code
+        window_id, self._retry_after = _window(window_s)
+        self._key = f"ratelimit:{scope}:{identity}:{window_id}"
+        self._counted = False
+        self._in_local = False  # counted in the process fallback (Redis was down): given back there too
+        self._failed = False
+
+    def failed(self) -> None:
+        """The check failed: the reserved attempt stays counted."""
+        self._failed = True
+
+    async def __aenter__(self) -> FailedAttemptGuard:
+        if self._limit <= 0:
+            return self
+        try:
+            count = await _count_in_window(redis_module.redis_client, self._key, self._window_s)
+        except Exception as exc:
+            logger.warning("Rate limiter unavailable for %s: %s", self._scope, exc)
+            if self._scope not in ACCOUNT_GUARD_SCOPES:
+                return self
+            count = _local.incr(self._key, self._window_s)
+            self._in_local = True
+        self._counted = True
+        if count > self._limit:
+            await self._give_back()
+            raise _too_many(self._code, self._retry_after)
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        if not self._failed:
+            await self._give_back()
+
+    async def _give_back(self) -> None:
+        if not self._counted:
             return
-        count = _local.get(key)
-    if count >= limit:
-        raise _too_many(code, retry_after)
+        self._counted = False
+        if self._in_local:
+            # Given back where it was counted: a Redis that came back meanwhile must not get a -1 (a free guess).
+            _local.decr(self._key)
+            return
+        try:
+            # The key keeps an expiry even if its window ended in between (a bare DECR would recreate it without one).
+            await redis_module.redis_client.set(self._key, 0, ex=self._window_s + 1, nx=True)
+            await redis_module.redis_client.decr(self._key)
+        except Exception as exc:
+            logger.warning("Rate limiter unavailable for %s: %s", self._scope, exc)
+            _local.decr(self._key)
+
+
+def account_attempt_guard(account: str, code: str) -> FailedAttemptGuard:
+    """
+    The failed-attempt guard of one account (scope login_failures, RATE_LIMIT_LOGIN_FAILURES_* settings): a wrong
+    password, guardian code or second-step code all count against the same per-account limit, so guessing one secret
+    cannot go around the limit of another. account is "account:<username key>"; code is the 429 refusal.
+    """
+    return FailedAttemptGuard("login_failures", account, settings.RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT,
+                              settings.RATE_LIMIT_LOGIN_FAILURES_WINDOW_S, code)
 
 
 async def record_attempt(scope: str, identity: str, window_s: int) -> None:
-    """Increases the counter without checking (paired with ensure_below_limit)."""
+    """
+    Increases the counter without checking (DailyQuota counts done work with it). Its scopes do not guard accounts, so a
+    Redis failure just skips the count; account secrets are counted by FailedAttemptGuard.
+    """
     window_id, _ = _window(window_s)
     key = f"ratelimit:{scope}:{identity}:{window_id}"
     try:
-        if await redis_module.redis_client.incr(key) == 1:
-            await redis_module.redis_client.expire(key, window_s + 1)
+        await _count_in_window(redis_module.redis_client, key, window_s)
     except Exception as exc:
         logger.warning("Rate limiter unavailable for %s: %s", scope, exc)
-        if scope in ACCOUNT_GUARD_SCOPES:
-            _local.incr(key, window_s)
 
 
 DAY_S = 86400

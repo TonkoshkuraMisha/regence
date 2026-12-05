@@ -6,9 +6,8 @@ Values are read from environment variables and the .env file in the project root
 -
 .env.example, production - DEPLOY.md). Each setting below has a default value and a comment saying what it
 changes: PostgreSQL and Redis addresses, token lifetime, engine pool size, request limits per endpoint, e-mail,
-the beta programme, arenas and conferences. The anti-cheat thresholds are set not here but by constants in
-src/services/anticheat.py
-(it reads only AC_PREMOVE_MAX_ELAPSED_MS from here).
+the beta programme, arenas and conferences. The anti-cheat thresholds are one block AC_THRESHOLDS (a JSON object,
+src/core/anticheat_thresholds.py) - kept in the server's .env, not in git (task 41.17).
 
 Startup check: in production (ENVIRONMENT=production) a weak SECRET_KEY, or one taken from the example, stops
 the start - this key signs the tokens of all players.
@@ -20,6 +19,8 @@ from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from src.core.anticheat_thresholds import AntiCheatThresholds
 
 # Host names of the visitor's own machine: such CORS origins are development defaults, dropped in production.
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -98,12 +99,14 @@ class Settings(BaseSettings):
     # The Secure flag of the login cookie; by default - only in production (ENVIRONMENT=production).
     COOKIE_SECURE: bool | None = None
 
-    # Anti-cheat: the rhythm and trust thresholds are constants in src/services/anticheat.py and the engine path is
-    # found by src/services/bots/base.resolve_stockfish_path. The only anti-cheat setting: the server trusts a premove
-    # reported by the client only if it itself saw the move no later than this many milliseconds
-    # (anticheat.trusted_premove). Otherwise a dishonest player would mark all moves as premoves and take them out of
-    # the rhythm estimate.
+    # Anti-cheat (src/services/anticheat.py). The server trusts a premove reported by the client only if it itself saw
+    # the move no later than this many milliseconds (anticheat.trusted_premove). Otherwise a dishonest player would mark
+    # all moves as premoves and take them out of the rhythm estimate.
     AC_PREMOVE_MAX_ELAPSED_MS: int = 600
+    # The rhythm, focus and review thresholds with their penalties (task 41.17): a JSON object in the server's .env,
+    # never in git, so a cheating tool cannot be tuned to stay just under them. Fields left out keep the defaults of
+    # src/core/anticheat_thresholds.py; generate the production block with scripts/make_anticheat_thresholds.py.
+    AC_THRESHOLDS: AntiCheatThresholds = AntiCheatThresholds()
 
     # The lobby (src/services/matchmaker.py): the rating window +-N for a challenge when the client did not send its own
     # bounds;
@@ -141,6 +144,10 @@ class Settings(BaseSettings):
     GOOGLE_OAUTH_CLIENT_ID: str = ""
     GOOGLE_OAUTH_CLIENT_SECRET: str = ""
     GOOGLE_OAUTH_REDIRECT_URI: str = ""
+    # Bot protection of the sign-up (task 41.2, src/services/turnstile.py): the Cloudflare Turnstile widget's site key
+    # (public, sent to the page) and secret key. Both empty - off.
+    TURNSTILE_SITE_KEY: str = ""
+    TURNSTILE_SECRET_KEY: str = ""
     WEB_PUSH_SUBJECT: str = "https://regence.club"
 
     # Observability (src/core/observability.py): Sentry is off while SENTRY_DSN is empty.
@@ -167,6 +174,13 @@ class Settings(BaseSettings):
     # worker; a request over the limit waits for a free engine this many seconds and then gets the engine_busy refusal.
     ENGINE_POOL_SIZE: int = 2
     ENGINE_ACQUIRE_TIMEOUT_S: float = 10.0
+    # Memory and threads of every Stockfish process, set once when it starts (task 41.13): a pool of ENGINE_POOL_SIZE
+    # processes per API process and worker needs about ENGINE_POOL_SIZE x ENGINE_HASH_MB of memory for hash tables.
+    ENGINE_HASH_MB: int = 64
+    ENGINE_THREADS: int = 1
+    # The fuse (task 41.13): with more than this many game reviews waiting in the Celery analysis queue the background
+    # review runs lighter (engine_pool.light_analysis) so the queue drains instead of growing; 0 - never.
+    ENGINE_FUSE_QUEUE: int = 50
 
     # Request limits (src/api/rate_limit.py): this many requests per RATE_LIMIT_WINDOW_S seconds window - per player, and
     # without

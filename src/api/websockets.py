@@ -11,7 +11,8 @@ both counted as rejected. The handler (registered in ACTION_HANDLERS) receives o
 
 * lobby - join_queue, leave_queue, accept_challenge, create_invite, accept_invite;
 * spectators and chat - spectate_game, leave_spectate, chat_message;
-* game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk;
+* game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk, claim_abandoned (the
+  opponent left: a win or a draw after game_state.claim_after_ms, task 41.4);
 * rematch - offer_rematch, accept_rematch, decline_rematch.
 
 General rules: an action on a game is accepted only from its participant and only in a suitable status
@@ -20,7 +21,7 @@ a refusal with an explanation goes as an error code
 (src/core/errors.py).
 The database session is opened for one action and released before sending to the network (ActionContext.release_db) - otherwise
 a slow client would hold a pool connection. Message frequency is limited by group (WS_RATE_LIMITS: moves, chat,
-offers, lobby, other), size - WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per
+offers, lobby, probe, other), size - WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per
 WS_STRIKE_WINDOW_S seconds) the connection is closed with code 1013.
 
 Game state and clocks - src/services/game_state.py, game start - src/services/matchmaker.py, broadcast across
@@ -47,6 +48,7 @@ from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
 from src.api.ws_protocol import PROTOCOL_VERSION, ProtocolError, parse_action
 from src.core import feature_flags
 from src.core import observability as obs
+from src.core.config import settings
 from src.core.errors import DomainError, error_payload
 from src.core.logging_setup import (
     bind_log_context,
@@ -58,15 +60,16 @@ from src.core.logging_setup import (
 from src.db.session import get_session_factory
 from src.models.game_outcome import Termination
 from src.models.user import User
-from src.services import drain, kid_mode, lag_probe, moderation, notifications, player_marks
-from src.services.anticheat import trusted_premove
+from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
 from src.services.connection_manager import manager
 from src.services.game_engine import game_variant, start_fen_of
 from src.services.game_state import (
+    abandon_claim,
     berserk_fields,
     is_hourglass,
     is_rated_state,
     live_clock_ms,
+    opponent_gone_fields,
     pending_draw_offer,
     state_manager,
 )
@@ -134,6 +137,8 @@ async def _active_game_snapshot(db: AsyncSession, user: User) -> dict | None:
         "draw_offer_from": pending_draw_offer(state),
         "hourglass": is_hourglass(state),
         **berserk_fields(state),
+        # The opponent dropped out before this reconnect: the claim panel comes back (task 41.4).
+        **opponent_gone_fields(state, "white" if user.id == white_id else "black", state_manager.clock.now_ms()),
     }
     if state.get("arena_id"):
         payload["arena_id"] = int(state["arena_id"])
@@ -358,16 +363,17 @@ async def _pong(ctx: ActionContext, data: dict) -> None:
 async def _rtt_pinger(user_id: int, websocket: WebSocket) -> None:
     """
     While the connection lives: every lag_probe.PING_EVERY_S, a player in a live game is pinged on this connection only
-    (task 35.9a) - each tab measures its own round trip, and N tabs send N pings, not N x N. A failed round is logged
-    and the loop goes on. Cancelled when the connection closes.
+    (task 35.9a) - each tab measures its own round trip, and N tabs send N pings, not N x N. The first ping goes out at
+    once (task 39.19): until a side is measured its lag refund is only UNMEASURED_LAG_MS. A failed round is logged and
+    the loop goes on. Cancelled when the connection closes.
     """
     while True:
-        await asyncio.sleep(lag_probe.PING_EVERY_S)
         try:
             if await state_manager.get_active_game_id(user_id) is not None:
                 await manager.send_to_socket(websocket, await lag_probe.new_ping(user_id))
         except Exception as exc:  # a Redis hiccup must not end the connection
             logger.warning("RTT ping for user %s failed: %s", user_id, exc)
+        await asyncio.sleep(lag_probe.PING_EVERY_S)
 
 
 @action("accept_challenge")
@@ -480,9 +486,11 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     A message to the game chat: own text (truncated to 140 characters) or a quick phrase code (preset). Only the players
     of the game can write; both players and spectators receive the message - free text skips spectators in kid mode. The
     chat is not stored in the database, the insult filter (src/services/civility.py) is not applied to it - a message
-    can be reported to a moderator. A player whose chat was disabled by a moderator gets the refusal chat_banned. In a
-    game where either player is in kid mode only quick phrases pass; free text gets chat_kid_mode
-    (src/services/kid_mode.py).
+    can be reported to a moderator, and free text is kept for two days in Redis (game_chat_log) so the report is
+    checked against what the player really wrote (task 39.14). A player whose chat was disabled by a moderator gets the
+    refusal chat_banned. In a game where either player is in kid mode only quick phrases pass; free text gets
+    chat_kid_mode (src/services/kid_mode.py). Between players where either blocked the other nothing passes: chat_closed
+    (task 39.9).
     """
     preset = data.get("preset")
     raw_text = data["text"].strip()
@@ -501,6 +509,10 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
         # Only players can write to the game chat: spectators (and anyone who knows the game id)
         # must not spam or suggest moves.
         await ctx.error("chat_forbidden")
+        return
+    if await contact_rules.blocked_either_way(ctx.db, game.white_id, game.black_id):
+        # A block closes everything between the two (task 39.9), quick phrases too; the code does not say who blocked.
+        await ctx.error("chat_closed")
         return
     if preset is None:
         players = [await ctx.db.get(User, player_id) for player_id in (game.white_id, game.black_id)]
@@ -525,6 +537,8 @@ async def _chat_message(ctx: ActionContext, data: dict) -> None:
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
+    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
     for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
         await manager.send_personal_message(message, user_id)
@@ -597,15 +611,62 @@ async def _resign(ctx: ActionContext, data: dict) -> None:
     if not await state_manager.claim_game_end(game.game_id, game_result, Termination.RESIGNATION):
         return  # the game has already been ended by another handler (mate, flag, draw) - it broadcast the result
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": Termination.RESIGNATION,
-        "winner_id": game.opponent_of(ctx.user.id),
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=Termination.RESIGNATION)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": Termination.RESIGNATION,
+            "winner_id": game.opponent_of(ctx.user.id),
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        # Anti-cheat, next Swiss round, analysis: after the players saw the result (task 39.11) - and even if a send
+        # failed, since the result is recorded and nothing else would run them.
+        await followup()
+
+
+@action("claim_abandoned")
+async def _claim_abandoned(ctx: ActionContext, data: dict) -> None:
+    """
+    The opponent left mid-game (task 41.4): after claim_after_ms the remaining player claims a win or a draw at once
+    instead of waiting for the automatic ending. The rule (game_state.abandon_claim) is rechecked on the fresh state
+    inside claim_game_end, so an opponent who reconnects or moves at the same moment keeps the game going; a claim
+    before the time - refusal claim_too_early. game_over goes out before the follow-up work (task 39.23).
+    """
+    game = await _participant_game(ctx, data, in_progress=True)
+    color = "white" if ctx.user.id == game.white_id else "black"
+    claim = data["claim"]
+    now_ms = state_manager.clock.now_ms()
+    outcome = abandon_claim(game.state, color, claim, now_ms)
+    if outcome is None:
+        await ctx.error("claim_too_early")
+        return
+    game_result, termination = outcome
+
+    def _still_gone(fresh: dict) -> bool:
+        return abandon_claim(fresh, color, claim, state_manager.clock.now_ms()) == outcome
+
+    if not await state_manager.claim_game_end(game.game_id, game_result, termination, guard=_still_gone):
+        await ctx.error("claim_too_early")
+        return
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=termination)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": termination,
+            "winner_id": None if game_result == "1/2-1/2" else ctx.user.id,
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        # As for a resignation (task 39.11, task 39.23): the anti-cheat and the next Swiss round run after the players
+        # saw the result, and even if a send failed.
+        await followup()
 
 
 @action("offer_draw")
@@ -653,14 +714,18 @@ async def _accept_draw(ctx: ActionContext, data: dict) -> None:
             game.game_id, game_result, Termination.DRAW_AGREEMENT, guard=_draw_offer_still_valid):
         return
 
-    rating_updates = await state_manager.finish_game(ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": game.game_id,
-        "reason": Termination.DRAW_AGREEMENT,
-        "result": game_result,
-        **rating_updates,
-    })
+    rating_updates, followup = await state_manager.finish_game_deferred(
+        ctx.db, game.game_id, game_result, termination=Termination.DRAW_AGREEMENT)
+    try:
+        await ctx.broadcast(game, {
+            "event": "game_over",
+            "game_id": game.game_id,
+            "reason": Termination.DRAW_AGREEMENT,
+            "result": game_result,
+            **rating_updates,
+        })
+    finally:
+        await followup()  # after game_over, even if a send failed (task 39.11)
 
 
 @action("decline_draw")
@@ -679,10 +744,25 @@ async def _decline_draw(ctx: ActionContext, data: dict) -> None:
 
 # --- Rematch -----------------------------------------------------------------------------
 
+async def _may_invite(ctx: ActionContext, other_id: int) -> bool:
+    """The contact rules between the player and the other side of the game (blocks and kid mode, contact_rules)."""
+    me = await _fresh_current_user(ctx.db, ctx.user)
+    other = await ctx.db.get(User, other_id)
+    return other is not None and await contact_rules.may_invite(ctx.db, me, other)
+
+
 @action("offer_rematch")
 async def _offer_rematch(ctx: ActionContext, data: dict) -> None:
-    """Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent."""
+    """
+    Offer a rematch after a finished game: a mark in its state, an event and a notification to the opponent. A rematch
+    is a personal invitation, so the contact rules apply (src/services/contact_rules.py, task 39.9): after a block
+    either way, or to or from a child who does not follow the other player, the refusal is challenge_closed and the
+    opponent gets nothing.
+    """
     game = await _participant_game(ctx, data, in_progress=False)
+    if not await _may_invite(ctx, game.opponent_of(ctx.user.id)):
+        await ctx.error("challenge_closed")
+        return
     if not await state_manager.set_rematch_offer(game.game_id, str(ctx.user.id)):
         raise _Ignore  # the finished game's state has expired: there is nothing to offer a rematch on
     opponent = game.opponent_of(ctx.user.id)
@@ -704,6 +784,10 @@ async def _accept_rematch(ctx: ActionContext, data: dict) -> None:
     offerer = await state_manager.take_rematch_offer(game.game_id, ctx.user.id)
     if offerer is None:
         await ctx.error("no_rematch_offer")
+        return
+    # A block made after the offer closes it too (task 39.9): no game between blocked players.
+    if not await _may_invite(ctx, offerer):
+        await ctx.error("challenge_closed")
         return
 
     # Both players are notified inside start_pvp_game. If someone has already started another game,
@@ -745,42 +829,6 @@ def _move_payload(ctx: ActionContext, gid: int, command_id: str, res: dict, move
         "black_time_ms": res["black_time_ms"],
         "game_over": game_over,
     }
-
-
-async def _save_move_telemetry(
-        ctx: ActionContext, gid: int, data: dict, res: dict, move_data: dict, move_str: str,
-) -> None:
-    """
-    Telemetry of an already applied move; the copy of the state in the DB is _sync_move_to_db.
-
-    By this point the move is fixed in Redis and cannot be undone, so a failure here must not
-    interfere with broadcasting move_made: otherwise the opponent would not learn about the move, and the mover would get
-    an "internal error" although the move is counted.
-
-    Telemetry accumulates in the Redis list game:{id}:moves and is moved to the moves table when the game ends. The time
-    per move is by the server clock; the time named by the client goes only into the network delay estimate (network_lag_ms).
-    The move_number field records the game's move number (fullmove), not the ply number.
-    """
-    server_elapsed_ms = res.get("elapsed_ms", 0)
-    try:
-        client_time_ms = int(data.get("time_taken_ms", server_elapsed_ms))
-    except (TypeError, ValueError):
-        client_time_ms = server_elapsed_ms
-    try:
-        await state_manager.save_move_telemetry(gid, {
-            "player_id": ctx.user.id,
-            "move_number": move_data.get("fullmove_number", 1),
-            "notation": move_data.get("uci", move_str),
-            "san": move_data.get("san", move_str),
-            "fen_after": move_data.get("new_fen", ""),
-            "time_taken_ms": server_elapsed_ms,
-            "window_blurred_before_move": bool(data.get("window_blurred", False)),
-            "is_premove": trusted_premove(data.get("is_premove", False), server_elapsed_ms),
-            "network_lag_ms": max(0, server_elapsed_ms - client_time_ms),
-            "clock_after_ms": res.get("white_time_ms" if ctx.user.id == res.get("white_id") else "black_time_ms"),
-        })
-    except Exception:
-        logger.exception("Could not save move telemetry for game %s", gid)
 
 
 async def _sync_move_to_db(ctx: ActionContext, gid: int, res: dict) -> None:
@@ -838,6 +886,8 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
         expected_version=data.get("state_version"),
         client_elapsed_ms=int(client_elapsed_ms) if client_elapsed_ms is not None else None,
         expected_ply=data.get("ply"),
+        # For the move's telemetry row, written in the move's own transaction (task 39.19).
+        client_facts={key: data[key] for key in ("time_taken_ms", "window_blurred", "is_premove") if key in data},
     )
     if res["status"] == "ignored":
         # The same command came again (a resend after a reconnect): it was applied once; the sender gets an
@@ -852,23 +902,19 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
     move_data: dict = res.get("move_data") or {}
 
     if res["status"] == "success":
-        # The move is durable in Redis already (ADR-001): the opponent's clock is running, so they get the move before
-        # the database copy is written. The telemetry (a Redis list) still goes first - a premove reply arriving at
-        # once must find this move's entry before its own.
-        if move_data:
-            await _save_move_telemetry(ctx, gid, data, res, move_data, move_str)
+        # The move and its telemetry row are durable in Redis already (ADR-001, task 39.19): the opponent's clock is
+        # running, so they get the move before the database copy is written.
         await ctx.broadcast(game, _move_payload(ctx, gid, command_id, res, move_data, game_over=False))
         await _sync_move_to_db(ctx, gid, res)
         return
 
     if move_data:
-        await _save_move_telemetry(ctx, gid, data, res, move_data, move_str)
         await _sync_move_to_db(ctx, gid, res)
 
     # game_over: mate/stalemate/a draw by the rules - or a flag detected on a move attempt.
     game_result, termination = res["result"], res["termination"]
     try:
-        rating_updates = await state_manager.finish_game(
+        rating_updates, followup = await state_manager.finish_game_deferred(
             ctx.db, gid, game_result, termination=termination,
             final_pgn=move_data["new_pgn"] if move_data else None,
         )
@@ -878,21 +924,26 @@ async def _make_move(ctx: ActionContext, data: dict) -> None:
         if move_data:
             await ctx.broadcast(game, _move_payload(ctx, gid, command_id, res, move_data, game_over=False))
         raise
-    if move_data:
+    try:
+        if move_data:
+            await ctx.broadcast(game, {
+                **_move_payload(ctx, gid, command_id, res, move_data, game_over=True),
+                "result": game_result,
+                **rating_updates,
+            })
         await ctx.broadcast(game, {
-            **_move_payload(ctx, gid, command_id, res, move_data, game_over=True),
+            "event": "game_over",
+            "game_id": gid,
+            "reason": termination,
             "result": game_result,
+            "white_time_ms": res["white_time_ms"],
+            "black_time_ms": res["black_time_ms"],
             **rating_updates,
         })
-    await ctx.broadcast(game, {
-        "event": "game_over",
-        "game_id": gid,
-        "reason": termination,
-        "result": game_result,
-        "white_time_ms": res["white_time_ms"],
-        "black_time_ms": res["black_time_ms"],
-        **rating_updates,
-    })
+    finally:
+        # The last move and game_over are out: now the anti-cheat, the next Swiss round and the analysis (task 39.11);
+        # also after a failed send - the result is recorded and nothing else would run them.
+        await followup()
 
 
 # ---------------------------------------------------------------------------------------
@@ -952,12 +1003,16 @@ WS_RATE_LIMITS: dict[str, tuple[int, int]] = {
     "chat": (5, 10),
     "offers": (6, 60),
     "lobby": (20, 10),
+    # Answers to the lag probe (one per PING_EVERY_S on every connection, up to WS_MAX_CONNECTIONS_PER_USER): their own
+    # bucket, so many tabs never use up "other" and a resignation or a draw acceptance is not refused (task 39.19).
+    "probe": (2 * 10 // lag_probe.PING_EVERY_S * settings.WS_MAX_CONNECTIONS_PER_USER + 4, 10),
     "other": (30, 10),
 }
 _ACTION_GROUPS = {
     "make_move": "moves",
     "chat_message": "chat",
-    "offer_draw": "offers", "offer_rematch": "offers",
+    "offer_draw": "offers", "offer_rematch": "offers", "claim_abandoned": "offers",
+    "pong": "probe",
     "join_queue": "lobby", "leave_queue": "lobby", "accept_challenge": "lobby",
     "create_invite": "lobby", "accept_invite": "lobby",
 }

@@ -14,6 +14,8 @@ export type ReportReason = 'cheating' | 'abuse' | 'spam' | 'other';
  */
 export type ModerationAction = 'dismiss' | 'warn' | 'chat_ban' | 'mark_cheater' | 'clear_cheater' | 'accept' | 'hide' | 'release'
     | 'grant_sponsor' | 'overturn';
+/** The owner's actions through the server scripts, recorded in the audit log too (gate G-9). */
+export type OwnerAction = 'appoint_mod' | 'revoke_mod' | 'reset_2fa' | 'reset_guardian' | 'verify_coach' | 'unverify_coach';
 
 /** Ticket in the moderator queue (GET /moderation/queue). */
 export interface QueueItem {
@@ -29,6 +31,11 @@ export interface QueueItem {
     comment: string | null;
     /** Copy of the text being reported (saved at the moment of the report). */
     message_text: string | null;
+    /**
+     * A game chat message report: true - the server's copy of the chat holds this text from the reported player, false -
+     * it does not (the reporter's words only, task 39.14); null - a text the server recorded itself or an older report.
+     */
+    message_verified?: boolean | null;
     /** For translation: "language:key" and page. */
     subject?: string | null;
     context?: string | null;
@@ -44,10 +51,12 @@ export interface QueueItem {
 
 /** State of the player themself (GET /moderation/me): role, unfair play flag, open appeal, chat ban. */
 export interface ModerationMe {
-    /** The role acts: the moderator role and two-step sign-in on (task 35.13). */
+    /** The role acts: the moderator role and the two-step setup the owner endorsed (tasks 35.13, 39.1). */
     is_moderator: boolean;
     /** The role is given but waits for two-step sign-in. */
     moderator_needs_two_factor: boolean;
+    /** Two-step sign-in is on, but the owner has not endorsed this setup (made after the appointment, task 39.1). */
+    moderator_needs_appointment: boolean;
     is_cheater: boolean;
     open_appeal: boolean;
     /** Until when chat is disabled (ISO); null — chat is not disabled. */
@@ -58,11 +67,13 @@ export interface ModerationMe {
 export interface ModerationLogEntry {
     id: number;
     report_id: number | null;
-    action: ModerationAction;
+    action: ModerationAction | OwnerAction;
     /** The moderator's reason in their own words; null - none was written. */
     note: string | null;
-    /** null - the account was deleted. */
+    /** null - the account was deleted (or the owner acted: by_owner). */
     moderator: string | null;
+    /** The owner acted through a server script: there is no moderator. Absent from an older server. */
+    by_owner?: boolean;
     target: string | null;
     created_at: string | null;
 }

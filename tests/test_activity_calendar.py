@@ -69,3 +69,23 @@ def test_the_games_query_groups_by_the_output_column_on_postgresql():
     query = select(func.date(ended, type_=String).label("day"), func.count()).group_by("day")
     sql = str(query.compile(dialect=postgresql.dialect()))
     assert sql.split("GROUP BY", 1)[1].strip() == "day"
+
+
+def test_streaks_count_consecutive_game_days_and_today_does_not_break_the_run():
+    day = date(2026, 12, 3)
+    run_to_yesterday = {day - timedelta(days=n) for n in (1, 2, 3)} | {day - timedelta(days=n) for n in range(10, 15)}
+    # Today has no game yet: the run that ended yesterday is still current; the longest is the five days earlier.
+    assert activity.streaks(run_to_yesterday, day) == (3, 5)
+    assert activity.streaks(run_to_yesterday | {day}, day) == (4, 5)
+    # A whole day without a game ends the run.
+    assert activity.streaks({day - timedelta(days=2)}, day) == (0, 1)
+    assert activity.streaks(set(), day) == (0, 0)
+
+
+async def test_the_calendar_reports_today_and_the_streaks(db_session, test_user_1, test_user_2):
+    await _seed(db_session, test_user_1, test_user_2)
+    await _games(db_session, test_user_1, test_user_2, TODAY - timedelta(days=1), 2)
+    await db_session.commit()
+    data = await activity.calendar(db_session, test_user_1, include_visits=False)
+    # Visits do not count: the run is made of game days only (today and yesterday).
+    assert (data["today_games"], data["streak"], data["best_streak"]) == (3, 2, 2)

@@ -14,6 +14,7 @@ import {resetBotCatalogCache} from '../../services/botCatalog';
 import {setToken} from '../../services/authToken';
 import {openBots} from '../../test/newGame';
 import {saveBotGameSnapshot} from '../../services/botGameSnapshot';
+import {holdBotGame} from '../../services/botGameTabs';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -87,6 +88,31 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.clear();
+});
+
+describe('The activity calendar on the main page (owner request 03.12)', () => {
+    it('a signed-in player sees their own calendar with today and the run of days; a game hides it', async () => {
+        const activity = {from: '2026-11-25', to: '2026-12-01', days: [{day: '2026-12-01', games: 2, visited: true}],
+            today_games: 2, streak: 4, best_streak: 9};
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/TestPlayer/activity': () => activity,
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => BOT_MOVE_DEFAULT,
+        }));
+        renderChessboard();
+        const stats = await screen.findByTestId('activity-stats');
+        expect(stats).toHaveTextContent('2 games today');
+        expect(stats).toHaveTextContent('4 days in a row');
+
+        await openBots();
+        await act(async () => {
+            fireEvent.click(await screen.findByRole('button', {name: /White/}));
+        });
+        await waitFor(() => expect(screen.queryByTestId('activity-calendar')).toBeNull());
+    });
 });
 
 describe('"New game" step by step (owner scheme 18.11)', () => {
@@ -1066,5 +1092,27 @@ describe('continuing a game with a bot after a reload', () => {
         // A knight on f3 and a pawn on e5 — the position from the snapshot, not the initial setup.
         await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
         expect(squareEl('e2').querySelector('img,svg,[data-piece]')).toBeNull();
+    });
+
+    it('the same game open in another tab is not resumed here (task 41.8)', async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+        }));
+        saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'white', pgn: '1. e4 e5 2. Nf3',
+            whiteTimeMs: 200000, blackTimeMs: 250000, baseMinutes: 5, incrementSeconds: 0, odds: null,
+            ladder: false, tournamentGameId: null, tournamentId: null,
+        });
+        const otherTab = holdBotGame();   // another tab of this browser plays the game
+        try {
+            renderChessboard();
+            expect(await screen.findByText(/open in another tab/)).toBeInTheDocument();
+            expect(squareEl('f3').querySelector('img,svg,[data-piece]')).toBeNull();   // the initial setup stays
+        } finally {
+            otherTab();
+        }
     });
 });

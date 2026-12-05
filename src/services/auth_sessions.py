@@ -8,7 +8,8 @@ Previously the JWT lived a day in localStorage — any script injected into the 
 * the refresh token is a random string in a cookie HttpOnly + SameSite=Strict, path /api/v1/auth: page script cannot
   see it, and it is not sent to other sites or to the rest of the API requests. Redis holds only its hash: refresh:<sha256> →
   a JSON record {u: user_id, v: token_version, s: session id}, lifetime REFRESH_TOKEN_EXPIRE_DAYS.
-* Revocation: logout deletes the record; "log out everywhere", password change and account deletion increase token_version —
+* Revocation: logout deletes the record; "log out everywhere", password change, turning two-step sign-in on (task 39.4)
+  and account deletion increase token_version (revoke_everywhere) —
   all
   refresh tokens with the old version stop working. The version from the record is compared with users.token_version by the
   refresh
@@ -28,9 +29,11 @@ import time
 from collections.abc import Mapping
 
 from fastapi import Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.db import redis as redis_module
+from src.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +238,21 @@ async def revoke_session(user_id: int, sid: str) -> bool:
 async def forget_all(user_id: int) -> None:
     """Empty the device list ("log out everywhere", a password change: the token version already revokes the tokens)."""
     await redis_module.redis_client.delete(_sessions_key(user_id))
+
+
+async def revoke_everywhere(db: AsyncSession, user: User) -> None:
+    """
+    Revoke every token of the player: token_version goes up (access and refresh tokens of the old version stop
+    working), their open WebSockets are closed and the device list is emptied. Used by "log out everywhere", a password
+    change and turning two-step sign-in on (task 39.4); the caller gives the current client a new session if it should
+    stay signed in.
+    """
+    from src.services.connection_manager import manager
+
+    user.token_version = (user.token_version or 0) + 1
+    await db.commit()
+    await manager.revoke_sessions(user.id)
+    await forget_all(user.id)
 
 
 async def devices(user_id: int, current_token: str | None) -> list[dict]:

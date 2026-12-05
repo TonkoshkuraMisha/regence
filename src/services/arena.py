@@ -191,7 +191,7 @@ def points(result_for_player: float, streak_before: int) -> int:
     Points for a game: win 2, draw 1; on "fire" (FIRE_AFTER wins in a row) — doubled. result_for_player is 1.0, 0.5 or
     0.0; streak_before is the player's win streak before this game (in Swiss 0 is passed — there is no "fire" there).
     """
-    base = {1.0: 2, 0.5: 1, 0.0: 0}[result_for_player]
+    base = arena_results.BASE_POINTS[result_for_player]
     return base * 2 if streak_before >= FIRE_AFTER else base
 
 
@@ -685,49 +685,59 @@ def performance(results: list[tuple[int, float]]) -> int | None:
 
 
 async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.PlayedGame]:
-    """The arena's finished games in the order they were paired (for the score lines and the summary, task 33.7)."""
-    rows = (await db.execute(select(ArenaGame).where(
-        ArenaGame.arena_id == arena_id, ArenaGame.result.in_(arena_results.FINISHED_RESULTS)).order_by(ArenaGame.id)
-    )).scalars()
-    return [arena_results.PlayedGame(g.white_id, g.black_id, g.result or "", g.white_points, g.black_points,
-                                     g.white_berserk, g.black_berserk, g.plies) for g in rows]
-
-
-async def standings(db: AsyncSession, arena_id: int) -> list[dict]:
     """
-    Results table for the arena page — in ranked order; place is the row number. Each row also carries the score line
-    (points of each game in turn) and the berserk count (task 33.7, src/services/arena_results.py).
+    The arena's finished games in the order they were paired (for the score lines, performance and the summary, task
+    33.7): one query of the needed columns, not ORM objects - the arena page polls it every few seconds (task 39.13).
+    """
+    rows = (await db.execute(select(
+        ArenaGame.white_id, ArenaGame.black_id, ArenaGame.result, ArenaGame.white_points, ArenaGame.black_points,
+        ArenaGame.white_berserk, ArenaGame.black_berserk, ArenaGame.plies,
+    ).where(ArenaGame.arena_id == arena_id, ArenaGame.result.in_(arena_results.FINISHED_RESULTS))
+        .order_by(ArenaGame.id))).all()
+    return [arena_results.PlayedGame(white, black, result or "", wp, bp, bool(wb), bool(bb), plies)
+            for white, black, result, wp, bp, wb, bb, plies in rows]
+
+
+async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[dict], dict | None]:
+    """
+    The arena page's results from one read of the games (task 39.13): the table in ranked order - place is the row
+    number, each row with its score line and berserk count (task 33.7, src/services/arena_results.py) - and, only when
+    asked (a finished arena), the tournament's numbers: players, average rating, games, moves, wins, draws, berserks.
     """
     games = await _played_games(db, arena_id)
+    rows = await ranked(db, arena_id, games)
     sheets, berserk_counts = arena_results.score_sheets(games), arena_results.berserks(games)
-    return [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
-             "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
-             "sheet": sheets.get(p.user_id, []), "berserks": berserk_counts.get(p.user_id, 0)}
-            for i, (p, name, perf) in enumerate(await ranked(db, arena_id))]
+    fire_marks = arena_results.fire_sheets(games)
+    # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
+    # the client can tell the games actually played (games counts the bye too).
+    bye_points = points(1.0, 0)
+    table = [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
+              "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
+              "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
+              "bye_points": [bye_points] * (p.byes or 0), "berserks": berserk_counts.get(p.user_id, 0)}
+             for i, (p, name, perf) in enumerate(rows)]
+    numbers = arena_results.summary(games, [p.rating for p, _, _ in rows]) if with_summary else None
+    return table, numbers
 
 
-async def summary(db: AsyncSession, arena_id: int) -> dict:
-    """The tournament's numbers (players, average rating, games, moves, white and black wins, draws, berserks)."""
-    ratings = list((await db.execute(select(ArenaPlayer.rating).where(ArenaPlayer.arena_id == arena_id))).scalars())
-    return arena_results.summary(await _played_games(db, arena_id), ratings)
-
-
-async def ranked(db: AsyncSession, arena_id: int) -> list[tuple[ArenaPlayer, str, int | None]]:
+async def ranked(db: AsyncSession, arena_id: int,
+                 games: list[arena_results.PlayedGame] | None = None) -> list[tuple[ArenaPlayer, str, int | None]]:
     """
     Participants by place: (participant, name, performance). Order: points; on a tie — performance in the arena, then fewer
     games (the same points faster), then the earlier joiner. Games closed without points ("*") do not count towards
-    performance.
+    performance. `games` - the finished games when the caller has already read them (results), else they are read here.
+    A player a moderator marked for unfair play (users.is_cheater) is left out of the places (task 41.5): the table, the
+    podium and the awards are computed without them - their games still count for the others' performance.
     Used by the results table and by awards (src/services/arena_awards.py).
     """
-    rows = (await db.execute(
-        select(ArenaPlayer, User.username).join(User, User.id == ArenaPlayer.user_id)
+    everyone = (await db.execute(
+        select(ArenaPlayer, User.username, User.is_cheater).join(User, User.id == ArenaPlayer.user_id)
         .where(ArenaPlayer.arena_id == arena_id)
     )).all()
-    rating_of = {p.user_id: p.rating for p, _ in rows}
-    results: dict[int, list[tuple[int, float]]] = {uid: [] for uid in rating_of}
-    finished = await db.execute(select(ArenaGame).where(
-        ArenaGame.arena_id == arena_id, ArenaGame.result.in_(("1-0", "0-1", "1/2-1/2"))))
-    for g in finished.scalars():
+    rows = [(p, name) for p, name, cheater in everyone if not cheater]
+    rating_of = {p.user_id: p.rating for p, _, _ in everyone}
+    results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
+    for g in games if games is not None else await _played_games(db, arena_id):
         white_score = {"1-0": 1.0, "0-1": 0.0}.get(g.result or "", 0.5)
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))

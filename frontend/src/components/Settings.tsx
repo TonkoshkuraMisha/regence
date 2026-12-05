@@ -32,7 +32,7 @@ import {SOUND_SETS} from '../services/soundEngine';
 import {setBoardPref, useBoardPrefs} from '../config/boardPrefs';
 import type {BoardPrefs} from '../config/boardPrefs';
 import type {SoundSetId} from '../services/soundEngine';
-import {gameSocket} from '../services/gameSocket';
+import {gameSocket, withSessionsRevoked} from '../services/gameSocket';
 import {soundEngine} from '../services/soundEngine';
 import {useI18n} from '../i18n';
 import {MIN_PASSWORD_LENGTH} from '../config/passwordRules';
@@ -176,15 +176,19 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
         }
     };
 
+    // A child's account (a guardian code is set): the address is the guardian's, so the server asks for the guardian
+    // code instead of the password (task 39.2); the one field carries whichever is needed.
+    const emailSecret = () => (guardianCodeSet ? {guardian_code: emailPassword} : {password: emailPassword});
+
     const sendEmailLink = (e: React.FormEvent) => {
         e.preventDefault();
         const address = emailInput.trim();
-        void emailRequest(() => accountApi.linkEmail(address, emailPassword, language),
+        void emailRequest(() => accountApi.linkEmail(address, emailSecret(), language),
             () => setEmailNotice({key: 'settings.emailSent', params: {email: address}}));
     };
 
     const removeEmail = () => {
-        void emailRequest(() => accountApi.removeEmail(emailPassword), () => {
+        void emailRequest(() => accountApi.removeEmail(emailSecret()), () => {
             setEmail(null);
             setEmailNotice({key: 'settings.emailRemoved'});
         });
@@ -255,13 +259,10 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
         setPasswordError(null);
         setIsSaving(true);
-        // A password change revokes all tokens, and the server closes the WebSocket with the code "session revoked"
-        // before the response with the new token arrives. We disconnect ourselves, otherwise this closing
-        // would sign out the player who has just changed the password.
-        gameSocket.disconnect();
         try {
-            // New refresh cookie: the previous sessions are revoked (task 17.5).
-            const accessToken = await accountApi.changePassword(currentPassword, newPassword);
+            // A password change revokes all tokens; the socket is closed first and restored if it fails
+            // (withSessionsRevoked). New refresh cookie: the previous sessions are revoked (task 17.5).
+            const accessToken = await withSessionsRevoked(() => accountApi.changePassword(currentPassword, newPassword), token);
             setToken(accessToken);
             onTokenChange(accessToken);
             setCurrentPassword('');
@@ -494,7 +495,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
             <InstallAppSection sectionClass={sectionClass} headingClass={headingClass}/>
             <PushSection sectionClass={sectionClass} headingClass={headingClass}/>
             <SignInMethodsSection sectionClass={sectionClass} headingClass={headingClass}/>
-            {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass}/>}
+            {token && <TwoStepSection sectionClass={sectionClass} headingClass={headingClass} onTokenChange={onTokenChange}/>}
             {token && <DevicesSection sectionClass={sectionClass} headingClass={headingClass}/>}
             <InviteFriend/>
 
@@ -620,6 +621,9 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     <section className={sectionClass} data-testid="settings-email">
                         <h2 className={headingClass}><AtSign size={18} className="text-amber-400"/> {t('settings.email')}</h2>
                         <p className="text-sm text-boxwood/80 mb-2 max-w-xl">{t('settings.emailNote')}</p>
+                        {guardianCodeSet && (
+                            <p className="text-sm text-amber-300 mb-2 max-w-xl" data-testid="settings-email-guardian">{t('settings.emailGuardianNote')}</p>
+                        )}
                         <p className="text-sm mb-3" data-testid="settings-email-current">
                             {email ? t('settings.emailCurrent', {email}) : t('settings.emailNone')}
                         </p>
@@ -628,9 +632,10 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    onChange={(e) => setEmailInput(e.target.value)} className={inputClass}
                                    placeholder={t(email ? 'settings.emailChange' : 'settings.email')}
                                    data-testid="settings-email-input"/>
-                            <input type="password" autoComplete="current-password" value={emailPassword}
+                            <input type="password" autoComplete={guardianCodeSet ? 'off' : 'current-password'} value={emailPassword}
                                    onChange={(e) => setEmailPassword(e.target.value)} className={inputClass}
-                                   placeholder={t('settings.currentPassword')} data-testid="settings-email-password"/>
+                                   placeholder={t(guardianCodeSet ? 'settings.emailGuardianCode' : 'settings.currentPassword')}
+                                   data-testid="settings-email-password"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="submit" disabled={!emailInput.trim() || !emailPassword} data-testid="settings-email-send"
                                         className="px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
@@ -649,10 +654,11 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     </section>
 
                     <KidModeSection sectionClass={sectionClass} headingClass={headingClass} inputClass={inputClass}
-                                    enabled={kidMode} guardianCodeSet={guardianCodeSet}
-                                    onChange={(enabled, codeSet) => {
+                                    enabled={kidMode} guardianCodeSet={guardianCodeSet} emailBound={email !== null}
+                                    onChange={(enabled, codeSet, boundEmail) => {
                                         setKidMode(enabled);
                                         setGuardianCodeSet(codeSet);
+                                        setEmail(boundEmail);
                                     }}/>
 
                     <section className={sectionClass} data-testid="settings-my-data">

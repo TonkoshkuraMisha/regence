@@ -6,14 +6,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from src.core.config import settings
 from src.models.moderation import ModerationLogEntry, Report
 from src.models.social import Notification
 from src.models.user import User
 from src.services import moderation
-from src.services.anticheat import CHEATER_TRUST_THRESHOLD
-
-# Moderators act only with two-step sign-in on (task 35.13): the test moderators have it.
-TWO_STEP_ON = datetime(2026, 12, 1, tzinfo=UTC)
+from tests.moderators import ACTING_MODERATOR
 
 API = "/api/v1/moderation"
 
@@ -26,7 +24,7 @@ def auth(token: str) -> dict:
 async def moderator(db_session):
     from src.core.security import create_user_token
 
-    user = User(username="mod", hashed_password="x", is_moderator=True, totp_enabled_at=TWO_STEP_ON)
+    user = User(username="mod", hashed_password="x", **ACTING_MODERATOR)
     db_session.add(user)
     await db_session.commit()
     return user, create_user_token(user)
@@ -57,6 +55,77 @@ async def test_report_queue_and_chat_ban(client, db_session, token_user_1, token
     assert [(n.kind, n.payload["action"]) for n in notes] == [("report_answer", "chat_ban")]
     assert client.post(f"{API}/reports/{queue[0]['id']}/resolve", json={"action": "dismiss"},
                        headers=auth(mod_token)).status_code == 404
+
+
+async def test_a_chat_report_is_checked_against_the_servers_copy(client, db_session, token_user_1, test_user_1,
+                                                                 test_user_2, moderator):
+    """
+    Task 39.14: the game chat is not stored, so a report quoted only the reporter's words. Now the quote is matched with
+    the server's copy of the game chat; an invented text is kept but marked unverified for the moderator.
+    """
+    from src.models.game import Game, GameStatus
+    from src.services import game_chat_log
+
+    _, mod_token = moderator
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.COMPLETED)
+    db_session.add(game)
+    await db_session.commit()
+    await game_chat_log.remember(game.id, test_user_2.id, "you play like a bot")
+    body = {"target": "player2", "kind": "message", "reason": "abuse", "game_id": game.id}
+    assert client.post(f"{API}/reports", json={**body, "message_text": "you play like a bot"},
+                       headers=auth(token_user_1)).status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [r["message_verified"] for r in queue] == [True]
+    await db_session.execute(Report.__table__.delete())
+    await db_session.commit()
+
+    invented = client.post(f"{API}/reports", json={**body, "message_text": "an insult never written"},
+                           headers=auth(token_user_1))
+    assert invented.status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [(r["message_text"], r["message_verified"]) for r in queue] == [("an insult never written", False)]
+
+
+async def test_a_report_without_the_game_or_on_a_player_is_not_marked_verified(client, db_session, token_user_1,
+                                                                              test_user_2, moderator):
+    """Independent review of #512: no game - unverified; a player report keeps null; a long text matches its 140 cut."""
+    from src.services import game_chat_log
+
+    _, mod_token = moderator
+    await game_chat_log.remember(5, test_user_2.id, "x" * 140)
+    assert await game_chat_log.said(5, test_user_2.id, "x" * 140)
+    body = {"target": "player2", "reason": "abuse", "message_text": "x" * 140}
+    assert client.post(f"{API}/reports", json={**body, "kind": "message"}, headers=auth(token_user_1)).status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [r["message_verified"] for r in queue] == [False]  # no game_id: the server cannot have relayed it
+    await db_session.execute(Report.__table__.delete())
+    await db_session.commit()
+    assert client.post(f"{API}/reports", json={**body, "kind": "player"}, headers=auth(token_user_1)).status_code == 201
+    queue = client.get(f"{API}/queue", headers=auth(mod_token)).json()["reports"]
+    assert [r["message_verified"] for r in queue] == [None]
+
+
+async def test_a_redis_failure_does_not_stop_the_chat_copy_caller(monkeypatch):
+    """The copy is best effort: a Redis error is logged, never raised into the chat action."""
+    from src.db import redis as redis_module
+    from src.services import game_chat_log
+
+    class Broken:
+        def pipeline(self, transaction=True):
+            raise ConnectionError("redis down")
+
+    monkeypatch.setattr(redis_module, "redis_client", Broken())
+    await game_chat_log.remember(1, 2, "hello")  # no exception
+
+
+async def test_the_chat_copy_keeps_only_the_latest_messages_of_their_author():
+    from src.services import game_chat_log
+
+    for i in range(game_chat_log.KEEP + 5):
+        await game_chat_log.remember(9, 1, f"line {i}")
+    assert await game_chat_log.said(9, 1, f"line {game_chat_log.KEEP + 4}")
+    assert not await game_chat_log.said(9, 1, "line 0")  # dropped beyond KEEP
+    assert not await game_chat_log.said(9, 2, f"line {game_chat_log.KEEP + 4}")  # another author
 
 
 def test_chat_ban_expires():
@@ -116,7 +185,7 @@ async def test_anticheat_files_review_but_never_flags(db_session):
     # Task 35.5: the automation never marks anyone; it files one review request per player whose trust fell below
     # the threshold, with the game it was seen in.
     assert cheater.is_cheater is False and other.is_cheater is False
-    suspected = {u.id for u in (cheater, other) if u.trust_factor < CHEATER_TRUST_THRESHOLD}
+    suspected = {u.id for u in (cheater, other) if u.trust_factor < settings.AC_THRESHOLDS.review_trust_below}
     assert cheater.id in suspected
     reviews = (await db_session.execute(select(Report).where(Report.kind == "cheat_review"))).scalars().all()
     assert {r.target_id for r in reviews} == suspected and len(reviews) == len(suspected)
@@ -254,3 +323,16 @@ async def test_mark_cheater_needs_a_reason_and_every_decision_is_logged(
     assert [(e["action"], e["note"]) for e in entries] == [("dismiss", None), ("mark_cheater", "engine rhythm in 5 games")]
     rows = (await db_session.execute(select(ModerationLogEntry))).scalars().all()
     assert {r.moderator_id for r in rows} == {mod.id}
+
+
+async def test_the_owners_script_actions_are_in_the_audit_log(client, db_session, test_user_1, moderator):
+    """Gate G-9: the owner's actions through server scripts leave an audit row, shown as the owner's, not a moderator's."""
+    _mod, mod_token = moderator
+    moderation.log_owner_action(db_session, "reset_2fa", test_user_1, "reset_two_factor.py")
+    await db_session.commit()
+    entry = client.get(f"{API}/log", headers=auth(mod_token)).json()["entries"][0]
+    assert (entry["action"], entry["target"], entry["by_owner"], entry["moderator"]) == ("reset_2fa", "player1", True,
+                                                                                         None)
+    assert entry["note"] == "owner: reset_two_factor.py"
+    with pytest.raises(ValueError):
+        moderation.log_owner_action(db_session, "chat_ban", test_user_1, "x")  # a moderator's decision is not the owner's

@@ -13,6 +13,11 @@ The service worker (frontend/public/sw.js) builds the text and the link from the
 the client stored when push was turned on (services/push.ts), and shows nothing while a tab of the site is open - the
 bell there already shows it.
 
+Endpoints. The worker POSTs to whatever endpoint a subscription holds, so only the push services of the browsers are
+accepted (PUSH_SERVICE_HOSTS, on the default https port, no IP literals): an arbitrary https address would let a player
+make the server call into its own private network with every notification (cold audit 03.12.2026, task 39.17). The same
+check runs again before sending, so a row stored before it is skipped and deleted.
+
 Settings: WEB_PUSH_PRIVATE_KEY (empty - push is off; scripts/dev/make_vapid_keys.py makes one), WEB_PUSH_SUBJECT, the
 contact the push services may use (src/core/config.py, DEPLOY.md 8g). Table push_subscriptions (src/models/push.py).
 """
@@ -56,6 +61,11 @@ GONE_STATUSES = (404, 410)
 SEND_TIMEOUT_S = 10.0
 ENDPOINT_MAX = 1000
 KEY_MAX = 200
+# The push services of the browsers (the host of a subscription's endpoint is one of these or a subdomain of one):
+# Chrome, Edge, Opera and Samsung Internet use Firebase Cloud Messaging, Firefox uses Mozilla's autopush, Safari uses
+# Apple's, and older Edge the Windows notification service. A new browser's service is one more entry here.
+PUSH_SERVICE_HOSTS = ("fcm.googleapis.com", "android.googleapis.com", "push.services.mozilla.com", "push.apple.com",
+                      "notify.windows.com")
 
 
 @lru_cache(maxsize=4)
@@ -75,10 +85,26 @@ def wanted(notification: dict) -> bool:
     return bool(settings.WEB_PUSH_PRIVATE_KEY) and notification.get("kind") in PUSH_KINDS
 
 
+def endpoint_allowed(endpoint: str) -> bool:
+    """
+    Whether the endpoint belongs to a browser push service: https on the default port, no credentials, a host name (not
+    an IP literal) that is one of PUSH_SERVICE_HOSTS or a subdomain of one.
+    """
+    if len(endpoint) > ENDPOINT_MAX:
+        return False
+    try:
+        url = urlparse(endpoint)
+        port = url.port
+    except ValueError:  # a malformed port or bracketed host
+        return False
+    host = (url.hostname or "").lower().rstrip(".")
+    if url.scheme != "https" or port not in (None, 443) or url.username is not None or url.password is not None:
+        return False
+    return any(host == known or host.endswith("." + known) for known in PUSH_SERVICE_HOSTS)
+
+
 def _check(endpoint: str, p256dh: str, auth: str) -> None:
-    url = urlparse(endpoint)
-    if url.scheme != "https" or not url.netloc or len(endpoint) > ENDPOINT_MAX \
-            or not 1 <= len(p256dh) <= KEY_MAX or not 1 <= len(auth) <= KEY_MAX:
+    if not endpoint_allowed(endpoint) or not 1 <= len(p256dh) <= KEY_MAX or not 1 <= len(auth) <= KEY_MAX:
         raise DomainError("push_subscription_invalid")
 
 
@@ -129,13 +155,17 @@ async def send(db: AsyncSession, user_id: int, notification: dict,
                sender: Callable[[PushSubscription, str], None] = _send) -> int:
     """
     Send the notification to every subscription of the player (called by the Celery task, so the blocking request is
-    fine here); returns how many push services accepted it. Gone subscriptions are deleted, other failures are logged.
+    fine here); returns how many push services accepted it. Gone subscriptions and ones whose endpoint is not a push
+    service (endpoint_allowed) are deleted, other failures are logged.
     """
     if not wanted(notification):
         return 0
     rows = (await db.execute(select(PushSubscription).where(PushSubscription.user_id == user_id))).scalars().all()
     data, sent, gone = message(notification), 0, []
     for row in rows:
+        if not endpoint_allowed(row.endpoint):  # stored before the push-service check (task 39.17)
+            gone.append(row.id)
+            continue
         try:
             sender(row, data)
             sent += 1
