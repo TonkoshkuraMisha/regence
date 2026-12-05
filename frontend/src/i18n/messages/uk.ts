@@ -3860,7 +3860,7 @@ export const uk: Messages = {
         send: 'Надіслати',
         reasons: {cheating: 'Нечесна гра', abuse: 'Образи', spam: 'Спам', other: 'Інше'},
         kinds: {player: 'Скарга на гравця', message: 'Скарга на повідомлення', cheat_review: 'Перевірка позначки нечесної гри', appeal: 'Апеляція', translation: 'Пропозиція виправити текст', content: 'Скарга на текст', held: 'Притримано фільтром', sponsor_claim: 'Заявка спонсора', decision_appeal: 'Оскарження рішення'},
-        actions: {dismiss: 'Відхилити', warn: 'Попередити', chat_ban: 'Вимкнути чат на добу', mark_cheater: 'Підтвердити нечесну гру', clear_cheater: 'Зняти позначку', accept: 'Прийняти', hide: 'Прибрати текст', release: 'Випустити', grant_sponsor: 'Підтвердити: дати знак', overturn: 'Скасувати рішення'},
+        actions: {dismiss: 'Відхилити', warn: 'Попередити', chat_ban: 'Вимкнути чат на добу', mark_cheater: 'Підтвердити нечесну гру', clear_cheater: 'Зняти позначку', accept: 'Прийняти', hide: 'Прибрати текст', release: 'Випустити', grant_sponsor: 'Підтвердити: дати знак', overturn: 'Скасувати рішення', appoint_mod: 'Призначено модератора', revoke_mod: 'Знято модератора', reset_2fa: 'Скинуто двоетапний вхід', reset_guardian: 'Замінено код опікуна', verify_coach: 'Тренера перевірено', unverify_coach: 'Перевірку тренера знято'},
         decision: {
             title: 'Не погоджуюся з рішенням',
             intro: 'Поясніть, чому рішення помилкове. Його розгляне інший модератор; якщо він погодиться, рішення скасують.',
@@ -3918,6 +3918,7 @@ export const uk: Messages = {
             title: 'Журнал модерації',
             empty: 'Рішень ще немає.',
             by: 'від {name}',
+            byOwner: 'власник сайту',
             deleted: 'видалений акаунт',
         },
         appealHint: 'Розкажіть, чому це помилка',

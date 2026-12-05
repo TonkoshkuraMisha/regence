@@ -14,6 +14,8 @@ export type ReportReason = 'cheating' | 'abuse' | 'spam' | 'other';
  */
 export type ModerationAction = 'dismiss' | 'warn' | 'chat_ban' | 'mark_cheater' | 'clear_cheater' | 'accept' | 'hide' | 'release'
     | 'grant_sponsor' | 'overturn';
+/** The owner's actions through the server scripts, recorded in the audit log too (gate G-9). */
+export type OwnerAction = 'appoint_mod' | 'revoke_mod' | 'reset_2fa' | 'reset_guardian' | 'verify_coach' | 'unverify_coach';
 
 /** Ticket in the moderator queue (GET /moderation/queue). */
 export interface QueueItem {
@@ -65,11 +67,13 @@ export interface ModerationMe {
 export interface ModerationLogEntry {
     id: number;
     report_id: number | null;
-    action: ModerationAction;
+    action: ModerationAction | OwnerAction;
     /** The moderator's reason in their own words; null - none was written. */
     note: string | null;
-    /** null - the account was deleted. */
+    /** null - the account was deleted (or the owner acted: by_owner). */
     moderator: string | null;
+    /** The owner acted through a server script: there is no moderator. Absent from an older server. */
+    by_owner?: boolean;
     target: string | null;
     created_at: string | null;
 }
