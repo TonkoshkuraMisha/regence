@@ -26,7 +26,7 @@ async def main(username: str, new_code: str) -> None:
     from src.db.session import AsyncSessionLocal
     from src.models.email_token import EmailToken
     from src.models.user import User
-    from src.services import email_links, kid_mode
+    from src.services import email_links, kid_mode, moderation
 
     async with AsyncSessionLocal() as db:
         user = (await db.execute(select(User).where(func.lower(User.username) == username.lower()))).scalar_one_or_none()
@@ -38,6 +38,7 @@ async def main(username: str, new_code: str) -> None:
         await db.execute(update(EmailToken).where(
             EmailToken.user_id == user.id, EmailToken.purpose == email_links.GUARDIAN, EmailToken.used_at.is_(None),
         ).values(used_at=email_links._now()))
+        moderation.log_owner_action(db, "reset_guardian", user, "reset_guardian_code.py")
         await db.commit()
         print(f"The guardian code of {user.username} is replaced; kid mode stays on.")
 

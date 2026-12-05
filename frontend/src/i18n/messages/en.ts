@@ -1273,6 +1273,7 @@ export const en = {
         botGameOver: 'The game against {bot} is over and saved to the archive ({result}).',
         botGameOverGuest: 'The game against {bot} is over ({result}). Guest games are not saved: sign in to keep them.',
         botFlagFell: 'Flag fell! The game against {bot} ended on time ({result}).',
+        botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
         fideResult: 'Result under FIDE rules: {result}',
         reasons: {
@@ -3826,7 +3827,7 @@ export const en = {
         send: 'Send',
         reasons: {cheating: 'Cheating', abuse: 'Abuse', spam: 'Spam', other: 'Other'},
         kinds: {player: 'Player report', message: 'Message report', cheat_review: 'Fair-play flag review', appeal: 'Appeal', translation: 'Text correction', content: 'Text report', held: 'Held by the filter', sponsor_claim: 'Sponsor claim', decision_appeal: 'Appeal against a decision'},
-        actions: {dismiss: 'Dismiss', warn: 'Warn', chat_ban: 'Disable chat for a day', mark_cheater: 'Confirm cheating', clear_cheater: 'Clear the flag', accept: 'Accept', hide: 'Remove the text', release: 'Release', grant_sponsor: 'Confirm: give the badge', overturn: 'Overturn the decision'},
+        actions: {dismiss: 'Dismiss', warn: 'Warn', chat_ban: 'Disable chat for a day', mark_cheater: 'Confirm cheating', clear_cheater: 'Clear the flag', accept: 'Accept', hide: 'Remove the text', release: 'Release', grant_sponsor: 'Confirm: give the badge', overturn: 'Overturn the decision', appoint_mod: 'Moderator appointed', revoke_mod: 'Moderator dismissed', reset_2fa: 'Two-step sign-in reset', reset_guardian: 'Guardian code replaced', verify_coach: 'Coach checked', unverify_coach: 'Coach check removed'},
         decision: {
             title: 'Disagree with the decision',
             intro: 'Tell us why the decision is wrong. Another moderator will review it; if they agree, the decision is reversed.',
@@ -3884,6 +3885,7 @@ export const en = {
             title: 'Moderation log',
             empty: 'No decisions yet.',
             by: 'by {name}',
+            byOwner: 'by the site owner',
             deleted: 'deleted account',
         },
         appealHint: 'Explain why this is a mistake',
