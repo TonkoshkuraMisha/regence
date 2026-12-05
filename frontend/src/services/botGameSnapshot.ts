@@ -4,8 +4,8 @@
 // (server: start_player_game, task A.2). The snapshot stores everything needed to continue: the PGN (with a «from own setup» position and
 // odds), the player's color, the opponent, clocks, increment, ladder and tournament flags. Written by Chessboard.tsx on every move and
 // when the page closes, read and applied by it on opening; erased when the game ends or is left.
-// Rules: there is one snapshot (one bot game on the board), it is resumed by one tab only (services/botGameTabs.ts, task
-// 41.8), it belongs to the player (another account does not see it), it lives
+// Rules: there is one snapshot (one bot game on the board), it is resumed, written and cleared by
+// the one tab that owns it (services/botGameTabs.ts, task 41.8), it belongs to the player (another account does not see it), it lives
 // SNAPSHOT_TTL_MS; the clock of the side to move is reduced on resume by the time elapsed since the write (a reload does not
 // stop the clock). The only storage is localStorage under the key regence_bot_game.
 

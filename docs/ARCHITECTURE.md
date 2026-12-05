@@ -205,9 +205,12 @@ For each section: what it does → files → where the data comes from → how i
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
   player's tabs (`usePremoves`, a `BroadcastChannel` per game): a change in any tab shows in all, only the tab that
   changed it last executes it, and closing that tab clears it everywhere. Another device has its own queue (no shared
-  channel); its premove for a half-move already played is refused by the server. A bot game lives in one tab: the tab
-  that plays it answers on a `BroadcastChannel` (`services/botGameTabs.ts`), and a tab about to resume its snapshot asks
-  first and leaves the game where it is (otherwise a tournament or ladder result could be reported twice).
+  channel); its premove for a half-move already played is refused by the server. A bot game's snapshot belongs to one tab: the
+  owner holds the Web Lock `regence-bot-game` (`services/botGameTabs.ts`; a `BroadcastChannel` question where Web Locks
+  are missing), and only the owner resumes, writes and clears the snapshot. Taking the lock is atomic, so of two tabs
+  opened at once one resumes the game and the other says it is open elsewhere; a tab that plays its own bot game without
+  the lock leaves the other tab's snapshot alone (otherwise a tournament or ladder result could be reported twice, or a
+  game in progress lost on reload).
 - **Deploy without losing games (task 35.10).** Before a restart the server drains (`src/services/drain.py`): matchmaker
   and arena refuse new games with `server_draining`, round tournaments wait with the next round, every player sees
   `ServerDrainBanner.tsx`; the running games finish, then the API restarts (`DEPLOY.md`, section 3). On SIGTERM the game
