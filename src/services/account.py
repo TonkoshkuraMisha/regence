@@ -67,7 +67,7 @@ from src.models.team import TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import auth_sessions, clubs, google_oauth, sponsors, two_factor, web_push
+from src.services import auth_sessions, clubs, google_oauth, mail_suppression, sponsors, two_factor, web_push
 from src.services.account_state import delete_after
 from src.services.username_policy import ANONYMISED_NAME_PREFIX
 
@@ -408,6 +408,8 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     anonymous = await _anonymous_name(db, user.id)
     user.username = anonymous
     user.username_key = anonymous
+    if user.email:
+        await mail_suppression.forget(db, user.email)  # even the hashed address goes with the account (task 41.1)
     user.email = None
     # Country from the profile (task 33.6) is personal data; points already earned for a conference in arenas stay.
     user.country = None
