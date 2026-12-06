@@ -34,6 +34,20 @@ const LIVE = {game_id: 9, white_username: 'Whitey', white_rating: 1, black_usern
     base_time_ms: 300000, increment_ms: 0, spectators_count: 3, is_rated: false, category: 'blitz'} as const;
 
 describe('LobbyPanel', () => {
+    it("the player's own challenge comes first, marked, counted, without Accept, and the filter does not hide it", () => {
+        localStorage.setItem('regence_lobby_filter', JSON.stringify({category: 'bullet', rated: 'all'}));
+        const own = {user_id: 1, username: 'Me', rating: 1400, base_time_ms: 300000, increment_ms: 3000,
+            category: 'blitz', rated: false} as const;
+        setup({ownEntry: own, isSearching: true, queuePlayers: [CHALLENGE]});
+        const row = screen.getByTestId('lobby-own-challenge');
+        expect(row).toHaveTextContent(t('lobby.ownChallenge'));
+        expect(row).toHaveTextContent(`Me (${t('lobby.you')})`);
+        expect(row).toHaveTextContent(t('lobby.casualBadge'));
+        expect(row.querySelector('button')).toBeNull();
+        // Anna's blitz challenge is filtered out (bullet only); the own one stays and is the only one counted.
+        expect(screen.getByRole('button', {name: new RegExp(t('lobby.challenges'))})).toHaveTextContent(/1$/);
+    });
+
     it('an empty lobby shows a hint', () => {
         setup();
         expect(screen.getByText(t('lobby.empty'))).toBeInTheDocument();

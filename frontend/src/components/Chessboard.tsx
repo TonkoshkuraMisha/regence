@@ -1823,6 +1823,7 @@ export default function Chessboard() {
                         lobbyTab={lobbyTab}
                         onLobbyTabChange={setLobbyTab}
                         queuePlayers={filteredQueue}
+                        ownEntry={isSearching ? ownLobbyEntry : null}
                         liveGames={liveGames}
                         isSearching={isSearching}
                         gameId={gameId}
@@ -1861,6 +1862,9 @@ export default function Chessboard() {
                             onStartMatchmaking={() => {
                                 leaveFinishedGame();
                                 void startMatchmaking();
+                                // The search waits in the hall, not in the window: the player sees the lobby, the other
+                                // challenges and their own (owner's remark of 06.12.2026); the card above the lobby cancels it.
+                                setNewGameOpen(false);
                             }}
                             onCancelMatchmaking={cancelMatchmaking}
                             showInvitePanel={showInvitePanel}
