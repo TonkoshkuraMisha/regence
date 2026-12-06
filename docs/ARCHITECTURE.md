@@ -621,6 +621,9 @@ For each section: what it does → files → where the data comes from → how i
   `services/breadcrumbs.ts`, `services/clientErrors.ts`): JSON lines with the context `request_id` / `user_id` /
   `game_id`, an end-to-end request number client ↔ API ↔ worker, page reports of errors and reloads with a trail of
   events.
+- **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
+  a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
+  removed by a release reloads the page once (task 41.31, 41.35).
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).

@@ -19,11 +19,14 @@ import { initPwa } from './services/pwa'
 import { installClientErrorReporting } from './services/clientErrors'
 import { installTranslateGuard } from './services/translateGuard'
 import { installStaleBundleReload } from './services/staleBundle'
+import { installReleaseCheck } from './services/releaseCheck'
 
 // The browser's page translator must not crash React into a blank page (translateGuard.ts) - before the first render.
 installTranslateGuard()
 // A page left open across a release reloads onto it when a lazily loaded part is gone (staleBundle.ts).
 installStaleBundleReload()
+// A tab kept open across a release (a phone brings it back from memory) takes the new release (releaseCheck.ts).
+installReleaseCheck()
 // Page background (task 18.1) — before the first paint so it does not flicker.
 applyPageBackground()
 // Sentry (project regence-web) — only when VITE_SENTRY_DSN is set; its library loads in the background (task 36.6).
