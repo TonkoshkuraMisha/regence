@@ -36,7 +36,9 @@ export function MoveList({
     const {t} = useI18n();
     const notation = useNotationStyle();
     return (
+        // translate="no": moves are notation, and a translated move list stops following the game (see PlayerInfoBar).
         <div
+            translate="no"
             className="flex-1 min-h-36 max-h-[50dvh] xl:max-h-none flex flex-col bg-[#1A120B]/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
             <div
                 ref={scrollRef}

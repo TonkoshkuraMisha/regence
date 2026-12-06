@@ -332,28 +332,31 @@ export default function Profile() {
                             </div>
                         ))}
                     </div>
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    {/* Three cards in three columns (on a phone: two, the results card below them across both) - they were in a
+                        four-column grid with an empty fourth column, and the results label ran out of its card
+                        (production 06.12.2026). Labels wrap instead of overflowing. */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         <div
-                            className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
+                            className="min-w-0 bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
                                 className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
-                                <Swords size={14}/> {t('profile.gamesPlayed')}
+                                <Swords size={14} className="shrink-0"/> {t('profile.gamesPlayed')}
                             </div>
                             <div className="text-4xl font-mono font-bold text-blue-400">{totalGames}</div>
                         </div>
                         <div
-                            className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
+                            className="min-w-0 bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
                                 className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
-                                <Target size={14}/> {t('profile.winRate')}
+                                <Target size={14} className="shrink-0"/> {t('profile.winRate')}
                             </div>
                             <div className="text-4xl font-mono font-bold text-emerald-400">{winRate}%</div>
                         </div>
                         <div
-                            className="bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
+                            className="col-span-2 sm:col-span-1 min-w-0 bg-[#1A120B] border border-amber-900/60 p-5 rounded shadow-inner flex flex-col justify-center">
                             <div
-                                className="text-boxwood/60 text-[11px] xl:text-xs uppercase tracking-wider mb-1 flex items-center gap-1.5 whitespace-nowrap">
-                                <Crosshair size={14}/> {t('profile.winDrawLoss')}
+                                className="text-boxwood/60 text-xs uppercase tracking-widest mb-1 flex items-center gap-1.5">
+                                <Crosshair size={14} className="shrink-0"/> {t('profile.winDrawLoss')}
                             </div>
                             <div className="text-2xl font-mono font-bold flex gap-2">
                                 <span className="text-emerald-400">{wins}</span>
