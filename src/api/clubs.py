@@ -1,6 +1,7 @@
 """
 Coaching clubs (task 25.3): the player's clubs, opening a club, the club page, the invite preview and joining, leaving,
-removing a student, the invite code, homework and the coach's progress table. Club pages (task 26.2): the public
+removing a student, the invite code, homework and the coach's progress table; the table for the club's own site - its
+key, its status and the guardians' consents (task 41.34, src/services/club_table.py). Club pages (task 26.2): the public
 catalogue of listed clubs and the public page of a listed club are open to guests, joining a listed club needs no code.
 A child's membership waits for the guardian's e-mailed consent (task 36.2b, /clubs/guardian-confirm, no sign-in).
 The other routes need sign-in; the rules are src/services/clubs.py and src/services/club_rules.py.
@@ -18,7 +19,7 @@ from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
-from src.services import club_rules
+from src.services import club_rules, club_table
 from src.services import clubs as service
 
 router = APIRouter(dependencies=[Depends(rate_limit("clubs", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
@@ -32,6 +33,7 @@ _CODES = {
     "text_flagged": status.HTTP_400_BAD_REQUEST,
     "club_coach_only": status.HTTP_403_FORBIDDEN, "challenge_closed": status.HTTP_403_FORBIDDEN,
     "club_coach_not_verified": status.HTTP_403_FORBIDDEN,
+    "club_table_unavailable": status.HTTP_404_NOT_FOUND,
 }
 CODE = r"^[A-Za-z0-9 -]{4,20}$"
 
@@ -109,6 +111,18 @@ async def guardian_confirm(payload: GuardianIn, db: AsyncSession = Depends(get_d
     """
     try:
         return await service.confirm_guardian(db, payload.token)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/table-consent-confirm", response_model=None)
+async def table_consent_confirm(payload: GuardianIn, db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    A guardian allows the child's results in the club table for the club's own site (task 41.34) with the link from the
+    letter. No sign-in: the one-time link is the proof; a used or expired one - 400 email_link_invalid.
+    """
+    try:
+        return await club_table.confirm_consent(db, payload.token)
     except DomainError as exc:
         raise _http(exc) from exc
 
@@ -196,3 +210,42 @@ async def progress(club_id: int, user: User = Depends(get_current_user), db: Asy
         return await service.progress(db, user, club_id)
     except DomainError as exc:
         raise _http(exc) from exc
+
+
+@router.get("/{club_id}/table", response_model=None)
+async def table_status(club_id: int, user: User = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The coach: whether the outside-site table has a key and how many children it may show (task 41.34)."""
+    try:
+        return await club_table.status(db, user, club_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{club_id}/table/key", response_model=None)
+async def table_key(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The coach makes a new key for the table (the old one stops working); the key is shown only in this answer."""
+    try:
+        return await club_table.issue_key(db, user, club_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.delete("/{club_id}/table/key", status_code=status.HTTP_204_NO_CONTENT)
+async def table_key_revoke(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
+    """The coach stops the table: the key no longer works."""
+    try:
+        await club_table.revoke_key(db, user, club_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{club_id}/table/consents", response_model=None)
+async def table_consents(club_id: int, user: User = Depends(get_current_user),
+                         db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The coach asks the guardians of the children not yet allowed in the table (one letter each, within the limits)."""
+    try:
+        return await club_table.ask_consents(db, user, club_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+

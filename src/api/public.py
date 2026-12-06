@@ -1,6 +1,7 @@
 # --- FILE: src/api/public.py ---
 """
-Open read-only API (task 24.3): the player's profile, their games and ratings, the leaderboard, bot strength.
+Open read-only API (task 24.3): the player's profile, their games and ratings, the leaderboard, bot strength; and a club's
+table for the club's own site behind the coach's key (task 41.34, src/services/club_table.py).
 
 The same as what is visible on the site without login anyway - in a stable form for one's own programs and research: addresses
 under
@@ -20,7 +21,7 @@ stable public part is published. It is built once per process from the routes of
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, status
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import Row, desc, func, select
@@ -31,11 +32,12 @@ from src.api import bots as bots_api
 from src.api import profile
 from src.api.rate_limit import rate_limit
 from src.core.config import settings
-from src.core.errors import ApiError
+from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
+from src.services import club_table as club_table_service
 from src.services.bots import calibration
 from src.services.rating import classify_time_control
 
@@ -55,12 +57,14 @@ ENDPOINTS = (
     "/api/v1/public/games/{id}.pgn",
     "/api/v1/public/leaderboard",
     "/api/v1/public/bots",
+    "/api/v1/public/clubs/{club_id}/table",
     "/api/v1/public/openapi.json",
 )
 PREFIX = "/api/v1/public"
 OPENAPI_TITLE = "Regence open API"
 OPENAPI_DESCRIPTION = (
-    "Read-only: player profiles, finished games (JSON and PGN), rating history, the leaderboard and bot strength. "
+    "Read-only: player profiles, finished games (JSON and PGN), rating history, the leaderboard, bot strength and a "
+    "club's table for its own site (with the coach's key in the X-Club-Key header). "
     "No personal data, no engine evaluations. Addresses do not change without a version change."
 )
 _openapi_cache: dict[str, object] = {}
@@ -238,6 +242,20 @@ async def leaderboard(category: RatingCategory = Query("blitz"), limit: int = Qu
         User.username.in_([r["username"] for r in rows]), User.kid_mode.is_(True)))).scalars().all())
     return {"category": category, "players": [{"rank": r["rank"], "username": r["username"], "rating": r["rating"]}
                                               for r in rows if r["username"] not in kids]}
+
+
+@router.get("/clubs/{club_id}/table", response_model=None)
+async def club_table(club_id: int, x_club_key: str | None = Header(None, max_length=200),
+                     db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    A club's table for the club's own website (task 41.34): per student the name, the four ratings and the games, wins,
+    draws and losses of the last 30 days. Needs the coach's key in the X-Club-Key header; children are in it only with
+    their guardian's consent (src/services/club_table.py). A wrong key or an unknown club - 404 club_table_unavailable.
+    """
+    try:
+        return await club_table_service.table(db, club_id, x_club_key)
+    except DomainError as exc:
+        raise exc.to_http(status.HTTP_404_NOT_FOUND) from exc
 
 
 @router.get("/bots", response_model=None)
