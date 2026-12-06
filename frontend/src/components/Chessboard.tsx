@@ -440,7 +440,7 @@ export default function Chessboard() {
 
     const {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
-        startMatchmaking, cancelMatchmaking, acceptChallenge,
+        startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
         berserk, handleBerserk,
@@ -1552,6 +1552,14 @@ export default function Chessboard() {
         if (isSearching) setSearchSince(Date.now());
     }, [isSearching]);
     const ownLobbyEntry = queuePlayers.find((p) => p.user_id === currentUserId) ?? null;
+    // The server still lists the player's challenge, but this page does not know it is searching - it was reloaded, or the
+    // browser froze the tab and reloaded it (owner's report of 06.12.2026, task 41.26): show the search again, so the
+    // card and the lobby row say the challenge is still up and it can be cancelled.
+    useEffect(() => {
+        if (!ownLobbyEntry || isSearching || gameRunning) return;
+        resumeSearch({base_time_ms: ownLobbyEntry.base_time_ms, increment_ms: ownLobbyEntry.increment_ms,
+            rated: ownLobbyEntry.rated !== false});
+    }, [ownLobbyEntry, isSearching, gameRunning, resumeSearch]);
 
     // Sets a position from FEN on the free board (the input field under the move list and "Review with the coach");
     // returns an error text or null. After loading, "start from this position" is marked for a bot game.
