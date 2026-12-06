@@ -292,6 +292,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "club_full": "The club already has {max} students",
     "own_club": "You lead this club",
     "club_coach_only": "Only the coach can do that",
+    # The club table for an outside site (task 41.34): no such club, no key or a wrong one - one answer for all three.
+    "club_table_unavailable": "There is no such club table, or the key is wrong",
     "club_not_member": "This player is not a student of the club",
     "club_title_invalid": "A homework title must be 1 to {max} characters long",
     "club_assignment_invalid": "A homework has 1 to {max} exercises from the site's list",
