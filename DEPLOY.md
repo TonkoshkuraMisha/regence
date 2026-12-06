@@ -59,6 +59,11 @@ On the server: `python3 scripts/deploy/make_env.py` writes `.env` (mode 600) wit
 `SECRET_KEY`, the three database passwords and `BREVO_WEBHOOK_TOKEN`, the least-privilege role names and the site's own
 addresses; it never overwrites an existing `.env` and prints only the names still left for you (the SMTP login and key,
 then the optional services). Locally, for development: `cp .env.example .env`.
+**Fill in the existing line, never add a second one:** `.env` already holds every setting, empty ones included, and
+Docker takes the **last** line of a name - a key added above the empty template line is silently overridden by it (the
+launch, 06.12.2026: Turnstile stayed off until the empty copies were deleted). Check what a container really sees by
+length only: `docker compose exec api sh -c 'echo ${#TURNSTILE_SITE_KEY}'`. After editing `.env`, `docker compose up -d`
+recreates the changed services; if one keeps "Running", add `--force-recreate <service>`.
 
 **Every command in this guide is a plain `docker compose ...`.** The production `.env` sets
 `COMPOSE_FILE=docker-compose.prod.yml:docker-compose.tls.yml`, so every command - `up -d`, `exec`, `run` - uses both
