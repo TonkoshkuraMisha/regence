@@ -29,6 +29,7 @@ is not stored: it is computed on every analysis delivery (src/api/analysis.py, s
 from collections.abc import Sequence
 
 from src.core.types import JsonObject
+from src.models.game_outcome import GameResult
 
 # All thresholds are in centipawns, the evaluation from White's point of view.
 LEAD_CP = 150           # a side's advantage: the evaluation is at least this in its favour
@@ -52,7 +53,8 @@ def _clamp(value: int) -> int:
 
 def _winner(result: str | None) -> int:
     """+1 -- White won, -1 -- Black, 0 -- a draw or a game without a result."""
-    return {"1-0": 1, "0-1": -1}.get(result or "", 0)
+    winners: dict[str, int] = {GameResult.WHITE_WINS: 1, GameResult.BLACK_WINS: -1}
+    return winners.get(result or "", 0)
 
 
 def _leader(eval_cp: int) -> int:

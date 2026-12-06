@@ -16,9 +16,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from src.core.types import JsonObject
+from src.models.game_outcome import FINISHED_RESULTS, GameResult, white_score
 
-# The results that count: a game closed without a result ("*") is not in the table or the summary.
-FINISHED_RESULTS = ("1-0", "0-1", "1/2-1/2")
 # Points of a game before "fire" doubling and the berserk bonus, by the player's result (src/services/arena.points).
 BASE_POINTS = {1.0: 2, 0.5: 1, 0.0: 0}
 
@@ -37,7 +36,7 @@ class PlayedGame:
 
 
 def _finished(games: Iterable[PlayedGame]) -> list[PlayedGame]:
-    return [g for g in games if g.result in FINISHED_RESULTS]
+    return [g for g in games if g.result in FINISHED_RESULTS]  # a game closed without a result ("*") does not count
 
 
 def score_sheets(games: Iterable[PlayedGame]) -> dict[int, list[int]]:
@@ -59,7 +58,7 @@ def fire_sheets(games: Iterable[PlayedGame]) -> dict[int, list[bool]]:
     """Player id -> for each of their finished games (the order of score_sheets), whether its points were doubled."""
     marks: dict[int, list[bool]] = {}
     for g in _finished(games):
-        white_result = {"1-0": 1.0, "0-1": 0.0}.get(g.result, 0.5)
+        white_result = white_score(g.result)
         marks.setdefault(g.white_id, []).append(doubled(white_result, g.white_points))
         marks.setdefault(g.black_id, []).append(doubled(1.0 - white_result, g.black_points))
     return marks
@@ -87,8 +86,8 @@ def summary(games: Iterable[PlayedGame], ratings: list[int]) -> JsonObject:
         "average_rating": round(sum(ratings) / len(ratings)) if ratings else None,
         "games": total,
         "moves": sum(g.plies for g in done if g.plies is not None),
-        "white_wins": _percent(sum(g.result == "1-0" for g in done), total),
-        "black_wins": _percent(sum(g.result == "0-1" for g in done), total),
-        "draws": _percent(sum(g.result == "1/2-1/2" for g in done), total),
+        "white_wins": _percent(sum(g.result == GameResult.WHITE_WINS for g in done), total),
+        "black_wins": _percent(sum(g.result == GameResult.BLACK_WINS for g in done), total),
+        "draws": _percent(sum(g.result == GameResult.DRAW for g in done), total),
         "berserk_rate": _percent(sum(int(g.white_berserk) + int(g.black_berserk) for g in done), 2 * total),
     }

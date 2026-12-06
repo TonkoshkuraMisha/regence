@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.models.game_outcome import GameResult
 from src.models.personality import BotPersonality
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.models.user import User
@@ -244,7 +245,7 @@ async def record_result(
     arrive at the same time - the round then advances once, and a repeated record of the same game gets
     tournament_game_closed.
     """
-    if result not in ("1-0", "0-1", "1/2-1/2"):
+    if result not in (GameResult.WHITE_WINS, GameResult.BLACK_WINS, GameResult.DRAW):
         raise ValueError(f"bad result {result}")
     await db.flush()  # the caller's unsaved changes must not be lost on re-read
     await db.refresh(tournament, with_for_update=True)
@@ -499,7 +500,7 @@ def opponent_session_key(opponent: TournamentPlayer) -> str:
 
 def loss_for(color: str) -> str:
     """The game result as a loss of side color ("white" or "black")."""
-    return "0-1" if color == "white" else "1-0"
+    return GameResult.BLACK_WINS if color == "white" else GameResult.WHITE_WINS
 
 
 @dataclass(frozen=True)

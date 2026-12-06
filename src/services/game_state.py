@@ -79,7 +79,7 @@ from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import PGN_TERMINATION, Termination
+from src.models.game_outcome import PGN_TERMINATION, GameResult, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
@@ -400,10 +400,10 @@ def abandon_claim(state: GameState, claimant_color: str, claim: str, now_ms: int
     if started_at <= 0 or now_ms - started_at < claim_after_ms(state):
         return None
     if claim == CLAIM_DRAW:
-        return "1/2-1/2", Termination.ABANDONED_DRAW
+        return GameResult.DRAW, Termination.ABANDONED_DRAW
     if not side_has_mating_material(state.get("board_fen"), claimant_color):
-        return "1/2-1/2", ABANDON_DRAW_TERMINATION
-    return ("1-0" if claimant_color == "white" else "0-1"), Termination.ABANDONED
+        return GameResult.DRAW, ABANDON_DRAW_TERMINATION
+    return (GameResult.WHITE_WINS if claimant_color == "white" else GameResult.BLACK_WINS), Termination.ABANDONED
 
 
 def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | None, str] | None:
@@ -422,7 +422,7 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     mover = side_to_move(state)
     if live_clock_ms(state, mover, now_ms) + lag_allowance_ms(state, mover) <= 0:
         result, termination = flag_outcome(state.get("board_fen"), mover)
-        if result == "1/2-1/2":
+        if result == GameResult.DRAW:
             return result, None, termination
         return result, (black_id if mover == "white" else white_id), termination
 
@@ -435,10 +435,10 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
             # As with a flag: if the remaining player cannot deliver mate by any
             # sequence of moves, we do not award them a win -- a draw.
             if not side_has_mating_material(state.get("board_fen"), stayed):
-                return "1/2-1/2", None, ABANDON_DRAW_TERMINATION
+                return GameResult.DRAW, None, ABANDON_DRAW_TERMINATION
             if color == "white":
-                return "0-1", black_id, Termination.ABANDONED
-            return "1-0", white_id, Termination.ABANDONED
+                return GameResult.BLACK_WINS, black_id, Termination.ABANDONED
+            return GameResult.WHITE_WINS, white_id, Termination.ABANDONED
     return None
 
 
@@ -1444,9 +1444,9 @@ class GameStateManager:
         db_game.termination = reason.value
         await release_live_slots(db, game_id)
 
-        if result == "1-0":
+        if result == GameResult.WHITE_WINS:
             db_game.winner_id = white_user.id
-        elif result == "0-1":
+        elif result == GameResult.BLACK_WINS:
             db_game.winner_id = black_user.id
 
         db_game.white_initial_rating = white_initial
@@ -1950,7 +1950,7 @@ class GameStateManager:
         status = raw.get("status") if raw else None
 
         if status == "completed":
-            result = raw.get("result") or "1/2-1/2"
+            result = raw.get("result") or GameResult.DRAW
             termination = raw.get("termination") or "unknown"
             async with AsyncSessionLocal() as db:
                 rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)

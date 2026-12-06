@@ -13,13 +13,14 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstr
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import ALL_RESULTS
 
 # Where the game is from: sites (src/services/game_import.py, SOURCES) and pasted PGN.
 IMPORT_SOURCES = ("lichess", "chesscom", "pgn")
 # The colour the game's owner played.
 IMPORT_COLORS = ("white", "black")
 # The game result - normalised on import (game_engine.normalize_result).
-IMPORT_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+IMPORT_RESULTS = ALL_RESULTS
 
 
 class ImportedGame(Base):

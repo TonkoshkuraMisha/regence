@@ -14,6 +14,7 @@ K is different for each player, so the changes of the two sides need not be equa
 is computed separately (src/services/puzzles.rating_delta), the ladder and bot ratings - in their own modules.
 """
 
+from src.models.game_outcome import GameResult
 from src.models.user import RatingCategory
 
 # Category by the estimate of a game's duration (base + 40 moves for the per-move increment) - the same
@@ -99,11 +100,11 @@ class FideEloSystem:
         rating stops at the lower bound of 100 it is smaller than the formula's, so the rating ledger's rating_after
         always equals the stored rating and a cheater's victim is refunded exactly what they lost (review 2, C-07).
         """
-        if result in ("1-0", "white_won_on_time"):
+        if result in (GameResult.WHITE_WINS, "white_won_on_time"):
             score_white, score_black = 1.0, 0.0
-        elif result in ("0-1", "black_won_on_time"):
+        elif result in (GameResult.BLACK_WINS, "black_won_on_time"):
             score_white, score_black = 0.0, 1.0
-        elif result in ("1/2-1/2", "draw_agreement"):
+        elif result in (GameResult.DRAW, "draw_agreement"):
             score_white, score_black = 0.5, 0.5
         else:
             raise ValueError(f"Unknown game result: {result}")

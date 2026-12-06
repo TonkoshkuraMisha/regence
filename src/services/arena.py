@@ -59,8 +59,9 @@ from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.models import game_outcome
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
-from src.models.game_outcome import Termination
+from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import arena_results, arena_schedule
 from src.services import conference_match_rules as match_rules
@@ -442,7 +443,8 @@ async def on_game_aborted(db: AsyncSession, game_id: int, no_show: str | None) -
     """
     if no_show in ("white", "black"):
         # A win by no-show has no berserk bonus: there was no risk at the board.
-        return await on_game_finished(db, game_id, "0-1" if no_show == "white" else "1-0", berserk_bonus=False)
+        winner = GameResult.BLACK_WINS if no_show == "white" else GameResult.WHITE_WINS
+        return await on_game_finished(db, game_id, winner, berserk_bonus=False)
     game = await _locked_game(db, game_id)
     if game is None or game.result is not None:
         return False
@@ -482,9 +484,9 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
                                   ArenaPlayer.user_id.in_((game.white_id, game.black_id)))
         .order_by(ArenaPlayer.user_id).with_for_update().execution_options(populate_existing=True)
     )).scalars()}
-    white_score = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
+    white_score = game_outcome.white_score(result)
     # An agreed draw at the very start brings no points (and breaks the streak): the table is for games actually played.
-    early_draw = (result == "1/2-1/2" and termination == Termination.DRAW_AGREEMENT
+    early_draw = (result == GameResult.DRAW and termination == Termination.DRAW_AGREEMENT
                   and plies is not None and plies < EARLY_DRAW_PLIES)
     game.result = result
     game.plies = plies
@@ -668,7 +670,7 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
         record = ArenaGame(arena_id=arena.id, game_id=game.id, white_id=white, black_id=black, round=arena.current_round)
         db.add(record)
         await db.flush()
-        record.result = "1/2-1/2"
+        record.result = GameResult.DRAW
         for user_id in (white, black):
             player = await _player(db, arena.id, user_id)
             if player is not None:
@@ -694,7 +696,7 @@ async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.P
     rows = (await db.execute(select(
         ArenaGame.white_id, ArenaGame.black_id, ArenaGame.result, ArenaGame.white_points, ArenaGame.black_points,
         ArenaGame.white_berserk, ArenaGame.black_berserk, ArenaGame.plies,
-    ).where(ArenaGame.arena_id == arena_id, ArenaGame.result.in_(arena_results.FINISHED_RESULTS))
+    ).where(ArenaGame.arena_id == arena_id, ArenaGame.result.in_(game_outcome.FINISHED_RESULTS))
         .order_by(ArenaGame.id))).all()
     return [arena_results.PlayedGame(white, black, result or "", wp, bp, bool(wb), bool(bb), plies)
             for white, black, result, wp, bp, wb, bb, plies in rows]
@@ -740,7 +742,7 @@ async def ranked(db: AsyncSession, arena_id: int,
     rating_of = {p.user_id: p.rating for p, _, _ in everyone}
     results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
     for g in games if games is not None else await _played_games(db, arena_id):
-        white_score = {"1-0": 1.0, "0-1": 0.0}.get(g.result or "", 0.5)
+        white_score = game_outcome.white_score(g.result or "")
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))
         if g.black_id in results:

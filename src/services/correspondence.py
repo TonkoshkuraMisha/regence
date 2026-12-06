@@ -41,7 +41,7 @@ from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, CorrespondenceVacation, Simul
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import Termination
+from src.models.game_outcome import GameResult, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
 from src.services import account_state, contact_rules, notifications, openings, player_kinds
@@ -341,7 +341,7 @@ async def offer_draw(db: AsyncSession, user: User, game_id: int) -> JsonObject:
     game, color = await _active_for(db, game_id, user)
     outbox = _Outbox()
     if game.draw_offer and game.draw_offer != color:
-        await _finish(db, game, "1/2-1/2", Termination.DRAW_AGREEMENT, outbox)
+        await _finish(db, game, GameResult.DRAW, Termination.DRAW_AGREEMENT, outbox)
     elif game.draw_offer is None:
         game.draw_offer = color
         await outbox.add(db, _opponent_id(game, color), "correspondence_draw",
@@ -377,7 +377,7 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     pgn, final_fen = build_pgn(moves, white_name=white.username if white else "?",
                                black_name=black.username if black else "?", result=result,
                                event=SIMUL_EVENT if simul else EVENT, site=site, termination=reason.value)
-    winner = game.white_id if result == "1-0" else game.black_id if result == "0-1" else None
+    winner = game.white_id if result == GameResult.WHITE_WINS else game.black_id if result == GameResult.BLACK_WINS else None
     days_ms = (game.days_per_move or 0) * 86_400_000
     archived = Game(
         white_player_id=game.white_id, black_player_id=game.black_id, pgn=pgn, board_fen=final_fen, result=result,

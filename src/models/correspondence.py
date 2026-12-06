@@ -21,12 +21,12 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, T
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
-from src.models.game_outcome import check_sql
+from src.models.game_outcome import FINISHED_RESULTS, check_sql
 
 CORRESPONDENCE_STATUSES = ("active", "finished")
 CHALLENGE_COLORS = ("white", "black", "random")
 COLORS = ("white", "black")
-CORRESPONDENCE_RESULTS = ("1-0", "0-1", "1/2-1/2")
+CORRESPONDENCE_RESULTS = FINISHED_RESULTS
 SIMUL_STATUSES = ("open", "running", "finished")
 
 
