@@ -41,6 +41,15 @@ host with dedicated cores, then the database apart) is in `docs/owner-decisions/
   sits in front of the server and Docker cannot bypass it. Inbound now: TCP 2222 and ICMP from anywhere; everything else
   is dropped, outbound is open. At launch add one rule - TCP 80 and 443 from the Cloudflare ranges only
   (`scripts/deploy/cloudflare_ips.sh print` lists them; section 4, step 5).
+- **Software: `scripts/deploy/bootstrap_ubuntu.sh`**, once, as root. It runs system updates and turns on daily
+  unattended security updates, sets UTC, installs Docker Engine and the compose plugin from Docker's own signed
+  repository, and clones the code to `/opt/regence` from `master` (the release branch). It is safe to rerun and leaves
+  SSH, the firewall and `.env` alone. Copy it over and run it:
+
+      scp -P 2222 scripts/deploy/bootstrap_ubuntu.sh root@<server IP>:/root/
+      ssh -p 2222 root@<server IP> bash /root/bootstrap_ubuntu.sh
+
+  Then sections 1, 4 and 2: `.env`, the origin certificate, `up -d`.
 
 ## 1. Configuration
 
