@@ -59,6 +59,11 @@ On the server: `python3 scripts/deploy/make_env.py` writes `.env` (mode 600) wit
 `SECRET_KEY`, the three database passwords and `BREVO_WEBHOOK_TOKEN`, the least-privilege role names and the site's own
 addresses; it never overwrites an existing `.env` and prints only the names still left for you (the SMTP login and key,
 then the optional services). Locally, for development: `cp .env.example .env`.
+**Fill in the existing line, never add a second one:** `.env` already holds every setting, empty ones included, and
+Docker takes the **last** line of a name - a key added above the empty template line is silently overridden by it (the
+launch, 06.12.2026: Turnstile stayed off until the empty copies were deleted). Check what a container really sees by
+length only: `docker compose exec api sh -c 'echo ${#TURNSTILE_SITE_KEY}'`. After editing `.env`, `docker compose up -d`
+recreates the changed services; if one keeps "Running", add `--force-recreate <service>`.
 
 **Every command in this guide is a plain `docker compose ...`.** The production `.env` sets
 `COMPOSE_FILE=docker-compose.prod.yml:docker-compose.tls.yml`, so every command - `up -d`, `exec`, `run` - uses both
@@ -197,10 +202,11 @@ attempts and on engine requests are counted by client IP.
    (and `cf.response.1xxx_code`/521–524 for a downed server), the response is the HTML from this file, response code 503. Without Pro
    a player sees the standard Cloudflare page during an outage; we do not put a Worker on all traffic for this (an extra hop for
    game WebSockets).
-9. **Waiting page before launch.** Currently `regence.club` and `www` are served by the Worker `regence-landing` (`ops/landing`, deployed with
-   `cf deploy` in that folder; the page is English only). When the site is rolled out,
-   detach the Worker from the domains (Workers & Pages → regence-landing → Domains) and only then add the A record `@`,
-   otherwise it will keep intercepting traffic.
+9. **Waiting page before launch.** Until 06.12.2026 `regence.club` and `www` were served by the Worker `regence-landing`
+   (`ops/landing`, deployed with `cf deploy` in that folder; the page is English only). At the launch it was detached
+   from the domains (Workers & Pages → regence-landing → Domains) and only then the A record `@` (proxied) and the CNAME
+   `www` → `regence.club` were added; the Worker itself is kept for a rollback - attach a domain back to it and remove
+   the A record to show the waiting page again.
 
 In the server's `.env`: `PUBLIC_BASE_URL=https://regence.club`; `COOKIE_SECURE` turns on by itself when `ENVIRONMENT=production`.
 
@@ -315,7 +321,8 @@ mover's clock at that moment. The log line `Server outage of N ms` records each 
 
 **At launch, before Prometheus** (cold audit 06.12, task 39.36): the stack has no Prometheus or Alertmanager of its own,
 so the alerts in `ops/prometheus/alerts.yml` fire only once one scrapes the server. Until then two alarms must exist:
-an outside uptime check (any free monitor, every minute) on `https://regence.club/health/ready`, and
+an outside uptime check (any free monitor, every minute) on `https://regence.club/health/ready` (UptimeRobot since
+06.12.2026; the free plan checks every 5 minutes, so an outage shorter than that may pass unreported), and
 `BACKUP_ALERT_WEBHOOK_URL` in `.env` for failed backups (section 5).
 
 **Logs and bug analysis.** Each log line is json (in production; `LOG_FORMAT=auto`) with the fields `ts`, `level`,
