@@ -2196,7 +2196,10 @@ export default function Chessboard() {
                         onPointerDown={handleResizePointerDown}
                         onDoubleClick={handleResizeDoubleClick}
                         title={t('hall.resizeHint')}
-                        className={`absolute bottom-0 right-0 w-6 h-6 z-40 cursor-nwse-resize flex items-end justify-end p-0.5 rounded-tl transition-opacity ${
+                        // Just outside the board's corner, not over the corner square: there it caught the press meant for
+                        // the piece on that square (production 06.12.2026, a 280 px board). Hidden on touch screens, where the
+                        // board already fits the screen and a finger on the corner should take the piece.
+                        className={`absolute -bottom-2.5 -right-2.5 w-5 h-5 z-40 cursor-nwse-resize flex items-center justify-center rounded-full bg-black/60 transition-opacity [@media(pointer:coarse)]:hidden ${
                             isResizing
                                 ? 'opacity-100 text-amber-400'
                                 : 'opacity-50 group-hover/board:opacity-90 hover:opacity-100! text-amber-200/80 hover:text-amber-300'

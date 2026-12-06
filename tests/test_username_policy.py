@@ -46,16 +46,16 @@ def test_staff_words_inside_other_words_are_free(name):
 
 
 def test_registration_refuses_a_name_that_hurts(client):
-    res = client.post(REGISTER, json={"username": "Dumb_Bitch", "password": "secret123"})
+    res = client.post(REGISTER, json={"username": "Dumb_Bitch", "password": "secret-test-123"})
     assert res.status_code == 422
     assert res.json()["detail"][0]["type"] == "username_offensive"
 
 
 def test_registration_reserves_a_staff_name(client):
-    res = client.post(REGISTER, json={"username": "Admin_Bob", "password": "secret123"})
+    res = client.post(REGISTER, json={"username": "Admin_Bob", "password": "secret-test-123"})
     assert res.status_code == 400
     assert res.json()["detail"]["code"] == "username_reserved"
 
 
 def test_registration_accepts_an_edgy_name(client):
-    assert client.post(REGISTER, json={"username": "DeathKnight", "password": "secret123"}).status_code == 201
+    assert client.post(REGISTER, json={"username": "DeathKnight", "password": "secret-test-123"}).status_code == 201

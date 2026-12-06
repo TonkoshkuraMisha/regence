@@ -94,7 +94,7 @@ from src.core.security import PasswordHasherBusyError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.session import AsyncSessionLocal
-from src.services import drain
+from src.services import drain, password_policy
 from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
 from src.services.engine_pool import close_all_engine_pools
@@ -112,11 +112,15 @@ HEALTH_CHECK_TIMEOUT_S = 2.0
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """
-    Start and stop of the API process. At start the background game clock loop runs (flags, no-shows, abandoned
+    Start and stop of the API process. At start the common-password list is loaded (task 41.30) and the background game
+    clock loop runs (flags, no-shows, abandoned
     games - state_manager.check_timeouts_loop; the loop exists in every uvicorn process, but the work is done by one leader -
     the Redis key timeouts:leader). At stop the loop is cancelled, the Stockfish processes and the Redis connection are closed.
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
+    # The common-password list (task 41.30) is read here, once: a request never pays for the read, and an image without
+    # data/security fails at start instead of answering 500 to every registration.
+    password_policy.common_passwords()
     await state_manager.check_redis_durability()
     # Before any move is served: a downtime since the last heartbeat must not be charged to anyone's clock (task 35.2).
     try:

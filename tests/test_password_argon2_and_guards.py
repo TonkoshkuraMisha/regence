@@ -15,7 +15,7 @@ from src.models.user import User
 from src.services.player_kinds import ARCHIVE_PASSWORD_MARKER
 
 LOGIN = "/api/v1/auth/login"
-PASSWORD = "secret123"
+PASSWORD = "secret-test-123"
 
 
 def _bcrypt(password: str) -> str:
