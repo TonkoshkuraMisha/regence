@@ -2,10 +2,10 @@
 """
 Deploy without losing games (task 35.10): the drain before a restart, run inside the api container.
 
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py start [--seconds 900]
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py wait [--timeout 900]
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py stop
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py status
+    docker compose exec api python scripts/deploy/drain.py start [--seconds 900]
+    docker compose exec api python scripts/deploy/drain.py wait [--timeout 900]
+    docker compose exec api python scripts/deploy/drain.py stop
+    docker compose exec api python scripts/deploy/drain.py status
 
 start - no new live games from now on, every connected player sees the warning (src/services/drain.py); wait - polls
 the number of running games (table active_game_players) every WAIT_POLL_S seconds until it is zero (exit code 0) or

@@ -41,6 +41,8 @@ host with dedicated cores, then the database apart) is in `docs/owner-decisions/
   sits in front of the server and Docker cannot bypass it. Inbound now: TCP 2222 and ICMP from anywhere; everything else
   is dropped, outbound is open. At launch add one rule - TCP 80 and 443 from the Cloudflare ranges only
   (`scripts/deploy/cloudflare_ips.sh print` lists them; section 4, step 5).
+- **First release `dev` into `master`** (`WORKFLOW.md`, step 6): the server clones `master`, and an older `master` has
+  neither the deploy scripts nor everything this guide describes (cold audit 06.12, task 39.33).
 - **Software: `scripts/deploy/bootstrap_ubuntu.sh`**, once, as root. It runs system updates and turns on daily
   unattended security updates, sets UTC, installs Docker Engine and the compose plugin from Docker's own signed
   repository, and clones the code to `/opt/regence` from `master` (the release branch). It is safe to rerun and leaves
@@ -58,6 +60,11 @@ On the server: `python3 scripts/deploy/make_env.py` writes `.env` (mode 600) wit
 addresses; it never overwrites an existing `.env` and prints only the names still left for you (the SMTP login and key,
 then the optional services). Locally, for development: `cp .env.example .env`.
 
+**Every command in this guide is a plain `docker compose ...`.** The production `.env` sets
+`COMPOSE_FILE=docker-compose.prod.yml:docker-compose.tls.yml`, so every command - `up -d`, `exec`, `run` - uses both
+files. Never pass `-f docker-compose.prod.yml` alone on the server: an `up -d` with it recreates `web` without port 443,
+and Cloudflare (Full strict) answers 521 for the whole site (cold audit 06.12, task 39.34; `tests/test_deploy_commands.py`).
+
 You must change in `.env`:
 
 - `SECRET_KEY` — a random string of at least 32 characters. With a weak key the API in production
@@ -70,7 +77,7 @@ You must change in `.env`:
   child's account with no guardian e-mail linked is reset the same way: `python scripts/reset_guardian_code.py <name>`
   asks for the new code twice (task 39.21). The rotation ends every access token,
   but not the refresh sessions (they are random tokens in Redis): to sign everyone out as well, also flush them
-  (`docker compose -f docker-compose.prod.yml exec redis sh -c "redis-cli --scan --pattern 'refresh:*' | xargs -r redis-cli del"`). Warn
+  (`docker compose exec redis sh -c "redis-cli --scan --pattern 'refresh:*' | xargs -r redis-cli del"`). Warn
   the players with two-step sign-in before a rotation. A new key:
 
       python -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -83,13 +90,13 @@ You must change in `.env`:
   links, push keys, private messages, invitation codes, payment events, Google account ids, the message quoted in a
   report and notification payloads (`src/db/roles.py`, task 39.18). `migrate` creates them (`python -m scripts.db_roles`, safe to rerun) and refreshes their rights on every
   deploy; migrations and backups stay the owner (`POSTGRES_USER`). Left empty, everything connects as the owner, as
-  before. To switch an existing server: set the four values, `docker compose -f docker-compose.prod.yml up -d`.
+  before. To switch an existing server: set the four values, `docker compose up -d`.
 - `AC_THRESHOLDS` — the server's own anti-cheat thresholds (task 41.17). The defaults in the code were public until
   03.12.2026, and a cheating tool tuned to stay under known thresholds goes unnoticed, so production draws its own:
   every number shifted randomly by up to 12 % from the default, checked by the same validator the API uses. Run once,
-  keep the line only in `.env` (not in git, not in chats); then `docker compose -f docker-compose.prod.yml up -d`:
+  keep the line only in `.env` (not in git, not in chats); then `docker compose up -d`:
 
-      docker compose -f docker-compose.prod.yml run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
+      docker compose run --rm -T api python scripts/make_anticheat_thresholds.py >> .env
 
   A broken value (tiers out of order, a misspelt field) stops the API at start instead of silently weakening the
   detector.
@@ -98,8 +105,8 @@ You must change in `.env`:
 
 ## 2. Launch
 
-    docker compose -f docker-compose.prod.yml up -d --build
-    docker compose -f docker-compose.prod.yml ps
+    docker compose up -d --build
+    docker compose ps
     curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}
     curl http://localhost/health/live   # the process answers (no dependencies)
 
@@ -107,7 +114,7 @@ Loading the archive of world champions' games (optional; run it again after an u
 the load - for example task 29.3, which reads the own files of nine champions skipped before; games already in the
 database are not added twice):
 
-    docker compose -f docker-compose.prod.yml exec api python -m src.db.seed
+    docker compose exec api python -m src.db.seed
 
 ## 3. Updating
 
@@ -115,11 +122,11 @@ An update restarts the API, so it is done without losing games (task 35.10): fir
 player sees "the server restarts soon", the running games finish - then the restart.
 
     git pull
-    docker compose -f docker-compose.prod.yml build
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py start
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py wait   # exit 0: no games left
-    docker compose -f docker-compose.prod.yml up -d
-    docker compose -f docker-compose.prod.yml exec api python scripts/deploy/drain.py stop
+    docker compose build
+    docker compose exec api python scripts/deploy/drain.py start
+    docker compose exec api python scripts/deploy/drain.py wait   # exit 0: no games left
+    docker compose up -d
+    docker compose exec api python scripts/deploy/drain.py stop
 
 - `wait` gives up after `DRAIN_MAX_S` seconds (exit code 1, the number of games still running is printed): restart
   anyway or wait more. A game caught by a restart is not lost - its state is in Redis, the clocks are compensated for
@@ -140,8 +147,8 @@ Migrations are applied automatically by the `migrate` service before `api` and `
 > `regence_user`. If the server already runs with the previous `michess_db` / `michess_user`, you can leave everything as is: the names
 > are set by the server's `.env`. To rename (before `up -d`, with `api` and `worker` stopped):
 >
->     docker compose -f docker-compose.prod.yml stop api worker beat
->     docker compose -f docker-compose.prod.yml exec db psql -U michess_user -d postgres >       -c "ALTER DATABASE michess_db RENAME TO regence_db" >       -c "ALTER ROLE michess_user RENAME TO regence_user" >       -c "ALTER ROLE regence_user PASSWORD '<password from .env>'"
+>     docker compose stop api worker beat
+>     docker compose exec db psql -U michess_user -d postgres >       -c "ALTER DATABASE michess_db RENAME TO regence_db" >       -c "ALTER ROLE michess_user RENAME TO regence_user" >       -c "ALTER ROLE regence_user PASSWORD '<password from .env>'"
 >
 > (a renamed role loses its password — the last command sets it), then in `.env` set
 > `POSTGRES_USER=regence_user`, `POSTGRES_DB=regence_db` and perform the update as above. The migration itself renames the source of own puzzles
@@ -166,7 +173,7 @@ attempts and on engine requests are counted by client IP.
 3. **Client address.** `scripts/deploy/cloudflare_ips.sh nginx` writes `deploy/cloudflare_real_ip.inc`: nginx takes the client IP
    from `CF-Connecting-IP`, but only from Cloudflare addresses (from other sources `CF-Connecting-IP` is ignored, so it cannot
    be forged). It then goes to the API as `X-Forwarded-For` — for limits, logs and anti-cheat.
-4. **Launch.** `docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml up -d` — adds port 443
+4. **Launch.** `docker compose up -d` (the TLS file comes from `COMPOSE_FILE` in `.env`, section 1) — adds port 443
    (`HTTPS_PORT`) with `frontend/nginx-tls.conf`; HSTS is sent only over HTTPS (a year with includeSubDomains since
    task 36.12, `map $hsts_value` in `frontend/nginx.conf`; no `preload` — the owner's decision, it is hard to undo). The
    other headers (CSP with `upgrade-insecure-requests` and violation reports to `/api/v1/csp-report`, COOP, CORP) are in
@@ -174,8 +181,9 @@ attempts and on engine requests are counted by client IP.
 5. **Close the origin against bypass.** In the Hetzner Cloud Firewall `regence-fw` (section 0) allow TCP 80 and 443
    only from the Cloudflare ranges - `scripts/deploy/cloudflare_ips.sh print` lists them. Not `ufw`: Docker's published
    ports bypass it, so a `ufw` rule would look closed while the origin stays open. The ranges change rarely: once a
-   month rerun `cloudflare_ips.sh nginx` (then `docker compose ... restart web`) and compare `print` with the firewall
-   rule.
+   month rerun `cloudflare_ips.sh nginx` (then `docker compose restart web`) and compare `print` with the firewall
+   rule. This rule is the origin's only guard: nginx itself serves any address that reaches it (TD-25), so never widen
+   it to "any".
 6. **Cache.** Rules → Cache Rules: a rule "`/api/*` — Bypass cache" (and everything with authorization); cache only
    the frontend static files (`/assets/*` is already served with `immutable`). Cloudflare itself prepends its own lines to
    `robots.txt` (AI bots: search and agents allowed, training blocked); our own `frontend/public/robots.txt` blocks `/api/`.
@@ -216,7 +224,7 @@ both and appends one JSON line to `BACKUP_DIR/drills.log` (`ok`, seconds, user a
 ones). A failure is an `ERROR` line and an alert (`BACKUP_ALERT_WEBHOOK_URL`). Once a month, read the last line of
 `drills.log`; if a drill took longer than the RTO, or the counts are far from the live ones, that is an incident.
 
-    docker compose -f docker-compose.prod.yml run --rm --no-deps backup drill   # a drill right now
+    docker compose run --rm --no-deps backup drill   # a drill right now
 
 The first drill (02.12.2026, a test database on Docker): the dump restored in 1 s, base backup + WAL in 5 s with every
 row written after the base backup back; a deleted table was brought back to the second before the delete.
@@ -237,7 +245,7 @@ a monitoring service).
 
 **An off-server copy** is the optional service `backup-offsite` (rclone), enabled by a profile:
 
-    docker compose -f docker-compose.prod.yml --profile offsite up -d
+    docker compose --profile offsite up -d
 
 The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
 for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
@@ -246,10 +254,10 @@ own policy - keep at least `BACKUP_KEEP_DAYS` days of `base/` and `wal/`. A stor
 that is on the owner.
 
     # a snapshot right now (for example, before an update with migrations)
-    docker compose -f docker-compose.prod.yml run --rm --no-deps backup once
+    docker compose run --rm --no-deps backup once
 
     # check: the latest snapshot is restored into a temporary database and readable
-    docker compose -f docker-compose.prod.yml run --rm --no-deps backup verify
+    docker compose run --rm --no-deps backup verify
 
 Check restoration regularly (at least once a week, for example with a cron job running `verify`):
 a snapshot that cannot be restored will be discovered only on the day of the disaster.
@@ -262,13 +270,13 @@ every `WAL_ARCHIVE_TIMEOUT_S` seconds (60). After every snapshot the `backup` se
 older than the oldest kept one with them. A base backup plus the WAL after it restore the database to any second
 since that base backup.
 
-    docker compose -f docker-compose.prod.yml run --rm --no-deps backup base     # a base backup right now
+    docker compose run --rm --no-deps backup base     # a base backup right now
 
 To undo a mistake or recover after a crash (the time is UTC, just before the mistake; without it - the end of the archive):
 
-    docker compose -f docker-compose.prod.yml stop api worker beat db
-    docker compose -f docker-compose.prod.yml --profile restore run --rm --no-deps backup-restore pitr-restore base_20261202_095632 "2026-12-02 09:57:10+00"
-    docker compose -f docker-compose.prod.yml up -d
+    docker compose stop api worker beat db
+    docker compose --profile restore run --rm --no-deps backup-restore pitr-restore base_20261202_095632 "2026-12-02 09:57:10+00"
+    docker compose up -d
 
 Only the `backup-restore` service (the `restore` profile, started on demand) mounts the live database files; the everyday
 `backup` service cannot touch them. After a fresh `initdb` of the database volume (not a restore), move the old
@@ -283,9 +291,9 @@ The database's network logins (including the base backups' replication login) re
 
 ### Restoring a snapshot
 
-    docker compose -f docker-compose.prod.yml stop api worker
-    docker compose -f docker-compose.prod.yml run --rm --no-deps backup restore regence_20261111_094729.dump
-    docker compose -f docker-compose.prod.yml up -d
+    docker compose stop api worker
+    docker compose run --rm --no-deps backup restore regence_20261111_094729.dump
+    docker compose up -d
 
 `restore` replaces the contents of the working database in one transaction (on error the database stays as
 it was). If the snapshot was taken on an older schema version, the `migrate` service will catch it up on `up`.
@@ -305,6 +313,11 @@ mover's clock at that moment. The log line `Server outage of N ms` records each 
 
 ## 6. Monitoring
 
+**At launch, before Prometheus** (cold audit 06.12, task 39.36): the stack has no Prometheus or Alertmanager of its own,
+so the alerts in `ops/prometheus/alerts.yml` fire only once one scrapes the server. Until then two alarms must exist:
+an outside uptime check (any free monitor, every minute) on `https://regence.club/health/ready`, and
+`BACKUP_ALERT_WEBHOOK_URL` in `.env` for failed backups (section 5).
+
 **Logs and bug analysis.** Each log line is json (in production; `LOG_FORMAT=auto`) with the fields `ts`, `level`,
 `component` (api/worker), `msg` and context: `request_id` (an end-to-end request number, also in the response header
 `X-Request-ID`), `user_id`, `game_id`, `ws_id`, `task`. Requests are written as an `http_request` line (route template, status,
@@ -314,7 +327,7 @@ code distinguishes a page reload from a network drop), worker tasks as `task_sta
 a page reload with the trail of events before it) — `src/api/client_errors.py`. There are no passwords, tokens or request bodies in the log.
 The container console is rotated by the Docker driver (5 files of 20 MB). Analysis by a key:
 
-    docker compose -f docker-compose.prod.yml logs --no-log-prefix api worker \
+    docker compose logs --no-log-prefix api worker \
       | python scripts/trace_logs.py game_id=20767          # or request_id=…, user_id=…, tournament_id=…
     python scripts/trace_logs.py user_id=1 --level WARNING logs/api.jsonl logs/worker.jsonl   # development
 
@@ -409,8 +422,8 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 
 #### RegenceTargetDown
 - **Players:** if it is `api` — the site and games are down; a worker — reviews or tournament bot games wait.
-- **Check:** `docker compose -f docker-compose.prod.yml ps`; `logs --tail 200 <service>`; `/health/ready`.
-- **Mitigate:** `docker compose -f docker-compose.prod.yml up -d <service>`; if it restarts in a loop, roll back to the
+- **Check:** `docker compose ps`; `logs --tail 200 <service>`; `/health/ready`.
+- **Mitigate:** `docker compose up -d <service>`; if it restarts in a loop, roll back to the
   previous image (section 3).
 - **Follow-up:** downtime → a post-mortem; running games got their time back by the outage compensation (task 35.2).
 
@@ -497,10 +510,10 @@ real players do (ticket, WebSocket, private challenge, random legal moves, resig
 move latency — from sending `make_move` to receiving one's own `move_made`.
 
     # loadtest_NNNN players and their tokens (registration through the API is limited by IP)
-    docker compose -f docker-compose.prod.yml exec -T api         python -m scripts.loadtest.seed_users --count 400 > tokens.json
+    docker compose exec -T api         python -m scripts.loadtest.seed_users --count 400 > tokens.json
     python scripts/loadtest/ws_load.py --base-url http://localhost --tokens tokens.json --games 200
     # cleanup: the players and their games
-    docker compose -f docker-compose.prod.yml exec -T api python -m scripts.loadtest.seed_users --cleanup
+    docker compose exec -T api python -m scripts.loadtest.seed_users --cleanup
 
 The client needs `websockets`, `httpx` and `chess` (they are in `uv.lock`). Exit code 1 on errors
 or when p95 is above `--max-p95-ms`. Run it on a copy, not on the working server: the test creates games
@@ -552,7 +565,7 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
   (task 39.22; `NOTIFY_CONCURRENCY`, `NOTIFY_CPUS`). Letters already queued in `analysis` by the previous release are
   still delivered by `worker`. **After a rollback** to a release without `worker-notify`, letters and pushes left in
   `notify` are kept (Redis list, `send_mail` acknowledges late) but nobody takes them: drain the queue once with
-  `docker compose -f docker-compose.prod.yml run --rm worker celery -A src.worker.celery_app worker -Q notify --pool=solo`
+  `docker compose run --rm worker celery -A src.worker.celery_app worker -Q notify --pool=solo`
   (stop it with Ctrl+C when `scripts/site_switches.py status` shows `queue notify: 0 waiting`).
 - **Bot strength** is shown as measured if the image contains `src/services/bots/calibration.json`. It is
   updated by `scripts/calibrate_bots.py` (section 9) — after **any** change to the bots' move choice.
@@ -569,11 +582,11 @@ If the frontend and the API are on different addresses, the frontend address mus
 
 Without a deploy or a restart (task 41.10, `src/services/switches.py`):
 
-    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py status
-    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py pause game_analysis
-    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py resume game_analysis
-    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py announce 2026-12-05T03:00Z
-    docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py clear
+    docker compose exec api python scripts/site_switches.py status
+    docker compose exec api python scripts/site_switches.py pause game_analysis
+    docker compose exec api python scripts/site_switches.py resume game_analysis
+    docker compose exec api python scripts/site_switches.py announce 2026-12-05T03:00Z
+    docker compose exec api python scripts/site_switches.py clear
 
 `status` lists the switches (`game_analysis`, `game_import`, `arenas`), the announced maintenance and how many tasks
 wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
@@ -608,7 +621,7 @@ older than 39.24 would send the letters still waiting unreadable - let the queue
 2. In `.env`: `SMTP_HOST`, `SMTP_PORT` (usually 587), `SMTP_USER`, `SMTP_PASSWORD` (the provider's SMTP key),
    `SMTP_STARTTLS=true`, `MAIL_FROM` (an address on the verified domain), `PUBLIC_BASE_URL` (the site address — the links in
    emails are built from it).
-3. `docker compose -f docker-compose.prod.yml up -d` — the API will re-read the settings. Check: in the settings link
+3. `docker compose up -d` — the API will re-read the settings. Check: in the settings link
    your address and open the link from the email.
 4. **Delivery webhook (task 41.1).** Bounces and spam complaints must stop further mail to the address, or the
    domain's reputation suffers. Make a token (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), put it
@@ -640,7 +653,7 @@ policy (task 23.1).
 - **Community channel.** `COMMUNITY_URL=https://t.me/regence_club` (the project's Telegram channel) — the link appears on the "About" page and in
   the "Report a problem" window; empty — there is no link. The label is chosen by the address (Telegram, Discord or just "community").
 
-After editing `.env` — `docker compose -f docker-compose.prod.yml up -d` (the API will re-read the settings).
+After editing `.env` — `docker compose up -d` (the API will re-read the settings).
 
 ## 8c. Scheduled tasks
 
@@ -715,7 +728,7 @@ push works only in the site installed to the home screen (iOS 16.4+).
 
 Rotate a secret on a schedule the owner sets, and **at once** if it may have leaked (a lost laptop, a log or chat that
 showed it, someone who had access leaves). Secrets live only in the server's `.env`; after editing it, recreate the
-services that read it: `docker compose -f docker-compose.prod.yml up -d` (an update restarts the API with a drain,
+services that read it: `docker compose up -d` (an update restarts the API with a drain,
 section 3). Revoke the old value at its issuer only after the new one works.
 
 | Secret | How to rotate | What players notice |
