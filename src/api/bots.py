@@ -48,7 +48,7 @@ from src.models.game_outcome import FINISHED_RESULTS, GameResult, InvalidOutcome
 from src.models.game_outcome import normalize as normalize_termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
-from src.services import engine_info, move_check, openings, pgn_export, product_metrics
+from src.services import engine_info, house_bots, move_check, openings, pgn_export, product_metrics
 from src.services import ladder as ladder_service
 from src.services import tournaments as tournament_service
 from src.services.bots import BOT_INSTANCES  # the single registry of bots (src/services/bots/__init__.py)
@@ -155,6 +155,9 @@ def reserved_bot_usernames() -> set[str]:
     # Archetype key names in the archive ("archetype:rusher") are rejected by the name rules anyway (the colon),
     # but the archetype ids themselves cannot be taken, so that a player cannot impersonate a ladder opponent.
     names.update(archetype_id.casefold() for archetype_id in ARCHETYPES_BY_ID)
+    # The house bots of the conference arenas (task 41.36): a person must not pass for one, nor take a name the runner
+    # would then leave out.
+    names.update(name.casefold() for name in house_bots.all_usernames())
     return names
 
 

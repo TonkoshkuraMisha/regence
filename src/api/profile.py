@@ -452,6 +452,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db)) -> list[JsonObject]
             "white_rating": white_user.rating_for(category) if white_user else 1200,
             "black_username": black_user.username if black_user else "",
             "black_rating": black_user.rating_for(category) if black_user else 1200,
+            # A bot side is marked (house bots in arenas, task 41.36), so a game of bots is not taken for people's.
+            "white_bot": bool(white_user and white_user.is_bot),
+            "black_bot": bool(black_user and black_user.is_bot),
             "is_rated": is_rated_state(state),
             "category": category,
             "base_time_ms": int(state.get("base_time_ms", 180000)),

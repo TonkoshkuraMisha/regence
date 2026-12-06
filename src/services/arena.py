@@ -298,19 +298,19 @@ async def leave_waiting(arena_id: int, user_id: int) -> None:
     await redis_module.redis_client.hdel(_wait_key(arena_id), str(user_id))
 
 
-async def waiting_ids(arena_id: int) -> set[int]:
+async def waiting_ids(arena_id: int, within_s: float = WAIT_TTL_S) -> set[int]:
     """
-    Players waiting for a pair in the arena: entries of the Redis hash arena:{id}:waiting (player → marker time) not older than
-    WAIT_TTL_S.
-    Stale entries are deleted along the way.
+    Players waiting for a pair in the arena: entries of the Redis hash arena:{id}:waiting (player → the time of their
+    last "Play", which the page repeats while it searches) not older than within_s (at most WAIT_TTL_S). A smaller within_s
+    keeps only those still on the page (the house bots, task 41.36). Entries older than WAIT_TTL_S are deleted along the way.
     """
     raw = await redis_module.redis_client.hgetall(_wait_key(arena_id))
     now = _now().timestamp()
-    alive = {int(uid) for uid, since in raw.items() if now - float(since) < WAIT_TTL_S}
-    stale = [uid for uid in raw if int(uid) not in alive]
+    ages = {int(uid): now - float(since) for uid, since in raw.items()}
+    stale = [uid for uid in raw if ages[int(uid)] >= WAIT_TTL_S]
     if stale:
         await redis_module.redis_client.hdel(_wait_key(arena_id), *stale)
-    return alive
+    return {uid for uid, age in ages.items() if age < min(within_s, WAIT_TTL_S)}
 
 
 async def _last_opponent(db: AsyncSession, arena_id: int, user_id: int) -> int | None:
@@ -330,7 +330,7 @@ async def _whites(db: AsyncSession, arena_id: int, user_id: int) -> int:
         ArenaGame.arena_id == arena_id, ArenaGame.white_id == user_id)) or 0
 
 
-async def ready(db: AsyncSession, arena: Arena, user: User) -> JsonObject:
+async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] | None = None) -> JsonObject:
     """
     "Play": the player waits for a pair. If someone else is waiting — a pair and a game at once; otherwise the player stays
     waiting
@@ -338,7 +338,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User) -> JsonObject:
     has
     a game of this arena in progress (another player formed the pair and the page still repeats the request) — its id, without
     new waiting:
-    otherwise the next player to press "Play" would be paired with a busy player.
+    otherwise the next player to press "Play" would be paired with a busy player. partners limits whom the player may be
+    paired with (a house bot is sent to one person or one bot, task 41.36); None - anyone waiting.
     """
     from src.services.connection_manager import manager
     from src.services.matchmaker import matchmaker
@@ -356,7 +357,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User) -> JsonObject:
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
     await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
-    others = [uid for uid in await waiting_ids(arena.id) if uid != user.id]
+    # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
+    others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
     if not others:
         return {"waiting": True}
     players = {p.user_id: p for p in (await db.execute(
@@ -702,6 +704,13 @@ async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.P
             for white, black, result, wp, bp, wb, bb, plies in rows]
 
 
+async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
+    """Which of these participants are bots (house bots, task 41.36): marked in the table, left out of places and prizes."""
+    if not user_ids:
+        return set()
+    return set((await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_bot.is_(True)))).scalars().all())
+
+
 async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[JsonObject], JsonObject | None]:
     """
     The arena page's results from one read of the games (task 39.13): the table in ranked order - place is the row
@@ -715,7 +724,8 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
     # the client can tell the games actually played (games counts the bye too).
     bye_points = points(1.0, 0)
-    table = [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
+    bots = await bot_ids(db, [p.user_id for p, _, _ in rows])
+    table = [{"place": i + 1, "username": name, "bot": p.user_id in bots, "score": p.score, "games": p.games, "wins": p.wins,
               "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
               "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
               "bye_points": [bye_points] * (p.byes or 0), "berserks": berserk_counts.get(p.user_id, 0)}

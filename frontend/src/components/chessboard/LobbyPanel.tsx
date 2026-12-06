@@ -12,6 +12,7 @@
 import {useState} from 'react';
 import {Radio, Play, Eye, Swords} from 'lucide-react';
 import {ArenaBanner} from '../arena/ArenaPages';
+import {BotMark} from '../PlayerMarks';
 import type {LiveGameItem, QueuePlayer} from './types';
 import {useI18n} from '../../i18n';
 import {
@@ -207,8 +208,8 @@ export function LobbyPanel({
                                 <div className="min-w-0">
                                     <div className="text-boxwood/50 font-bold truncate text-sm">
                                         {rich('board.versus', {
-                                            white: <span key="white" className="text-amber-200">{lg.white_username || t('common.white')}</span>,
-                                            black: <span key="black" className="text-amber-200">{lg.black_username || t('common.black')}</span>,
+                                            white: <span key="white" className="text-amber-200">{lg.white_username || t('common.white')}{lg.white_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
+                                            black: <span key="black" className="text-amber-200">{lg.black_username || t('common.black')}{lg.black_bot && <> <BotMark size={13} label={t('common.botMark')}/></>}</span>,
                                         })}
                                     </div>
                                     <div className="text-xs text-boxwood/75 font-mono">

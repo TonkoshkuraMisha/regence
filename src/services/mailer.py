@@ -42,13 +42,13 @@ logger = logging.getLogger(__name__)
 
 Language = Literal["en", "uk"]
 LANGUAGES: tuple[Language, ...] = ("en", "uk")
-Kind = Literal["verify", "reset", "club_consent", "guardian_code"]
+Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardian_code"]
 
 # E-mail kind -> language -> (subject, body). Template parameters: {username} -- the player's name, {link} -- the one-time
 # link,
 # {hours} -- its validity period in hours (from EMAIL_VERIFY_TTL_S and PASSWORD_RESET_TTL_S, computed by email_links.py);
-# the guardian's consent (task 36.2b) also has {club}, {coach} and {days}; a new guardian code (task 41.11) - {username},
-# {link} and {hours}.
+# the guardian's consents (tasks 36.2b, 41.34) also have {club}, {coach} and {days}; a new guardian code (task 41.11) -
+# {username}, {link} and {hours}.
 TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
     "verify": {
         "en": ("Confirm your e-mail for regence",
@@ -81,6 +81,22 @@ TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
                "уроки, теми задач, рейтинги й кількість партій. Тренер не отримує e-mail дитини і її листування.\n\n"
                "Щоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} днів і лише один раз. Якщо не "
                "дозволяєте, просто проігноруйте лист: дитина не вступить."),
+    },
+    "club_table_consent": {
+        "en": ("{username}'s results on the site of the club \"{club}\": your consent",
+               "Hello!\n\nThe coach {coach} of the club \"{club}\" on regence asks to show the results of {username} (an "
+               "account in kid mode, registered with this address) in the club's table on the club's own website: the "
+               "player name, ratings and the number of games, wins, draws and losses of the last 30 days. No e-mail, "
+               "messages or other personal data are shown.\n\nTo allow it, open the link:\n{link}\n\nThe link works "
+               "for {days} days and only once. If you do not allow it, just ignore this letter: the child stays in the "
+               "club, but not in that table. You can withdraw the consent at any time: ask the coach."),
+        "uk": ("Результати {username} на сайті клубу «{club}»: ваша згода",
+               "Вітаємо!\n\nТренер {coach} клубу «{club}» на regence просить показувати результати {username} (акаунт "
+               "у дитячому режимі, зареєстрований із цією адресою) у таблиці клубу на власному сайті клубу: ім'я гравця, "
+               "рейтинги, кількість партій, перемог, нічиїх і поразок за останні 30 днів. E-mail, листування та інші "
+               "особисті дані не показуються.\n\nЩоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} "
+               "днів і лише один раз. Якщо не дозволяєте, просто проігноруйте лист: дитина лишиться в клубі, але не в "
+               "цій таблиці. Відкликати згоду можна будь-коли: попросіть тренера."),
     },
     "guardian_code": {
         "en": ("A new guardian code for {username} on regence",

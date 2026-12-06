@@ -30,7 +30,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import email_links, kid_mode, legal
+from src.services import club_table, email_links, kid_mode, legal
 
 router = APIRouter(prefix="/account", tags=["Account"])
 
@@ -195,6 +195,7 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     Setting a guardian code forgets the address bound so far (task 39.21): the child may have bound their own with the
     password, and the guardian's letters must not reach it - the guardian binds theirs with the code.
     """
+    user_id = user.id  # read before the checks end the read transaction (the row is expired after that)
     if payload.enabled:
         if user.kid_guardian_hash is None:
             await _check_password(db, user, payload.password or "")  # it ends the read transaction too
@@ -207,6 +208,9 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     else:
         await _check_password(db, user, payload.password or "")
         kid_mode.disable(user)
+    # A guardian's consent to the club table for an outside site was given for this kid-mode period (task 41.34): any
+    # change of the mode clears it, so a child is never shown on a consent given before.
+    await club_table.forget_consents(db, user_id)
     await db.commit()
     return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None, "email": user.email}
 

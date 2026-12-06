@@ -1,5 +1,6 @@
 """
-The marks next to a player's name (owner request 01.12.2026): the sponsor badge and today's tournament cup.
+The marks next to a player's name (owner request 01.12.2026): the sponsor badge, today's tournament cup and, for a bot,
+the robot mark (task 41.36).
 
 * sponsor - the player supported the project (src/services/sponsors.py, users.sponsor_since);
 * podium - the best prize place (1, 2 or 3) the player took in a tournament that ended within the last PODIUM_WINDOW,
@@ -64,8 +65,12 @@ async def best_places(db: AsyncSession, user_ids: Iterable[int], now: datetime |
 
 
 def marks(user: User | None, places: dict[int, int]) -> dict[str, bool | int | None]:
-    """The marks of one player for a payload, from the places fetched by best_places."""
-    return {"sponsor": sponsors.badge(user), "podium": places.get(user.id) if user is not None else None}
+    """
+    The marks of one player for a payload, from the places fetched by best_places; bot - the player is a bot (a house bot
+    in an arena, task 41.36): the client shows a robot mark, so a bot is never taken for a person.
+    """
+    return {"sponsor": sponsors.badge(user), "podium": places.get(user.id) if user is not None else None,
+            "bot": bool(user is not None and user.is_bot)}
 
 
 async def of_users(db: AsyncSession, users: Iterable[User | None]) -> dict[int, dict[str, bool | int | None]]:
@@ -83,11 +88,12 @@ async def of_user(db: AsyncSession, user: User | None) -> dict[str, bool | int |
 
 
 async def pair(db: AsyncSession, white: User | None, black: User | None) -> dict[str, bool | int | None]:
-    """The marks of both players of a game: white_sponsor, black_sponsor, white_podium, black_podium."""
+    """The marks of both players of a game: white_/black_ sponsor, podium and bot."""
     found = await of_users(db, [white, black])
     out: dict[str, bool | int | None] = {}
     for color, user in (("white", white), ("black", black)):
         mark = found.get(user.id) if user is not None else None
         out[f"{color}_sponsor"] = bool(mark and mark["sponsor"])
         out[f"{color}_podium"] = mark["podium"] if mark else None
+        out[f"{color}_bot"] = bool(mark and mark["bot"])
     return out

@@ -47,6 +47,8 @@ VERIFY = "verify"
 RESET = "reset"
 # A guardian's consent to a child's club membership (task 36.2b); the token's subject_id is the club.
 CLUB = "club"
+# The guardian allows the child's results in the club table for an outside site (task 41.34); subject_id - the club.
+CLUB_TABLE = "club_table"
 # A new guardian code for a child's account (task 41.11, owner decision P5); the token's email is where it was sent.
 GUARDIAN = "guardian"
 # Consent letters are not a way to flood the guardian's mailbox (cold audit, task 39.20): asking again for the same club
@@ -223,34 +225,59 @@ async def request_club_consent(db: AsyncSession, user: User, club_id: int, club:
     club_guardian_email_required (the guardian links and confirms it in the settings first). A fresh letter for the same
     club is not sent again for CLUB_CONSENT_RESEND_S, and an address gets at most CLUB_CONSENT_LETTERS_PER_DAY.
     """
+    email, _ = await _guardian_letter(db, user, club_id, CLUB, "club_consent", "/clubs/guardian", club=club, coach=coach)
+    return email
+
+
+async def request_club_table_consent(db: AsyncSession, user: User, club_id: int, club: str, coach: str) -> bool:
+    """
+    The guardian's letter for the club table on an outside site (task 41.34): the same address and refusals as the
+    membership consent (request_club_consent), its own purpose CLUB_TABLE, daily allowance and page
+    /clubs/table-consent. Returns whether a letter went out (False - one sent recently still waits, not sent again).
+    """
+    _, sent = await _guardian_letter(db, user, club_id, CLUB_TABLE, "club_table_consent", "/clubs/table-consent",
+                                     club=club, coach=coach)
+    return sent
+
+
+async def _guardian_letter(db: AsyncSession, user: User, club_id: int, purpose: str, kind: mailer.Kind, path: str,
+                           **params: str) -> tuple[str, bool]:
+    """
+    A guardian's consent letter about a club (purpose CLUB or CLUB_TABLE): the masked address and whether a letter went
+    out. Each purpose has its own resend window and daily allowance, so table letters never use up the membership ones.
+    """
     if not user.email:
         raise ApiError(409, "club_guardian_email_required")
     # A letter's issue time is its expiry minus the lifetime (expires_at is written by this module's clock).
     ttl = timedelta(seconds=settings.CLUB_CONSENT_TTL_S)
     issued_after = _now() + ttl
-    recent = select(func.count(EmailToken.id)).where(EmailToken.purpose == CLUB)
+    recent = select(func.count(EmailToken.id)).where(EmailToken.purpose == purpose)
     if await db.scalar(recent.where(EmailToken.user_id == user.id, EmailToken.subject_id == club_id,
                                     EmailToken.used_at.is_(None),
                                     EmailToken.expires_at > issued_after - timedelta(seconds=CLUB_CONSENT_RESEND_S))):
-        return masked(user.email)
+        return masked(user.email), False
     if (await db.scalar(recent.where(EmailToken.email == user.email,
                                      EmailToken.expires_at > issued_after - timedelta(seconds=DAY_S)))
             or 0) >= CLUB_CONSENT_LETTERS_PER_DAY:
         raise ApiError(429, "too_many_emails")
     await _refuse_undeliverable(db, user.email)
-    token = await _issue(db, user, CLUB, user.email, settings.CLUB_CONSENT_TTL_S, subject_id=club_id)
+    token = await _issue(db, user, purpose, user.email, settings.CLUB_CONSENT_TTL_S, subject_id=club_id)
     subject, body = mailer.render(
-        "club_consent", user.language or "en", username=user.username, club=club, coach=coach,
-        days=settings.CLUB_CONSENT_TTL_S // 86400,
-        link=f"{settings.PUBLIC_BASE_URL.rstrip('/')}/clubs/guardian?token={token}",
+        kind, user.language or "en", username=user.username, days=settings.CLUB_CONSENT_TTL_S // 86400,
+        link=f"{settings.PUBLIC_BASE_URL.rstrip('/')}{path}?token={token}", **params,
     )
     await mailer.send(user.email, subject, body)
-    return masked(user.email)
+    return masked(user.email), True
 
 
 async def consume_club_consent(db: AsyncSession, token: str) -> EmailToken:
     """The guardian's link: marked used (without commit); unknown, used or expired - 400 email_link_invalid."""
     return await _consume(db, token, CLUB)
+
+
+async def consume_club_table_consent(db: AsyncSession, token: str) -> EmailToken:
+    """The guardian's club-table link (task 41.34): marked used (without commit); a bad one - 400 email_link_invalid."""
+    return await _consume(db, token, CLUB_TABLE)
 
 
 async def forget_unguarded_address(db: AsyncSession, user: User) -> None:

@@ -68,7 +68,8 @@ async def test_both_players_marks_for_the_game_payloads(db_session):
     await _arena_place(db_session, black, 2, timedelta(minutes=30), now=datetime.now(UTC))  # pair reads the real clock
     await db_session.commit()
     assert await player_marks.pair(db_session, white, black) == {
-        "white_sponsor": True, "white_podium": None, "black_sponsor": False, "black_podium": 2}
+        "white_sponsor": True, "white_podium": None, "white_bot": False,
+        "black_sponsor": False, "black_podium": 2, "black_bot": False}
     assert (await player_marks.pair(db_session, None, white))["white_podium"] is None
 
 
