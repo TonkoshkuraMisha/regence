@@ -34,7 +34,7 @@ x-backend: &backend
 
 services:
   db:
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     # Point-in-time recovery (task 35.11, DEPLOY.md section 5): every finished WAL segment is archived into
     # BACKUP_DIR/wal, at least every WAL_ARCHIVE_TIMEOUT_S seconds; a segment is copied under a temporary name and renamed,
     # so the archive never holds half a file. A segment archived again (a crash after the rename, before PostgreSQL noted
@@ -196,7 +196,7 @@ services:
   # host folder BACKUP_DIR; copies older than BACKUP_KEEP_DAYS days are deleted; the restore drill every
   # BACKUP_DRILL_EVERY_DAYS days (DEPLOY.md, section 5). The db volume is mounted only for pitr-restore.
   backup:
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     command: ["loop"]
     environment:
@@ -225,7 +225,7 @@ services:
   # under the `restore` profile; the everyday `backup` service no longer mounts them, so a mistake in a routine backup
   # step cannot touch the live database (review 2, C-11).
   backup-restore:
-    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     profiles: ["restore"]
     entrypoint: ["sh", "/usr/local/bin/pg_backup.sh"]
     # Never the backup loop: started without arguments (`--profile restore up`) it prints the usage and stops.
