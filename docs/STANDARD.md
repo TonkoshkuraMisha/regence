@@ -1558,7 +1558,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
 | 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |
-| 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 8 / 9 (P0: 2) | sprint 39: 39.33-39.38, TD-24, TD-25 |
+| 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |
 | 04.12.2026 | By hand (the scheduled run failed to clone the repo), Friday (data, migrations, workers) + the night's `dev` (#511-#543) | 4 / 20 (1 P0) | sprint 39: 39.21-39.24, TD-21 |
 | 03.12.2026 | By hand, Thursday (children and community) + the last 24 h of `dev` | 32 / 45 (3 P0) | sprint 39: 39.1-39.20, TD-20 |
 | 03.12.2026 | External review (the whole snapshot) | 15 / 3 | #482-#485, TD-15..TD-19 |
