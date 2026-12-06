@@ -8,7 +8,7 @@ name = "regence"
 version = "0.7.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "alembic==1.19.0",
+    "alembic==1.20.1",
     "amqp==5.3.1",
     "annotated-doc==0.0.5",
     "annotated-types==0.8.0",
