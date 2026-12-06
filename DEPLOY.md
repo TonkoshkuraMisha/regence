@@ -53,7 +53,10 @@ host with dedicated cores, then the database apart) is in `docs/owner-decisions/
 
 ## 1. Configuration
 
-    cp .env.example .env
+On the server: `python3 scripts/deploy/make_env.py` writes `.env` (mode 600) with fresh random values for
+`SECRET_KEY`, the three database passwords and `BREVO_WEBHOOK_TOKEN`, the least-privilege role names and the site's own
+addresses; it never overwrites an existing `.env` and prints only the names still left for you (the SMTP login and key,
+then the optional services). Locally, for development: `cp .env.example .env`.
 
 You must change in `.env`:
 

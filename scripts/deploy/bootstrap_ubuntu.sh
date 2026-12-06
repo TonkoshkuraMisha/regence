@@ -62,7 +62,8 @@ fi
 cat <<NEXT
 
 Done. Next (DEPLOY.md):
-  1. cd $REGENCE_DIR && cp .env.example .env, then fill it in (section 1; SMTP and BREVO_WEBHOOK_TOKEN - section 8a).
+  1. cd $REGENCE_DIR && python3 scripts/deploy/make_env.py - the secrets are drawn for you; then fill in what it lists
+     (the SMTP login and key, section 8a) and AC_THRESHOLDS (section 1).
   2. The Cloudflare origin certificate into $REGENCE_DIR/deploy/certs/ (section 4, step 2).
   3. docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml up -d --build (sections 2 and 4).
 NEXT
