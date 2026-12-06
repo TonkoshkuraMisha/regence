@@ -139,6 +139,11 @@ type SideTab = 'moves' | 'chat' | 'coach' | 'xray';
  * Main board with all the panels around it. Owns the game state (position, history, own colour, result) and
  * hands it to the hooks: useGameSocket and useBotGame change the same state, so it lives here.
  */
+// A press on a piece that ends on its own square is a tap, not a drag. A phone then also sends a click to that square,
+// which would toggle the selection the press has just made (production 06.12.2026: on a phone a piece could not be
+// selected by a tap, only dragged). The click that follows such a tap within this time is skipped.
+const TAP_CLICK_WINDOW_MS = 700;
+
 export default function Chessboard() {
     const {t} = useI18n();
     const navigate = useNavigate();
@@ -174,6 +179,10 @@ export default function Chessboard() {
     // after which the position is shown. One can move only on the live position.
     const [viewIndex, setViewIndex] = useState<number>(-1);
     const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
+    // The tap that has just selected or released a piece (TAP_CLICK_WINDOW_MS), and whether the press began on an
+    // already selected piece - such a tap releases it.
+    const tapClickRef = useRef<{ square: string; at: number } | null>(null);
+    const pressOnSelectedRef = useRef(false);
     // The board is flipped by the "Flip" button relative to the usual view (one's own colour at the bottom).
     const [isManualFlip, setIsManualFlip] = useState<boolean>(false);
 
@@ -830,6 +839,12 @@ export default function Chessboard() {
                 }
             }
 
+            if (!targetSquare || targetSquare === dragState.from) {
+                // A tap: the piece stays selected for a tap on the destination; a tap on an already selected piece
+                // releases it. The click the browser sends after the tap is skipped (TAP_CLICK_WINDOW_MS).
+                if (pressOnSelectedRef.current) setSelectedSquare(null);
+                tapClickRef.current = {square: dragState.from, at: Date.now()};
+            }
             if (targetSquare && targetSquare !== dragState.from) {
                 const turnColor = game.turn() === 'w' ? 'white' : 'black';
                 if ((gameId || activeBot || spectatingGameId) && turnColor !== myColor) {
@@ -1050,6 +1065,11 @@ export default function Chessboard() {
     // Click on a square. On the opponent's turn clicks set a premove (pieces are taken from the "after premoves" position), on
     // one's own they select a piece and make a move; a click on an empty square with premoves set clears the whole queue.
     const handleSquareClick = (squareId: string) => {
+        const tap = tapClickRef.current;
+        if (tap && tap.square === squareId && Date.now() - tap.at < TAP_CLICK_WINDOW_MS) {
+            tapClickRef.current = null;
+            return;
+        }
         if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused) return;
 
         if (pendingPromotion) {
@@ -2006,7 +2026,8 @@ export default function Chessboard() {
                         />
                     )}
 
-                    <div role="group" aria-label={t('a11y.board')}
+                    {/* translate="no": square letters and pieces are not text to translate (see PlayerInfoBar). */}
+                    <div role="group" aria-label={t('a11y.board')} translate="no"
                         className="grid grid-cols-8 grid-rows-8 w-full h-full relative z-10 rounded-xl overflow-hidden">
                         {xrayAvailable && xray.modes.size > 0 && (
                             <XrayOverlay fen={currentGame.fen()} flipped={isBoardFlipped} modes={xray.modes}
@@ -2112,6 +2133,7 @@ export default function Chessboard() {
                                                     if ((currentGame.turn() === 'w' ? 'white' : 'black') === myColor) {
                                                         moveStartTime.current = Date.now();
                                                     }
+                                                    pressOnSelectedRef.current = selectedSquare === squareId;
                                                     setSelectedSquare(squareId);
                                                     setDragState({
                                                         from: squareId,
