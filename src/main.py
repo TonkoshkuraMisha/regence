@@ -49,6 +49,7 @@ from src.api import (
     ladder,
     learn,
     library,
+    mail,
     messages,
     mini_game_rooms,
     mini_games,
@@ -221,6 +222,7 @@ def create_app() -> FastAPI:
     app.include_router(site_status.router, prefix="/api/v1/site-status", tags=["public"])
     app.include_router(beta.router, prefix="/api/v1/beta", tags=["beta"])
     app.include_router(support.router, prefix="/api/v1/support", tags=["beta"])
+    app.include_router(mail.router, prefix="/api/v1/mail", tags=["mail"])
     app.include_router(skills.router, prefix="/api/v1/skills", tags=["training"])
     app.include_router(workout.router, prefix="/api/v1/workout", tags=["training"])
     app.include_router(exam.router, prefix="/api/v1/exam", tags=["training"])

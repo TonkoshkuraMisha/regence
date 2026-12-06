@@ -571,6 +571,14 @@ older than 39.24 would send the letters still waiting unreadable - let the queue
    emails are built from it).
 3. `docker compose -f docker-compose.prod.yml up -d` — the API will re-read the settings. Check: in the settings link
    your address and open the link from the email.
+4. **Delivery webhook (task 41.1).** Bounces and spam complaints must stop further mail to the address, or the
+   domain's reputation suffers. Make a token (`python -c "import secrets; print(secrets.token_urlsafe(32))"`), put it
+   in `.env` as `BREVO_WEBHOOK_TOKEN`, `up -d`. In Brevo: Transactional → Settings → Webhook → add one with the URL
+   `https://regence.club/api/v1/mail/brevo`, the events **Hard bounce, Invalid email, Blocked, Complaint/Spam**, and
+   authentication **Bearer token** = that token (if the form has no such field, create it through Brevo's API -
+   `POST /v3/webhooks` with `"auth": {"type": "bearer", "token": "..."}`). Without the token the route answers 404;
+   a wrong one 403. Such an address gets no more letters (`mailer.send` checks first; the log says
+   `mail_not_sent_suppressed`, never the address); the table keeps only its SHA-256, and account deletion removes it.
 
 While `SMTP_HOST` is empty, emails are not sent but written to the API log (`docker compose logs api | grep mail`) —
 this is convenient in development. The provider becomes a processor of personal data — list it in the privacy
