@@ -8,7 +8,8 @@ by e-mail link (src/services/email_links.py). Sign-in is not affected: an existi
 one is checked. The refusal is ApiError 400 ``password_too_common`` - the client shows its text from the catalogues.
 
 The list is data/security/common_passwords.txt (SecLists, MIT, ATTRIBUTION.md): lowercase, one per line, # comments.
-The comparison ignores case and surrounding spaces. The list is read once per process, on first use.
+The comparison ignores case and surrounding spaces. The list is read once per process, at API start (src/main.py
+lifespan) - a missing file stops the start instead of failing every registration.
 """
 
 from __future__ import annotations

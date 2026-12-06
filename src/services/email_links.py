@@ -181,7 +181,8 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     """
     A new password via the link from the e-mail: the hash is replaced, all the player's tokens and other reset links are
     revoked, open
-    connections are closed.
+    connections are closed. A common password or the player's own name is refused first (400 password_too_common, task
+    41.30) - the link is then not consumed and can be used again with another password.
     """
     # The link is checked first (a junk token must not take a hashing slot - independent review of #494), the read
     # ends, then the slow hash runs with no connection held, and only then the link is consumed (checked again).
