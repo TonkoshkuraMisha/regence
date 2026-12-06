@@ -14,6 +14,15 @@ among themselves and with the anchors. Result: src/services/bots/calibration.jso
 
     python scripts/calibrate_bots.py --rounds 1 --workers 3
     python scripts/calibrate_bots.py --only morphy --rounds 2
+
+The house bots of the arenas (task 41.37, src/services/house_bots.py) are measured with --house: every level plays the
+anchors within HOUSE_ANCHOR_SPAN of its rating (at least the nearest) and the HOUSE_NEIGHBOURS bots of calibration.json
+measured nearest to it, those fixed at their measured ratings, so only the house bots are fitted. A level can be tried at
+another strength (the rating its move choice is tuned to): "Pawn@1150". The result is printed (and logged by the caller
+into scripts/calibration_runs/); calibration.json is not changed - the levels' numbers live in house_bots.HOUSE_BOT_LEVELS.
+
+    python scripts/calibrate_bots.py --house --rounds 2 --workers 3
+    python scripts/calibrate_bots.py --house Pawn@1150 Knight@1300 --rounds 2
 """
 
 import argparse
@@ -54,6 +63,9 @@ OPENINGS = (
     "Nf3 d5 g3 Nf6",
 )
 OUT = ROOT / "src" / "services" / "bots" / "calibration.json"
+# House bots (--house): anchors within this many points of a level's rating, and how many measured neighbours it plays.
+HOUSE_ANCHOR_SPAN = 450
+HOUSE_NEIGHBOURS = 4
 
 
 @dataclass(frozen=True)
@@ -93,12 +105,32 @@ def _engine(name: str, options: dict) -> chess.engine.SimpleEngine:
     return _ENGINES[name]
 
 
+_HOUSE_PLAYERS: dict[str, object] = {}
+
+
+def house_level(key: str):
+    """A house bot by its calibration key: "house:Pawn" (the level as set) or "house:Pawn@1150" (another strength)."""
+    from src.services import house_bots
+
+    name, _, strength = key.removeprefix("house:").partition("@")
+    for piece, rating, level_strength, style in house_bots.HOUSE_BOT_LEVELS:
+        if piece == name:
+            return house_bots.HouseBot(f"{piece}Bot", rating, int(strength or level_strength), style, "central")
+    raise SystemExit(f"Unknown house bot level: {name}")
+
+
 def _bot(key: str):
-    """Returns an instance of a historical bot or archetype by its key."""
+    """Returns an instance of a historical bot, an archetype or a house bot by its key."""
     from src.services.bots import BOT_INSTANCES
     from src.services.bots.archetypes import ARCHETYPES_BY_KEY
     from src.services.bots.personality import PersonalityBot
 
+    if key.startswith("house:"):
+        if key not in _HOUSE_PLAYERS:
+            from src.services import house_bots
+
+            _HOUSE_PLAYERS[key] = house_bots.build_player(house_level(key), random.Random(key))
+        return _HOUSE_PLAYERS[key]
     if key.startswith("archetype:"):
         return PersonalityBot(ARCHETYPES_BY_KEY[key].config)
     return BOT_INSTANCES[key]
@@ -176,6 +208,21 @@ def schedule(
     return specs
 
 
+def house_schedule(keys: list[str], measured: dict[str, int], rounds: int, anchor_movetime: float) -> list[Spec]:
+    """The house bots' games (--house): nearby anchors and the nearest measured bots, both colours, rounds per colour."""
+    specs: list[Spec] = []
+    for key in keys:
+        target = house_level(key).rating
+        anchors = [e for e in ANCHOR_ELOS if abs(e - target) <= HOUSE_ANCHOR_SPAN] or [
+            min(ANCHOR_ELOS, key=lambda e: abs(e - target))]
+        neighbours = sorted(measured, key=lambda k: abs(measured[k] - target))[:HOUSE_NEIGHBOURS]
+        for opponent in [f"anchor:{e}" for e in anchors] + neighbours:
+            for r in range(rounds):
+                opening = (r + len(specs)) % len(OPENINGS)
+                specs += [Spec(key, opponent, opening, anchor_movetime), Spec(opponent, key, opening, anchor_movetime)]
+    return specs
+
+
 SCORES = {"1-0": 1.0, "0-1": 0.0, "1/2-1/2": 0.5}
 _LOG_LINE = re.compile(r"^\[\d+/\d+\] (\S+) — (\S+): (1-0|0-1|1/2-1/2) ")
 
@@ -202,9 +249,12 @@ def expected(ra: float, rb: float) -> float:
     return 1.0 / (1.0 + 10 ** ((rb - ra) / 400.0))
 
 
-def fit(games: list[tuple[str, str, float]], declared: dict[str, int]) -> dict[str, dict]:
-    """Ratings of the bots over all games; anchors are fixed. games: (white, black, white's score)."""
+def fit(games: list[tuple[str, str, float]], declared: dict[str, int],
+        also_fixed: dict[str, int] | None = None) -> dict[str, dict]:
+    """Ratings of the bots over all games; anchors (and also_fixed - bots measured before) are fixed. games: (white,
+    black, white's score)."""
     fixed = {f"anchor:{e}": float(e) for e in ANCHOR_ELOS}
+    fixed.update({key: float(value) for key, value in (also_fixed or {}).items()})
     players = {p for w, b, _ in games for p in (w, b) if p not in fixed}
     rating = {p: float(declared.get(p, 1500)) for p in players}
     rating.update(fixed)
@@ -253,6 +303,8 @@ def main() -> None:
     parser.add_argument("--anchor-movetime", type=float, default=ANCHOR_MOVETIME_S, help="Seconds per anchor move")
     parser.add_argument("--pgn", type=Path,
                         help="Append games to this PGN (style metrics: scripts/style_metrics.py)")
+    parser.add_argument("--house", nargs="*", metavar="LEVEL[@STRENGTH]",
+                        help="Measure the arenas' house bots (all levels, or these: Pawn, Knight@1300, ...)")
     args = parser.parse_args()
 
     random.seed(20261112)
@@ -260,14 +312,26 @@ def main() -> None:
 
     started = time.monotonic()
     pool = None
+    measured: dict[str, int] = {}
+    if args.house is not None:
+        from src.services import house_bots
+
+        keys = [f"house:{name}" for name in args.house] or [
+            f"house:{piece}" for piece, *_ in house_bots.HOUSE_BOT_LEVELS]
+        declared.update({key: house_level(key).rating for key in keys})
+        players = json.loads(OUT.read_text(encoding="utf-8")).get("players", {})
+        measured = {key: int(entry["rating"]) for key, entry in players.items()}
     if args.from_log:
         games = games_from_log(args.from_log)
         print(f"{len(games)} games from {args.from_log}", flush=True)
     else:
-        specs = schedule(
-            declared, args.rounds, set(args.only) if args.only else None,
-            anchors_only=args.anchors_only, anchor_movetime=args.anchor_movetime,
-        )
+        if args.house is not None:
+            specs = house_schedule(keys, measured, args.rounds, args.anchor_movetime)
+        else:
+            specs = schedule(
+                declared, args.rounds, set(args.only) if args.only else None,
+                anchors_only=args.anchors_only, anchor_movetime=args.anchor_movetime,
+            )
         print(f"{len(specs)} games, {args.workers} processes", flush=True)
         games = []
         pool = ProcessPoolExecutor(max_workers=args.workers)
@@ -285,6 +349,15 @@ def main() -> None:
         print(f"+ {len(reused)} bot-vs-bot games from {args.reuse_log}", flush=True)
         games += reused
 
+    if args.house is not None:
+        # Only the house bots are fitted: their opponents keep their measured ratings; calibration.json stays as it is.
+        fitted = fit(games, declared, also_fixed={k: v for k, v in measured.items() if not k.startswith("house:")})
+        for key, entry in sorted(fitted.items(), key=lambda kv: kv[1]["rating"]):
+            if key.startswith("house:"):
+                print(f"{key:28} {entry['rating']:5} ±{entry['ci95']}  (target {entry['declared']}, "
+                      f"strength {house_level(key).strength}, {entry['score']}/{entry['games']})", flush=True)
+        _stop(pool)
+        return
     fitted = fit(games, declared)
     if args.only:
         # Neighbours by strength played only a few games with the selected ones - their earlier estimate is more accurate.
@@ -308,9 +381,13 @@ def main() -> None:
         print(f"{key:28} {entry['rating']:5} ±{entry['ci95']}  (declared {entry['declared']}, "
               f"{entry['score']}/{entry['games']})", flush=True)
 
+    _stop(pool)
+
+
+def _stop(pool: ProcessPoolExecutor | None) -> None:
+    """Workers hold open Stockfish processes (and their threads) - a regular pool shutdown would wait for them forever.
+    The result is already out, so the workers are simply terminated."""
     if pool is not None:
-        # Workers hold open Stockfish processes (and their threads) - a regular pool shutdown would wait
-        # for them forever. The result is already written, so we simply terminate the workers.
         for process in list(getattr(pool, "_processes", {}).values()):
             process.terminate()
         pool.shutdown(wait=False, cancel_futures=True)
