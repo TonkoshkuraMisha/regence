@@ -43,7 +43,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, registration, turnstile, two_factor
+from src.services import auth_sessions, password_policy, registration, turnstile, two_factor
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -61,7 +61,8 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
     is on (captcha_failed, 400; task 41.2) -> consent to the terms (terms_not_accepted,
     400; task 23.1) -> invite code (when registration is
     closed) -> reserved name -> name availability case-insensitively. Refusals - codes
-    too_many_registrations (429), registration_invite_* (403), username_reserved and username_taken (400).
+    too_many_registrations (429), registration_invite_* (403), username_reserved and username_taken (400),
+    password_too_common (400: a common password or the name itself, task 41.30 - checked before the hash).
     """
     await enforce_rate_limit(
         "register", f"ip:{client_ip(request)}",
@@ -72,6 +73,8 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
     if turnstile.enabled() and not await turnstile.verify(user_in.captcha_token or "", client_ip(request)):
         raise ApiError(status.HTTP_400_BAD_REQUEST, "captcha_failed")
 
+    # A common password or the player's own name is refused before the costly hash (task 41.30).
+    password_policy.ensure_acceptable(user_in.password, user_in.username)
     hashed = await hash_password(user_in.password)  # before any DB work: no connection is held while it waits
     new_user = await registration.create_account(db, user_in, hashed)
     return await registration.finish(db, new_user)
@@ -287,6 +290,7 @@ async def change_password(
             attempt.failed()
             raise ApiError(status.HTTP_400_BAD_REQUEST, "wrong_current_password")
 
+    password_policy.ensure_acceptable(payload.new_password, current_user.username)  # task 41.30
     current_user.hashed_password = await hash_password(payload.new_password)
     await auth_sessions.revoke_everywhere(db, current_user)
     # The previous refresh sessions were revoked together with the token version; this client gets a new one.

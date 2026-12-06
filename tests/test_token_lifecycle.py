@@ -20,7 +20,7 @@ from src.services.connection_manager import (
     ConnectionManager,
 )
 
-PASSWORD = "secret123"
+PASSWORD = "secret-test-123"
 
 
 def _auth(token: str) -> dict:

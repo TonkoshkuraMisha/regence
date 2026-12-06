@@ -64,7 +64,7 @@ def test_a_sentry_event_keeps_only_the_user_id_and_no_request_secrets():
     """A deleted account leaves no name, address or IP in new events; bodies, cookies and auth headers never go out."""
     event = {
         "user": {"id": 17, "username": "deleted_player", "email": "x@example.org", "ip_address": "203.0.113.9"},
-        "request": {"url": "https://regence.app/verify?token=secret123", "data": {"password": "p"},
+        "request": {"url": "https://regence.app/verify?token=secret-test-123", "data": {"password": "p"},
                     "cookies": {"refresh": "r"}, "env": {"REMOTE_ADDR": "203.0.113.9"},
                     "headers": {"Authorization": "Bearer abcdefghijkl", "Cookie": "a=b", "User-Agent": "UA",
                                 "X-Forwarded-For": "203.0.113.9"}},

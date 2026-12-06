@@ -1435,6 +1435,7 @@ export const en = {
         two_factor_use_password: 'This account uses two-step sign-in: sign in with your password and a code',
         moderator_two_factor_required: 'Moderation needs two-step sign-in - turn it on in Settings',
         moderator_appointment_required: 'This two-step sign-in setup is not confirmed for moderation yet - ask the site owner to confirm it',
+        password_too_common: 'This password is too common or matches your name — choose another one',
         wrong_current_password: 'The current password is incorrect',
         username_invalid_chars: 'A name may contain only letters (Latin or Cyrillic), digits, “_” and “-”',
         username_mixed_scripts: 'A name cannot mix Latin and Cyrillic letters',

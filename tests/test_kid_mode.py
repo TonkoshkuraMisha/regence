@@ -55,12 +55,12 @@ def test_under_16_needs_consent_and_code():
 # --- Registration -----------------------------------------------------------------------------------------------------
 
 def test_under_16_without_a_guardian_is_refused(client):
-    res = client.post(REGISTER, json={"username": "Young", "password": "secret123", "under_16": True})
+    res = client.post(REGISTER, json={"username": "Young", "password": "secret-test-123", "under_16": True})
     assert res.status_code == 400 and res.json()["detail"]["code"] == "guardian_consent_required"
 
 
 async def test_under_16_with_a_guardian_starts_in_kid_mode(client, db_session):
-    res = client.post(REGISTER, json={"username": "Young", "password": "secret123", "under_16": True,
+    res = client.post(REGISTER, json={"username": "Young", "password": "secret-test-123", "under_16": True,
                                       "guardian_consent": True, "guardian_code": GUARDIAN})
     assert res.status_code == 201
     user = (await db_session.execute(select(User).where(User.username == "Young"))).scalar_one()
