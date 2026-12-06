@@ -178,6 +178,40 @@ describe('move', () => {
     });
 });
 
+describe('tap to move on a phone (production 06.12.2026)', () => {
+    // A real tap: the press starts a drag on the piece, the finger is lifted on the same square, then the browser sends a
+    // click to that square. That click used to toggle the selection off, so on a phone a piece could only be dragged.
+    function tap(square: string) {
+        document.elementsFromPoint = () => [squareEl(square)];
+        const piece = squareEl(square).querySelector('div.relative');
+        fireEvent.pointerDown(piece ?? squareEl(square), {pointerType: 'touch', clientX: 1, clientY: 1});
+        act(() => {
+            window.dispatchEvent(new MouseEvent('pointerup', {clientX: 1, clientY: 1}));
+        });
+        fireEvent.click(squareEl(square));
+    }
+
+    it('a tap selects the piece, a tap on the square moves it; a second tap on the piece releases it', async () => {
+        await startBotGame('white');
+        tap('e2');
+        expect(squareEl('e2').getAttribute('aria-pressed')).toBe('true');
+        tap('e2');
+        expect(squareEl('e2').getAttribute('aria-pressed')).toBe('false');
+
+        tap('e2');
+        clickSquare('e4');   // an empty square: no piece to press, the click itself is the second tap
+        expect(screen.getByText('e4')).toBeInTheDocument();
+    });
+
+    it("the browser's page translator leaves the clocks, the moves and the board alone (translate=no)", async () => {
+        // A translated clock froze on a phone (production 06.12.2026): the translator wraps the digits, React updates the
+        // node the page no longer shows.
+        await startBotGame('white');
+        for (const bar of screen.getAllByTestId('player-bar')) expect(bar).toHaveAttribute('translate', 'no');
+        expect(screen.getByRole('group', {name: /^Chessboard./})).toHaveAttribute('translate', 'no');
+    });
+});
+
 describe('premove', () => {
     it('a move on the opponent\'s turn is queued and executed when it becomes the player\'s turn', async () => {
         await startBotGame('black', {uci: 'e2e4', san: 'e4', thinking_time_ms: 200});
