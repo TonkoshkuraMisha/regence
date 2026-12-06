@@ -595,6 +595,8 @@ export const en = {
         empty: 'There are no open challenges in the lobby yet. Create one: “New game” → “A person”.',
         challengeLine: 'Rating: {rating} • {base}+{inc}',
         unknownPlayer: 'Player',
+        ownChallenge: 'Your challenge — everyone in the lobby sees it',
+        you: 'you',
         casualBadge: 'casual',
         accept: 'Accept',
         noLiveGames: 'There are no PvP games in progress right now.',
