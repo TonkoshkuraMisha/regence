@@ -18,6 +18,7 @@
 
 import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
+import {setGameInProgress} from '../services/releaseCheck';
 import {socialApi} from '../services/social';
 import {useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
@@ -1164,6 +1165,11 @@ export default function Chessboard() {
     // soon as a game has started (from the window or from the lobby), the window closes by itself.
     const [newGameOpen, setNewGameOpen] = useState(false);
     const gameRunning = Boolean(spectatingGameId) || (Boolean(gameId || activeBot) && !gameOverResult);
+    // A new release does not reload the page mid-game (services/releaseCheck.ts); it is taken once the game is over.
+    useEffect(() => {
+        setGameInProgress(gameRunning);
+        return () => setGameInProgress(false);
+    }, [gameRunning]);
     // Hidden in the very render a game starts in: closed only by the effect, the window stayed for one painted frame
     // with its own game-status line next to the column's (task 39.25). The effect then forgets it was open, so it
     // does not come back when the game ends.
