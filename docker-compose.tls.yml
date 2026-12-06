@@ -1,8 +1,11 @@
-# HTTPS on the server behind Cloudflare (SSL/TLS mode "Full (strict)"). Added on top of everything else:
-#   docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml up -d
+# HTTPS on the server behind Cloudflare (SSL/TLS mode "Full (strict)"). Always on top of docker-compose.prod.yml: the
+# production .env sets COMPOSE_FILE=docker-compose.prod.yml:docker-compose.tls.yml (scripts/deploy/make_env.py), so a plain
+#   docker compose up -d
+# includes it; the production file alone would drop port 443 (DEPLOY.md, section 1).
 # Before starting: deploy/certs/origin.pem and origin.key (Cloudflare -> SSL/TLS -> Origin Server -> Create Certificate) and
 # deploy/cloudflare_real_ip.inc (`scripts/deploy/cloudflare_ips.sh nginx`). Details - DEPLOY.md, section 4.
-# Port 80 stays: inside the compose network it is needed for health checks, from outside the firewall closes it (cloudflare_ips.sh ufw).
+# Port 80 stays: inside the compose network it is needed for health checks; from outside the Hetzner Cloud Firewall
+# allows it only to Cloudflare (DEPLOY.md, section 4, step 5 - not ufw, which Docker's published ports bypass).
 services:
   web:
     ports:

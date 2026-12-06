@@ -3903,6 +3903,15 @@ Redis (`tests/integration/test_lifetimes_real_redis.py`). Клієнт — `auth
 а журнал писав «Failed to parse WebSocket JSON». Тепер JSON розбирається окремо, кожен слухач отримує подію у своєму
 `try` (`gameSocket.dispatch`, також для стану з'єднання), журнал називає подію. Тест — `gameSocketFlow.test.ts`.
 
+### Таски 39.34–39.37. Запуск на сервері: HTTPS у кожній команді, include Cloudflare, сигнали тривоги (06.12.2026)
+Холодний аудит 06.12 (операції). 39.34: 40 команд `DEPLOY.md` запускали стек без `docker-compose.tls.yml` — перше
+оновлення прибрало б порт 443 і Cloudflare віддав би 521; тепер `make_env.py` пише в `.env`
+`COMPOSE_FILE=docker-compose.prod.yml:docker-compose.tls.yml`, а всі команди — просто `docker compose ...` (сторож
+`tests/test_deploy_commands.py`). 39.35: `bootstrap_ubuntu.sh` сам робить `deploy/cloudflare_real_ip.inc`, без якого
+`web` не стартував. 39.36–39.37: `make_env.py` називає `BACKUP_ALERT_WEBHOOK_URL`, зовнішні копії й зовнішню
+перевірку `/health/ready`; `DEPLOY.md`, розділ 6 — дві тривоги до появи Prometheus; розділ 4 — файрвол як єдиний захист
+сервера (TD-25).
+
 ### Таск 39.32. `lag_probe` і підмінний годинник (05.12.2026)
 Холодний аудит 05.12: вимір затримки (RTT) читав `time.time()`, тож відшкодування затримки (39.19) не можна було довести
 тестом із підмінним часом. Тепер `lag_probe._now_ms` читає годинник стану гри (`state_manager.clock`): RTT і годинники

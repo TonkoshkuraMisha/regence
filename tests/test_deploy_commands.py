@@ -1,0 +1,34 @@
+"""
+Every server command in DEPLOY.md is a plain `docker compose ...` and the production .env names the files (cold audit
+06.12, task 39.34): a command with `-f docker-compose.prod.yml` alone would recreate the web container without the TLS
+override, and Cloudflare (Full strict) would answer 521 for the whole site. make_env.py must therefore always write
+COMPOSE_FILE with both files, and the bootstrap script must make the Cloudflare include the TLS override mounts (39.35).
+"""
+
+import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = (ROOT / "DEPLOY.md").read_text(encoding="utf-8")
+_spec = importlib.util.spec_from_file_location("make_env", ROOT / "scripts" / "deploy" / "make_env.py")
+make_env = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(make_env)
+
+
+def test_deploy_md_never_names_the_compose_files_in_a_command():
+    offending = [line.strip() for line in DEPLOY.splitlines() if "docker compose" in line and " -f " in line]
+    assert offending == [], "use a plain `docker compose ...`; .env sets COMPOSE_FILE (DEPLOY.md, section 1)"
+
+
+def test_the_production_env_always_includes_https():
+    env = make_env.render((ROOT / ".env.example").read_text(encoding="utf-8"))
+    values = dict(line.partition("=")[::2] for line in env.splitlines() if "=" in line and not line.startswith("#"))
+    assert values["COMPOSE_FILE"].split(":") == ["docker-compose.prod.yml", "docker-compose.tls.yml"]
+    for name in values["COMPOSE_FILE"].split(":"):
+        assert (ROOT / name).is_file(), name
+
+
+def test_bootstrap_makes_the_cloudflare_include_the_tls_override_mounts():
+    script = (ROOT / "scripts" / "deploy" / "bootstrap_ubuntu.sh").read_text(encoding="utf-8")
+    assert "cloudflare_ips.sh nginx" in script
+    assert "cloudflare_real_ip.inc" in (ROOT / "docker-compose.tls.yml").read_text(encoding="utf-8")

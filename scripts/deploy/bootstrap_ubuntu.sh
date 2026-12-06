@@ -59,11 +59,17 @@ else
     git clone --quiet --branch "$REGENCE_BRANCH" "$REPO_URL" "$REGENCE_DIR"
 fi
 
+echo "== Cloudflare addresses for nginx (deploy/cloudflare_real_ip.inc)"
+# The TLS override mounts this file; if it is missing Docker mounts a directory in its place and nginx cannot start
+# (cold audit 06.12, task 39.35). Rerun monthly (DEPLOY.md, section 4).
+(cd "$REGENCE_DIR" && bash scripts/deploy/cloudflare_ips.sh nginx)
+
 cat <<NEXT
 
 Done. Next (DEPLOY.md):
   1. cd $REGENCE_DIR && python3 scripts/deploy/make_env.py - the secrets are drawn for you; then fill in what it lists
      (the SMTP login and key, section 8a) and AC_THRESHOLDS (section 1).
   2. The Cloudflare origin certificate into $REGENCE_DIR/deploy/certs/ (section 4, step 2).
-  3. docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml up -d --build (sections 2 and 4).
+  3. docker compose up -d --build - .env sets COMPOSE_FILE, so HTTPS is always included (sections 2 and 4).
+  4. Hetzner Cloud Firewall: TCP 80 and 443 from the Cloudflare ranges only (section 4, step 5).
 NEXT

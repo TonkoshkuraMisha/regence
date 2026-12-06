@@ -9,7 +9,7 @@ deploy, no restart (src/services/switches.py; a switch takes effect within a few
     python scripts/site_switches.py announce 2026-12-05T03:00Z   # the banner on every page until then
     python scripts/site_switches.py clear                         # remove the banner
 
-On the server: docker compose -f docker-compose.prod.yml exec api python scripts/site_switches.py status
+On the server: docker compose exec api python scripts/site_switches.py status
 """
 
 import argparse

@@ -42,9 +42,16 @@ FIXED = {
     "SMTP_STARTTLS": "true",
     "MAIL_FROM": "regence <noreply@regence.club>",
 }
-# Left for the owner: needed for mail, then the optional services (empty - the feature is off).
-FOR_THE_OWNER = ("SMTP_USER", "SMTP_PASSWORD", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY", "GOOGLE_OAUTH_CLIENT_ID",
-                 "GOOGLE_OAUTH_CLIENT_SECRET", "SENTRY_DSN", "WEB_PUSH_PRIVATE_KEY", "PATREON_WEBHOOK_SECRET")
+# Added at the end: the compose files the server runs, so a plain `docker compose ...` (every command in DEPLOY.md) always
+# includes HTTPS - an `up -d` with the production file alone would recreate the web container without port 443 and
+# Cloudflare would answer 521 (cold audit 06.12, task 39.34).
+APPENDED = {
+    "COMPOSE_FILE": "docker-compose.prod.yml:docker-compose.tls.yml",
+}
+# Left for the owner: needed for mail, then the backup alarm, then the optional services (empty - the feature is off).
+FOR_THE_OWNER = ("SMTP_USER", "SMTP_PASSWORD", "BACKUP_ALERT_WEBHOOK_URL", "TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY",
+                 "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "SENTRY_DSN", "WEB_PUSH_PRIVATE_KEY",
+                 "PATREON_WEBHOOK_SECRET")
 
 
 def render(example: str) -> str:
@@ -57,6 +64,10 @@ def render(example: str) -> str:
         elif sep and not line.lstrip().startswith("#") and key in FIXED:
             line = f"{key}={FIXED[key]}"
         lines.append(line)
+    present = {line.partition("=")[0] for line in lines if "=" in line and not line.lstrip().startswith("#")}
+    added = [f"{key}={value}" for key, value in APPENDED.items() if key not in present]
+    if added:
+        lines += ["", "# Production only (scripts/deploy/make_env.py): the compose files every command uses."] + added
     return "\n".join(lines) + "\n"
 
 
@@ -83,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     for key in missing(env):
         print(f"  {key}")
     print("then AC_THRESHOLDS (DEPLOY.md, section 1).")
+    print("Before launch also (DEPLOY.md): the off-server copy - BACKUP_OFFSITE_PATH and RCLONE_CONFIG_OFFSITE_*, then")
+    print("COMPOSE_PROFILES=offsite (section 5); an outside uptime check on https://regence.club/health/ready (section 6).")
     return 0
 
 
