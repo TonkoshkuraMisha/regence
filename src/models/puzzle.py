@@ -64,7 +64,7 @@ class PuzzleTheme(Base):
     puzzle_id: Mapped[int] = mapped_column(ForeignKey("puzzles.id", ondelete="CASCADE"), primary_key=True)
     theme: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
 
-    puzzle: Mapped[Puzzle] = relationship(back_populates="themes")
+    puzzle: Mapped[Puzzle] = relationship(back_populates="themes", lazy="raise")  # no implicit loading (35.16)
 
 
 class ThemeProgress(Base):
