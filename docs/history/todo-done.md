@@ -3853,6 +3853,10 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 `tests/integration/test_club_races.py` (два паралельні вступи на справжньому PostgreSQL), `test_club_guardian.py`,
 `test_league.py`.
 
+### Таск 39.33. Викладка бере `master`, у якому ще не було скриптів викладки (закрито 06.12.2026)
+Крок «спершу реліз `dev` → `master`» — у `DEPLOY.md`, розділ 0; власник злив реліз #620, і сервер запущено з `master`:
+`bootstrap_ubuntu.sh` → `make_env.py` → сертифікат Cloudflare → `docker compose up -d --build` → DNS і фаєрвол.
+
 ## СПРИНТ 40. Готовність до запуску
 
 ### Таск 40.3. G-4: партії крізь збої на продакшен-стеку (05.12.2026)
@@ -4050,3 +4054,11 @@ analysis, `acks_late`). Тимчасовий збій (мережа, відпо�
 `PromotionDialog` має природну ширину (`w-max max-w-full`) і якір p% зі зсувом на p% власної ширини
 (`promotionAnchorPercent`): на крайніх вертикалях воно торкається краю дошки, а не вилазить. Порівняння старого й
 нового на дошках 750 і 360 px — у PR. Тест: `chessboard/__tests__/PromotionDialog.test.tsx`.
+
+### Таск 41.1. Транзакційна пошта (закрито 06.12.2026, у день запуску)
+Brevo (SPF, DKIM, DMARC), черга Celery `send_mail` з повторами, вебхук відбиттів `POST /api/v1/mail/brevo` і
+`mail_suppressions` (лише SHA-256 адреси), відмова `email_undeliverable`. На проді: окремий ключ SMTP `regence-prod`,
+лист підтвердження адреси дійшов у «Вхідні» Gmail і підтвердив адресу; вебхук `regence-prod bounces` у Brevo активний
+(Hard bounce, Invalid, Blocked, Complaint) і відповідає 200 через Cloudflare. Лишається `List-Unsubscribe` — коли
+з'являться несервісні листи.
+
