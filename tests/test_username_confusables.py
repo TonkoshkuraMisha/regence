@@ -18,7 +18,7 @@ PETRO = "\u041f\u0435\u0442\u0440\u043e"      # a Ukrainian name: Pe is no look-
 
 
 def _register(client, username: str):
-    return client.post(REGISTER, json={"username": username, "password": "secret123"})
+    return client.post(REGISTER, json={"username": username, "password": "secret-test-123"})
 
 
 # --- The rule -------------------------------------------------------------------------------------

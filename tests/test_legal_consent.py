@@ -19,14 +19,14 @@ def consent_required(monkeypatch):
 
 
 def test_registration_without_consent_is_refused(client, consent_required):
-    res = client.post(REGISTER, json={"username": "NoConsent", "password": "secret123"})
+    res = client.post(REGISTER, json={"username": "NoConsent", "password": "secret-test-123"})
     assert res.status_code == 400
     assert res.json()["detail"]["code"] == "terms_not_accepted"
 
 
 @pytest.mark.asyncio
 async def test_registration_with_consent_records_version_and_time(client, db_session, consent_required):
-    res = client.post(REGISTER, json={"username": "Agreed", "password": "secret123", "accept_terms": True})
+    res = client.post(REGISTER, json={"username": "Agreed", "password": "secret-test-123", "accept_terms": True})
     assert res.status_code == 201
     user = (await db_session.execute(select(User).where(User.username == "Agreed"))).scalar_one()
     assert user.terms_version == legal.TERMS_VERSION
@@ -35,7 +35,7 @@ async def test_registration_with_consent_records_version_and_time(client, db_ses
 
 def test_consent_check_can_be_switched_off(client):
     """Test environment (REQUIRE_TERMS_CONSENT=false): registration without the consent box succeeds."""
-    assert client.post(REGISTER, json={"username": "Relaxed", "password": "secret123"}).status_code == 201
+    assert client.post(REGISTER, json={"username": "Relaxed", "password": "secret-test-123"}).status_code == 201
 
 
 def test_require_consent_rules():

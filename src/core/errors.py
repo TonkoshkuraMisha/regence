@@ -58,6 +58,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "moderator_two_factor_required": "Moderation needs two-step sign-in: turn it on in the settings",
     "moderator_appointment_required": "This two-step setup is not confirmed for moderation: ask the site owner",
     "wrong_current_password": "The current password is incorrect",
+    # A new password that is one of the most common ones or the player's own name (src/services/password_policy.py).
+    "password_too_common": "This password is too common or matches your name - choose another one",
     "username_invalid_chars": "A name may contain only letters (Latin or Cyrillic), digits, “_” and “-”",
     "username_mixed_scripts": "A name cannot mix Latin and Cyrillic letters",
     "username_no_letters": "A name must contain at least one letter",

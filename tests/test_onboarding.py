@@ -9,7 +9,7 @@ from src.services.onboarding import starting_rating
 
 REGISTER = "/api/v1/auth/register"
 LOGIN = "/api/v1/auth/login"
-PASSWORD = "secret123"
+PASSWORD = "secret-test-123"
 
 
 @pytest.mark.parametrize("experience, strength, expected", [
