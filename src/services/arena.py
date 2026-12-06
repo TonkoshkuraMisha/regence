@@ -330,7 +330,7 @@ async def _whites(db: AsyncSession, arena_id: int, user_id: int) -> int:
         ArenaGame.arena_id == arena_id, ArenaGame.white_id == user_id)) or 0
 
 
-async def ready(db: AsyncSession, arena: Arena, user: User, partner_within_s: float = WAIT_TTL_S) -> JsonObject:
+async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] | None = None) -> JsonObject:
     """
     "Play": the player waits for a pair. If someone else is waiting — a pair and a game at once; otherwise the player stays
     waiting
@@ -338,7 +338,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partner_within_s: fl
     has
     a game of this arena in progress (another player formed the pair and the page still repeats the request) — its id, without
     new waiting:
-    otherwise the next player to press "Play" would be paired with a busy player.
+    otherwise the next player to press "Play" would be paired with a busy player. partners limits whom the player may be
+    paired with (a house bot is sent to one person or one bot, task 41.36); None - anyone waiting.
     """
     from src.services.connection_manager import manager
     from src.services.matchmaker import matchmaker
@@ -356,8 +357,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partner_within_s: fl
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
     await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
-    # partner_within_s: a house bot pairs only with someone whose page is still asking (waiting_ids, task 41.36).
-    others = [uid for uid in await waiting_ids(arena.id, partner_within_s) if uid != user.id]
+    # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
+    others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
     if not others:
         return {"waiting": True}
     players = {p.user_id: p for p in (await db.execute(

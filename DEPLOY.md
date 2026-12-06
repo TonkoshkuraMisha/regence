@@ -605,6 +605,7 @@ five bots per conference (`PawnBot_C` 1000 ... `QueenBot_C` 2000; the letter is 
 arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
 conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
+Keep it off until the bots' real strength is measured (task 41.37): a person's rating moves against them.
 
 ## 8a. Mail: e-mail confirmation and password reset
 

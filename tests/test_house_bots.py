@@ -23,7 +23,7 @@ def no_pause(ply: int, remaining_ms: int, increment_ms: int, rng: random.Random)
 
 
 @pytest.fixture
-def runner(monkeypatch):
+async def runner(monkeypatch):
     # Only the arena the test creates: the schedule would add the day's real arenas.
     async def no_schedule(db, now=None):
         return None
@@ -31,7 +31,9 @@ def runner(monkeypatch):
     monkeypatch.setattr(arena, "ensure_schedule", no_schedule)
     monkeypatch.setattr("src.services.arena_schedule.settings.ARENA_CONFERENCES", "central")
     switches.forget_cache()
-    return house_bots.HouseBotRunner(rng=random.Random(7), think=no_pause)
+    runner = house_bots.HouseBotRunner(rng=random.Random(7), think=no_pause)
+    assert await runner.lead()             # the only process here: it leads
+    return runner
 
 
 @pytest.fixture
@@ -162,6 +164,64 @@ async def test_a_name_a_person_holds_is_never_played(db_session, runner):
     await _person(db_session, "QueenBot_C", 1800)          # registered before the names were reserved
     bots = await house_bots.bot_users(db_session, ["central"])
     assert "QueenBot_C" not in {bot.username for bot in bots.values()} and len(bots) == 4
+
+
+async def test_a_failing_arena_step_never_stops_the_bots_moves(db_session, runner, running, no_celery_publish,
+                                                                 monkeypatch):
+    await runner.tick(mono=0.0)                     # a bot-vs-bot game starts, white (a bot) moves
+    await runner.settle()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("the waiting list is unreachable")
+
+    monkeypatch.setattr(arena, "waiting_ids", broken)
+    await runner.tick(mono=5.0)                     # the pairing fails, black (a bot) still answers
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    state = await state_manager.get_game_state(game.game_id)
+    assert len(state["moves_uci"].split()) == 2
+
+
+async def test_a_failed_roster_refresh_keeps_the_known_bots(db_session, runner, running, monkeypatch):
+    await runner.tick(mono=0.0)
+    known = dict(runner.bots)
+    assert len(known) == 5
+
+    async def raced(db, conferences):
+        return None                                 # another process was creating a bot at the same moment
+
+    monkeypatch.setattr(house_bots, "bot_users", raced)
+    await runner.tick(mono=house_bots.SCHEDULE_EVERY_S + 1)
+    assert runner.bots == known
+    assert runner._last_refresh == 0.0              # the refresh is tried again on the next pass
+
+
+async def test_a_bot_is_paired_only_with_the_person_it_was_sent_to(db_session, running, no_celery_publish):
+    from src.db import redis as redis_module
+
+    closer, sent_to = await _person(db_session, "hb_closer", 1000), await _person(db_session, "hb_sent_to", 1400)
+    bots = await house_bots.bot_users(db_session, ["central"])
+    pawn = next(uid for uid, bot in bots.items() if bot.rating == 1000)
+    for user_id in (closer.id, sent_to.id, pawn):
+        await arena.join(db_session, running, await db_session.get(User, user_id))
+    now = str(datetime.now(UTC).timestamp())
+    await redis_module.redis_client.hset(arena._wait_key(running.id), mapping={str(closer.id): now, str(sent_to.id): now})
+
+    await arena.ready(db_session, running, await db_session.get(User, pawn), partners={sent_to.id})
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    assert {game.white_id, game.black_id} == {pawn, sent_to.id}      # not the 1000 player, though nearer to the bot
+
+
+async def test_a_process_that_does_not_lead_neither_pairs_nor_moves(db_session, runner, running, no_celery_publish):
+    await runner.tick(mono=0.0)                     # under the lead: a bot-vs-bot game, white moves
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    await runner.tick(mono=1.0)                     # black's move is being thought over...
+    runner._lead_until = float("-inf")              # ...when the lead lapses (a slow pass, Redis gone)
+    await runner.settle()
+    state = await state_manager.get_game_state(game.game_id)
+    assert len(state["moves_uci"].split()) == 1     # the new leader plays it, not this process
+    assert game.game_id not in runner._thinking
 
 
 def test_house_bot_names_are_reserved():

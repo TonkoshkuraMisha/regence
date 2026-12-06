@@ -16,13 +16,15 @@ set; one leader across processes - the Redis key HOUSE_BOTS_LEADER_KEY). Every T
    found or created, so arenas exist even when nobody opens their pages;
 2. in every conference arena whose pairing is open (arena.pairing_open) the conference's bots join (arena.join), then
    - a person who has waited HUMAN_WAIT_S for a pair without anyone coming, and whose page still asks (PRESENT_S), gets
-     the idle bot nearest to their rating: the bot presses "Play" (arena.ready, pairing only with such people) - the
+     the idle bot nearest to their rating: the bot presses "Play" (arena.ready, paired with that person only) - the
      arena's own pairing, so points, colours and the game are as with a person;
    - with nobody waiting, while the conference has fewer than MAX_BOT_GAMES_PER_CONFERENCE bot-vs-bot games, two idle
      bots start one - "Playing now" always shows a game while the server's few cores stay for people;
 3. for every live game of a house bot on move, once per state version, the bot chooses its move (in a thread) and plays
    it after a human-like pause (think_ms) through the WebSocket make_move handler (src/api/websockets.py) - the one move
    path of the site: the atomic move, the clocks, the events to the opponent and spectators, the game's end.
+A failure of the pairing (step 2, each arena on its own) never skips step 3: a bot's clock must not run for nothing. The
+process acts only while its lead is fresh (LEAD_FENCE_S), so a slow pass or a lost Redis hands the bots to the next leader.
 
 The kill switch: HOUSE_BOTS (src/core/config.py, off by default - CI and development run without bots) starts the runner;
 during an incident the owner pauses the "house_bots" switch (src/services/switches.py, scripts/site_switches.py) - no new
@@ -98,6 +100,9 @@ SCHEDULE_EVERY_S = 60.0
 # The runner's leadership: one API process plays the bots; the key lives this long unless its holder renews it, ms.
 HOUSE_BOTS_LEADER_KEY = "house_bots:leader"
 LEADER_TTL_MS = 10_000
+# The holder acts (pairs, moves) only this long after its last confirmed renewal, s - well inside LEADER_TTL_MS, so a slow
+# pass never acts on a key that may already belong to another process.
+LEAD_FENCE_S = 6.0
 # A person's arena rating when it cannot be read (the default starting rating).
 DEFAULT_RATING = 1500
 # How many bot moves may be computed at once: the engine pool of a process has ENGINE_POOL_SIZE (2) engines, and the
@@ -153,10 +158,11 @@ def bot_games(rows: list[tuple[int, int]]) -> int:
     return sum(1 for count in Counter(game_id for _, game_id in rows).values() if count >= 2)
 
 
-async def bot_users(db: AsyncSession, conferences: list[str]) -> dict[int, HouseBot]:
+async def bot_users(db: AsyncSession, conferences: list[str]) -> dict[int, HouseBot] | None:
     """
     The house bots of these conferences as users, by user id; a missing one is created. A name a person already holds
-    (registered before the names were reserved) is skipped with a warning - a person's account is never played.
+    (registered before the names were reserved) is skipped with a warning - a person's account is never played. None - the
+    creation raced another process (the next pass reads the rows).
     """
     wanted = [bot for conference in conferences for bot in roster(conference)]
     found = {user.username: user for user in (await db.execute(
@@ -177,7 +183,8 @@ async def bot_users(db: AsyncSession, conferences: list[str]) -> dict[int, House
         await db.commit()
     except IntegrityError:  # another process created one at the same moment: the next pass reads it
         await db.rollback()
-        return {}
+        logger.info("House bots: a bot user was created by another process; reading it next pass")
+        return None
     return out
 
 
@@ -190,6 +197,8 @@ class HouseBotRunner:
         self.think = think
         self.worker_id = worker_id
         self._engine_slots = asyncio.Semaphore(BOT_ENGINE_SLOTS)
+        # Until when (monotonic, s) this process may act as the leader: LEAD_FENCE_S after its last confirmed lead().
+        self._lead_until = float("-inf")
         # The house bots of the active conferences: user id -> bot (filled by the first pass).
         self.bots: dict[int, HouseBot] = {}
         # Since when a waiting person has been seen waiting: (arena id, user id) -> monotonic time, s.
@@ -215,47 +224,75 @@ class HouseBotRunner:
                     logger.exception("House bots: a pass failed; the next one runs as usual")
                 await asyncio.sleep(TICK_S)
         finally:
-            for task in list(self._tasks):
+            pending = list(self._tasks)
+            for task in pending:
                 task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def lead(self) -> bool:
-        """Whether this process plays the bots now (a key with a TTL, renewed by its holder; no Redis - no bots)."""
+        """
+        Whether this process plays the bots now: a key with a TTL, renewed by its holder (a renewal that finds the key gone
+        fails - pexpire answers 0); no Redis - no bots. A confirmed lead lets the process act for LEAD_FENCE_S (leading()).
+        A second leader for a moment could only press "Play" twice: the matchmaker reserves both players of a game, and a
+        move is applied once per state version.
+        """
         from src.db import redis as redis_module
 
         client = redis_module.redis_client
         try:
-            if await client.set(HOUSE_BOTS_LEADER_KEY, self.worker_id, nx=True, px=LEADER_TTL_MS):
-                return True
-            if await client.get(HOUSE_BOTS_LEADER_KEY) == self.worker_id:
-                await client.pexpire(HOUSE_BOTS_LEADER_KEY, LEADER_TTL_MS)
-                return True
+            held = bool(await client.set(HOUSE_BOTS_LEADER_KEY, self.worker_id, nx=True, px=LEADER_TTL_MS))
+            if not held and await client.get(HOUSE_BOTS_LEADER_KEY) == self.worker_id:
+                held = bool(await client.pexpire(HOUSE_BOTS_LEADER_KEY, LEADER_TTL_MS))
         except Exception as exc:  # the bots' moves need Redis too: wait for it instead of playing blind
             logger.warning("House bots: leadership check failed, skipping a pass: %s", exc)
-        return False
+            held = False
+        self._lead_until = time.monotonic() + LEAD_FENCE_S if held else float("-inf")
+        return held
+
+    def leading(self) -> bool:
+        """Whether the last confirmed lead is recent enough to act on (LEAD_FENCE_S)."""
+        return time.monotonic() < self._lead_until
 
     async def tick(self, now: datetime | None = None, mono: float | None = None) -> None:
         """One pass (see the module): refresh now and then, every open conference arena, then the bots' moves."""
-        from src.services import arena, arena_schedule, switches
-
         moment = now or datetime.now(UTC)
         clock = time.monotonic() if mono is None else mono
+        # The moves come whatever happens to the pairing: a failure there must never leave a bot's clock running.
+        try:
+            await self._pairing_pass(moment, clock)
+        except Exception:
+            logger.exception("House bots: the pairing pass failed; the bots' moves go on")
+        await self._play_moves()
+
+    async def _pairing_pass(self, moment: datetime, clock: float) -> None:
+        """The schedule and the roster now and then, then every open conference arena (each on its own)."""
+        from src.services import arena, arena_schedule, switches
+
         async with AsyncSessionLocal() as db:
             if clock - self._last_refresh >= SCHEDULE_EVERY_S:
                 await arena.ensure_schedule(db, moment)
-                self.bots = await bot_users(db, list(arena_schedule.active_conferences()))
-                self._last_refresh = clock
+                found = await bot_users(db, list(arena_schedule.active_conferences()))
+                if found is not None:
+                    # Known bots stay known: a bot of a conference taken off the list still finishes its games.
+                    self.bots.update(found)
+                    self._last_refresh = clock
             paused = await switches.paused()
-            if self.bots and SWITCH not in paused and "arenas" not in paused:
-                arenas = (await db.execute(select(Arena).where(
-                    Arena.format == "arena", Arena.conference.is_not(None), Arena.finished_at.is_(None),
-                    Arena.starts_at <= moment, Arena.ends_at > moment).order_by(Arena.id))).scalars().all()
-                open_ids = {row.id for row in arenas if arena.pairing_open(row, moment)}
-                for key in [k for k in self._waiting_since if k[0] not in open_ids]:
-                    del self._waiting_since[key]
-                for row in arenas:
-                    if row.id in open_ids:
-                        await self._arena_step(db, row, clock)
-        await self._play_moves()
+            if not self.bots or SWITCH in paused or "arenas" in paused:
+                return
+            arenas = (await db.execute(select(Arena).where(
+                Arena.format == "arena", Arena.conference.is_not(None), Arena.finished_at.is_(None),
+                Arena.starts_at <= moment, Arena.ends_at > moment).order_by(Arena.id))).scalars().all()
+            open_ids = {row.id for row in arenas if arena.pairing_open(row, moment)}
+            for key in [k for k in self._waiting_since if k[0] not in open_ids]:
+                del self._waiting_since[key]
+            for row in arenas:
+                if row.id not in open_ids or not self.leading():
+                    continue
+                try:
+                    await self._arena_step(db, row, clock)
+                except Exception:
+                    await db.rollback()
+                    logger.exception("House bots: arena %s skipped this pass", row.id)
 
     async def _live(self, db: AsyncSession, ids: list[int]) -> list[tuple[int, int]]:
         """(bot id, game id) of these bots' live games (one live game per player - active_game_players)."""
@@ -304,26 +341,35 @@ class HouseBotRunner:
                     ArenaPlayer.arena_id == row.id, ArenaPlayer.user_id == longest))
                 chosen = nearest(int(rating or DEFAULT_RATING), list(idle.values()))
             if chosen is not None:
-                await self._ready(db, row, next(uid for uid, bot in idle.items() if bot is chosen))
+                await self._ready(db, row, next(uid for uid, bot in idle.items() if bot is chosen), longest)
             return
         if len(idle) < 2 or bot_games(live) >= MAX_BOT_GAMES_PER_CONFERENCE:
             return
         first, second = self.rng.sample(sorted(idle), 2)
-        await self._ready(db, row, first)
-        await self._ready(db, row, second)
+        await self._ready(db, row, first, None)      # waits: the second comes for it at once
+        await self._ready(db, row, second, first)
 
-    async def _ready(self, db: AsyncSession, row: Arena, bot_id: int) -> None:
-        """The bot presses "Play" in the arena (arena.ready - the arena's own pairing); a refusal is only logged."""
+    async def _ready(self, db: AsyncSession, row: Arena, bot_id: int, partner: int | None) -> None:
+        """
+        The bot presses "Play" in the arena (arena.ready - the arena's own pairing), paired only with partner; None - it
+        waits for the second bot of a bot-vs-bot game. Not paired (the partner left or was taken) - the bot leaves the
+        waiting list, so it never lingers there; the first bot of a bot-vs-bot game leaves it if the second fails.
+        """
         from src.services import arena
 
         user = await db.get(User, bot_id)
         if user is None:
             return
         try:
-            await arena.ready(db, row, user, partner_within_s=PRESENT_S)
+            answer = await arena.ready(db, row, user, partners={partner} if partner is not None else set())
         except DomainError as exc:
             await db.rollback()
             logger.info("House bot %s could not take a pair in arena %s: %s", user.username, row.id, exc.code)
+            answer = {"waiting": True}
+        if partner is not None and answer.get("waiting"):
+            await arena.leave_waiting(row.id, bot_id)
+            if partner in self.bots:
+                await arena.leave_waiting(row.id, partner)
 
     async def _play_moves(self) -> None:
         """Every live game of a house bot whose turn it is gets its move scheduled, once per state version."""
@@ -373,6 +419,9 @@ class HouseBotRunner:
                     choice = await asyncio.to_thread(player.choose_move, str(state["board_fen"]))
             spent_ms = (time.monotonic() - started) * 1000
             await asyncio.sleep(max(0.0, delay_ms - spent_ms) / 1000)
+            if not self.leading():
+                self._thinking.pop(game_id, None)   # leadership lapsed while thinking: the leader plays this move
+                return
             async with AsyncSessionLocal() as db:
                 user = await db.get(User, bot_id)
                 if user is None:
