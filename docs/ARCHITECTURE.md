@@ -618,6 +618,9 @@ For each section: what it does → files → where the data comes from → how i
   `services/breadcrumbs.ts`, `services/clientErrors.ts`): JSON lines with the context `request_id` / `user_id` /
   `game_id`, an end-to-end request number client ↔ API ↔ worker, page reports of errors and reloads with a trail of
   events.
+- **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
+  browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
+  `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).
 - **Errors and metrics** (`src/core/observability.py`): Sentry when `SENTRY_DSN` is set (every event first passes
   `src/core/privacy_scrub.py`, the page's — `services/sentryScrub.ts`; the log lines are masked by the same rules,
   task 41.12), Prometheus metrics at
