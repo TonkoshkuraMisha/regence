@@ -241,6 +241,10 @@ ERROR_MESSAGES: dict[str, str] = {
     "patreon_off": "The Patreon webhook is not set up on this site",
     "patreon_signature_invalid": "The webhook signature does not match",
     "patreon_body_invalid": "The webhook body is not valid JSON",
+    # --- the mail provider's delivery webhook (task 41.1) ------------------------------------------------------
+    "mail_webhook_off": "The mail delivery webhook is not set up on this site",
+    "mail_webhook_unauthorized": "The mail delivery webhook token does not match",
+    "mail_webhook_body_invalid": "The mail delivery webhook body is not a JSON event or list of events",
     # --- correspondence games (task 17.2) --------------------------------------------------------------------
     "correspondence_days_invalid": "{days} days per move is not one of the offered choices",
     # Correspondence vacation (task 35.19): one at a time; at most the days left this year.

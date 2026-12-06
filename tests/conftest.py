@@ -356,6 +356,7 @@ def service_sessions_use_test_db(monkeypatch):
     """
     monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", TestSessionLocal)
     monkeypatch.setattr("src.services.matchmaker.AsyncSessionLocal", TestSessionLocal)
+    monkeypatch.setattr("src.services.mailer.AsyncSessionLocal", TestSessionLocal)
 
 
 @pytest.fixture(autouse=True)

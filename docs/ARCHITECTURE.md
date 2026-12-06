@@ -154,7 +154,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Files.** `src/api/auth.py` (`/login`, `/restore`), `src/api/account.py` (`/export`, `/delete`, `/kid-mode`,
   `/accept-terms`),
   `src/api/deps.py` (`refuse_kid_mode`), `src/core/security.py` (password hash, JWT), `src/services/auth_sessions.py`,
-  `email_links.py`, `mailer.py`, `account.py` (export of everything the deletion erases — a test keeps the two lists
+  `email_links.py`, `mailer.py`, `mail_suppression.py` + `src/api/mail.py` (Brevo's delivery webhook: a bounced or
+  complaining address gets no more letters, task 41.1), `account.py` (export of everything the deletion erases — a test keeps the two lists
   in step; request, restore, daily purge `purge_deleted_accounts`),
   `account_state.py` (one rule "the account is open" for profiles, search, leaderboards, feeds and messages),
   `kid_mode.py` (what kid mode closes: free-text game chat, messages, the feed, the study room chat), `onboarding.py`,
