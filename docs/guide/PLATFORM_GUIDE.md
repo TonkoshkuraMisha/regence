@@ -21,7 +21,8 @@ Principles that shape everything below:
   are no rating or game-count thresholds - a beginner may meet the strongest player. The only barrier is a confirmed
   fair-play violation.
 - **Fair play first.** During your own live game the site gives you no engine evaluations or moves.
-- **Two languages.** English and Ukrainian, chosen in Settings.
+- **Two languages.** English and Ukrainian, chosen in Settings. The first visit follows the browser: a browser set to
+  Ukrainian opens the site in Ukrainian, any other language in English; the player's own choice is remembered.
 
 ---
 

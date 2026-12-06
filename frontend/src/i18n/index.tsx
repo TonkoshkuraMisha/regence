@@ -6,7 +6,7 @@
 import {Fragment, useMemo, useSyncExternalStore, type ReactNode} from 'react';
 import {enUS, uk as ukDateLocale, type Locale} from 'date-fns/locale';
 import {
-    DEFAULT_LANGUAGE,
+    detectLanguage,
     interpolate,
     interpolateParts,
     isLanguage,
@@ -69,8 +69,18 @@ function readStoredLanguage(): Language | null {
     }
 }
 
-// The default language is English (owner's decision of 22.11): the browser language is not guessed, the player chooses, the choice is remembered.
-let currentLanguage: Language = readStoredLanguage() ?? DEFAULT_LANGUAGE;
+/** The browser's languages, most preferred first; empty where there is no navigator. */
+function browserLanguages(): readonly string[] {
+    if (typeof navigator === 'undefined') return [];
+    if (navigator.languages?.length) return navigator.languages;
+    return navigator.language ? [navigator.language] : [];
+}
+
+// The player's own choice (stored by setLanguage) wins. Without one, the first visit follows the browser: Ukrainian for
+// a browser set to Ukrainian, English for every other language (owner decisions: English by default - 22.11; Ukrainian
+// for Ukrainian browsers - 06.12.2026, task 41.23, because a page left in English makes the browser offer its own
+// translation, which broke the page - 41.22). The guess is not stored, so it follows the browser until the player picks.
+let currentLanguage: Language = readStoredLanguage() ?? detectLanguage(browserLanguages());
 const listeners = new Set<() => void>();
 
 function applyDocumentLanguage(language: Language) {
