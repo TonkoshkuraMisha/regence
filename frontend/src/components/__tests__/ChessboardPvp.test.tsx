@@ -13,6 +13,9 @@ import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
 import {openHuman} from '../../test/newGame';
 
+// The lobby poll period of useGameSocket (POLL_EVERY_MS): one wait of it lets one more poll arrive.
+const POLL_EVERY_MS_FOR_TEST = 1500;
+
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
@@ -342,6 +345,48 @@ describe('a lost game_over', () => {
 });
 
 describe('opponent search', () => {
+    it('a reloaded page shows the search the server still holds, and a cancel is not undone by a stale poll', async () => {
+        // Owner's report of 06.12.2026 (41.26): the browser froze the tab and reloaded it; the challenge stayed in the
+        // lobby, but the page forgot it was searching and showed "Lobby challenges 0".
+        let listed = true;
+        renderBoard({'/profile/matchmaking/queue': () => (listed ? [{user_id: 1, username: 'TestPlayer', rating: 1500,
+            base_time_ms: 300000, increment_ms: 0, rated: true, category: 'blitz'}] : [])});
+        expect(await screen.findByTestId('own-challenge')).toBeInTheDocument();
+        expect(await screen.findByTestId('lobby-own-challenge')).toBeInTheDocument();
+        expect(sendMock.mock.calls.filter(([action]) => action === 'join_queue')).toHaveLength(0);  // already published
+
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('own-challenge-cancel'));
+        });
+        expect(sendMock.mock.calls.filter(([action]) => action === 'leave_queue')).toHaveLength(1);
+        expect(screen.queryByTestId('own-challenge')).toBeNull();
+        // A lobby poll that still lists the withdrawn challenge (sent before the cancel landed) does not bring it back.
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, POLL_EVERY_MS_FOR_TEST + 200));
+        });
+        expect(screen.queryByTestId('own-challenge')).toBeNull();
+        listed = false;
+    });
+
+    it('the search waits in the hall: the window closes, the own challenge shows above and in the lobby', async () => {
+        // Owner's remark of 06.12.2026: while searching, the player must see the lobby and their own published challenge.
+        // The server lists the challenge once it is published.
+        const joined = () => sendMock.mock.calls.some(([action]) => action === 'join_queue');
+        renderBoard({'/profile/matchmaking/queue': () => (joined() ? [{user_id: 1, username: 'TestPlayer', rating: 1500,
+            base_time_ms: 300000, increment_ms: 3000, rated: true, category: 'blitz'}] : [])});
+        await openHuman();
+        await act(async () => {
+            fireEvent.click(await screen.findByRole('button', {name: /Find an opponent/}));
+        });
+        expect(sendMock.mock.calls.filter(([action]) => action === 'join_queue')).toHaveLength(1);
+        expect(screen.queryByTestId('new-game')).toBeNull();
+        expect(await screen.findByTestId('own-challenge')).toBeInTheDocument();
+        const own = await screen.findByTestId('lobby-own-challenge');
+        expect(own).toHaveTextContent('Your challenge — everyone in the lobby sees it');
+        expect(own).toHaveTextContent('TestPlayer (you)');
+        expect(own.querySelector('button')).toBeNull();   // nobody accepts their own challenge
+    });
+
     it('after the WebSocket reconnects the challenge returns to the lobby', async () => {
         renderBoard();
         await openHuman();
@@ -477,8 +522,13 @@ describe('casual games', () => {
         // One channel (review 2, C-15): with the socket open no HTTP join races the WebSocket one.
         expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/matchmaking/join'))).toBe(false);
         expect(screen.getByText(/casual challenge/)).toBeInTheDocument();
-        // While the search is on the type cannot be changed — the challenge is already published.
-        expect(screen.getByRole('radio', {name: 'Rated'})).toBeDisabled();
+        // The search waits in the hall (the window closed, owner's remark of 06.12.2026). Reopened during the search,
+        // the window does not let the type change - the challenge is already published.
+        expect(screen.queryByTestId('new-game')).toBeNull();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('new-game-open'));
+        });
+        expect(await screen.findByRole('radio', {name: 'Rated'})).toBeDisabled();
 
         await emitAct('connected', {event: 'connected'});
         expect(joins()[1][1]).toMatchObject({rated: false});

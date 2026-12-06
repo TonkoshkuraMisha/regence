@@ -60,6 +60,9 @@ const MISSING_GAME_POLLS = 2;
 const POLL_EVERY_MS = 1500;
 /** The longest one poll may take, all its requests together; cut off, the next poll starts on its turn (task 39.29). */
 export const POLL_TIMEOUT_MS = 5000;
+// After the player cancels a search, a lobby list that still shows the challenge is a poll from before the cancel, not a
+// search to resume (resumeSearch, task 41.26): three lobby polls of margin.
+export const RESUME_AFTER_CANCEL_MS = 3 * POLL_EVERY_MS;
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
@@ -164,6 +167,11 @@ export interface UseGameSocketResult {
     /** Publishes a lobby challenge with the chosen control and game type (WebSocket and, for reliability, HTTP). */
     startMatchmaking: () => Promise<void>;
     cancelMatchmaking: () => Promise<void>;
+    /**
+     * Shows a search the server still holds (the lobby lists the player's own challenge) after the page lost it - a
+     * reload or a tab the browser froze and reloaded (task 41.26). Sends nothing: the challenge is already published.
+     */
+    resumeSearch: (params: { base_time_ms: number; increment_ms: number; rated: boolean }) => void;
     /** Accepts someone else's lobby challenge; the game starts on match_found or on the HTTP response. */
     acceptChallenge: (targetUserId: number) => Promise<void>;
     /** Asks the server to create an invitation link (create_invite); the code arrives in an invite_created event. */
@@ -220,6 +228,9 @@ export function useGameSocket({
     }, [isSearching]);
     // Parameters of the current search, to put the challenge back in the lobby after a WebSocket reconnect.
     const searchParamsRef = useRef<{ base_time_ms: number; increment_ms: number; rated: boolean } | null>(null);
+    // When the player last ended a search themselves: a lobby poll already in flight may still list the withdrawn
+    // challenge, and resumeSearch must not bring it back.
+    const searchEndedAtRef = useRef(0);
     // How many polls in a row the server found no active game although one is running on screen (see MISSING_GAME_POLLS).
     const missingActivePollsRef = useRef(0);
 
@@ -893,6 +904,7 @@ export function useGameSocket({
 
     const cancelMatchmaking = useCallback(async () => {
         searchParamsRef.current = null;
+        searchEndedAtRef.current = Date.now();
         isSearchingRef.current = false;
         setIsSearching(false);
         setDrawOfferStatus(null);
@@ -905,6 +917,16 @@ export function useGameSocket({
             }).catch(quietFailure('leave the matchmaking queue'));  // the socket message above already left it
         }
     }, [setIsSearching, setDrawOfferStatus]);
+
+    const resumeSearch = useCallback((params: { base_time_ms: number; increment_ms: number; rated: boolean }) => {
+        if (isSearchingRef.current || gameIdRef.current) return;
+        if (Date.now() - searchEndedAtRef.current < RESUME_AFTER_CANCEL_MS) return;
+        // The reconnect re-join (on "connected") uses these, so the challenge keeps its terms.
+        searchParamsRef.current = params;
+        isSearchingRef.current = true;
+        setIsSearching(true);
+        setLobbyTab('lobby');
+    }, [gameIdRef, setIsSearching, setLobbyTab]);
 
     /** Accepting a challenge over HTTP (no socket, or the socket did not deliver); the answer's game is applied. */
     const acceptOverHttp = useCallback(async (targetUserId: number) => {
@@ -1022,7 +1044,7 @@ export function useGameSocket({
 
     return {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
-        applyMatchFoundSnapshot, applyMoveMadeSnapshot, startMatchmaking, cancelMatchmaking, acceptChallenge,
+        applyMatchFoundSnapshot, applyMoveMadeSnapshot, startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
         berserk, handleBerserk,

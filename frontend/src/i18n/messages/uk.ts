@@ -599,6 +599,8 @@ export const uk: Messages = {
         empty: 'У лобі поки немає відкритих викликів. Створіть свій: «Нова партія» → «Людина».',
         challengeLine: 'Рейтинг: {rating} • {base}+{inc}',
         unknownPlayer: 'Гравець',
+        ownChallenge: 'Ваш виклик — його бачать усі в лобі',
+        you: 'ви',
         casualBadge: 'товариська',
         accept: 'Прийняти',
         noLiveGames: 'Зараз немає активних PvP-партій.',

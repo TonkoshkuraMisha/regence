@@ -1,8 +1,11 @@
 // --- FILE: frontend/src/components/chessboard/LobbyPanel.tsx ---
 // "Lobby / Live" tab: open player challenges that can be accepted, and games in progress now, for spectating.
 // At the top is an announcement of the nearest arena. Both lists arrive as props from the useGameSocket hook, which polls the
-// server every 1.5 s: GET /profile/matchmaking/queue (challenges) and GET /profile/games/live (games). Chessboard removes one's own challenge from the
-// list. One cannot accept a challenge or start spectating while one's own game against a human is in progress.
+// server every 1.5 s: GET /profile/matchmaking/queue (challenges) and GET /profile/games/live (games). Chessboard takes
+// one's own challenge out of the list and passes it as ownEntry: it is shown first, marked as the player's own and
+// without an Accept button - proof that the challenge is published and others see it (owner's remark of 06.12.2026);
+// it is counted in the tab and not hidden by the filter. One cannot accept a challenge or start spectating while one's
+// own game against a human is in progress.
 // Under the tabs is the filter by game type (time-control category and rated/casual, rules in lobbyFilter.ts); it
 // applies to both lists, and the tab counters show what passes it.
 
@@ -65,12 +68,14 @@ export interface LobbyPanelProps {
     gameOverResult: string | null;
     onAcceptChallenge: (targetUserId: number) => void;
     onSpectateGame: (gameId: number) => void;
+    /** The player's own open challenge as the server publishes it (the row others get); null - none. */
+    ownEntry?: QueuePlayer | null;
 }
 
 /** "Lobby/Live" tab: open matchmaking challenges and the list of PvP games in progress now. */
 export function LobbyPanel({
     lobbyTab, onLobbyTabChange, queuePlayers, liveGames, isSearching, gameId, gameOverResult,
-    onAcceptChallenge, onSpectateGame,
+    onAcceptChallenge, onSpectateGame, ownEntry = null,
 }: LobbyPanelProps) {
     const {t, rich} = useI18n();
     const [filter, setFilter] = useState<LobbyFilter>(readLobbyFilter);
@@ -106,7 +111,7 @@ export function LobbyPanel({
                 >
                     <Swords size={13}/>
                     <span>{t('lobby.challenges')}</span>
-                    <span className="text-xs font-mono px-1.5 rounded bg-black/40">{shownPlayers.length}</span>
+                    <span className="text-xs font-mono px-1.5 rounded bg-black/40">{shownPlayers.length + (ownEntry ? 1 : 0)}</span>
                 </button>
                 <button
                     type="button"
@@ -126,9 +131,30 @@ export function LobbyPanel({
 
             <div
                 className="flex-1 min-h-0 overflow-y-auto space-y-2 text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
+                {lobbyTab === 'lobby' && ownEntry && (
+                    <div data-testid="lobby-own-challenge"
+                         className="p-2.5 bg-emerald-950/40 rounded-md border border-emerald-600/60">
+                        <div className="text-emerald-300 text-xs font-bold">{t('lobby.ownChallenge')}</div>
+                        <span className="text-amber-300 font-bold text-sm">
+                            {ownEntry.username || t('lobby.unknownPlayer')} ({t('lobby.you')})
+                        </span>
+                        <div className="text-xs text-boxwood/75 font-mono">
+                            {t('lobby.challengeLine', {
+                                rating: ownEntry.rating,
+                                base: Math.round(ownEntry.base_time_ms / 60000),
+                                inc: (ownEntry.increment_ms || 0) / 1000,
+                            })}
+                            {ownEntry.rated === false && (
+                                <span className="ml-1.5 px-1.5 rounded bg-sky-900/60 text-sky-200 font-sans">
+                                    {t('lobby.casualBadge')}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
                 {lobbyTab === 'lobby' ? (
                     shownPlayers.length === 0 ? (hiddenByFilter ? filteredOut : (
-                        <div className="h-full flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm">
+                        <div className={`${ownEntry ? 'py-4' : 'h-full'} flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm`}>
                             <span>
                                 {isSearching
                                     ? t('lobby.waiting')
