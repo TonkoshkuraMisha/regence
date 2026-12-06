@@ -18,6 +18,8 @@ CLUBS = "/api/v1/clubs"
 PUBLIC = "/api/v1/public"
 PGN = '[Event "t"]\n[Result "{result}"]\n\n1. e4 e5 {result}'
 
+KID_PHRASE = "rook on the open file"
+
 
 def _auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
@@ -204,11 +206,12 @@ async def test_turning_kid_mode_off_clears_the_consent(client, db_session, club,
     from src.models.club import ClubMember
 
     kid = await _allowed_kid(client, db_session, club, letters, token_user_1)
-    kid.hashed_password = get_password_hash("kid-pass-12345")
+    # A phrase, not a token-like string: the secret scan (gitleaks) takes those for keys.
+    kid.hashed_password = get_password_hash(KID_PHRASE)
     await db_session.commit()
     kid_id, kid_token = kid.id, create_user_token(kid)
     # Through the real route: no guardian code on this account, so the password turns kid mode off.
-    off = client.post("/api/v1/account/kid-mode", json={"enabled": False, "password": "kid-pass-12345"},
+    off = client.post("/api/v1/account/kid-mode", json={"enabled": False, "password": KID_PHRASE},
                       headers=_auth(kid_token))
     assert off.status_code == 200 and off.json()["kid_mode"] is False
     db_session.expire_all()

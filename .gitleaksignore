@@ -2,3 +2,4 @@
 # the reason next to it, never for a real key - a real key is revoked and removed from history instead.
 # A made-up test password in the common-password tests (task 41.30), since replaced by a plain phrase.
 b95a0ab82649b5de70ab1bf817ad0b84b6e2882f:tests/test_password_policy.py:generic-api-key:52
+0e8baa630e818632a0405124a8a55809616f2334:tests/test_club_table.py:generic-api-key:211
