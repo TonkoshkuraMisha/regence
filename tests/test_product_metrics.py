@@ -34,7 +34,8 @@ async def test_event_is_recorded_once_per_day_and_kind(db_session, test_user_1):
 
 
 async def test_registration_is_an_event(client, db_session):
-    assert client.post("/api/v1/auth/register", json={"username": "Newcomer", "password": "secret-test-123"}).status_code == 201
+    newcomer = client.post("/api/v1/auth/register", json={"username": "Newcomer", "password": "secret-test-123"})
+    assert newcomer.status_code == 201
     assert await _count(db_session, kind=pm.REGISTERED) == 1
 
 

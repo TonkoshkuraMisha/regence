@@ -182,7 +182,8 @@ def test_429_has_retry_after_in_params_and_header(client, monkeypatch, freeze_ra
     from src.core.config import settings
 
     monkeypatch.setattr(settings, "RATE_LIMIT_REGISTER_PER_IP", 1)
-    assert client.post("/api/v1/auth/register", json={"username": "first_one", "password": "secret-test-123"}).status_code == 201
+    first = client.post("/api/v1/auth/register", json={"username": "first_one", "password": "secret-test-123"})
+    assert first.status_code == 201
     limited = client.post("/api/v1/auth/register", json={"username": "second_one", "password": "secret-test-123"})
     assert limited.status_code == 429
     detail = limited.json()["detail"]
