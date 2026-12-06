@@ -3,6 +3,7 @@
 // Texts are the common.* catalog (i18n); the error is written to the browser console. Wraps the routes in App.tsx.
 
 import {Component} from 'react';
+import {isStaleChunkError, reloadForNewRelease} from '../services/staleBundle';
 import type {ErrorInfo, ReactNode} from 'react';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../i18n';
@@ -53,6 +54,9 @@ export class PageErrorBoundary extends Component<Props, State> {
     }
 
     componentDidCatch(error: Error, info: ErrorInfo) {
+        // A part of the page removed by a release (services/staleBundle.ts): reload onto the new release once instead of
+        // showing the error screen; the report still goes out, so a really missing chunk is seen in the log.
+        if (isStaleChunkError(error)) reloadForNewRelease();
         console.error('page error', error, info.componentStack);
         captureRenderError(error, info.componentStack);
         void reportClientError('render', error.message, `${error.stack ?? ''}\n${info.componentStack ?? ''}`);
