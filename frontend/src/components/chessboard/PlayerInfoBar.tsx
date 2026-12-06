@@ -49,7 +49,10 @@ export function PlayerInfoBar({
     const {t} = useI18n();
     const low = showGameInfo && isLowTime(timeMs);
     return (
+        // translate="no": the browser's page translator must not wrap the clock and the rating - React then updates a
+        // node the page no longer shows and the clock looks frozen (production 06.12.2026, a phone with Chrome translation).
         <div
+            translate="no"
             style={boardWidthPx === undefined ? undefined : {width: `${boardWidthPx}px`}}
             data-testid="player-bar"
             className={`${boardWidthPx === undefined ? 'w-full' : ''} bg-acacia-dark/60 px-2 py-0.5 rounded-xl flex justify-between items-center text-boxwood-light shrink-0 ${isResizing ? 'transition-none' : 'transition-colors'}`}
