@@ -42,12 +42,29 @@ export interface PlayerInfoBarProps {
  * Player bar above/below the board: avatar, name, rating (with the change after a game), captured
  * pieces, material advantage and clock. Used mirrored for the top and bottom side.
  */
+/** A bar narrower than this (px) is compact: the rating on the second line and a narrower clock. */
+export const COMPACT_BAR_PX = 420;
+
 export function PlayerInfoBar({
     boardWidthPx, isResizing, botProfile, isWhiteSide, idleLabel, showGameInfo, playerInfo,
     hasRatingInfo, ratingDelta, capturedSymbols, advantage, timeMs, running = false, berserk = false,
 }: PlayerInfoBarProps) {
     const {t} = useI18n();
     const low = showGameInfo && isLowTime(timeMs);
+    // A small board (a narrow window or a board made small): the rating moves to the second line and the clock narrows,
+    // so the name has room - on a 280 px board "A. Hi…" and "Hun…" were all that showed (production 06.12.2026).
+    const compact = boardWidthPx !== undefined && boardWidthPx < COMPACT_BAR_PX;
+    const ratingBadge = showGameInfo && (
+        <span
+            className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono shrink-0">
+            {playerInfo.rating}
+            {hasRatingInfo && typeof ratingDelta === 'number' && (
+                <span className={Number(ratingDelta) >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                    ({Number(ratingDelta) >= 0 ? `+${ratingDelta}` : ratingDelta})
+                </span>
+            )}
+        </span>
+    );
     return (
         // translate="no": the browser's page translator must not wrap the clock and the rating - React then updates a
         // node the page no longer shows and the clock looks frozen (production 06.12.2026, a phone with Chrome translation).
@@ -81,22 +98,12 @@ export function PlayerInfoBar({
                 )}
                 <div className="min-w-0">
                     <div className="font-bold text-sm sm:text-base flex items-center gap-2 leading-tight">
-                        <span className="truncate">
+                        <span className="truncate" title={showGameInfo ? playerInfo.username : undefined}>
                             {showGameInfo ? playerInfo.username : idleLabel}
                         </span>
                         {/* Not a link during a game: a click must not take the player away from the board. */}
                         {showGameInfo && <PlayerMarks sponsor={playerInfo.sponsor} podium={playerInfo.podium} link={false}/>}
-                        {showGameInfo && (
-                            <span
-                                className="text-xs px-1.5 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 flex items-center gap-1 font-mono">
-                                {playerInfo.rating}
-                                {hasRatingInfo && typeof ratingDelta === 'number' && (
-                                    <span className={Number(ratingDelta) >= 0 ? 'text-emerald-400' : 'text-red-400'}>
-                                        ({Number(ratingDelta) >= 0 ? `+${ratingDelta}` : ratingDelta})
-                                    </span>
-                                )}
-                            </span>
-                        )}
+                        {!compact && ratingBadge}
                         {showGameInfo && berserk && (
                             <span role="img" aria-label={t('board.berserk')} title={t('board.berserk')}
                                   data-testid="berserk-mark" className="shrink-0 text-orange-400">
@@ -105,6 +112,7 @@ export function PlayerInfoBar({
                         )}
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-amber-200/90 min-h-[14px] leading-none">
+                        {compact && ratingBadge}
                         <span className="tracking-tight truncate">{capturedSymbols.join('')}</span>
                         {advantage > 0 && (
                             <span className="text-[12px] font-mono font-bold px-1.5 rounded bg-amber-900/60 text-amber-300">
@@ -118,7 +126,7 @@ export function PlayerInfoBar({
                 without it: the avatar is as tall as the clock. */}
             {showGameInfo && (
                 <div data-testid="player-clock" data-low-time={low || undefined}
-                    className={`px-3 py-0.5 rounded-lg font-mono text-lg sm:text-xl font-bold tracking-wider min-w-[116px] sm:min-w-[124px] text-center flex items-center justify-center gap-1.5 ${low
+                    className={`${compact ? 'px-2 text-base min-w-[84px]' : 'px-3 text-lg sm:text-xl min-w-[116px] sm:min-w-[124px]'} py-0.5 rounded-lg font-mono font-bold tracking-wider shrink-0 text-center flex items-center justify-center gap-1.5 ${low
                         ? `bg-rose-950/90 text-rose-300 ring-2 ring-rose-500 ${running ? 'motion-safe:animate-pulse' : ''}`
                         : 'bg-[#1A120B]/80 text-amber-400'}`}>
                     {/* Low time is not told by colour alone (WCAG 1.4.1): an alarm sign and its name for screen readers. */}
