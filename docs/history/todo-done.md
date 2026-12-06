@@ -4155,3 +4155,15 @@ Docker-образі (`COPY data/security`, тест стереже). Тесто�
 (`PlayerMarks.BotMark`) у смугах гравців, таблиці арени й «Грає зараз». Тести: `tests/test_house_bot_rules.py`,
 `PlayerMarksBot.test.tsx`, `useGameSocket.test.tsx`.
 
+### Таск 41.36 (частина 2). Боти грають в аренах конференцій (рішення власника 06.12.2026)
+`src/services/house_bots.py`: `HouseBotRunner` - цикл у процесі API (вмикається `HOUSE_BOTS`, грає один лідер через
+ключ Redis `house_bots:leader`). Кожні 2 с: раз на хвилину оновлює розклад арен і створює ботів (`PawnBot_C` 1000,
+`KnightBot_C` 1250, `BishopBot_C` 1500, `RookBot_C` 1750, `QueenBot_C` 2000; літера - конференція; імена зарезервовано
+при реєстрації); боти вступають у відкриті арени своєї конференції; людина, що чекає 8 с і чия сторінка ще повторює
+«Грати» (3,5 с, `arena.waiting_ids(within_s)`), отримує найближчого за рейтингом вільного бота через `arena.ready`; без
+людей - одна партія бот-проти-бота на конференцію. Хід бота: стиль архетипу на силі його рейтингу (`SimulatedPlayer`
+турнірної симуляції, один рушій за раз), «людська» пауза (`think_ms`), далі той самий обробник `make_move`, що й для
+людини. Бліц 3+2 тепер щогодини (`arena_schedule.DAY_PLAN`). Вимикач на час інциденту - `site_switches.py pause
+house_bots`. Тести: `tests/test_house_bots.py`, `tests/integration/test_house_bots_leader.py` (лідерство на справжньому
+Redis), `test_arena_edges.py`, оновлений розклад у `test_arena_schedule.py`.
+

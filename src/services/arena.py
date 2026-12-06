@@ -298,19 +298,19 @@ async def leave_waiting(arena_id: int, user_id: int) -> None:
     await redis_module.redis_client.hdel(_wait_key(arena_id), str(user_id))
 
 
-async def waiting_ids(arena_id: int) -> set[int]:
+async def waiting_ids(arena_id: int, within_s: float = WAIT_TTL_S) -> set[int]:
     """
-    Players waiting for a pair in the arena: entries of the Redis hash arena:{id}:waiting (player → marker time) not older than
-    WAIT_TTL_S.
-    Stale entries are deleted along the way.
+    Players waiting for a pair in the arena: entries of the Redis hash arena:{id}:waiting (player → the time of their
+    last "Play", which the page repeats while it searches) not older than within_s (at most WAIT_TTL_S). A smaller within_s
+    keeps only those still on the page (the house bots, task 41.36). Entries older than WAIT_TTL_S are deleted along the way.
     """
     raw = await redis_module.redis_client.hgetall(_wait_key(arena_id))
     now = _now().timestamp()
-    alive = {int(uid) for uid, since in raw.items() if now - float(since) < WAIT_TTL_S}
-    stale = [uid for uid in raw if int(uid) not in alive]
+    ages = {int(uid): now - float(since) for uid, since in raw.items()}
+    stale = [uid for uid in raw if ages[int(uid)] >= WAIT_TTL_S]
     if stale:
         await redis_module.redis_client.hdel(_wait_key(arena_id), *stale)
-    return alive
+    return {uid for uid, age in ages.items() if age < min(within_s, WAIT_TTL_S)}
 
 
 async def _last_opponent(db: AsyncSession, arena_id: int, user_id: int) -> int | None:
@@ -330,7 +330,7 @@ async def _whites(db: AsyncSession, arena_id: int, user_id: int) -> int:
         ArenaGame.arena_id == arena_id, ArenaGame.white_id == user_id)) or 0
 
 
-async def ready(db: AsyncSession, arena: Arena, user: User) -> JsonObject:
+async def ready(db: AsyncSession, arena: Arena, user: User, partner_within_s: float = WAIT_TTL_S) -> JsonObject:
     """
     "Play": the player waits for a pair. If someone else is waiting — a pair and a game at once; otherwise the player stays
     waiting
@@ -356,7 +356,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User) -> JsonObject:
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
     await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
-    others = [uid for uid in await waiting_ids(arena.id) if uid != user.id]
+    # partner_within_s: a house bot pairs only with someone whose page is still asking (waiting_ids, task 41.36).
+    others = [uid for uid in await waiting_ids(arena.id, partner_within_s) if uid != user.id]
     if not others:
         return {"waiting": True}
     players = {p.user_id: p for p in (await db.execute(

@@ -2,8 +2,9 @@
 Runtime switches and the maintenance banner (task 41.10, before launch): the owner pauses a heavy feature during an
 incident, or announces maintenance, without a deploy or a restart.
 
-* Switches (SWITCHES): a registry of features that can be paused - heavy game analysis, game import, arenas. A paused
-  one answers 503 feature_paused (switch_guard, a route dependency); everything else keeps working. Stored in the
+* Switches (SWITCHES): a registry of features that can be paused - heavy game analysis, game import, arenas, the house
+  bots. A paused one answers 503 feature_paused (switch_guard, a route dependency; the house bots' runner reads it
+  itself); everything else keeps working. Stored in the
   Redis hash switches:paused (name -> when); read through a CACHE_S in-process cache, so a request costs no Redis call
   most of the time and a switch takes effect within CACHE_S on every process.
 * The banner: the moment of the next maintenance (Redis key site:maintenance_at, ISO time). Every page shows it
@@ -32,6 +33,7 @@ SWITCHES: dict[str, str] = {
     "game_analysis": "full engine analysis of a game (played or imported)",
     "game_import": "importing games from other sites and PGN",
     "arenas": "joining arenas and pairing in them (games already running go on)",
+    "house_bots": "new pairs of the house bots in arenas (their running games are played to the end; task 41.36)",
 }
 PAUSED_KEY = "switches:paused"
 MAINTENANCE_KEY = "site:maintenance_at"

@@ -595,10 +595,16 @@ Without a deploy or a restart (task 41.10, `src/services/switches.py`):
     docker compose exec api python scripts/site_switches.py announce 2026-12-05T03:00Z
     docker compose exec api python scripts/site_switches.py clear
 
-`status` lists the switches (`game_analysis`, `game_import`, `arenas`), the announced maintenance and how many tasks
-wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
+`status` lists the switches (`game_analysis`, `game_import`, `arenas`, `house_bots`), the announced maintenance and how
+many tasks wait in the Celery queues. A paused feature answers 503 `feature_paused` within a few seconds on every process; the rest
 of the site keeps working. The announcement shows a banner on every page in the player's language until the moment
 passes. Before the deploy itself use the drain mode (section 3).
+
+**House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
+five bots per conference (`PawnBot_C` 1000 ... `QueenBot_C` 2000; the letter is the conference) sit in every conference
+arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
+conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
+`site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.
 
 ## 8a. Mail: e-mail confirmation and password reset
 

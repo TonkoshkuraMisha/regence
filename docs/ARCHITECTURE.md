@@ -355,6 +355,7 @@ For each section: what it does → files → where the data comes from → how i
 - **What.** Timed tournaments: a player plays game after game against whoever is also waiting. A win is 2 points, a
   draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds.
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
+  `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.
 - **Fair ending.** New pairs are created only until the "last start" (the end minus the game duration), the results
   are final when the last game is finished. A no-show for the first move is a loss; a draw by agreement before move 10
@@ -379,9 +380,17 @@ For each section: what it does → files → where the data comes from → how i
   are those where the schedule creates arenas (bullet, blitz). Order: points, best arena, fewer arenas. It is computed
   on request and does not affect the rating.
 - **Berserk.** Before one's first move — half the time without an increment; a win brings an extra point.
-- **Schedule.** Each of the five conferences has its own time zone, the plan is set in its local time: in the evening
-  3+2 blitz every hour, 2+1 bullet and an evening 5+3, at other times — blitz every three hours, plus Swiss arenas.
-  Arenas are created on a list request, 6 hours ahead. The start reminder is a beat task once a minute.
+- **Schedule.** Each of the five conferences has its own time zone, the plan is set in its local time: 3+2 blitz every
+  hour of the day (task 41.36), in the evening also 2+1 bullet and an evening 5+3, plus Swiss arenas. Arenas are created
+  on a list request (and every minute by the house bots' runner), 6 hours ahead. The start reminder is a beat task once a
+  minute.
+- **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): five bots per conference (1000-2000) sit in every
+  conference arena so a newcomer always finds a game. One API process leads (Redis key `house_bots:leader`); every 2 s
+  it seats the bots, gives a person who waited 8 s for a pair the bot nearest to their rating through `arena.ready`,
+  keeps one bot-vs-bot game per conference for "Playing now", and plays the bots' moves after a human-like pause through
+  the WebSocket `make_move` handler (one move path). A bot's rating is fixed, it is marked 🤖 everywhere and takes no
+  podium, cups or league (`game_state`, `arena_awards`, `arena_league`, `player_marks`); the `house_bots` switch pauses
+  new pairs. Tests: `house_bots`, `house_bot_rules`.
 - **Conferences.** The player specifies their country themselves (`users.country`); the country determines the
   conference (250 codes in `conferences.COUNTRIES`). The conference is remembered when entering an arena; the 10 best
   players of a conference count toward the arena's score; the Conference Cup is the sum of the arena scores of the
@@ -393,7 +402,7 @@ For each section: what it does → files → where the data comes from → how i
   win 1, a draw ½ (`match_view`). Matches are created 8 days ahead (`ensure_schedule`), the list is on `/conferences`,
   the match page is `/arenas/{id}`. There are no trophies for a match.
 - **Tests.** `arena`, `arena_swiss`, `arena_fair_end`, `arena_groups`, `arena_berserk_lag`, `arena_schedule`,
-  `conferences`, `arena_league`, `conference_matches`. The concept and the owner's decisions — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
+  `conferences`, `arena_league`, `conference_matches`, `house_bots`, `house_bot_rules`. The concept and the owner's decisions — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
 
 ### 4.8a. Correspondence games
 

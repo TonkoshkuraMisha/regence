@@ -4,10 +4,10 @@ Arena schedule by conference (task 33.4, docs/RESEARCH.md §4, §6, §9).
 
 Each conference has a "home" time zone, and the schedule of its arenas is given in its local time (DAY_PLAN):
 
-* evening (18:00-23:00): blitz 3+2 every hour (60 min); an hour later a second arena runs next to it — bullet 2+1 at 18:00 and
-  at 22:00
-  (45 min), and at 20:00 the evening 5+3 (90 min), the main arena of the day;
-* night and day: blitz 3+2 once every three hours;
+* blitz 3+2 every hour of the day (60 min; hourly since task 41.36 - with the house bots a newcomer finds a game at any
+  hour);
+* evening: a second arena runs next to the blitz — bullet 2+1 at 18:00 and at 22:00 (45 min), and at 20:00 the evening
+  5+3 (90 min), the main arena of the day;
 * Swiss: 10+5 every day at 15:00, 15+10 on Sundays at 11:00 (5 rounds each).
 
 At most two tournaments run at the same time in one conference (checked by a test a week ahead). One may play in the
@@ -60,10 +60,11 @@ SWISS_WEEKLY = Slot("swiss-15+10", 900_000, 10_000, timedelta(hours=4), "swiss",
 
 # Conference local hour -> tournament. Evening — every hour plus a second arena an hour later; the rest of the time — less
 # often.
+# A blitz arena runs every hour of the day (owner decision of 06.12.2026, task 41.36): with the house bots in it a newcomer
+# finds a game at any hour.
 DAY_PLAN: tuple[tuple[int, Slot], ...] = (
-    (0, BLITZ), (3, BLITZ), (6, BLITZ), (9, BLITZ), (12, BLITZ), (15, BLITZ),
+    *((hour, BLITZ) for hour in range(24)),
     (15, SWISS_DAILY),
-    (18, BLITZ), (19, BLITZ), (20, BLITZ), (21, BLITZ), (22, BLITZ),
     (18, BULLET), (20, EVENING), (22, BULLET),
 )
 # Day of week and local hour -> a tournament once a week.
