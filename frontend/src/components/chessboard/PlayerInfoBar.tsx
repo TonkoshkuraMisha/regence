@@ -102,7 +102,7 @@ export function PlayerInfoBar({
                             {showGameInfo ? playerInfo.username : idleLabel}
                         </span>
                         {/* Not a link during a game: a click must not take the player away from the board. */}
-                        {showGameInfo && <PlayerMarks sponsor={playerInfo.sponsor} podium={playerInfo.podium} link={false}/>}
+                        {showGameInfo && <PlayerMarks sponsor={playerInfo.sponsor} podium={playerInfo.podium} bot={playerInfo.bot} link={false}/>}
                         {!compact && ratingBadge}
                         {showGameInfo && berserk && (
                             <span role="img" aria-label={t('board.berserk')} title={t('board.berserk')}

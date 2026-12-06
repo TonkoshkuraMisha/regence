@@ -60,6 +60,8 @@ export function conferenceKey(value: string | null | undefined): ConferenceKey |
 export interface ArenaStanding {
     place: number;
     username: string;
+    /** A house bot (task 41.36): marked in the table, never on the podium. */
+    bot?: boolean;
     /** Arena points: win 2, draw 1; during a «fire» streak — doubled. */
     score: number;
     games: number;

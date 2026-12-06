@@ -336,10 +336,10 @@ export function useGameSocket({
         setBlackTimeMs(initialBlackTime);
 
         if (data.white_username) {
-            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null});
+            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null, bot: Boolean(data.white_bot)});
         }
         if (data.black_username) {
-            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null});
+            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null, bot: Boolean(data.black_bot)});
         }
 
         const restoredGame = new Chess();
@@ -571,8 +571,8 @@ export function useGameSocket({
             setSelectedSquare(null);
             setPendingPromotion(null);
             clearPremove();
-            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null});
-            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null});
+            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null, bot: Boolean(data.white_bot)});
+            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null, bot: Boolean(data.black_bot)});
             setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
             setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
 

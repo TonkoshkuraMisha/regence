@@ -17,6 +17,9 @@ export interface LiveGameItem {
     spectators_count: number;
     /** false means a friendly game (unrated). */
     is_rated?: boolean;
+    /** A side played by a bot (house bots in arenas, task 41.36). */
+    white_bot?: boolean;
+    black_bot?: boolean;
     /** Time-control category computed by the server (the lobby filter). */
     category?: RatingCategory;
 }
@@ -90,4 +93,6 @@ export interface GamePlayer {
     sponsor?: boolean;
     /** Today's best tournament place, 1-3 (src/services/player_marks.py). */
     podium?: number | null;
+    /** The player is a bot (house bots in arenas, task 41.36). */
+    bot?: boolean;
 }

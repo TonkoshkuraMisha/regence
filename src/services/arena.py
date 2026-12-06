@@ -702,6 +702,13 @@ async def _played_games(db: AsyncSession, arena_id: int) -> list[arena_results.P
             for white, black, result, wp, bp, wb, bb, plies in rows]
 
 
+async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
+    """Which of these participants are bots (house bots, task 41.36): marked in the table, left out of places and prizes."""
+    if not user_ids:
+        return set()
+    return set((await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_bot.is_(True)))).scalars().all())
+
+
 async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[JsonObject], JsonObject | None]:
     """
     The arena page's results from one read of the games (task 39.13): the table in ranked order - place is the row
@@ -715,7 +722,8 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
     # the client can tell the games actually played (games counts the bye too).
     bye_points = points(1.0, 0)
-    table = [{"place": i + 1, "username": name, "score": p.score, "games": p.games, "wins": p.wins,
+    bots = await bot_ids(db, [p.user_id for p, _, _ in rows])
+    table = [{"place": i + 1, "username": name, "bot": p.user_id in bots, "score": p.score, "games": p.games, "wins": p.wins,
               "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
               "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
               "bye_points": [bye_points] * (p.byes or 0), "berserks": berserk_counts.get(p.user_id, 0)}

@@ -4146,3 +4146,12 @@ Docker-образі (`COPY data/security`, тест стереже). Тесто�
 (`Chessboard` → `setGameInProgress`); посеред партії — нічого, після неї бере наступна перевірка. Плашки «оновити» немає —
 рішення власника (на телефоні є свайп униз). Тест `releaseCheck.test.ts`.
 
+### Таск 41.36 (частина 1). Правила для ботів, що грають із людьми (рішення власника 06.12.2026)
+Основа для «домашніх» ботів в аренах. Людина грає з ботом рейтингово й її рейтинг рухається, а бот зберігає виміряний
+рейтинг (`game_state._record_finish`, дельта бота 0). Бот є в таблиці арени з позначкою (`arena.results` → `bot`), але
+місця й кубки дня беруть лише люди (`arena_awards._award`, `arena.bot_ids`), у сезонній лізі ботів немає
+(`arena_league`), а темп бота не знижує йому довіру античиту (`anticheat.evaluate_game_telemetry`). Позначки гравця несуть
+`bot` (`player_marks.marks`/`pair` → `white_bot`/`black_bot`), список живих партій — `white_bot`/`black_bot`; клієнт малює 🤖
+(`PlayerMarks.BotMark`) у смугах гравців, таблиці арени й «Грає зараз». Тести: `tests/test_house_bot_rules.py`,
+`PlayerMarksBot.test.tsx`, `useGameSocket.test.tsx`.
+

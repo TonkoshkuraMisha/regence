@@ -79,7 +79,8 @@ async def league(db: AsyncSession, category: RatingCategory, season: str | None 
             select(ArenaPlayer.user_id, User.username, func.sum(ArenaPlayer.score), func.max(ArenaPlayer.score),
                    func.count(ArenaPlayer.id))
             .join(User, User.id == ArenaPlayer.user_id)
-            .where(ArenaPlayer.arena_id.in_(ids), ArenaPlayer.games > 0)
+            # House bots play in arenas but are not in the season league (task 41.36).
+            .where(ArenaPlayer.arena_id.in_(ids), ArenaPlayer.games > 0, User.is_bot.is_(False))
             .group_by(ArenaPlayer.user_id, User.username)
         )).all()
         entries = [Entry(uid, name, int(score), int(best), int(count)) for uid, name, score, best, count in rows]
