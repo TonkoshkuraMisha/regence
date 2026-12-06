@@ -4166,3 +4166,24 @@ Docker-образі (`COPY data/security`, тест стереже). Тесто�
 кнопку «Попросити згоду опікунів». Міграція `e7c1a4b8d2f6` (лише nullable-стовпці). Тести: `tests/test_club_table.py`,
 `components/clubs/__tests__/clubTable.test.tsx`.
 
+### Таск 41.36 (частина 1). Правила для ботів, що грають із людьми (рішення власника 06.12.2026)
+Основа для «домашніх» ботів в аренах. Людина грає з ботом рейтингово й її рейтинг рухається, а бот зберігає виміряний
+рейтинг (`game_state._record_finish`, дельта бота 0). Бот є в таблиці арени з позначкою (`arena.results` → `bot`), але
+місця й кубки дня беруть лише люди (`arena_awards._award`, `arena.bot_ids`), у сезонній лізі ботів немає
+(`arena_league`), а темп бота не знижує йому довіру античиту (`anticheat.evaluate_game_telemetry`). Позначки гравця несуть
+`bot` (`player_marks.marks`/`pair` → `white_bot`/`black_bot`), список живих партій — `white_bot`/`black_bot`; клієнт малює 🤖
+(`PlayerMarks.BotMark`) у смугах гравців, таблиці арени й «Грає зараз». Тести: `tests/test_house_bot_rules.py`,
+`PlayerMarksBot.test.tsx`, `useGameSocket.test.tsx`.
+
+### Таск 41.36 (частина 2). Боти грають в аренах конференцій (рішення власника 06.12.2026)
+`src/services/house_bots.py`: `HouseBotRunner` - цикл у процесі API (вмикається `HOUSE_BOTS`, грає один лідер через
+ключ Redis `house_bots:leader`). Кожні 2 с: раз на хвилину оновлює розклад арен і створює ботів (`PawnBot_C` 1000,
+`KnightBot_C` 1250, `BishopBot_C` 1500, `RookBot_C` 1750, `QueenBot_C` 2000; літера - конференція; імена зарезервовано
+при реєстрації); боти вступають у відкриті арени своєї конференції; людина, що чекає 8 с і чия сторінка ще повторює
+«Грати» (3,5 с, `arena.waiting_ids(within_s)`), отримує найближчого за рейтингом вільного бота через `arena.ready`; без
+людей - одна партія бот-проти-бота на конференцію. Хід бота: стиль архетипу на силі його рейтингу (`SimulatedPlayer`
+турнірної симуляції, один рушій за раз), «людська» пауза (`think_ms`), далі той самий обробник `make_move`, що й для
+людини. Бліц 3+2 тепер щогодини (`arena_schedule.DAY_PLAN`). Вимикач на час інциденту - `site_switches.py pause
+house_bots`. Тести: `tests/test_house_bots.py`, `tests/integration/test_house_bots_leader.py` (лідерство на справжньому
+Redis), `test_arena_edges.py`, оновлений розклад у `test_arena_schedule.py`.
+

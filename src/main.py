@@ -8,7 +8,8 @@ The API entry point: assembles the FastAPI application and connects all routes.
   The API description (/docs) is published only outside production.
 * lifespan - at startup runs the game clock check loop (flags, no-shows, abandoned games -
   game_state.check_timeouts_loop; of several processes one leader runs it) and the event-loop lag metric
-  (observability.watch_event_loop_lag, every process), at shutdown closes the Stockfish engines
+  (observability.watch_event_loop_lag, every process), with HOUSE_BOTS the house bots of the conference arenas
+  (house_bots.HouseBotRunner, one leader plays them, task 41.36); at shutdown closes the Stockfish engines
   and the Redis connection.
 * /health/live - the process answers (no dependencies): a restart is needed only when this fails.
 * /health/ready (and its old name /health) - whether PostgreSQL and Redis respond (503 if not): Docker and the
@@ -99,6 +100,7 @@ from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
 from src.services.engine_pool import close_all_engine_pools
 from src.services.game_state import state_manager
+from src.services.house_bots import HouseBotRunner
 
 setup_logging("api")  # the format, file and record context - src/core/logging_setup.py
 logger = logging.getLogger(__name__)
@@ -115,7 +117,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Start and stop of the API process. At start the common-password list is loaded (task 41.30) and the background game
     clock loop runs (flags, no-shows, abandoned
     games - state_manager.check_timeouts_loop; the loop exists in every uvicorn process, but the work is done by one leader -
-    the Redis key timeouts:leader). At stop the loop is cancelled, the Stockfish processes and the Redis connection are closed.
+    the Redis key timeouts:leader); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled,
+    the Stockfish processes and the Redis connection are closed.
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
     # The common-password list (task 41.30) is read here, once: a request never pays for the read, and an image without
@@ -129,15 +132,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.exception("Outage compensation at startup failed; the timeout loop will retry")
     timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
     loop_lag_task = asyncio.create_task(watch_event_loop_lag())  # the event-loop lag metric (task 35.17)
+    background = [timeout_task, loop_lag_task]
+    if settings.HOUSE_BOTS:
+        # Bots in the conference arenas (task 41.36): every process runs the loop, one leader plays the bots.
+        background.append(asyncio.create_task(HouseBotRunner().run()))
 
     yield
 
     # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
-    timeout_task.cancel()
-    loop_lag_task.cancel()
+    for task in background:
+        task.cancel()
     try:
-        await asyncio.gather(timeout_task, loop_lag_task, return_exceptions=True)
+        await asyncio.gather(*background, return_exceptions=True)
     except asyncio.CancelledError:
         pass
 

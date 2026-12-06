@@ -1448,6 +1448,12 @@ class GameStateManager:
                 white_games=white_games_count,
                 black_games=black_games_count,
             )
+            # A bot keeps its measured rating (house bots in arenas, task 41.36, owner decision 06.12.2026): the human's
+            # rating moves against it as against anyone, the bot's does not drift away from its calibration.
+            if white_user.is_bot:
+                new_w, delta_w = white_initial, 0
+            if black_user.is_bot:
+                new_b, delta_b = black_initial, 0
             setattr(white_user, f"{category}_rating", new_w)
             setattr(black_user, f"{category}_rating", new_b)
             setattr(white_user, f"{category}_games_played", white_games_count + 1)

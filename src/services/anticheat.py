@@ -230,7 +230,8 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
         penalty = 0 if already_evaluated else metrics["penalty"]
 
         user = await db.get(User, player_id)
-        if not user:
+        # A bot plays with an engine by definition: its pacing is not a fair-play signal (house bots, task 41.36).
+        if not user or user.is_bot:
             continue
 
         if penalty > 0:

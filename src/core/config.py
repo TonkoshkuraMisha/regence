@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
     # shortened (for example "central") so as not to split them across the arenas of five time zones.
     ARENA_CONFERENCES: str = "central,western,northern,southern,eastern"
+    # House bots in the conference arenas (task 41.36, src/services/house_bots.py): five bots per conference play live
+    # arena games with people who find no one, so a newcomer always gets a game. Off by default (CI, development); during
+    # an incident the "house_bots" switch pauses new pairs without a restart (scripts/site_switches.py).
+    HOUSE_BOTS: bool = False
     # The header in which the proxy in front of the server names the visitor's country (task 33.6), for example "CF-IPCountry"
     # at Cloudflare. The country from it is only offered to the player at selection; empty - no address-based hint.
     COUNTRY_HEADER: str = ""

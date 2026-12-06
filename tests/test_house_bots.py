@@ -1,0 +1,230 @@
+"""
+House bots in the conference arenas (task 41.36, part 2; src/services/house_bots.py): the bots join a running arena, a
+person who found no one for HUMAN_WAIT_S gets the bot nearest to their rating through the arena's own pairing, the bot
+plays its move through the same make_move handler as a person, at most one bot-vs-bot game runs per conference, the
+"house_bots" switch stops new pairs, and a house bot's name cannot be registered.
+"""
+
+import random
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select
+
+from src.models.active_game import ActiveGamePlayer
+from src.models.arena import Arena, ArenaGame, ArenaPlayer
+from src.models.user import User
+from src.services import arena, house_bots, switches
+from src.services.game_state import state_manager
+
+
+def no_pause(ply: int, remaining_ms: int, increment_ms: int, rng: random.Random) -> int:
+    return 0
+
+
+@pytest.fixture
+async def runner(monkeypatch):
+    # Only the arena the test creates: the schedule would add the day's real arenas.
+    async def no_schedule(db, now=None):
+        return None
+
+    monkeypatch.setattr(arena, "ensure_schedule", no_schedule)
+    monkeypatch.setattr("src.services.arena_schedule.settings.ARENA_CONFERENCES", "central")
+    switches.forget_cache()
+    runner = house_bots.HouseBotRunner(rng=random.Random(7), think=no_pause)
+    assert await runner.lead()             # the only process here: it leads
+    return runner
+
+
+@pytest.fixture
+async def running(db_session):
+    now = datetime.now(UTC)
+    item = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=5),
+                 ends_at=now + timedelta(minutes=40), conference="central")
+    db_session.add(item)
+    await db_session.commit()
+    return item
+
+
+async def _person(db_session, name: str, rating: int) -> User:
+    user = User(username=name, hashed_password="pw", bullet_rating=rating, blitz_rating=rating, rapid_rating=rating,
+                classical_rating=rating)
+    db_session.add(user)
+    await db_session.commit()
+    return user
+
+
+def test_the_roster_and_the_choice_of_a_bot():
+    bots = house_bots.roster("central")
+    assert [(b.username, b.rating) for b in bots] == [
+        ("PawnBot_C", 1000), ("KnightBot_C", 1250), ("BishopBot_C", 1500), ("RookBot_C", 1750), ("QueenBot_C", 2000)]
+    assert house_bots.nearest(1320, bots).username == "KnightBot_C"
+    assert house_bots.nearest(1375, bots).username == "BishopBot_C"    # a tie goes to the stronger bot
+    assert house_bots.nearest(1500, []) is None
+    assert house_bots.roster("atlantis") == []
+    assert len(set(house_bots.all_usernames())) == 25
+
+
+def test_thinking_time_follows_the_clock():
+    rng = random.Random(1)
+    assert all(700 <= house_bots.think_ms(4, 180_000, 2_000, rng) <= 2_500 for _ in range(20))
+    middle = [house_bots.think_ms(30, 120_000, 2_000, rng) for _ in range(50)]
+    assert all(house_bots.MIN_THINK_MS <= ms <= 30_000 for ms in middle)
+    assert all(250 <= house_bots.think_ms(40, 9_000, 2_000, rng) <= 900 for _ in range(20))   # time trouble
+    assert house_bots.think_ms(40, 20_000, 0, random.Random(3)) <= 5_000                    # never past a quarter
+
+
+def test_bot_vs_bot_games_are_games_seen_twice():
+    assert house_bots.bot_games([(1, 10), (2, 10), (3, 11)]) == 1
+    assert house_bots.bot_games([(1, 10), (3, 11)]) == 0
+
+
+async def test_a_waiting_person_gets_the_nearest_bot_and_the_bot_moves(db_session, runner, running, no_celery_publish,
+                                                                       monkeypatch):
+    # No bot-vs-bot game here: this test is about the person.
+    monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 0)
+    person = await _person(db_session, "hb_newcomer", 1290)
+    await arena.join(db_session, running, person)
+    assert await arena.ready(db_session, running, person) == {"waiting": True}
+
+    await runner.tick(mono=1_000.0)
+    seated = await db_session.scalar(select(func.count()).select_from(ArenaPlayer).where(
+        ArenaPlayer.arena_id == running.id))
+    assert seated == 6                                   # the five bots joined, the person waits a little longer
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
+
+    assert await arena.ready(db_session, running, person) == {"waiting": True}    # the page repeats "Play"
+    await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    bot = await db_session.get(User, game.white_id if game.black_id == person.id else game.black_id)
+    assert bot.username == "KnightBot_C" and bot.is_bot     # 1250 is the nearest to 1290
+
+    # The bot plays its move through make_move, like a person (white moves at once; as black it answers a move).
+    if game.black_id == person.id:
+        await runner.settle()
+    else:
+        state = await state_manager.get_game_state(game.game_id)
+        res = await state_manager.process_atomic_move(game_id=game.game_id, user_id=person.id, command_id="c1",
+                                                      move_str="e2e4", expected_version=int(state["state_version"]))
+        assert res["status"] == "success"
+        await runner.tick(mono=1_020.0)
+        await runner.settle()
+    state = await state_manager.get_game_state(game.game_id)
+    color = "white" if game.white_id == bot.id else "black"
+    assert state["status"] == "in_progress"
+    assert len(state["moves_uci"].split()) == (1 if color == "white" else 2)
+
+
+async def test_a_person_who_left_the_page_is_not_handed_a_bot(db_session, runner, running, no_celery_publish,
+                                                              monkeypatch):
+    import time
+
+    from src.db import redis as redis_module
+
+    monkeypatch.setattr(house_bots, "MAX_BOT_GAMES_PER_CONFERENCE", 0)
+    person = await _person(db_session, "hb_gone", 1500)
+    await arena.join(db_session, running, person)
+    await arena.ready(db_session, running, person)
+    # The page was closed 10 s ago: the mark stays in the waiting list (120 s), but nobody repeats "Play".
+    await redis_module.redis_client.hset(arena._wait_key(running.id), mapping={str(person.id): str(time.time() - 10)})
+    await runner.tick(mono=0.0)
+    await runner.tick(mono=60.0)
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
+
+
+async def test_with_nobody_waiting_two_bots_play_once_per_conference(db_session, runner, running, no_celery_publish):
+    await runner.tick(mono=0.0)
+    await runner.settle()
+    games = (await db_session.execute(select(ArenaGame))).scalars().all()
+    assert len(games) == 1
+    bots = set(runner.bots)
+    assert games[0].white_id in bots and games[0].black_id in bots
+    state = await state_manager.get_game_state(games[0].game_id)
+    assert len(state["moves_uci"].split()) == 1          # white (a bot) has played its first move
+
+    await runner.tick(mono=5.0)          # the cap: no second bot-vs-bot game while the first runs
+    await runner.settle()
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 1
+    playing = await db_session.scalar(select(func.count()).select_from(ActiveGamePlayer))
+    assert playing == 2
+
+
+async def test_the_switch_stops_new_pairs(db_session, runner, running, no_celery_publish):
+    await switches.pause(house_bots.SWITCH)
+    person = await _person(db_session, "hb_paused_wait", 1500)
+    await arena.join(db_session, running, person)
+    await arena.ready(db_session, running, person)
+    await runner.tick(mono=0.0)
+    await runner.tick(mono=60.0)
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
+    await switches.resume(house_bots.SWITCH)
+
+
+async def test_a_name_a_person_holds_is_never_played(db_session, runner):
+    await _person(db_session, "QueenBot_C", 1800)          # registered before the names were reserved
+    bots = await house_bots.bot_users(db_session, ["central"])
+    assert "QueenBot_C" not in {bot.username for bot in bots.values()} and len(bots) == 4
+
+
+async def test_a_failing_arena_step_never_stops_the_bots_moves(db_session, runner, running, no_celery_publish,
+                                                                 monkeypatch):
+    await runner.tick(mono=0.0)                     # a bot-vs-bot game starts, white (a bot) moves
+    await runner.settle()
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("the waiting list is unreachable")
+
+    monkeypatch.setattr(arena, "waiting_ids", broken)
+    await runner.tick(mono=5.0)                     # the pairing fails, black (a bot) still answers
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    state = await state_manager.get_game_state(game.game_id)
+    assert len(state["moves_uci"].split()) == 2
+
+
+async def test_a_failed_roster_refresh_keeps_the_known_bots(db_session, runner, running, monkeypatch):
+    await runner.tick(mono=0.0)
+    known = dict(runner.bots)
+    assert len(known) == 5
+
+    async def raced(db, conferences):
+        return None                                 # another process was creating a bot at the same moment
+
+    monkeypatch.setattr(house_bots, "bot_users", raced)
+    await runner.tick(mono=house_bots.SCHEDULE_EVERY_S + 1)
+    assert runner.bots == known
+    assert runner._last_refresh == 0.0              # the refresh is tried again on the next pass
+
+
+async def test_a_bot_is_paired_only_with_the_person_it_was_sent_to(db_session, running, no_celery_publish):
+    from src.db import redis as redis_module
+
+    closer, sent_to = await _person(db_session, "hb_closer", 1000), await _person(db_session, "hb_sent_to", 1400)
+    bots = await house_bots.bot_users(db_session, ["central"])
+    pawn = next(uid for uid, bot in bots.items() if bot.rating == 1000)
+    for user_id in (closer.id, sent_to.id, pawn):
+        await arena.join(db_session, running, await db_session.get(User, user_id))
+    now = str(datetime.now(UTC).timestamp())
+    await redis_module.redis_client.hset(arena._wait_key(running.id), mapping={str(closer.id): now, str(sent_to.id): now})
+
+    await arena.ready(db_session, running, await db_session.get(User, pawn), partners={sent_to.id})
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    assert {game.white_id, game.black_id} == {pawn, sent_to.id}      # not the 1000 player, though nearer to the bot
+
+
+async def test_a_process_that_does_not_lead_neither_pairs_nor_moves(db_session, runner, running, no_celery_publish):
+    await runner.tick(mono=0.0)                     # under the lead: a bot-vs-bot game, white moves
+    await runner.settle()
+    game = (await db_session.execute(select(ArenaGame))).scalar_one()
+    await runner.tick(mono=1.0)                     # black's move is being thought over...
+    runner._lead_until = float("-inf")              # ...when the lead lapses (a slow pass, Redis gone)
+    await runner.settle()
+    state = await state_manager.get_game_state(game.game_id)
+    assert len(state["moves_uci"].split()) == 1     # the new leader plays it, not this process
+    assert game.game_id not in runner._thinking
+
+
+def test_house_bot_names_are_reserved():
+    from src.services.registration import is_reserved
+
+    assert is_reserved("RookBot_W") and is_reserved("rookbot_w")

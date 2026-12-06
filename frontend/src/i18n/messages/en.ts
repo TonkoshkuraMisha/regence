@@ -6,6 +6,7 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        botMark: 'Bot',
         actionFailed: 'That did not work — please try again',
         copyFailed: 'Could not copy — select the text and copy it by hand',
         pageError: 'Something went wrong on this page',
