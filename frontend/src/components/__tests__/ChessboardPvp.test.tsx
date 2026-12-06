@@ -13,9 +13,6 @@ import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
 import {openHuman} from '../../test/newGame';
 
-// The lobby poll period of useGameSocket (POLL_EVERY_MS): one wait of it lets one more poll arrive.
-const POLL_EVERY_MS_FOR_TEST = 1500;
-
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
@@ -344,6 +341,38 @@ describe('a lost game_over', () => {
     });
 });
 
+describe('hall polling (task 41.24)', () => {
+    // Production 06.12.2026: tabs left open for hours made ~300 requests per visitor - three every 1.5 s each.
+    const calls = (path: string) => (fetch as unknown as Mock).mock.calls.filter(([url]) => String(url).includes(path)).length;
+    const wait = (ms: number) => act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+    });
+
+    it('with no game and no search the hall asks once per IDLE_POLL_EVERY_MS, not every 1.5 s', async () => {
+        renderBoard();
+        await wait(3500);   // two ticks of 1.5 s pass
+        expect(calls('/profile/games/my-active')).toBe(1);   // only the first poll, at once
+        expect(calls('/profile/matchmaking/queue')).toBe(1);
+    });
+
+    it('a hidden tab asks nothing; shown again, it asks at once', async () => {
+        let state: DocumentVisibilityState = 'hidden';
+        Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => state});
+        try {
+            renderBoard();
+            await wait(2000);
+            expect(calls('/profile/games/my-active')).toBe(0);
+            state = 'visible';
+            await act(async () => {
+                document.dispatchEvent(new Event('visibilitychange'));
+            });
+            await waitFor(() => expect(calls('/profile/games/my-active')).toBe(1));
+        } finally {
+            delete (document as unknown as {visibilityState?: unknown}).visibilityState;   // back to the jsdom getter
+        }
+    });
+});
+
 describe('opponent search', () => {
     it('a reloaded page shows the search the server still holds, and a cancel is not undone by a stale poll', async () => {
         // Owner's report of 06.12.2026 (41.26): the browser froze the tab and reloaded it; the challenge stayed in the
@@ -360,10 +389,14 @@ describe('opponent search', () => {
         });
         expect(sendMock.mock.calls.filter(([action]) => action === 'leave_queue')).toHaveLength(1);
         expect(screen.queryByTestId('own-challenge')).toBeNull();
-        // A lobby poll that still lists the withdrawn challenge (sent before the cancel landed) does not bring it back.
+        // A lobby poll that still lists the withdrawn challenge (sent before the cancel landed) does not bring it back:
+        // showing the tab again makes the hall ask at once.
+        const queueCalls = () => (fetch as unknown as Mock).mock.calls.filter(([url]) => String(url).includes('/matchmaking/queue')).length;
+        const before = queueCalls();
         await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, POLL_EVERY_MS_FOR_TEST + 200));
+            document.dispatchEvent(new Event('visibilitychange'));
         });
+        await waitFor(() => expect(queueCalls()).toBeGreaterThan(before));
         expect(screen.queryByTestId('own-challenge')).toBeNull();
         listed = false;
     });
