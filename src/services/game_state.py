@@ -34,7 +34,8 @@ remainder.
 
 Completion: mate and draws -- on a move (the flag also falls there if the player managed to move after the deadline); a flag
 without a move,
-a no-show for the first move (30 s) and an abandoned game (ABANDON_TIMEOUT_MS) are handled by the
+a no-show for the first move (30 s) and an abandoned game (abandon_timeout_ms: 3 min in bullet and blitz, 5 in rapid,
+10 in classical) are handled by the
 loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
 the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
 the WebSocket action claim_abandoned).
@@ -122,13 +123,22 @@ UNMEASURED_LAG_MS = 100
 
 # How many seconds the hash of an already finished game stays in Redis after restoration from the DB (for a rematch and chat).
 FINISHED_STATE_TTL_S = 6 * 60 * 60
-# How long a disconnected player may be absent before losing for an abandoned game (3 minutes).
+# How long a disconnected player may be absent before losing for an abandoned game, by the game's time control
+# (rating.classify_time_control; owner decision of 06.12.2026, task 41.33): 3 minutes in bullet and blitz - also the
+# default - 5 in rapid, 10 in classical. A phone player who stepped away to another app for 5 minutes lost a long game
+# while a 3-minute rule held for every control. The player's own clock may still end the game sooner (abandon_wait_ms).
 ABANDON_TIMEOUT_MS = 3 * 60 * 1000
+ABANDON_TIMEOUT_BY_CATEGORY: dict[str, int] = {
+    "bullet": ABANDON_TIMEOUT_MS,
+    "blitz": ABANDON_TIMEOUT_MS,
+    "rapid": 5 * 60 * 1000,
+    "classical": 10 * 60 * 1000,
+}
 # The result code when a game is abandoned but the remaining player has no material to mate: a draw instead of a win.
 ABANDON_DRAW_TERMINATION = Termination.ABANDONED_VS_INSUFFICIENT_MATERIAL
 # How long the opponent must be gone before the remaining player may claim a win or a draw at once (task 41.4, owner
 # decision P6): 30 s in bullet and blitz, 60 s in rapid and classical (rating.classify_time_control). The automatic
-# win after ABANDON_TIMEOUT_MS stays for a player who does not claim.
+# win after abandon_timeout_ms stays for a player who does not claim.
 CLAIM_AFTER_FAST_MS = 30 * 1000
 CLAIM_AFTER_SLOW_MS = 60 * 1000
 FAST_CATEGORIES = ("bullet", "blitz")
@@ -352,9 +362,15 @@ def berserk_fields(state: GameState) -> JsonObject:
     }
 
 
+def abandon_timeout_ms(state: GameState) -> int:
+    """How long a disconnected player of this game may be absent before losing (ABANDON_TIMEOUT_BY_CATEGORY)."""
+    category = classify_time_control(int(state.get("base_time_ms") or 0), int(state.get("increment_ms") or 0))
+    return ABANDON_TIMEOUT_BY_CATEGORY.get(category, ABANDON_TIMEOUT_MS)
+
+
 def abandon_wait_ms(state: GameState, color: str, now_ms: int) -> int:
     """How much longer a disconnected player may be absent before losing (for the opponent's countdown)."""
-    wait = ABANDON_TIMEOUT_MS
+    wait = abandon_timeout_ms(state)
     if color == side_to_move(state):
         wait = min(wait, max(0, live_clock_ms(state, color, now_ms)))
     return wait
@@ -377,7 +393,7 @@ def opponent_gone_fields(state: GameState, color: str, now_ms: int) -> JsonObjec
     if state.get(f"{gone}_disconnected") != "true" or started_at <= 0:
         return {}
     away = max(0, now_ms - started_at)
-    remaining = ABANDON_TIMEOUT_MS - away
+    remaining = abandon_timeout_ms(state) - away
     if gone == side_to_move(state):  # their own clock may end it sooner (as in abandon_wait_ms)
         remaining = min(remaining, live_clock_ms(state, gone, now_ms))
     return {"opponent_gone_ms": away, "claim_after_ms": claim_after_ms(state), "max_wait_ms": max(0, remaining)}
@@ -414,7 +430,7 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     1. Flag: the side to move has run out of time -- regardless of whether it is connected.
        The flag falls with a delay by the available lag quota (33.3): a move sent in time but
        delayed in the network may still arrive and be counted (process_atomic_move).
-    2. Abandoned game: a player disconnected for longer than ABANDON_TIMEOUT_MS (their clock may
+    2. Abandoned game: a player disconnected for longer than abandon_timeout_ms (by time control; their clock may
        not even be running if it is currently the opponent's move).
     """
     white_id, black_id = int(state["white_id"]), int(state["black_id"])
@@ -430,7 +446,7 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
         if state.get(f"{color}_disconnected") != "true":
             continue
         started_at = int(state.get(f"{color}_disconnect_started_at") or 0)
-        if started_at > 0 and now_ms - started_at >= ABANDON_TIMEOUT_MS:
+        if started_at > 0 and now_ms - started_at >= abandon_timeout_ms(state):
             stayed = "black" if color == "white" else "white"
             # As with a flag: if the remaining player cannot deliver mate by any
             # sequence of moves, we do not award them a win -- a draw.
@@ -497,7 +513,7 @@ def next_timeout_deadline_ms(state: GameState) -> int:
         if state.get(f"{color}_disconnected") == "true":
             started_at = int(state.get(f"{color}_disconnect_started_at", 0) or 0)
             if started_at > 0:
-                deadlines.append(started_at + ABANDON_TIMEOUT_MS)
+                deadlines.append(started_at + abandon_timeout_ms(state))
 
     return min(deadlines)
 

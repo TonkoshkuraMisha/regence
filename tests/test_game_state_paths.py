@@ -15,9 +15,9 @@ from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services import game_state as gs
 from src.services.game_state import (
-    ABANDON_TIMEOUT_MS,
     GAME_DEADLINES_KEY,
     PENDING_FINISH_KEY,
+    abandon_timeout_ms,
     evaluate_clock_expiry,
     state_manager,
 )
@@ -75,11 +75,12 @@ async def test_abandon_rules_for_white_and_for_dead_draw():
     await state_manager.initialize_game(8001, 1, 2, 600000, 0)
     now = int(time.time() * 1000)
     state = await state_manager.get_game_state(8001)
-    state.update(white_disconnected="true", white_disconnect_started_at=str(now - ABANDON_TIMEOUT_MS - 1))
+    limit = abandon_timeout_ms(state)  # 10+0 is rapid: 5 minutes since the owner decision of 06.12.2026 (task 41.33)
+    state.update(white_disconnected="true", white_disconnect_started_at=str(now - limit - 1))
     assert evaluate_clock_expiry(state, now) == ("0-1", 2, "abandoned")
 
     state.update(white_disconnected="false", black_disconnected="true",
-                 black_disconnect_started_at=str(now - ABANDON_TIMEOUT_MS - 1))
+                 black_disconnect_started_at=str(now - limit - 1))
     assert evaluate_clock_expiry(state, now) == ("1-0", 1, "abandoned")
 
     state["board_fen"] = KVK  # the remaining player has no mating material: a draw, not a win
