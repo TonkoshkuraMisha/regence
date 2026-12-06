@@ -17,7 +17,10 @@ import { getLanguage, loadCatalog, setLanguage } from './i18n'
 import { applyPageBackground } from './config/pageBackground'
 import { initPwa } from './services/pwa'
 import { installClientErrorReporting } from './services/clientErrors'
+import { installTranslateGuard } from './services/translateGuard'
 
+// The browser's page translator must not crash React into a blank page (translateGuard.ts) - before the first render.
+installTranslateGuard()
 // Page background (task 18.1) — before the first paint so it does not flicker.
 applyPageBackground()
 // Sentry (project regence-web) — only when VITE_SENTRY_DSN is set; its library loads in the background (task 36.6).
