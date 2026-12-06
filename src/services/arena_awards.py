@@ -58,7 +58,11 @@ async def _award(db: AsyncSession, arena: Arena, before: dict[int, str]) -> int:
     before: user id -> place) gets the arena_podium notification. Returns the number of places written.
     """
     category = classify_time_control(arena.base_time_ms, arena.increment_ms)
-    winners = [p for p, _, _ in await arena_service.ranked(db, arena.id) if p.games > 0][:PODIUM]
+    # Places and their cups go to people only (task 41.36, owner decision 06.12.2026): house bots play in the table, but
+    # the podium is taken by the best humans.
+    ranked_rows = await arena_service.ranked(db, arena.id)
+    bots = await arena_service.bot_ids(db, [p.user_id for p, _, _ in ranked_rows])
+    winners = [p for p, _, _ in ranked_rows if p.games > 0 and p.user_id not in bots][:PODIUM]
     for place, player in enumerate(winners, 1):
         db.add(ArenaAward(arena_id=arena.id, place=str(place), user_id=player.user_id, category=category))
         if before.get(player.user_id) != str(place):

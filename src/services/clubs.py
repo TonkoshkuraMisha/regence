@@ -112,6 +112,11 @@ async def _coached(db: AsyncSession, club_id: int, coach: User) -> Club:
     return club
 
 
+async def coached_club(db: AsyncSession, club_id: int, coach: User) -> Club:
+    """The club if the user is its coach (club_not_found / club_coach_only otherwise) - for src/services/club_table.py."""
+    return await _coached(db, club_id, coach)
+
+
 async def _fresh_code(db: AsyncSession) -> str:
     for _ in range(CODE_ATTEMPTS):
         code = club_rules.new_code()

@@ -211,7 +211,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   double your points. **Berserk** before your first move: half the time, no increment, an extra point for a win.
   Swiss arenas are played in rounds. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
-  draws, berserks) and, in the table, each player's points game by game.
+  draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
+  free to play you for a few seconds, one of the arena's house bots (marked 🤖, from about 1000 to 2000) takes the
+  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
   conferences play a match. Your conference can be changed once a season. A conference shows in the Cup and its matches
@@ -241,7 +243,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
   and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
-  public catalogue. Free for everyone.
+  public catalogue. Free for everyone. **A table for the club's own website:** the coach makes a secret key on the club
+  page, and the club's site shows the students' names, ratings and the games, wins, draws and losses of the last 30
+  days; children appear only after their guardian allows it by an e-mailed link.
 - **Shared analysis** (`/study`): a room where the host moves the board and everyone sees it.
 - **Leaderboard** (`/leaderboard`): rankings by time control.
 - **Reports and moderation.** Report a message, post or player; moderators decide, and every penalising decision

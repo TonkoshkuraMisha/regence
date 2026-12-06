@@ -37,9 +37,9 @@ def _home_hours(conference: str, day: date) -> dict[str, list[int]]:
 
 @pytest.mark.parametrize("conference", list(plan.CONFERENCE_ZONES))
 def test_day_plan_is_the_same_in_every_home_zone(conference):
-    """In the evening local time — blitz every hour, bullet and an evening 5+3; otherwise — blitz once every three hours."""
+    """Blitz every hour of the day (owner decision 06.12.2026, task 41.36); in the evening also bullet and an evening 5+3."""
     assert _home_hours(conference, date(2026, 11, 18)) == {
-        "blitz-3+2": [0, 3, 6, 9, 12, 15, 18, 19, 20, 21, 22],
+        "blitz-3+2": list(range(24)),
         "bullet-2+1": [18, 22],
         "evening-5+3": [20],
         "swiss-10+5": [15],
@@ -76,10 +76,11 @@ def test_planned_window_keys_and_active_conferences(monkeypatch):
     assert {item.conference for item in items} == set(plan.CONFERENCE_ZONES)
     assert all(item.starts_at < NOW + timedelta(hours=6) and item.ends_at > NOW for item in items)
     central = {(item.schedule_key, item.starts_at.hour) for item in items if item.conference == "central"}
-    # Kyiv, 19:30: the blitz started at 19:00 is running; ahead: evening 5+3 at 20:00, blitz every hour, bullet at 22:00.
+    # Kyiv, 19:30: the blitz started at 19:00 is running; ahead: evening 5+3 at 20:00, blitz every hour (also through the
+    # night since task 41.36), bullet at 22:00.
     assert central == {("central:blitz-3+2", 17), ("central:blitz-3+2", 18), ("central:evening-5+3", 18),
                        ("central:blitz-3+2", 19), ("central:blitz-3+2", 20), ("central:bullet-2+1", 20),
-                       ("central:blitz-3+2", 22)}
+                       ("central:blitz-3+2", 21), ("central:blitz-3+2", 22), ("central:blitz-3+2", 23)}
     assert len({(item.schedule_key, item.starts_at) for item in items}) == len(items)
 
     assert max(len(item.schedule_key) for item in items) <= 32                 # length of the arenas.schedule_key field

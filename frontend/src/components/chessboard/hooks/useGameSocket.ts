@@ -13,7 +13,8 @@
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
 // chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
-// the lists, polled every 1.5 s: GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
+// the lists, polled every 1.5 s in a live game or a search, every 6 s otherwise, not at all in a hidden tab:
+// GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
 // game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id}.
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
@@ -56,13 +57,26 @@ export interface OpponentGone {
 
 /** How many polls in a row the server must answer "no active game" for the game to be considered finished. */
 const MISSING_GAME_POLLS = 2;
-/** How often the server is polled for one's own game and the lobby lists (a WebSocket safety net). */
+/**
+ * The poll tick (a WebSocket safety net). What is asked on a tick (task 41.24 - production 06.12.2026: tabs left open
+ * for hours made ~300 requests per visitor, three every 1.5 s each):
+ * - one's own live game (my-active) - every tick while it is on, otherwise every IDLE_POLL_EVERY_MS;
+ * - the lobby lists - every tick while the player searches, otherwise every IDLE_POLL_EVERY_MS;
+ * - nothing at all while the tab is hidden; a tab shown again asks at once.
+ */
 const POLL_EVERY_MS = 1500;
+/** How often one's own game and the lobby are asked for when nothing urgent waits on them (no live game, no search). */
+export const IDLE_POLL_EVERY_MS = 6000;
 /** The longest one poll may take, all its requests together; cut off, the next poll starts on its turn (task 39.29). */
 export const POLL_TIMEOUT_MS = 5000;
-// After the player cancels a search, a lobby list that still shows the challenge is a poll from before the cancel, not a
-// search to resume (resumeSearch, task 41.26): three lobby polls of margin.
-export const RESUME_AFTER_CANCEL_MS = 3 * POLL_EVERY_MS;
+// After the player cancels a search, a lobby list that still shows the challenge comes from a poll that started before
+// the cancel, not a search to resume (resumeSearch, task 41.26): such a poll ends within POLL_TIMEOUT_MS.
+export const RESUME_AFTER_CANCEL_MS = POLL_TIMEOUT_MS + POLL_EVERY_MS;
+
+/** Whether the page is in a background tab (no polling then; visibilitychange asks again when it is shown). */
+function pageHidden(): boolean {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
@@ -336,10 +350,10 @@ export function useGameSocket({
         setBlackTimeMs(initialBlackTime);
 
         if (data.white_username) {
-            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null});
+            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null, bot: Boolean(data.white_bot)});
         }
         if (data.black_username) {
-            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null});
+            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null, bot: Boolean(data.black_bot)});
         }
 
         const restoredGame = new Chess();
@@ -571,8 +585,8 @@ export function useGameSocket({
             setSelectedSquare(null);
             setPendingPromotion(null);
             clearPremove();
-            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null});
-            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null});
+            setWhitePlayer({username: data.white_username || '', rating: String(data.white_rating || 1200), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null, bot: Boolean(data.white_bot)});
+            setBlackPlayer({username: data.black_username || '', rating: String(data.black_rating || 1200), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null, bot: Boolean(data.black_bot)});
             setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
             setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
 
@@ -720,7 +734,7 @@ export function useGameSocket({
         setDrawOfferStatus(describeGameOver(result, summary.termination));
     }, [gameIdRef, gameOverResultRef, concludeGame, setDrawOfferStatus]);
 
-    // Polling the server every POLL_EVERY_MS is a WebSocket safety net and the source of the lobby lists. One's own game in progress (my-active):
+    // Polling the server (a tick every POLL_EVERY_MS; what is asked on a tick - see POLL_EVERY_MS) is a WebSocket safety net and the source of the lobby lists. One's own game in progress (my-active):
     // a new one is put on the board, a fresher version is caught up with, a vanished one is finished by summary. While a
     // bot game or spectating is in progress, my-active is not polled. The lobby and Live lists are read when one has no own game against a
     // human or it is over. One poll at a time, each within POLL_TIMEOUT_MS: on a slow network they used to pile up and
@@ -728,15 +742,24 @@ export function useGameSocket({
     // the board has moved on since (a late answer put a finished game back after a rematch - task 39.29).
     useEffect(() => {
         let polling = false;
+        // When each part was last asked for (IDLE_POLL_EVERY_MS outside a live game and a search).
+        let lastActiveAt = 0;
+        let lastLobbyAt = 0;
         // Cleaned up (a bot game or spectating started, the board left): the poll in flight is abandoned, not applied.
         const stopped = new AbortController();
         const syncLobbyAndActiveGame = async () => {
-            if (polling) return;
+            if (polling || pageHidden()) return;
+            const now = Date.now();
+            const inGame = Boolean(gameIdRef.current) && !gameOverResultRef.current;
+            const activeDue = inGame || now - lastActiveAt >= IDLE_POLL_EVERY_MS;
+            const lobbyDue = isSearchingRef.current || now - lastLobbyAt >= IDLE_POLL_EVERY_MS;
+            if (!activeDue && !lobbyDue) return;
             polling = true;
             const token = getToken();
             try {
                 await withTimeLimit(POLL_TIMEOUT_MS, 'server poll: no answer in time', async (signal) => {
-                    if (token && !activeBot && !spectatingGameId) {
+                    if (activeDue && token && !activeBot && !spectatingGameId) {
+                        lastActiveAt = now;
                         const askedFor = gameIdRef.current;
                         const activeRes = await apiResponse(`/profile/games/my-active`, {
                             headers: {'Authorization': `Bearer ${token}`}, signal,
@@ -768,7 +791,8 @@ export function useGameSocket({
 
                     // The lobby is needed after a game ends too: its result is still on the board, but the player is already
                     // choosing the next opponent.
-                    if (!gameIdRef.current || gameOverResultRef.current) {
+                    if (lobbyDue && (!gameIdRef.current || gameOverResultRef.current)) {
+                        lastLobbyAt = now;
                         const [qRes, liveRes] = await Promise.all([
                             apiResponse(`/profile/matchmaking/queue`, {signal}),
                             apiResponse(`/profile/games/live`, {signal}),
@@ -779,7 +803,7 @@ export function useGameSocket({
                         if (liveRes.ok) {
                             setLiveGames(await liveRes.json());
                         }
-                    } else {
+                    } else if (gameIdRef.current && !gameOverResultRef.current) {
                         // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
                         setQueuePlayers((prev) => (prev.length ? [] : prev));
                     }
@@ -793,8 +817,17 @@ export function useGameSocket({
 
         void syncLobbyAndActiveGame();
         const interval = setInterval(syncLobbyAndActiveGame, POLL_EVERY_MS);
+        // A tab shown again asks for everything at once: it may have missed a game start or a finished game.
+        const onVisible = () => {
+            if (pageHidden()) return;
+            lastActiveAt = 0;
+            lastLobbyAt = 0;
+            void syncLobbyAndActiveGame();
+        };
+        document.addEventListener('visibilitychange', onVisible);
         return () => {
             clearInterval(interval);
+            document.removeEventListener('visibilitychange', onVisible);
             stopped.abort();
         };
     }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);

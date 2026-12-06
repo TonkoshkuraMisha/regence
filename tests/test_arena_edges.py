@@ -18,6 +18,15 @@ async def test_waiting_ids_drops_stale_entries():
     assert set(await redis_module.redis_client.hgetall(key)) == {"1"}
 
 
+async def test_waiting_ids_within_a_shorter_window_keeps_the_older_marks():
+    # The house bots (task 41.36) ask only for those whose page is still asking; the others stay for people.
+    key = arena._wait_key(79)
+    now = time.time()
+    await redis_module.redis_client.hset(key, mapping={"1": str(now), "2": str(now - 10)})
+    assert await arena.waiting_ids(79, within_s=3.5) == {1}
+    assert await arena.waiting_ids(79) == {1, 2}
+
+
 async def test_leave_waiting_removes_the_player():
     await redis_module.redis_client.hset(arena._wait_key(78), mapping={"5": str(time.time())})
     await arena.leave_waiting(78, 5)
