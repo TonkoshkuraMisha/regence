@@ -13,7 +13,7 @@ from src.models.user import User
 
 REGISTER = "/api/v1/auth/register"
 LOGIN = "/api/v1/auth/login"
-PASSWORD = "secret123"
+PASSWORD = "secret-test-123"
 
 
 def _register(client, username: str, password: str = PASSWORD):

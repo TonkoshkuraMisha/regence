@@ -39,7 +39,7 @@ from src.core.security import hash_password
 from src.db.session import end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import kid_mode, mail_suppression, mailer
+from src.services import kid_mode, mail_suppression, mailer, password_policy
 
 # Link purpose (email_tokens.purpose): address confirmation and password reset. A link of one purpose is not
 # accepted where the other is expected.
@@ -185,7 +185,10 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
     """
     # The link is checked first (a junk token must not take a hashing slot - independent review of #494), the read
     # ends, then the slow hash runs with no connection held, and only then the link is consumed (checked again).
-    await _valid_link(db, token, RESET)
+    link = await _valid_link(db, token, RESET)
+    owner = await db.get(User, link.user_id)
+    # A common password or the player's own name is refused before the slow hash (task 41.30); the link stays unused.
+    password_policy.ensure_acceptable(new_password, owner.username if owner else None)
     await end_reads(db)
     hashed = await hash_password(new_password)
     row = await _consume(db, token, RESET)

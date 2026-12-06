@@ -153,7 +153,9 @@ For each section: what it does → files → where the data comes from → how i
   games stay with the opponents without a name).
 - **Files.** `src/api/auth.py` (`/login`, `/restore`), `src/api/account.py` (`/export`, `/delete`, `/kid-mode`,
   `/accept-terms`),
-  `src/api/deps.py` (`refuse_kid_mode`), `src/core/security.py` (password hash, JWT), `src/services/auth_sessions.py`,
+  `src/api/deps.py` (`refuse_kid_mode`), `src/core/security.py` (password hash, JWT), `src/services/password_policy.py`
+  (a new password may not be a common one - `data/security/common_passwords.txt` - or the player's name; task 41.30),
+  `src/services/auth_sessions.py`,
   `email_links.py`, `mailer.py`, `mail_suppression.py` + `src/api/mail.py` (Brevo's delivery webhook: a bounced or
   complaining address gets no more letters, task 41.1), `account.py` (export of everything the deletion erases — a test keeps the two lists
   in step; request, restore, daily purge `purge_deleted_accounts`),

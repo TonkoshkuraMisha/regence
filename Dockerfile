@@ -34,6 +34,8 @@ COPY scripts ./scripts
 COPY data/puzzles ./data/puzzles
 # Seed table of generator drills (task 13.7) - positions are restored from it.
 COPY data/drills ./data/drills
+# The common passwords refused for a new password (src/services/password_policy.py, task 41.30).
+COPY data/security ./data/security
 COPY src ./src
 
 # Not root: if the app is compromised, the process has no rights over the container system.

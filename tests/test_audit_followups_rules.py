@@ -77,7 +77,7 @@ def test_save_game_endpoint_stores_server_result(client, token_user_1):
 
 @pytest.mark.parametrize("name", ["Пол Морфи", "  пол морфи ", "morphy", "Пол Чарльз Морфи"])
 def test_bot_names_cannot_be_registered(client, name):
-    res = client.post("/api/v1/auth/register", json={"username": name, "password": "secret123"})
+    res = client.post("/api/v1/auth/register", json={"username": name, "password": "secret-test-123"})
     # 400 — a bot name; 422 — a name with spaces fails the name rules even earlier.
     assert res.status_code in (400, 422)
 
