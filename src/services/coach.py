@@ -27,6 +27,7 @@ from collections.abc import Iterable
 
 import chess
 
+from src.core.types import JsonObject
 from src.services.game_engine import legal_move
 from src.services.mentor_service import PIECE_VALUE, Motif, analyze_move, detect_motifs
 from src.services.positional import move_idea, positional_features
@@ -158,7 +159,7 @@ def all_message_keys() -> dict[str, tuple[str, ...]]:
     }
 
 
-def _sentence(group: str, code: str, seed: str, **params: str | int) -> dict:
+def _sentence(group: str, code: str, seed: str, **params: str | int) -> JsonObject:
     """
     One sentence of the explanation: a template key with a wording number and parameters. The wording is chosen by a checksum
     of seed (the position FEN) and the template code — for one position it is always the same. Parameters that do not match
@@ -171,7 +172,7 @@ def _sentence(group: str, code: str, seed: str, **params: str | int) -> dict:
     return {"key": f"coach.{group}.{code}.v{variant}", "params": params}
 
 
-def _arrow(from_square: chess.Square, to_square: chess.Square, kind: str) -> dict:
+def _arrow(from_square: chess.Square, to_square: chess.Square, kind: str) -> JsonObject:
     """An arrow for the client board; kind is "best" (best move), "threat" (threat) or "idea" (move idea)."""
     return {"from": chess.square_name(from_square), "to": chess.square_name(to_square), "kind": kind}
 
@@ -276,10 +277,10 @@ def _tactic_params(board: chess.Board, motif: Motif) -> dict[str, str]:
     return {}
 
 
-def _tactic_arrows(motif: Motif, kind: str) -> tuple[list[dict], list[dict]]:
+def _tactic_arrows(motif: Motif, kind: str) -> tuple[list[JsonObject], list[JsonObject]]:
     """Arrows "who attacks → what" and highlighting of targets."""
-    arrows: list[dict] = []
-    highlights: list[dict] = []
+    arrows: list[JsonObject] = []
+    highlights: list[JsonObject] = []
     code = motif.code
     if code in ("fork", "discovered_attack"):
         arrows = [_arrow(motif.square, target, kind) for target in motif.targets[:2]]
@@ -325,7 +326,7 @@ def _confirmed_by_reply(motif: Motif, reply: chess.Move | None) -> bool:
     return False
 
 
-def _threat_sentence(board: chess.Board, motif: Motif, seed: str) -> tuple[dict, list[dict], list[dict]]:
+def _threat_sentence(board: chess.Board, motif: Motif, seed: str) -> tuple[JsonObject, list[JsonObject], list[JsonObject]]:
     """
     The "what is threatened" sentence, its arrows and highlighting: a motif in favour of ``motif.color`` against the other
     side. In a
@@ -363,7 +364,7 @@ def _idea_of(board_before: chess.Board, move: chess.Move, before_motifs: list[Mo
 
 
 def _best_idea(board_before: chess.Board, best: chess.Move, seed: str,
-               before_motifs: list[Motif]) -> tuple[list[dict], list[dict], list[dict]]:
+               before_motifs: list[Motif]) -> tuple[list[JsonObject], list[JsonObject], list[JsonObject]]:
     """
     Sentences about what was missed and about the best move, arrows and highlighting. Selection order: the best move mates; a
     missed
@@ -371,9 +372,9 @@ def _best_idea(board_before: chess.Board, best: chess.Move, seed: str,
     a positional idea (positional.move_idea) or a general phrase.
     """
     mover = board_before.turn
-    sentences: list[dict] = []
+    sentences: list[JsonObject] = []
     arrows = [_arrow(best.from_square, best.to_square, "best")]
-    highlights: list[dict] = []
+    highlights: list[JsonObject] = []
     move = figurine_san(board_before, best)
 
     board_after = board_before.copy(stack=False)
@@ -421,7 +422,7 @@ def comment_for_move(
         best_uci: str | None,
         reply_uci: str | None,
         classification: str,
-) -> dict | None:
+) -> JsonObject | None:
     """
     Coach comment on a game move: ``{"comment": [...], "arrows": [...], "highlights": [...]}`` or
     None if there is nothing to say (an ordinary well-played move). ``best_uci`` is the engine's best move in the position
@@ -455,8 +456,8 @@ def comment_for_move(
     if verdict is None:
         return None
     sentences = [_sentence("verdict", verdict, seed, move=move_label)]
-    arrows: list[dict] = []
-    highlights: list[dict] = []
+    arrows: list[JsonObject] = []
+    highlights: list[JsonObject] = []
 
     # What is threatened after the move — only what is confirmed by the engine's reply.
     reply = _legal(board_after, reply_uci)
@@ -489,7 +490,7 @@ def _legal(board: chess.Board, uci: str | None) -> chess.Move | None:
 
 # --- advice on a position ------------------------------------------------------------------------------------------
 
-def advice_for_position(board: chess.Board, best_uci: str | None) -> dict:
+def advice_for_position(board: chess.Board, best_uci: str | None) -> JsonObject:
     """
     Advice for the side to move: what threatens it (the opponent's tactic), what it has itself (mate, an unprotected
     opponent piece) and what the idea of the best move is. Without an engine — only the detector's facts.
@@ -497,9 +498,9 @@ def advice_for_position(board: chess.Board, best_uci: str | None) -> dict:
     seed = board.fen()
     mover = board.turn
     motifs = detect_motifs(board)
-    sentences: list[dict] = []
-    arrows: list[dict] = []
-    highlights: list[dict] = []
+    sentences: list[JsonObject] = []
+    arrows: list[JsonObject] = []
+    highlights: list[JsonObject] = []
 
     own = [m for m in motifs if m.color == mover]
     # There is a mate — nothing else needs to be said.
@@ -553,7 +554,7 @@ def advice_for_position(board: chess.Board, best_uci: str | None) -> dict:
 HINT_STEPS = 3
 
 
-def _nudge(board: chess.Board, best: chess.Move | None, motifs: list[Motif], seed: str) -> dict:
+def _nudge(board: chess.Board, best: chess.Move | None, motifs: list[Motif], seed: str) -> JsonObject:
     """Step 1: the essence of the position, without naming squares and pieces."""
     mover = board.turn
     own = [m for m in motifs if m.color == mover]
@@ -603,7 +604,7 @@ def _positional_nudge(board: chess.Board, best: chess.Move | None) -> str | None
     return None
 
 
-def hint_for_position(board: chess.Board, best_uci: str | None, step: int) -> dict:
+def hint_for_position(board: chess.Board, best_uci: str | None, step: int) -> JsonObject:
     """
     Tiered hint: 1 — a nudge in words (a theme), 2 — which piece to move (the square is highlighted), 3 — full advice with
     an arrow of the best move. Steps before the third do not reveal the move. Without a best move (no engine) the second step

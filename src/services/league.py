@@ -22,7 +22,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.team import Team, TeamMember
 from src.models.user import User
 from src.services import civility
@@ -152,12 +154,12 @@ async def season_points(db: AsyncSession, season: str | None = None) -> tuple[st
     teams: dict[int, int] = {}
     players: dict[int, int] = {}
     for white, black, result, white_rating, black_rating in rows:
-        if team_by_user[white] == team_by_user[black] or result not in ("1-0", "0-1", "1/2-1/2"):
+        if team_by_user[white] == team_by_user[black] or result not in FINISHED_RESULTS:
             continue
         wr, br = white_rating or 1200, black_rating or 1200
-        if result == "1-0":
+        if result == GameResult.WHITE_WINS:
             earned = {white: win_points(wr, br)}
-        elif result == "0-1":
+        elif result == GameResult.BLACK_WINS:
             earned = {black: win_points(br, wr)}
         else:
             earned = {white: draw_points(wr, br), black: draw_points(br, wr)}
@@ -167,7 +169,7 @@ async def season_points(db: AsyncSession, season: str | None = None) -> tuple[st
     return key, teams, players
 
 
-async def table(db: AsyncSession, season: str | None = None) -> dict:
+async def table(db: AsyncSession, season: str | None = None) -> JsonObject:
     """The league table for a season: teams by descending points, with the number of members and the place."""
     key, team_points, _ = await season_points(db, season)
     rows = (await db.execute(
@@ -181,7 +183,7 @@ async def table(db: AsyncSession, season: str | None = None) -> dict:
     return {"season": key, "teams": standings}
 
 
-async def team_view(db: AsyncSession, team_id: int, season: str | None = None) -> dict:
+async def team_view(db: AsyncSession, team_id: int, season: str | None = None) -> JsonObject:
     """A team page: the roster by descending season points and the team's total points."""
     team = await db.get(Team, team_id)
     if team is None:

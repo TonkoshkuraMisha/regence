@@ -113,6 +113,12 @@ async def test_the_owner_resets_a_code_of_an_account_without_an_address(client, 
                         async_sessionmaker(db_session.bind, class_=AsyncSession, expire_on_commit=False))
     await module.main("player1", NEW_CODE)
     await db_session.refresh(test_user_1)
+    from sqlalchemy import select as _select
+
+    from src.models.moderation import ModerationLogEntry
+    logged = (await db_session.execute(_select(ModerationLogEntry.action).where(
+        ModerationLogEntry.target_id == test_user_1.id, ModerationLogEntry.moderator_id.is_(None)))).scalars().all()
+    assert logged == ["reset_guardian"]  # the owner's action is in the audit log (gate G-9)
     assert test_user_1.kid_mode
     assert _turn_off(client, token_user_1, OLD_CODE).json()["detail"]["code"] == "guardian_code_wrong"
     assert _turn_off(client, token_user_1, NEW_CODE).status_code == 200

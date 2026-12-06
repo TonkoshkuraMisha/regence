@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from src.api.rate_limit import client_ip, try_consume
 from src.core.config import settings
 from src.core.logging_setup import REQUEST_ID_PATTERN, bind_log_context
+from src.core.types import JsonObject
 
 router = APIRouter(tags=["observability"])
 client_logger = logging.getLogger("regence.client")
@@ -94,7 +95,7 @@ def _strip_query(value: object) -> str | int | None:
     return value.split("?", 1)[0].split("#", 1)[0][:CSP_FIELD_MAX]
 
 
-def csp_violation(body: bytes) -> dict | None:
+def csp_violation(body: bytes) -> JsonObject | None:
     """The fields worth logging from a report body ({"csp-report": {...}}); None for anything else."""
     if len(body) > CSP_REPORT_MAX_BYTES:
         return None

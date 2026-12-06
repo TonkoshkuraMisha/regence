@@ -33,6 +33,7 @@ import chess
 import chess.engine
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.services.bots.base import resolve_stockfish_path
 from src.services.coach import HINT_STEPS, advice_for_position, comment_for_move, hint_for_position
@@ -154,7 +155,7 @@ def _parse_position(fen: str) -> chess.Board:
     return board
 
 
-async def check_move(fen: str, move_uci: str) -> dict:
+async def check_move(fen: str, move_uci: str) -> JsonObject:
     """
     Check of a player's move: loss (cp, from the point of view of the mover), classification, evaluations before and after,
     best move, best reply of the opponent, "missed shot" and the mentor's explanation.
@@ -201,7 +202,7 @@ async def check_move(fen: str, move_uci: str) -> dict:
     }
 
 
-async def advise(fen: str) -> dict:
+async def advise(fen: str) -> JsonObject:
     """
     Advice on a position (task 11.2) - with the evaluation from the same cache as the move check. The evaluation is from
     White's point of view. Without the engine the advice is assembled only by rules (coach.advice_for_position), the best
@@ -218,7 +219,7 @@ async def advise(fen: str) -> dict:
     }
 
 
-async def hint(fen: str, step: int) -> dict:
+async def hint(fen: str, step: int) -> JsonObject:
     """
     Hint by steps (task 11.4), steps - coach.HINT_STEPS (3). The best move is revealed only on
     the last step. Without the engine the best move is unknown, so the second step is at once declared the last

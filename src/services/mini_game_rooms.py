@@ -28,7 +28,9 @@ import secrets
 import time
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.models.game_outcome import GameResult
 from src.models.user import User
 from src.services import mini_games as mg
 from src.services.matchmaker import INVITE_CODE_ALPHABET, INVITE_CODE_LENGTH
@@ -44,14 +46,15 @@ def _key(code: str) -> str:
     return f"minigame:room:{code}"
 
 
-async def _load(code: str) -> dict:
+async def _load(code: str) -> JsonObject:
     raw = await redis_module.redis_client.get(_key(code))
     if raw is None:
         raise DomainError("mini_room_not_found")
-    return json.loads(raw)
+    room: JsonObject = json.loads(raw)
+    return room
 
 
-async def _save(room: dict) -> None:
+async def _save(room: JsonObject) -> None:
     await redis_module.redis_client.set(_key(room["code"]), json.dumps(room), ex=ROOM_TTL_S)
 
 
@@ -61,15 +64,15 @@ class _Locked:
     def __init__(self, code: str):
         self.key = f"{_key(code)}:lock"
 
-    async def __aenter__(self):
+    async def __aenter__(self) -> None:
         if not await redis_module.redis_client.set(self.key, "1", ex=LOCK_TTL_S, nx=True):
             raise DomainError("mini_room_busy")
 
-    async def __aexit__(self, *_):
+    async def __aexit__(self, *_: object) -> None:
         await redis_module.redis_client.delete(self.key)
 
 
-def view(room: dict, user_id: int | None) -> dict:
+def view(room: JsonObject, user_id: int | None) -> JsonObject:
     """Room for the client: game, position, moves, players, result, requester colour (you: None - spectator/guest)."""
     you = next((color for color in COLORS if user_id is not None and room[f"{color}_id"] == user_id), None)
     keys = ("code", "game_id", "fen", "moves", "result", "reason", "version", "next")
@@ -78,18 +81,18 @@ def view(room: dict, user_id: int | None) -> dict:
             "waiting": room["white_id"] is None or room["black_id"] is None}
 
 
-def _seat(room: dict, color: str, user: User) -> None:
+def _seat(room: JsonObject, color: str, user: User) -> None:
     room[f"{color}_id"], room[f"{color}_name"] = user.id, user.username
 
 
-def _new_room(game: mg.MiniGame) -> dict:
+def _new_room(game: mg.MiniGame) -> JsonObject:
     code = "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(INVITE_CODE_LENGTH))
     return {"code": code, "game_id": game.id, "fen": game.fen, "moves": [], "result": None, "reason": None,
             "version": 0, "next": None, "created": time.time(),
             "white_id": None, "white_name": None, "black_id": None, "black_name": None}
 
 
-async def create(user: User, game_id: str, color: str) -> dict:
+async def create(user: User, game_id: str, color: str) -> JsonObject:
     """New room: the creator takes the chosen colour (random - by chance); the other colour waits for a guest by link."""
     game = mg.get_game(game_id)
     room = _new_room(game)
@@ -98,11 +101,11 @@ async def create(user: User, game_id: str, color: str) -> dict:
     return view(room, user.id)
 
 
-async def get(code: str, user_id: int | None) -> dict:
+async def get(code: str, user_id: int | None) -> JsonObject:
     return view(await _load(code), user_id)
 
 
-async def join(user: User, code: str) -> dict:
+async def join(user: User, code: str) -> JsonObject:
     """Join the room with a free colour. Already a player - just the room; both seats taken - mini_room_full."""
     async with _Locked(code):
         room = await _load(code)
@@ -116,14 +119,14 @@ async def join(user: User, code: str) -> dict:
         return view(room, user.id)
 
 
-def _color_of(room: dict, user: User) -> str:
+def _color_of(room: JsonObject, user: User) -> str:
     color = next((c for c in COLORS if room[f"{c}_id"] == user.id), None)
     if color is None:
         raise DomainError("mini_room_not_player")
     return color
 
 
-async def move(user: User, code: str, uci: str, version: int) -> dict:
+async def move(user: User, code: str, uci: str, version: int) -> JsonObject:
     """
     A player's move by the game rules. Refusals: the game is over (mini_game_over), no opponent yet (mini_room_waiting), not
     their turn (mini_room_not_your_turn), the version is stale - the move was already made (mini_room_stale), the move is
@@ -151,20 +154,20 @@ async def move(user: User, code: str, uci: str, version: int) -> dict:
         return view(room, user.id)
 
 
-async def resign(user: User, code: str) -> dict:
+async def resign(user: User, code: str) -> JsonObject:
     """Resignation: the opponent wins. If already over - mini_game_over."""
     async with _Locked(code):
         room = await _load(code)
         color = _color_of(room, user)
         if room["result"]:
             raise DomainError("mini_game_over")
-        room["result"], room["reason"] = ("0-1" if color == "white" else "1-0"), "resign"
+        room["result"], room["reason"] = (GameResult.BLACK_WINS if color == "white" else GameResult.WHITE_WINS), "resign"
         room["version"] += 1
         await _save(room)
         return view(room, user.id)
 
 
-async def rematch(user: User, code: str) -> dict:
+async def rematch(user: User, code: str) -> JsonObject:
     """
     "Once more" after the end: a new room of the same game with the same players, colours swapped; the old
     one gets next, and the opponent moves over by it by themselves.

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 import chess
 
 from src.core.errors import DomainError
+from src.models.game_outcome import GameResult
 
 
 @dataclass(frozen=True)
@@ -85,27 +86,27 @@ def result(game: MiniGame, board: chess.Board) -> str | None:
         if game.id == "queen_vs_pawns" and color == chess.WHITE:
             continue
         if any(chess.square_rank(sq) == last_rank[color] for sq in board.pieces(chess.QUEEN, color)):
-            return "1-0" if color == chess.WHITE else "0-1"
+            return GameResult.WHITE_WINS if color == chess.WHITE else GameResult.BLACK_WINS
     if game.id == "capture_flag":
         for color in (chess.WHITE, chess.BLACK):
             king = board.king(color)
             if king is not None and chess.square_rank(king) == last_rank[color]:
-                return "1-0" if color == chess.WHITE else "0-1"
+                return GameResult.WHITE_WINS if color == chess.WHITE else GameResult.BLACK_WINS
     # All opponent pawns captured; in the "piece against pawns" games, losing the white piece is a Black win.
     if game.id == "pawn_war":
         if not board.pieces(chess.PAWN, chess.BLACK):
-            return "1-0"
+            return GameResult.WHITE_WINS
         if not board.pieces(chess.PAWN, chess.WHITE):
-            return "0-1"
+            return GameResult.BLACK_WINS
     if game.id in ("queen_vs_pawns", "rook_vs_pawns"):
         if not board.pieces(chess.PAWN, chess.BLACK):
-            return "1-0"
+            return GameResult.WHITE_WINS
         if not board.pieces(chess.QUEEN, chess.WHITE) and not board.pieces(chess.ROOK, chess.WHITE):
-            return "0-1"
+            return GameResult.BLACK_WINS
     if not moves(game, board):
         if game.kings and board.is_check():
-            return "0-1" if board.turn == chess.WHITE else "1-0"
-        return "1/2-1/2"
+            return GameResult.BLACK_WINS if board.turn == chess.WHITE else GameResult.WHITE_WINS
+        return GameResult.DRAW
     return None
 
 
@@ -134,7 +135,8 @@ def evaluate(game: MiniGame, board: chess.Board) -> int:
     """
     outcome = result(game, board)
     if outcome is not None:
-        score = {"1-0": WIN, "0-1": -WIN, "1/2-1/2": 0}[outcome]
+        scores: dict[str, int] = {GameResult.WHITE_WINS: WIN, GameResult.BLACK_WINS: -WIN, GameResult.DRAW: 0}
+        score = scores[outcome]
         return score if board.turn == chess.WHITE else -score
     total = 0
     for square, piece in board.piece_map().items():

@@ -23,8 +23,10 @@ Settings: CELERY_PUBLISH_TIMEOUT_S, CELERY_BROKER_COOLDOWN_S (src/core/config.py
 import asyncio
 import logging
 import time
+from typing import Any
 
 from src.core.config import settings
+from src.core.types import JsonObject
 from src.worker.tasks import (
     analyze_game_task,
     analyze_imported_game_task,
@@ -38,7 +40,7 @@ logger = logging.getLogger(__name__)
 # Moment (time.monotonic) until which publishing is skipped after a broker failure; shared by all kinds of tasks.
 _broker_down_until = 0.0
 # Strong references to background tasks: without them the event loop may collect a task before it finishes.
-_background_tasks: set[asyncio.Task] = set()
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 def _publish_analysis(game_id: int) -> None:
@@ -69,7 +71,7 @@ async def schedule_game_analysis(game_id: int) -> bool:
         return False
 
 
-def schedule_game_analysis_in_background(game_id: int) -> asyncio.Task:
+def schedule_game_analysis_in_background(game_id: int) -> asyncio.Task[bool]:
     """Starts queueing a task without waiting for it. The reference to the task is kept until it finishes."""
     task = asyncio.create_task(schedule_game_analysis(game_id))
     _background_tasks.add(task)
@@ -77,12 +79,12 @@ def schedule_game_analysis_in_background(game_id: int) -> asyncio.Task:
     return task
 
 
-def _publish_web_push(user_id: int, notification: dict) -> None:
+def _publish_web_push(user_id: int, notification: JsonObject) -> None:
     """Synchronous publishing of a Web Push task; called in a thread, without retries."""
     send_web_push_task.apply_async(args=(user_id, notification), retry=False)
 
 
-async def schedule_web_push(user_id: int, notification: dict) -> bool:
+async def schedule_web_push(user_id: int, notification: JsonObject) -> bool:
     """
     Queues a Web Push of a delivered notification (task 24.2). Awaited by the caller (it is one quick publish), so it also
     works at the end of a Celery task, whose event loop would drop an unfinished background task. True - published.
@@ -134,7 +136,7 @@ async def schedule_tournament_simulations(tournament_game_ids: list[int]) -> int
     return published
 
 
-def schedule_tournament_simulations_in_background(tournament_game_ids: list[int]) -> asyncio.Task | None:
+def schedule_tournament_simulations_in_background(tournament_game_ids: list[int]) -> asyncio.Task[int] | None:
     """Starts queueing simulations without waiting for it; None - nothing to queue."""
     if not tournament_game_ids:
         return None
@@ -171,7 +173,7 @@ async def schedule_imported_analyses(imported_ids: list[int]) -> int:
     return published
 
 
-def schedule_imported_analyses_in_background(imported_ids: list[int]) -> asyncio.Task | None:
+def schedule_imported_analyses_in_background(imported_ids: list[int]) -> asyncio.Task[int] | None:
     """Starts queueing import reviews without waiting for it; None - nothing to queue."""
     if not imported_ids:
         return None

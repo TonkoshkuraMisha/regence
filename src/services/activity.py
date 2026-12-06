@@ -24,6 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
 from src.models.product_event import ProductEvent
 from src.models.user import User
@@ -32,7 +33,7 @@ from src.models.user import User
 ACTIVITY_DAYS = 53 * 7
 
 
-async def calendar(db: AsyncSession, user: User, include_visits: bool, today: date | None = None) -> dict:
+async def calendar(db: AsyncSession, user: User, include_visits: bool, today: date | None = None) -> JsonObject:
     """
     The active days of the last ACTIVITY_DAYS days, oldest first: {"from", "to", "days": [{day, games, visited}],
     "today_games", "streak", "best_streak"}.

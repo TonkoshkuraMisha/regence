@@ -11,14 +11,16 @@ Visibility is set by the collection: public - to everyone, owner - only to the c
 """
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
+from src.models.game_outcome import ALL_RESULTS
 
 # The library game result (src/services/library.py, RESULTS: anything else becomes "*" on import).
-LIBRARY_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+LIBRARY_RESULTS = ALL_RESULTS
 # Annotation statuses (src/services/library.py, ANNOTATION_STATUSES).
 ANNOTATION_STATUSES = ("auto", "draft", "review", "approved")
 
@@ -106,7 +108,7 @@ class LibraryAnnotation(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     game_id: Mapped[int] = mapped_column(ForeignKey("library_games.id", ondelete="CASCADE"), unique=True, index=True)
     status: Mapped[str] = mapped_column(String(10), default="auto", server_default="auto", index=True)
-    body: Mapped[dict] = mapped_column(JSON, default=dict)
+    body: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

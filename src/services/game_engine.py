@@ -34,7 +34,7 @@ import chess
 import chess.pgn
 
 from src.core.errors import DomainValueError
-from src.models.game_outcome import Termination
+from src.models.game_outcome import GameResult, Termination
 
 logger = logging.getLogger(__name__)
 
@@ -128,10 +128,12 @@ def is_standard_start(board: chess.Board) -> bool:
 
 # Game results stored by the database (the CHECK on games, imported_games, library_games, arena_games): White wins,
 # Black wins, a draw, "unfinished / unknown".
-GAME_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+GAME_RESULTS = (GameResult.WHITE_WINS, GameResult.BLACK_WINS, GameResult.DRAW, "*")
 # Other ways a result is written in foreign PGNs -- mapped to the standard.
-_RESULT_ALIASES = {"½-½": "1/2-1/2", "1/2": "1/2-1/2", "0.5-0.5": "1/2-1/2", "=": "1/2-1/2", "1:0": "1-0", "0:1": "0-1",
-                   "1–0": "1-0", "0–1": "0-1"}
+_RESULT_ALIASES = {
+    "½-½": GameResult.DRAW, "1/2": GameResult.DRAW, "0.5-0.5": GameResult.DRAW, "=": GameResult.DRAW,
+    "1:0": GameResult.WHITE_WINS, "0:1": GameResult.BLACK_WINS, "1–0": GameResult.WHITE_WINS, "0–1": GameResult.BLACK_WINS,
+}
 
 
 def normalize_result(tag: str | None) -> str:
@@ -265,19 +267,19 @@ def terminal_outcome(board: chess.Board) -> tuple[str, Termination] | None:
     reasons; mate takes priority over every draw rule.
     """
     if board.is_checkmate():
-        return ("0-1" if board.turn == chess.WHITE else "1-0"), Termination.CHECKMATE
+        return (GameResult.BLACK_WINS if board.turn == chess.WHITE else GameResult.WHITE_WINS), Termination.CHECKMATE
     if board.is_stalemate():
-        return "1/2-1/2", Termination.STALEMATE
+        return GameResult.DRAW, Termination.STALEMATE
     if board.is_insufficient_material():
-        return "1/2-1/2", Termination.INSUFFICIENT_MATERIAL
+        return GameResult.DRAW, Termination.INSUFFICIENT_MATERIAL
     if board.is_seventyfive_moves():
-        return "1/2-1/2", Termination.SEVENTY_FIVE_MOVE_RULE
+        return GameResult.DRAW, Termination.SEVENTY_FIVE_MOVE_RULE
     if board.is_fivefold_repetition():
-        return "1/2-1/2", Termination.FIVEFOLD_REPETITION
+        return GameResult.DRAW, Termination.FIVEFOLD_REPETITION
     if board.is_fifty_moves():
-        return "1/2-1/2", Termination.FIFTY_MOVE_RULE
+        return GameResult.DRAW, Termination.FIFTY_MOVE_RULE
     if board.is_repetition(3):
-        return "1/2-1/2", Termination.THREEFOLD_REPETITION
+        return GameResult.DRAW, Termination.THREEFOLD_REPETITION
     return None
 
 
@@ -309,8 +311,8 @@ def flag_outcome(board_fen: str | None, flagged_color: str) -> tuple[str, Termin
     """
     winner = "black" if flagged_color == "white" else "white"
     if not side_has_mating_material(board_fen, winner):
-        return "1/2-1/2", FLAG_DRAW_TERMINATION
-    return ("0-1" if flagged_color == "white" else "1-0"), Termination.TIMEOUT
+        return GameResult.DRAW, FLAG_DRAW_TERMINATION
+    return (GameResult.BLACK_WINS if flagged_color == "white" else GameResult.WHITE_WINS), Termination.TIMEOUT
 
 
 class GameEngine:

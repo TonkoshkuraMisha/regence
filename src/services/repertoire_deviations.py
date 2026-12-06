@@ -20,6 +20,7 @@ import chess.pgn
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.game import Game
 from src.models.repertoire import Repertoire
 from src.services import game_record
@@ -73,7 +74,7 @@ def game_moves(game: Game) -> list[chess.Move]:
     return [move for _, move in record.positions()]
 
 
-async def for_game(db: AsyncSession, game: Game, user_id: int) -> dict:
+async def for_game(db: AsyncSession, game: Game, user_id: int) -> JsonObject:
     """
     Where the game left each repertoire of the player's colour: {color, results}. results - one per repertoire
     (repertoire_id, name, starter, kind, ply, played, played_uci, expected, line, position), the latest
@@ -84,7 +85,7 @@ async def for_game(db: AsyncSession, game: Game, user_id: int) -> dict:
     repertoires = (await db.execute(
         select(Repertoire).where(Repertoire.user_id == user_id, Repertoire.color == color).order_by(Repertoire.id)
     )).scalars().all()
-    results: list[dict] = []
+    results: list[JsonObject] = []
     for repertoire in repertoires:
         edges = service.build_tree(repertoire.color, await service.load_moves(db, repertoire.id))
         found = find(repertoire, edges, moves)

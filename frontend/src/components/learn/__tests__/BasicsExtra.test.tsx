@@ -7,7 +7,10 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {BasicsPage, BasicsSectionPage} from '../BasicsPage';
 import {BASICS, progressId} from '../../../content/basics/levels';
 import {setToken} from '../../../services/authToken';
-import {playMove} from '../../../test/boardMoves';
+import {boardCell, playMove} from '../../../test/boardMoves';
+
+// Longer than the page's WRONG_MOVE_SHOW_MS (900 ms).
+const WRONG_MOVE_WAIT_MS = 1000;
 
 function renderAt(path: string) {
     return render(
@@ -62,6 +65,39 @@ describe('Alphabet: the "place the target" level', () => {
         expect(screen.getByTestId('basics-feedback')).toHaveTextContent('That move is legal, but the task is different');
         fireEvent.click(screen.getByRole('button', {name: 'Restart the level'}));
         expect(screen.queryByTestId('basics-feedback')).toBeNull();
+    });
+
+    it('the wrong move goes back to the task position after the pause', async () => {
+        vi.useFakeTimers();
+        try {
+            renderAt('/learn/basics/checkMate');
+            await playMove('a1', 'a2');
+            expect(boardCell('a2')).toHaveAttribute('aria-label', 'a2, white rook');
+            await act(async () => {
+                vi.advanceTimersByTime(WRONG_MOVE_WAIT_MS);
+            });
+            expect(boardCell('a1')).toHaveAttribute('aria-label', 'a1, white rook');
+            expect(boardCell('a2')).not.toHaveAttribute('aria-label', 'a2, white rook');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('leaving or restarting the level while a wrong move is shown cancels the restore (no late timer)', async () => {
+        vi.useFakeTimers();
+        try {
+            const view = renderAt('/learn/basics/checkMate');
+            const idle = vi.getTimerCount();
+            await playMove('a1', 'a2');
+            expect(vi.getTimerCount()).toBe(idle + 1);
+            fireEvent.click(screen.getByRole('button', {name: 'Restart the level'}));
+            expect(vi.getTimerCount()).toBe(idle);
+            await playMove('a1', 'a2');
+            view.unmount();
+            expect(vi.getTimerCount()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('mate completes the level; on the last level of a section — "Section complete" and a link to the next one', async () => {

@@ -35,6 +35,7 @@ import json
 import logging
 import re
 import time
+from typing import Any
 
 import chess
 import chess.pgn
@@ -44,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
@@ -90,7 +92,7 @@ _source_locks: dict[str, asyncio.Lock] = {}
 class GameImportError(DomainError):
     """An import refusal with a code and an HTTP status."""
 
-    def __init__(self, code: str, status_code: int = 400, **params):
+    def __init__(self, code: str, status_code: int = 400, **params: Any) -> None:
         super().__init__(code, **params)
         self.status_code = status_code
 
@@ -234,7 +236,7 @@ async def _pause_source(source: str) -> None:
         logger.warning("Redis unavailable for import cooldown: %s", exc)
 
 
-async def _get(client: httpx.AsyncClient, source: str, url: str, **kwargs) -> httpx.Response:
+async def _get(client: httpx.AsyncClient, source: str, url: str, **kwargs: Any) -> httpx.Response:
     """GET to a third-party API: a network error and statuses other than 200 become import_* codes; a 429 sets the pause."""
     try:
         response = await client.get(url, **kwargs)
@@ -328,7 +330,7 @@ async def _room_left(db: AsyncSession, user: User) -> int:
 
 
 async def _save(db: AsyncSession, user: User, source: str,
-                items: ToSave) -> dict:
+                items: ToSave) -> JsonObject:
     """
     items: (game id, game, speed, player's side). Repeats are skipped, new ones are saved, but no more than the room up to the
     storage limit (no room at all -- import_limit_reached). Returns {"added": [record ids], "duplicates"}.
@@ -357,7 +359,7 @@ async def _save(db: AsyncSession, user: User, source: str,
     return {"added": [record.id for record in added], "duplicates": duplicates}
 
 
-async def import_from_site(db: AsyncSession, user: User, source: str, username: str, limit: int) -> dict:
+async def import_from_site(db: AsyncSession, user: User, source: str, username: str, limit: int) -> JsonObject:
     """
     Import of a player's recent games from lichess or chess.com by username. Games in which this username did not play are
     skipped;
@@ -378,7 +380,7 @@ async def import_from_site(db: AsyncSession, user: User, source: str, username: 
     return {**saved, "skipped": skipped}
 
 
-async def import_pgn(db: AsyncSession, user: User, pgn_text: str, player: str, limit: int) -> dict:
+async def import_pgn(db: AsyncSession, user: User, pgn_text: str, player: str, limit: int) -> JsonObject:
     """A pasted PGN: the player's side -- by name in the White/Black headers (by default the site username)."""
     if len(pgn_text) > MAX_PGN_CHARS:
         raise GameImportError("import_pgn_too_large", max_kb=MAX_PGN_CHARS // 1000)
@@ -410,7 +412,7 @@ def _aware(value: dt.datetime | None) -> str | None:
     return (value if value.tzinfo else value.replace(tzinfo=dt.UTC)).isoformat()
 
 
-def view(game: ImportedGame, puzzles: int = 0) -> dict:
+def view(game: ImportedGame, puzzles: int = 0) -> JsonObject:
     """
     An import list row (without PGN); puzzles -- the number of personal puzzles made from this game, variant --
     "standard" or "chess960" (the client opens a Fischer game in the 960 viewer).
@@ -435,7 +437,7 @@ async def get_own(db: AsyncSession, user: User, imported_id: int) -> ImportedGam
     return game
 
 
-async def list_games(db: AsyncSession, user: User, offset: int, limit: int) -> dict:
+async def list_games(db: AsyncSession, user: User, offset: int, limit: int) -> JsonObject:
     """
     Imported games of a player (newest first) with the number of personal puzzles made from each, and the storage limit.
     """
@@ -464,7 +466,7 @@ async def remove(db: AsyncSession, user: User, imported_id: int) -> None:
     await db.commit()
 
 
-def cached_analysis(game: ImportedGame) -> dict | None:
+def cached_analysis(game: ImportedGame) -> JsonObject | None:
     """The saved analysis, if it exists, is readable and matches the current PGN and the analysis version; otherwise None."""
     if not game.analysis_json:
         return None
@@ -475,7 +477,7 @@ def cached_analysis(game: ImportedGame) -> dict | None:
     return data if is_current_analysis(data, game.pgn) else None
 
 
-async def analyze(db: AsyncSession, game: ImportedGame, force: bool = False) -> dict:
+async def analyze(db: AsyncSession, game: ImportedGame, force: bool = False) -> JsonObject:
     """The full analysis of a game (the same as for site games); cached in analysis_json."""
     if not force:
         cached = cached_analysis(game)

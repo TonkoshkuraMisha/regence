@@ -25,6 +25,7 @@ from src.api.rate_limit import account_attempt_guard, client_ip, enforce_rate_li
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.security import check_password, hash_password
+from src.core.types import JsonObject
 from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
@@ -133,16 +134,16 @@ async def _limit_mail(request: Request, email: str) -> None:
                              window, "too_many_emails")
 
 
-@router.get("/export")
-async def export_my_data(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/export", response_model=None)
+async def export_my_data(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JSONResponse:
     """All of the player's data as one JSON file (GDPR, right to portability); only one's own, login required."""
     data = await service.export_data(db, user)
     return JSONResponse(data, headers={"Content-Disposition": f'attachment; filename="regence-{user.id}.json"'})
 
 
-@router.get("/games.pgn", response_class=PlainTextResponse)
+@router.get("/games.pgn", response_model=None, response_class=PlainTextResponse)
 async def export_my_games_pgn(offset: int = Query(0, ge=0), user: User = Depends(get_current_user),
-                              db: AsyncSession = Depends(get_db)):
+                              db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     """
     One's own finished games as a single PGN file (task 24.3) - to open in any chess program. Per request
     at most account.GAMES_PGN_LIMIT games, from oldest to newest; the total is in the X-Total-Count header, further pages -
@@ -154,12 +155,12 @@ async def export_my_games_pgn(offset: int = Query(0, ge=0), user: User = Depends
     })
 
 
-@router.post("/delete")
+@router.post("/delete", response_model=None)
 async def delete_my_account(
         payload: DeleteAccountRequest,
         user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Deletion of one's own account with password confirmation (src/services/account.py). The account is closed and the
     player logged out at once; after ACCOUNT_DELETION_GRACE_DAYS the data is erased and the name anonymised, games stay with
@@ -171,8 +172,8 @@ async def delete_my_account(
     return {"delete_after": when.isoformat()}
 
 
-@router.post("/accept-terms")
-async def accept_terms(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/accept-terms", response_model=None)
+async def accept_terms(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The player accepts the current edition of the terms, community rules and privacy summary (re-acceptance, task 36.4,
     src/services/legal.py). Returns the recorded version and time.
@@ -183,9 +184,9 @@ async def accept_terms(user: User = Depends(get_current_user), db: AsyncSession 
             "terms_accepted_at": user.terms_accepted_at.isoformat() if user.terms_accepted_at else None}
 
 
-@router.post("/kid-mode")
+@router.post("/kid-mode", response_model=None)
 async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current_user),
-                       db: AsyncSession = Depends(get_db)):
+                       db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Kid mode on or off (src/services/kid_mode.py). On - with the account password and an optional guardian code; off - with
     the guardian code when one was set (400 guardian_code_wrong), otherwise with the password. Returns the new state,
@@ -210,9 +211,9 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None, "email": user.email}
 
 
-@router.post("/guardian-code/forgot", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/guardian-code/forgot", response_model=None, status_code=status.HTTP_202_ACCEPTED)
 async def forgot_guardian_code(request: Request, user: User = Depends(get_current_user),
-                               db: AsyncSession = Depends(get_db)):
+                               db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     A forgotten guardian code (task 41.11): a letter with a link to set a new one goes to the account's confirmed
     address - the guardian's, bound with the code. Without one - 409 guardian_email_required (task 39.21: a typed address
@@ -224,8 +225,8 @@ async def forgot_guardian_code(request: Request, user: User = Depends(get_curren
     return {"email": await email_links.request_guardian_code(db, user)}
 
 
-@router.post("/guardian-code/confirm")
-async def confirm_guardian_code(payload: GuardianCodeConfirm, db: AsyncSession = Depends(get_db)):
+@router.post("/guardian-code/confirm", response_model=None)
+async def confirm_guardian_code(payload: GuardianCodeConfirm, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The guardian's link from the letter (no login - the guardian may open it on their own device): the new code."""
     user = await email_links.confirm_guardian_code(db, payload.token, payload.new_code)
     return {"username": user.username}
@@ -235,7 +236,7 @@ async def confirm_guardian_code(payload: GuardianCodeConfirm, db: AsyncSession =
 async def request_email(
         payload: EmailRequest, request: Request,
         user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
-):
+) -> None:
     """Bind an e-mail: an e-mail with a confirmation link; the address reaches the profile only via the link. The password
     or, on a child's account, the guardian code (_check_address_owner)."""
     await _check_address_owner(db, user, payload.password, payload.guardian_code)
@@ -246,7 +247,7 @@ async def request_email(
 @router.post("/email/remove", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_email(
         payload: EmailRemoveRequest, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
-):
+) -> None:
     """Unbind the e-mail (the password, or the guardian code on a child's account): afterwards the password cannot be
     reset by e-mail."""
     await _check_address_owner(db, user, payload.password, payload.guardian_code)
@@ -254,8 +255,8 @@ async def remove_email(
     await db.commit()
 
 
-@router.post("/email/verify")
-async def verify_email(payload: TokenRequest, db: AsyncSession = Depends(get_db)):
+@router.post("/email/verify", response_model=None)
+async def verify_email(payload: TokenRequest, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Link from the e-mail (no login - by the token in it): the address is confirmed and written to the profile
     (users.email)."""
     user = await email_links.confirm_verification(db, payload.token)
@@ -263,7 +264,7 @@ async def verify_email(payload: TokenRequest, db: AsyncSession = Depends(get_db)
 
 
 @router.post("/password-reset", status_code=status.HTTP_202_ACCEPTED)
-async def request_password_reset(payload: ResetRequest, request: Request, db: AsyncSession = Depends(get_db)):
+async def request_password_reset(payload: ResetRequest, request: Request, db: AsyncSession = Depends(get_db)) -> None:
     """
     An e-mail with a reset link (no login). The response is the same whether such an address exists or not, so that it cannot
     be used to
@@ -274,6 +275,6 @@ async def request_password_reset(payload: ResetRequest, request: Request, db: As
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
-async def confirm_password_reset(payload: ResetConfirm, db: AsyncSession = Depends(get_db)):
+async def confirm_password_reset(payload: ResetConfirm, db: AsyncSession = Depends(get_db)) -> None:
     """New password via the link from the e-mail: all sessions and other reset links are revoked."""
     await email_links.confirm_reset(db, payload.token, payload.new_password)

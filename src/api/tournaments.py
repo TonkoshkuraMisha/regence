@@ -5,7 +5,7 @@ are not sent here - they are brought by saving the player's game (15.3) and by s
 """
 
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.core.errors import ApiError, DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.models.user import User
@@ -65,7 +66,7 @@ class PlayerOut(BaseModel):
     place: int | None
     eliminated_round: int | None
     # The character of a workshop opponent (an archetype or a personality) - the client plays with it via /bots/custom-move.
-    config: dict | None = None
+    config: dict[str, Any] | None = None  # not the JsonObject alias: it would become a named OpenAPI schema
 
 
 class GameOut(BaseModel):
@@ -186,7 +187,7 @@ async def owned(db: AsyncSession, tournament_id: int, user: User) -> Tournament:
 @router.post("", response_model=TournamentOut, status_code=status.HTTP_201_CREATED)
 async def create_tournament(
         payload: TournamentCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> TournamentOut:
     """
     Creates the player's tournament: the opponents are given as a list or chosen randomly near their rating; the bot games of
     the first
@@ -208,7 +209,8 @@ async def create_tournament(
 
 
 @router.get("", response_model=list[TournamentSummary])
-async def list_tournaments(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def list_tournaments(db: AsyncSession = Depends(get_db),
+                           user: User = Depends(get_current_user)) -> list[TournamentSummary]:
     """The player's tournaments, new first, with a mark of where their game of the current round waits for a move."""
     rows = (await db.execute(
         select(Tournament, TournamentPlayer.place)
@@ -245,15 +247,15 @@ async def tournament_formats() -> dict[str, list[int]]:
     return {fmt: list(sizes) for fmt, sizes in service.SIZES.items()}
 
 
-@router.get("/career")
-async def career_overview(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/career", response_model=None)
+async def career_overview(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Career (task 15.4): the ladder stages - whether open, the best place; hidden invitations without details."""
     return {"stages": await career.overview(db, user)}
 
 
 @router.post("/career/{stage_key}", response_model=TournamentOut, status_code=status.HTTP_201_CREATED)
 async def start_career_stage(stage_key: str, db: AsyncSession = Depends(get_db),
-                             user: User = Depends(get_current_user)):
+                             user: User = Depends(get_current_user)) -> TournamentOut:
     """Starts a career stage tournament; a closed stage - 403, an unknown one - 404."""
     try:
         tournament = await career.start_stage(db, user, stage_key)
@@ -270,8 +272,8 @@ class TimeMachineStart(BaseModel):
     increment_ms: int = Field(0, ge=0, le=60_000)
 
 
-@router.get("/time-machine")
-async def time_machine_overview(request: Request, db: AsyncSession = Depends(get_db)):
+@router.get("/time-machine", response_model=None)
+async def time_machine_overview(request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     "Time Machine" (task 28.2): famous tournaments by year - the line-up, the real result. The feed is open to a guest too;
     for a logged-in player their history is added (a tournament in progress, the best place). Only a player can enter a
@@ -280,8 +282,8 @@ async def time_machine_overview(request: Request, db: AsyncSession = Depends(get
     return {"events": await time_machine.overview(db, await optional_user_id(request, db))}
 
 
-@router.get("/legends-week")
-async def legends_week(request: Request, db: AsyncSession = Depends(get_db)):
+@router.get("/legends-week", response_model=None)
+async def legends_week(request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Weekly tournament against the legends (task 26.1): this week's Time Machine event and the table of the best runs. Open to a
     guest too (a logged-in player also gets their own row); entering is the ordinary time-machine start of the announced event.
@@ -289,9 +291,9 @@ async def legends_week(request: Request, db: AsyncSession = Depends(get_db)):
     return await legends_week_service.standings(db, await optional_user_id(request, db))
 
 
-@router.get("/legends-week/season")
+@router.get("/legends-week/season", response_model=None)
 async def legends_season_table(request: Request, season: str | None = Query(None, pattern=SEASON_PATTERN),
-                               db: AsyncSession = Depends(get_db)):
+                               db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Season table of the legends weeks (task 26.1): a calendar month (current by default, or season=YYYY-MM), points for the
     weekly places (src/services/legends_season.py). Open to a guest too; a logged-in player also gets their own row.
@@ -301,7 +303,7 @@ async def legends_season_table(request: Request, season: str | None = Query(None
 
 @router.post("/time-machine/{event_key}", response_model=TournamentOut, status_code=status.HTTP_201_CREATED)
 async def start_time_machine(event_key: str, payload: TimeMachineStart, db: AsyncSession = Depends(get_db),
-                             user: User = Depends(get_current_user)):
+                             user: User = Depends(get_current_user)) -> TournamentOut:
     """The player enters a tournament with the full historical line-up; games of masters between themselves are played by the
     server."""
     try:
@@ -315,7 +317,8 @@ async def start_time_machine(event_key: str, payload: TimeMachineStart, db: Asyn
 
 
 @router.get("/{tournament_id}", response_model=TournamentOut)
-async def get_tournament(tournament_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def get_tournament(tournament_id: int, db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_user)) -> TournamentOut:
     tournament = await owned(db, tournament_id, user)
     # Bot games that nobody is counting (the broker was unavailable, the worker crashed) are queued again.
     await _schedule_bot_games(db, tournament)
@@ -335,7 +338,7 @@ class StartGameOut(BaseModel):
 @router.post("/{tournament_id}/games/{game_id}/start", response_model=StartGameOut)
 async def start_my_game(
         tournament_id: int, game_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> StartGameOut:
     """
     Start one's own tournament game (task A.2). A repeated start of an already started game is a loss: a game being lost
     cannot be abandoned and replayed.
@@ -357,7 +360,7 @@ async def start_my_game(
 @router.post("/{tournament_id}/withdraw", response_model=TournamentOut)
 async def withdraw_from_tournament(
         tournament_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> TournamentOut:
     """Withdraw from the tournament (task A.3): the player's unplayed games are losses, bots finish their games."""
     tournament = await owned(db, tournament_id, user)
     try:

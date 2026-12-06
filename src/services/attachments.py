@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.public_ids import PUBLIC_ID_RE
+from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.game import Game
 from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollection
@@ -62,7 +63,7 @@ def _invalid() -> DomainError:
     return DomainError("attachment_invalid")
 
 
-async def _numeric(db: AsyncSession, kind: str, key: int) -> dict:
+async def _numeric(db: AsyncSession, kind: str, key: int) -> JsonObject:
     """
     Card for kinds with a record id: a game (player names, result, status), a puzzle (position and rating),
     a library game (only from a public collection) and a tournament with bots (format, size, status, owner). No record
@@ -101,7 +102,7 @@ async def _numeric(db: AsyncSession, kind: str, key: int) -> dict:
 
 
 async def build_attachment(db: AsyncSession, kind: str, ref: str, *, author: User,
-                           kinds: tuple[str, ...] = MESSAGE_KINDS) -> dict:
+                           kinds: tuple[str, ...] = MESSAGE_KINDS) -> JsonObject:
     """
     Validates the reference and snapshots the card. Error — attachment_invalid. kind is the card kind (must be in kinds),
     ref is a record id, a position FEN, a lesson identifier or an achievement code (at most 100 characters); author is needed

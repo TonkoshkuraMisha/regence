@@ -30,6 +30,8 @@ from pathlib import Path
 import chess
 import chess.pgn
 
+from src.models.game_outcome import GameResult
+
 # Record length in bytes: game index (.cbh), players (.cbp), tournaments (.cbt).
 RECORD = 46
 PLAYER_RECORD = 67
@@ -465,7 +467,7 @@ class Database:
         return Header(
             white=self.player(u24(9)), black=self.player(u24(12)), event=event, site=site, date=date,
             round=(f"{round_no}({subround})" if subround else str(round_no)) if round_no else "",
-            result={2: "1-0", 1: "1/2-1/2", 0: "0-1"}.get(record[27], "*"),
+            result={2: GameResult.WHITE_WINS, 1: GameResult.DRAW, 0: GameResult.BLACK_WINS}.get(record[27], "*"),
             white_elo=white_elo, black_elo=black_elo,
         )
 

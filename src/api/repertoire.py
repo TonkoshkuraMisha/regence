@@ -17,6 +17,7 @@ from src.api.deps import get_current_user
 from src.api.fair_play import forbid_engine_help_during_game
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.repertoire import Repertoire, RepertoireCard, RepertoireMove
@@ -70,7 +71,7 @@ async def _own(db: AsyncSession, repertoire_id: int, user: User) -> Repertoire:
     return repertoire
 
 
-async def _full(db: AsyncSession, repertoire: Repertoire) -> dict:
+async def _full(db: AsyncSession, repertoire: Repertoire) -> JsonObject:
     edges = service.build_tree(repertoire.color, await service.load_moves(db, repertoire.id))
     return {
         "id": repertoire.id, "name": repertoire.name, "color": repertoire.color, "starter": repertoire.starter,
@@ -80,8 +81,8 @@ async def _full(db: AsyncSession, repertoire: Repertoire) -> dict:
     }
 
 
-@router.get("/starters")
-async def starters():
+@router.get("/starters", response_model=None)
+async def starters() -> JsonObject:
     """Starter repertoires: codes, side and level; names and intro texts are on the client."""
     return {"starters": [
         {"id": s.id, "color": s.color, "level": s.level, "style": s.style,
@@ -90,8 +91,8 @@ async def starters():
     ]}
 
 
-@router.get("")
-async def list_repertoires(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("", response_model=None)
+async def list_repertoires(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     rows = (await db.execute(
         select(Repertoire, func.count(RepertoireMove.id))
         .outerjoin(RepertoireMove, RepertoireMove.repertoire_id == Repertoire.id)
@@ -101,8 +102,8 @@ async def list_repertoires(db: AsyncSession = Depends(get_db), user: User = Depe
                             for r, count in rows]}
 
 
-@router.post("")
-async def create(payload: CreateIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("", response_model=None)
+async def create(payload: CreateIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """A new repertoire: empty or a copy of a starter one (then the side is taken from it)."""
     starter = None
     if payload.starter is not None:
@@ -123,24 +124,24 @@ async def create(payload: CreateIn, db: AsyncSession = Depends(get_db), user: Us
     return await _full(db, repertoire)
 
 
-@router.get("/{repertoire_id}")
+@router.get("/{repertoire_id}", response_model=None)
 async def get_repertoire(repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                         user: User = Depends(get_current_user)):
+                         user: User = Depends(get_current_user)) -> JsonObject:
     return await _full(db, await _own(db, repertoire_id, user))
 
 
-@router.patch("/{repertoire_id}")
+@router.patch("/{repertoire_id}", response_model=None)
 async def rename(payload: RenameIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                 user: User = Depends(get_current_user)):
+                 user: User = Depends(get_current_user)) -> JsonObject:
     repertoire = await _own(db, repertoire_id, user)
     repertoire.name = payload.name.strip()
     await db.commit()
     return {"id": repertoire.id, "name": repertoire.name}
 
 
-@router.delete("/{repertoire_id}")
+@router.delete("/{repertoire_id}", response_model=None)
 async def remove(repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                 user: User = Depends(get_current_user)):
+                 user: User = Depends(get_current_user)) -> JsonObject:
     repertoire = await _own(db, repertoire_id, user)
     await db.execute(delete(RepertoireMove).where(RepertoireMove.repertoire_id == repertoire.id))
     await db.execute(delete(RepertoireCard).where(RepertoireCard.repertoire_id == repertoire.id))
@@ -149,7 +150,7 @@ async def remove(repertoire_id: int = RepertoireId, db: AsyncSession = Depends(g
     return {"deleted": True}
 
 
-async def _add(db: AsyncSession, repertoire: Repertoire, lines: list[list[str]]) -> dict:
+async def _add(db: AsyncSession, repertoire: Repertoire, lines: list[list[str]]) -> JsonObject:
     try:
         added = await service.add_lines(db, repertoire, lines)
     except DomainError as exc:
@@ -158,16 +159,16 @@ async def _add(db: AsyncSession, repertoire: Repertoire, lines: list[list[str]])
     return {"added": added, **await _full(db, repertoire)}
 
 
-@router.post("/{repertoire_id}/lines")
+@router.post("/{repertoire_id}/lines", response_model=None)
 async def add_line(payload: LineIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                   user: User = Depends(get_current_user)):
+                   user: User = Depends(get_current_user)) -> JsonObject:
     """A UCI line from the initial position - from the opening explorer, from the game viewer or from the editor board."""
     return await _add(db, await _own(db, repertoire_id, user), [payload.moves])
 
 
-@router.post("/{repertoire_id}/pgn")
+@router.post("/{repertoire_id}/pgn", response_model=None)
 async def import_pgn(payload: PgnIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                     user: User = Depends(get_current_user)):
+                     user: User = Depends(get_current_user)) -> JsonObject:
     repertoire = await _own(db, repertoire_id, user)
     try:
         lines = service.pgn_lines(payload.pgn)
@@ -176,9 +177,9 @@ async def import_pgn(payload: PgnIn, repertoire_id: int = RepertoireId, db: Asyn
     return await _add(db, repertoire, lines)
 
 
-@router.put("/{repertoire_id}/comment")
+@router.put("/{repertoire_id}/comment", response_model=None)
 async def set_comment(payload: CommentIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                      user: User = Depends(get_current_user)):
+                      user: User = Depends(get_current_user)) -> JsonObject:
     """One's own comment on a repertoire move."""
     repertoire = await _own(db, repertoire_id, user)
     row = await db.scalar(select(RepertoireMove).where(
@@ -191,9 +192,9 @@ async def set_comment(payload: CommentIn, repertoire_id: int = RepertoireId, db:
     return {"comment": row.comment}
 
 
-@router.post("/{repertoire_id}/remove")
+@router.post("/{repertoire_id}/remove", response_model=None)
 async def remove_move(payload: MoveRef, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                      user: User = Depends(get_current_user)):
+                      user: User = Depends(get_current_user)) -> JsonObject:
     """Remove a move and the branches behind it (except those reachable by a transposition)."""
     repertoire = await _own(db, repertoire_id, user)
     try:
@@ -214,18 +215,18 @@ class AnswerIn(BaseModel):
     retry: bool = False
 
 
-@router.get("/{repertoire_id}/drill")
+@router.get("/{repertoire_id}/drill", response_model=None)
 async def drill_session(repertoire_id: int = RepertoireId, mode: Literal["review", "learn"] = Query("review"),
-                        db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+                        db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Session cards: review - by schedule and new ones within the daily norm, learn - new lines."""
     result = await drill.session(db, await _own(db, repertoire_id, user), mode, drill.utcnow())
     await db.commit()
     return result
 
 
-@router.post("/{repertoire_id}/drill/answer")
+@router.post("/{repertoire_id}/drill/answer", response_model=None)
 async def drill_answer(payload: AnswerIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                       user: User = Depends(get_current_user)):
+                       user: User = Depends(get_current_user)) -> JsonObject:
     """The answer to a card; retry - a repeat after a mistake in the same session, it does not change the schedule."""
     repertoire = await _own(db, repertoire_id, user)
     try:
@@ -236,9 +237,9 @@ async def drill_answer(payload: AnswerIn, repertoire_id: int = RepertoireId, db:
     return result
 
 
-@router.post("/{repertoire_id}/opponent", dependencies=[Depends(forbid_engine_help_during_game)])
+@router.post("/{repertoire_id}/opponent", response_model=None, dependencies=[Depends(forbid_engine_help_during_game)])
 async def opponent(payload: OpponentIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                   user: User = Depends(get_current_user)):
+                   user: User = Depends(get_current_user)) -> JsonObject:
     """"Play against the repertoire": the opponent's reply after the player's line (move statistics - as in the explorer)."""
     repertoire = await _own(db, repertoire_id, user)
     try:
@@ -251,9 +252,9 @@ class FocusIn(BaseModel):
     position: str = Field(..., max_length=100)
 
 
-@router.post("/{repertoire_id}/drill/focus")
+@router.post("/{repertoire_id}/drill/focus", response_model=None)
 async def drill_focus(payload: FocusIn, repertoire_id: int = RepertoireId, db: AsyncSession = Depends(get_db),
-                      user: User = Depends(get_current_user)):
+                      user: User = Depends(get_current_user)) -> JsonObject:
     """A position card into today's repetition (the "Practise" button after a game, task 20.3)."""
     repertoire = await _own(db, repertoire_id, user)
     try:
@@ -264,9 +265,9 @@ async def drill_focus(payload: FocusIn, repertoire_id: int = RepertoireId, db: A
     return {"ok": True}
 
 
-@router.get("/game/{game_id}/deviations")
+@router.get("/game/{game_id}/deviations", response_model=None)
 async def game_deviations(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
-                          user: User = Depends(get_current_user)):
+                          user: User = Depends(get_current_user)) -> JsonObject:
     """Where a played game left the player's repertoires of its colour (task 20.3). Only one's own finished games."""
     game = await db.get(Game, game_id)
     player = game is not None and user.id in (game.white_player_id, game.black_player_id)

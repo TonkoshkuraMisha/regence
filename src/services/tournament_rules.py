@@ -23,7 +23,9 @@ limited to the sizes below.
 from dataclasses import dataclass
 from typing import Literal
 
-Result = Literal["1-0", "0-1", "1/2-1/2"]
+from src.models.game_outcome import GameResult
+
+Result = Literal[GameResult.WHITE_WINS, GameResult.BLACK_WINS, GameResult.DRAW]
 Stage = Literal["main", "rematch", "armageddon"]
 
 # Allowed number of participants of an ordinary player tournament (including the player).
@@ -109,9 +111,9 @@ class Standing:
 
 def _score(game: GameRecord, seat: int) -> float:
     """Points of participant seat for a game: 1, 0.5 or 0."""
-    if game.result == "1/2-1/2":
+    if game.result == GameResult.DRAW:
         return 0.5
-    won_white = game.result == "1-0"
+    won_white = game.result == GameResult.WHITE_WINS
     return 1.0 if (seat == game.white) == won_white else 0.0
 
 
@@ -294,9 +296,9 @@ def match_state(high: int, low: int, played: list[tuple[Stage, GameRecord]]) -> 
     """
     stages: list[Stage] = ["main", "rematch", "armageddon"]
     for stage, game in played:
-        if game.result == "1-0":
+        if game.result == GameResult.WHITE_WINS:
             return MatchState(game.white, None)
-        if game.result == "0-1":
+        if game.result == GameResult.BLACK_WINS:
             return MatchState(game.black, None)
         if stage == "armageddon":
             return MatchState(game.black, None)

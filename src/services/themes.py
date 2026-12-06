@@ -18,6 +18,8 @@ the goal is set by the puzzle. A puzzle's goal is derived from its themes: mate 
 
 from dataclasses import dataclass, field
 
+from src.core.types import JsonObject
+
 # Registry sections A-L (names are in the client catalogues).
 SECTIONS = ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L")
 # Tagging sources: D - the motif detector, L - a tag of the open lichess database, M - manual tagging.
@@ -264,7 +266,7 @@ def themes_for_motif(code: str, attacker_piece: str | None = None) -> list[str]:
     return result
 
 
-def registry_payload() -> list[dict]:
+def registry_payload() -> list[JsonObject]:
     """Registry for the client: it takes the texts from its own catalogues by code."""
     return [
         {"code": t.code, "section": t.section, "parent": t.parent, "sources": list(t.sources),

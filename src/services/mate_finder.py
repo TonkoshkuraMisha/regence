@@ -13,6 +13,7 @@ import asyncio
 import chess
 import chess.engine
 
+from src.core.types import JsonObject
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, get_engine_pool
 from src.services.game_engine import board_from_start_fen
@@ -34,7 +35,7 @@ def _search(board: chess.Board, moves: int) -> tuple[int | None, list[chess.Move
     return mate, list(info.get("pv") or [])
 
 
-async def find_mate(fen: str, moves: int) -> dict:
+async def find_mate(fen: str, moves: int) -> JsonObject:
     """
     Looks for a mate no longer than moves moves: whether it is found, in how many moves and the line itself (in UCI and SAN
     notation). The search runs in a

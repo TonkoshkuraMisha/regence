@@ -15,6 +15,7 @@ the position index.
 
 import enum
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -34,11 +35,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.public_ids import new_public_id
 from src.models.base import Base, one_of
-from src.models.game_outcome import check_sql
+from src.models.game_outcome import ALL_RESULTS, check_sql
 
 # The game result (CHECK ck_games_result; the same set - game_engine.GAME_RESULTS, checked by tests/test_db_integrity.py).
 # NULL - the game has not finished yet.
-GAME_RESULTS = ("1-0", "0-1", "1/2-1/2", "*")
+GAME_RESULTS = ALL_RESULTS
 
 
 class GameStatus(str, enum.Enum):
@@ -140,7 +141,7 @@ class Game(Base):
     # penalty. Written when the game is evaluated by anti-cheat or before the raw moves are deleted from moves after
     # RETENTION_DAYS
     # (src/services/telemetry_retention.py) - after that the game's moves remain only here.
-    telemetry_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    telemetry_summary: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # The name of a personality from the opponent workshop: in the database the opponent is a shared bot user,
     # while the archive and PGN show the name the player gave it.
     personality_name: Mapped[str | None] = mapped_column(String(30), nullable=True)
@@ -164,6 +165,9 @@ class Game(Base):
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
-    white_player = relationship("User", foreign_keys=[white_player_id])
-    black_player = relationship("User", foreign_keys=[black_player_id])
-    moves = relationship("Move", cascade="all, delete-orphan")
+    # lazy="raise" (task 35.16, standard: no implicit lazy loading): under asyncio an implicit load is a hidden query in
+    # the middle of a request; a code path that needs a player or the moves loads them explicitly (selectinload) or
+    # queries them. tests/test_no_lazy_loading.py holds every relationship to this.
+    white_player = relationship("User", foreign_keys=[white_player_id], lazy="raise")
+    black_player = relationship("User", foreign_keys=[black_player_id], lazy="raise")
+    moves = relationship("Move", cascade="all, delete-orphan", lazy="raise")

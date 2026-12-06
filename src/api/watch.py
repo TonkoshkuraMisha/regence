@@ -7,26 +7,31 @@ GET /profile/games/live. Filters are in SQL: player name, years (pgn_date starts
 
 import datetime as dt
 import zlib
+from collections.abc import Sequence
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from src.api.rate_limit import rate_limit
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.collection import CollectionEntry
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.user import User
 from src.services import player_kinds
 from src.services.collections import COLLECTIONS
 
 router = APIRouter(dependencies=[Depends(rate_limit("watch", "RATE_LIMIT_PUZZLES"))])
 
-RESULTS = ("1-0", "0-1", "1/2-1/2")
+RESULTS = FINISHED_RESULTS
 
 
-def _archive_query():
+def _archive_query() -> tuple[Select[tuple[int, str, str, str | None, str | None, str | None, str | None]],
+                            type[User], type[User]]:
     white, black = aliased(User), aliased(User)
     query = (
         select(Game.id, white.username, black.username, Game.pgn_date, Game.site, Game.result, Game.eco)
@@ -36,14 +41,14 @@ def _archive_query():
     return query, white, black
 
 
-def _item(row) -> dict:
+def _item(row: Sequence[Any]) -> JsonObject:
     gid, white, black, date, site, result, eco = row
     year = (date or "")[:4]
     return {"id": gid, "white": white, "black": black, "year": year if year.isdigit() else None, "site": site,
             "result": result, "eco": eco}
 
 
-@router.get("/archive")
+@router.get("/archive", response_model=None)
 async def archive(
         player: str | None = Query(None, max_length=60, description="Part of the player name (any colour)"),
         year_from: int | None = Query(None, ge=1400, le=2100),
@@ -53,7 +58,7 @@ async def archive(
         limit: int = Query(20, ge=1, le=100),
         offset: int = Query(0, ge=0),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """The archive of masters' games with filters: part of the player name, years, opening code and result; paginated."""
     query, white, black = _archive_query()
     if player:
@@ -74,11 +79,11 @@ async def archive(
     return {"total": total, "items": [_item(r) for r in rows]}
 
 
-@router.get("/game-of-the-day")
-async def game_of_the_day(db: AsyncSession = Depends(get_db)):
+@router.get("/game-of-the-day", response_model=None)
+async def game_of_the_day(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """One game for everybody for the day: a decisive game of the archive, chosen by date."""
     query, _, _ = _archive_query()
-    query = query.where(Game.result.in_(("1-0", "0-1")))
+    query = query.where(Game.result.in_((GameResult.WHITE_WINS, GameResult.BLACK_WINS)))
     count = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     if count == 0:
         return {"game": None}
@@ -88,8 +93,8 @@ async def game_of_the_day(db: AsyncSession = Depends(get_db)):
     return {"date": today.isoformat(), "game": _item(row)}
 
 
-@router.get("/collections")
-async def collections(db: AsyncSession = Depends(get_db)):
+@router.get("/collections", response_model=None)
+async def collections(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Ready collections (scripts/build_collections.py): games by place and the collection indicator."""
     query, _, _ = _archive_query()
     sub = query.subquery()
@@ -98,7 +103,7 @@ async def collections(db: AsyncSession = Depends(get_db)):
         .join(sub, sub.c.id == CollectionEntry.game_id)
         .order_by(CollectionEntry.collection, CollectionEntry.rank)
     )).all()
-    result: dict[str, list[dict]] = {key: [] for key in COLLECTIONS}
+    result: dict[str, list[JsonObject]] = {key: [] for key in COLLECTIONS}
     for collection, _, value, *game in rows:
         if collection in result:
             result[collection].append({**_item(game), "value": value})

@@ -7,13 +7,15 @@ import random
 
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import exists, func, select
+from sqlalchemy import ColumnElement, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError
+from src.core.types import JsonObject
 from src.db.session import get_db
+from src.models.game_outcome import FINISHED_RESULTS
 from src.models.library import LibraryAnnotation, LibraryCollection, LibraryGame, LibraryGameCollection
 from src.models.user import User
 from src.services import library, pawn_structures
@@ -25,18 +27,18 @@ from src.services.game_themes import decode as decode_themes
 router = APIRouter(dependencies=[Depends(rate_limit("library", "RATE_LIMIT_PUZZLES"))])
 
 PAGE = 50
-RESULTS = ("1-0", "0-1", "1/2-1/2")
+RESULTS = FINISHED_RESULTS
 # Decisive results: in a miniature (mark 27.5) somebody won.
 DECISIVE = RESULTS[:2]
 
 
-def _row(game: LibraryGame) -> dict:
+def _row(game: LibraryGame) -> JsonObject:
     return {"id": game.id, "white": game.white, "black": game.black, "event": game.event, "site": game.site,
             "date": game.date, "year": game.year, "result": game.result, "eco": game.eco, "opening": game.opening,
             "plies": game.plies, "structure": game.structure, "themes": decode_themes(game.themes)}
 
 
-def _visible_game(user: User | None):
+def _visible_game(user: User | None) -> ColumnElement[bool]:
     """A game is visible if it lies in at least one visible collection."""
     return exists().where(
         LibraryGameCollection.game_id == LibraryGame.id,
@@ -52,8 +54,8 @@ async def _visible_game_or_404(db: AsyncSession, game_id: int, user: User | None
     return game
 
 
-@router.get("/collections")
-async def collections(db: AsyncSession = Depends(get_db), user: User | None = Depends(optional_user)):
+@router.get("/collections", response_model=None)
+async def collections(db: AsyncSession = Depends(get_db), user: User | None = Depends(optional_user)) -> JsonObject:
     """Visible collections as a flat list (the client builds the tree by parent_id) with the number of their own games."""
     counts = (select(LibraryGameCollection.collection_id, func.count().label("n"))
               .group_by(LibraryGameCollection.collection_id).subquery())
@@ -67,10 +69,10 @@ async def collections(db: AsyncSession = Depends(get_db), user: User | None = De
                              "games": n} for c, n in rows]}
 
 
-@router.get("/collections/{collection_id}/games")
+@router.get("/collections/{collection_id}/games", response_model=None)
 async def collection_games(collection_id: int = Path(..., ge=1), offset: int = Query(0, ge=0),
                            limit: int = Query(PAGE, ge=1, le=200), db: AsyncSession = Depends(get_db),
-                           user: User | None = Depends(optional_user)):
+                           user: User | None = Depends(optional_user)) -> JsonObject:
     """
     Games of a library collection, paginated. A collection that this visitor must not see answers as
     non-existent.
@@ -89,7 +91,7 @@ async def collection_games(collection_id: int = Path(..., ge=1), offset: int = Q
     return {"id": collection.id, "name": collection.name, "total": total, "games": [_row(g) for g in games]}
 
 
-@router.get("/games")
+@router.get("/games", response_model=None)
 async def search(player: str = Query("", max_length=60), eco: str = Query("", max_length=3),
                  year_from: int | None = Query(None, ge=1400, le=2200), year_to: int | None = Query(None, ge=1400, le=2200),
                  result: str = Query("", max_length=7), max_plies: int | None = Query(None, ge=1, le=1000),
@@ -97,7 +99,7 @@ async def search(player: str = Query("", max_length=60), eco: str = Query("", ma
                  theme: str = Query("", max_length=24),
                  moves: str = Query("", max_length=400, pattern=r"^[a-h1-8qrbn ]*$"),
                  offset: int = Query(0, ge=0), limit: int = Query(PAGE, ge=1, le=200),
-                 db: AsyncSession = Depends(get_db), user: User | None = Depends(optional_user)):
+                 db: AsyncSession = Depends(get_db), user: User | None = Depends(optional_user)) -> JsonObject:
     """
     Search over visible games: player (part of the name), opening code (prefix), years, result, length, structure; moves -
     the start of the game in UCI separated by spaces (a repertoire node, 27.10; without transpositions); miniature - the
@@ -139,9 +141,9 @@ async def search(player: str = Query("", max_length=60), eco: str = Query("", ma
     return {"total": total, "games": [_row(g) for g in games]}
 
 
-@router.get("/structure-quiz")
+@router.get("/structure-quiz", response_model=None)
 async def structure_quiz(count: int = Query(10, ge=1, le=20), seed: int | None = Query(None),
-                         db: AsyncSession = Depends(get_db)):
+                         db: AsyncSession = Depends(get_db)) -> JsonObject:
     """"Recognise the structure" (27.9): positions from public tagged games, the missing ones - training skeletons."""
     rng = random.Random(seed)
     rows = (await db.execute(
@@ -154,9 +156,9 @@ async def structure_quiz(count: int = Query(10, ge=1, le=20), seed: int | None =
                           for q in questions]}
 
 
-@router.get("/miniatures")
+@router.get("/miniatures", response_model=None)
 async def miniatures(count: int = Query(10, ge=1, le=20), seed: int | None = Query(None),
-                     db: AsyncSession = Depends(get_db)):
+                     db: AsyncSession = Depends(get_db)) -> JsonObject:
     """"Miniatures" (27.9): short public games that ended in mate - find the last move."""
     rows = (await db.execute(
         select(LibraryGame.id, LibraryGame.moves)
@@ -170,9 +172,9 @@ async def miniatures(count: int = Query(10, ge=1, le=20), seed: int | None = Que
     return {"miniatures": [{**_row(games[m.game_id]), "fen": m.fen, "moves": m.moves, "answer": m.answer} for m in found]}
 
 
-@router.get("/games/{game_id}")
+@router.get("/games/{game_id}", response_model=None)
 async def game(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
-               user: User | None = Depends(optional_user)):
+               user: User | None = Depends(optional_user)) -> JsonObject:
     """
     A library game for viewing: headers, moves, the collections it lies in (only those visible to the visitor), and
     the annotation, if there is one.
@@ -190,9 +192,9 @@ async def game(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db
             "annotation": library.annotation_view(annotation, user)}
 
 
-@router.get("/games/{game_id}/pgn")
+@router.get("/games/{game_id}/pgn", response_model=None)
 async def game_pgn(game_id: int = Path(..., ge=1), db: AsyncSession = Depends(get_db),
-                   user: User | None = Depends(optional_user)):
+                   user: User | None = Depends(optional_user)) -> PlainTextResponse:
     found = await _visible_game_or_404(db, game_id, user)
     return PlainTextResponse(library.to_pgn(found), media_type="application/x-chess-pgn", headers={
         "Content-Disposition": f"attachment; filename=regence_library_{found.id}.pgn"})

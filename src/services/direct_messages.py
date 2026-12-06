@@ -20,10 +20,11 @@ deleted account (src/services/account.py) is not a correspondent.
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, player_marks
@@ -88,7 +89,7 @@ async def write_refusal(db: AsyncSession, sender: User, recipient: User) -> str 
     return None
 
 
-def view(message: DirectMessage, me_id: int) -> dict:
+def view(message: DirectMessage, me_id: int) -> JsonObject:
     """
     A message for the client through the eyes of player me_id: own or foreign, text, card, whether read, whether held back.
     """
@@ -98,7 +99,7 @@ def view(message: DirectMessage, me_id: int) -> dict:
             "held": message.held}
 
 
-def _seen_by(me_id: int):
+def _seen_by(me_id: int) -> ColumnElement[bool]:
     """A message held back by the filter is seen only by the sender (task 30.3)."""
     return or_(DirectMessage.held.is_(False), DirectMessage.sender_id == me_id)
 
@@ -144,7 +145,7 @@ async def deliver(message: DirectMessage, sender_name: str) -> None:
         logger.warning("Direct message delivery failed for user %s: %s", message.recipient_id, exc)
 
 
-async def thread(db: AsyncSession, me: User, other: User, before_id: int | None = None) -> list[dict]:
+async def thread(db: AsyncSession, me: User, other: User, before_id: int | None = None) -> list[JsonObject]:
     """The last PAGE messages of a conversation (older first); before_id -- an earlier page."""
     query = select(DirectMessage).where(DirectMessage.pair_key == pair_key(me.id, other.id), _seen_by(me.id))
     if before_id:
@@ -161,7 +162,7 @@ async def mark_read(db: AsyncSession, me: User, other: User) -> None:
     await db.commit()
 
 
-def _unread_for(me_id: int):
+def _unread_for(me_id: int) -> tuple[ColumnElement[bool], ...]:
     return (DirectMessage.recipient_id == me_id, DirectMessage.read_at.is_(None), DirectMessage.held.is_(False))
 
 
@@ -174,7 +175,7 @@ async def unread_total(db: AsyncSession, me_id: int) -> int:
         *_unread_for(me_id), ~hidden.exists())) or 0
 
 
-async def conversations(db: AsyncSession, me: User) -> list[dict]:
+async def conversations(db: AsyncSession, me: User) -> list[JsonObject]:
     """Correspondents: last message, how many unread; freshest first. Conversations I hid
     are not shown until the correspondent writes again. The CONVERSATIONS freshest conversations are taken; correspondents
     with a

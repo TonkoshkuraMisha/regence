@@ -6,6 +6,7 @@ member row. Student progress is not stored here: it is read from the existing pr
 """
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -52,6 +53,6 @@ class ClubAssignment(Base):
     title: Mapped[str] = mapped_column(String(80))
     note: Mapped[str] = mapped_column(String(500), default="", server_default="")
     # A list of {kind, id} - the Activity of frontend/src/content/programs.ts.
-    items: Mapped[list] = mapped_column(JSON)
+    items: Mapped[list[Any]] = mapped_column(JSON)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

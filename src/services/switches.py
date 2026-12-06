@@ -18,6 +18,7 @@ The feature flags of src/core/feature_flags.py remain for risky code paths chose
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
@@ -74,7 +75,7 @@ async def resume(name: str) -> None:
     forget_cache()
 
 
-def switch_guard(name: str):
+def switch_guard(name: str) -> Callable[[], Awaitable[None]]:
     """A route dependency: 503 feature_paused while the switch is paused."""
     if name not in SWITCHES:
         raise KeyError(name)

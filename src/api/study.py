@@ -7,8 +7,9 @@ neither shown to them (an empty list) nor open for writing (chat_kid_mode).
 """
 
 import json
+from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import ApiError, DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.study import StudyMaterial
 from src.models.user import User
@@ -30,7 +32,7 @@ _CODES = {"study_room_not_found": status.HTTP_404_NOT_FOUND, "study_host_only": 
           "chat_kid_mode": status.HTTP_403_FORBIDDEN, "chat_banned": status.HTTP_403_FORBIDDEN}
 
 
-def _shown(user: User, data: dict) -> dict:
+def _shown(user: User, data: JsonObject) -> JsonObject:
     """
     The room as this player may see it: a child gets no chat in ANY answer (task 39.15) - the replies to set_board, ask,
     answer and reveal carry the whole room too, not only the poll.
@@ -38,16 +40,17 @@ def _shown(user: User, data: dict) -> dict:
     return {**data, "chat": []} if kid_mode.is_kid(user) else data
 
 
-def _http(exc: DomainError):
+def _http(exc: DomainError) -> HTTPException:
     return exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST))
 
 
 class BoardIn(BaseModel):
     fen: str = Field(..., max_length=120)
     last_move: str | None = Field(None, max_length=5)
-    arrows: list[dict] = Field(default_factory=list, max_length=room.MAX_ARROWS)
-    highlights: list[dict] = Field(default_factory=list, max_length=room.MAX_HIGHLIGHTS)
-    ghost: dict | None = None
+    # dict[str, Any], not the JsonObject alias, in request models: the alias would become a named OpenAPI schema.
+    arrows: list[dict[str, Any]] = Field(default_factory=list, max_length=room.MAX_ARROWS)
+    highlights: list[dict[str, Any]] = Field(default_factory=list, max_length=room.MAX_HIGHLIGHTS)
+    ghost: dict[str, Any] | None = None
 
 
 class ChatIn(BaseModel):
@@ -68,24 +71,25 @@ class AnswerIn(BaseModel):
 
 class MaterialIn(BaseModel):
     title: str = Field(..., min_length=1, max_length=80)
-    lesson: dict
+    lesson: dict[str, Any]
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
-async def create_room(user: User = Depends(get_current_user)):
+@router.post("", response_model=None, status_code=status.HTTP_201_CREATED)
+async def create_room(user: User = Depends(get_current_user)) -> JsonObject:
     return await room.create(user.id, user.username)
 
 
-@router.get("/materials")
-async def my_materials(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/materials", response_model=None)
+async def my_materials(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     rows = (await db.execute(
         select(StudyMaterial).where(StudyMaterial.owner_id == user.id).order_by(StudyMaterial.id.desc())
     )).scalars().all()
     return {"materials": [{"id": m.id, "title": m.title, "created_at": m.created_at.isoformat()} for m in rows]}
 
 
-@router.post("/materials", status_code=status.HTTP_201_CREATED)
-async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.post("/materials", response_model=None, status_code=status.HTTP_201_CREATED)
+async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)) -> JsonObject:
     """A session as a lesson in the school format (task 14.1) - the material of the host's club."""
     steps = payload.lesson.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS \
@@ -98,16 +102,18 @@ async def save_material(payload: MaterialIn, db: AsyncSession = Depends(get_db),
     return {"id": material.id, "title": material.title}
 
 
-@router.get("/materials/{material_id}")
-async def get_material(material_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+@router.get("/materials/{material_id}", response_model=None)
+async def get_material(material_id: int, db: AsyncSession = Depends(get_db),
+                       user: User = Depends(get_current_user)) -> JsonObject:
     material = await db.get(StudyMaterial, material_id)
     if material is None or material.owner_id != user.id:
         raise ApiError(404, "study_material_not_found")
     return {"id": material.id, "title": material.title, "lesson": material.lesson}
 
 
-@router.get("/{code}")
-async def poll_room(code: str, response: Response, since: int = Query(0, ge=0), user: User = Depends(get_current_user)):
+@router.get("/{code}", response_model=None)
+async def poll_room(code: str, response: Response, since: int = Query(0, ge=0),
+                    user: User = Depends(get_current_user)) -> JsonObject | None:
     """The room state; version unchanged - 204 without a body (participants poll once a second)."""
     try:
         data = await room.poll(code, user.id, user.username, since)
@@ -119,16 +125,16 @@ async def poll_room(code: str, response: Response, since: int = Query(0, ge=0), 
     return _shown(user, data)
 
 
-@router.put("/{code}/board")
-async def set_board(code: str, payload: BoardIn, user: User = Depends(get_current_user)):
+@router.put("/{code}/board", response_model=None)
+async def set_board(code: str, payload: BoardIn, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return _shown(user, await room.set_board(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
 
 
-@router.post("/{code}/chat")
-async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user)):
+@router.post("/{code}/chat", response_model=None)
+async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         kid_mode.ensure_not_kid(user, "chat_kid_mode")
         # The same rules as every other chat (task 39.15): a moderator's chat ban, and no insult (no hold here - the room
@@ -143,24 +149,24 @@ async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user
         raise _http(exc) from None
 
 
-@router.post("/{code}/question")
-async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_user)):
+@router.post("/{code}/question", response_model=None)
+async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return _shown(user, await room.ask(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
 
 
-@router.post("/{code}/answer")
-async def answer(code: str, payload: AnswerIn, user: User = Depends(get_current_user)):
+@router.post("/{code}/answer", response_model=None)
+async def answer(code: str, payload: AnswerIn, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return _shown(user, await room.answer(code, user.id, user.username, payload.answer))
     except DomainError as exc:
         raise _http(exc) from None
 
 
-@router.post("/{code}/reveal")
-async def reveal(code: str, user: User = Depends(get_current_user)):
+@router.post("/{code}/reveal", response_model=None)
+async def reveal(code: str, user: User = Depends(get_current_user)) -> JsonObject:
     try:
         return _shown(user, await room.reveal(code, user.id))
     except DomainError as exc:

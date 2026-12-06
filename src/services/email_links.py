@@ -39,7 +39,7 @@ from src.core.security import hash_password
 from src.db.session import end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import kid_mode, mailer
+from src.services import kid_mode, mail_suppression, mailer
 
 # Link purpose (email_tokens.purpose): address confirmation and password reset. A link of one purpose is not
 # accepted where the other is expected.
@@ -89,6 +89,16 @@ async def _taken(db: AsyncSession, email: str, user_id: int) -> bool:
     return other is not None
 
 
+async def _refuse_undeliverable(db: AsyncSession, email: str) -> None:
+    """
+    The provider reported this address as permanently undeliverable or complaining (task 41.1): a letter would never
+    arrive, so the player is told - 409 email_undeliverable - instead of waiting for it. Only for the player's own,
+    signed-in requests; a password reset keeps its one answer for every address.
+    """
+    if await mail_suppression.is_suppressed(db, email):
+        raise ApiError(409, "email_undeliverable")
+
+
 async def request_verification(db: AsyncSession, user: User, email: str, language: str) -> None:
     """
     An e-mail with a one-time link for address confirmation. An address already confirmed by another player -- refusal
@@ -97,6 +107,7 @@ async def request_verification(db: AsyncSession, user: User, email: str, languag
     email = normalize(email)
     if await _taken(db, email, user.id):
         raise ApiError(409, "email_taken")
+    await _refuse_undeliverable(db, email)
     token = await _issue(db, user, VERIFY, email, settings.EMAIL_VERIFY_TTL_S)
     subject, body = mailer.render(
         "verify", language, username=user.username, hours=settings.EMAIL_VERIFY_TTL_S // 3600,
@@ -222,6 +233,7 @@ async def request_club_consent(db: AsyncSession, user: User, club_id: int, club:
                                      EmailToken.expires_at > issued_after - timedelta(seconds=DAY_S)))
             or 0) >= CLUB_CONSENT_LETTERS_PER_DAY:
         raise ApiError(429, "too_many_emails")
+    await _refuse_undeliverable(db, user.email)
     token = await _issue(db, user, CLUB, user.email, settings.CLUB_CONSENT_TTL_S, subject_id=club_id)
     subject, body = mailer.render(
         "club_consent", user.language or "en", username=user.username, club=club, coach=coach,
@@ -273,6 +285,7 @@ async def request_guardian_code(db: AsyncSession, user: User) -> str:
     if not user.email:
         raise ApiError(409, "guardian_email_required")
     target = normalize(user.email)
+    await _refuse_undeliverable(db, target)
     token = await _issue(db, user, GUARDIAN, target, settings.PASSWORD_RESET_TTL_S)
     subject, body = mailer.render(
         "guardian_code", user.language or "en", username=user.username,

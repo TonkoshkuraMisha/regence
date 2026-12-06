@@ -18,8 +18,9 @@ not sent once and forgotten. send() queues it as the Celery task send_mail (src/
 src/services/task_dispatch.py); the worker delivers it (deliver) and retries a temporary failure - a network error, a 4xx
 answer - after MAIL_RETRY_BASE_S, doubling up to MAIL_RETRY_MAX_S, at most MAIL_MAX_RETRIES times. A permanent refusal
 (a 5xx answer: no such mailbox, refused) is not retried - only logged (the address in the log is masked, task 41.12).
-With the broker down the letter goes directly, as before. Bounces reported later by the provider (a webhook) wait for the
-provider account (owner item 2.5).
+With the broker down the letter goes directly, as before. Addresses the provider later reports as permanently
+undeliverable or complaining (Brevo's webhook, src/services/mail_suppression.py) get no more letters: send() checks
+them first, in a session of its own.
 
 The queued body is sealed (task 39.24, seal_queued_body / open_queued_body with src/core/secret_box.py): a letter carries a
 one-time link, and the broker is Redis with an append-only file on disk, where a plain body would keep the link for as
@@ -35,6 +36,7 @@ from email.message import EmailMessage
 from typing import Literal
 
 from src.core.config import settings
+from src.db.session import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +167,7 @@ def is_permanent(exc: BaseException) -> bool:
 
 def retry_delay_s(attempt: int) -> int:
     """The pause before retry number attempt (0-based): MAIL_RETRY_BASE_S doubling, capped at MAIL_RETRY_MAX_S."""
-    return min(MAIL_RETRY_BASE_S * (2 ** attempt), MAIL_RETRY_MAX_S)
+    return min(MAIL_RETRY_BASE_S << attempt, MAIL_RETRY_MAX_S)
 
 
 def deliver(to: str, subject: str, body: str) -> None:
@@ -176,6 +178,22 @@ def deliver(to: str, subject: str, body: str) -> None:
     _send_smtp(_message(to, subject, body))
 
 
+async def _suppressed(to: str) -> bool:
+    """
+    Whether the provider reported this address as permanently undeliverable or complaining (task 41.1,
+    src/services/mail_suppression.py) - a short session of its own, so callers need no database. If the check itself
+    fails the letter still goes: a reset link that does not arrive is worse than one more bounce.
+    """
+    from src.services import mail_suppression
+
+    try:
+        async with AsyncSessionLocal() as db:
+            return await mail_suppression.is_suppressed(db, to)
+    except Exception:  # noqa: BLE001 - logged; the letter is sent unchecked rather than lost
+        logger.exception("mail suppression check failed; sending unchecked")
+        return False
+
+
 async def send(to: str, subject: str, body: str) -> None:
     """
     An e-mail: queued for the worker with retries (task 41.1); without SMTP_HOST -- to the log. With the broker down it is
@@ -183,6 +201,9 @@ async def send(to: str, subject: str, body: str) -> None:
     """
     if not settings.SMTP_HOST:
         logger.info("mail (SMTP_HOST is empty, not sent) to=%s subject=%s\n%s", to, subject, body)
+        return
+    if await _suppressed(to):
+        logger.warning("mail_not_sent_suppressed", extra={"subject": subject})  # the address is never logged
         return
     from src.services import task_dispatch
 

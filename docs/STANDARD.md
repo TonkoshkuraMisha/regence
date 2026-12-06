@@ -1160,11 +1160,11 @@ The gaps cluster in five places:
 | DB constraints duplicate invariants | 🟡 | ~25 CHECKs via `one_of()`; none on `termination`, `turn`, white ≠ black, non-negative times |
 | Source of truth = start + moves | 🟡 | PGN text + `initial_fen` in the DB, Redis during play |
 | Keyset pagination on big tables | 🟡 | feed/messages yes; archive, library, profile games use OFFSET |
-| No implicit lazy loading | 🟡 | no `lazy="raise"` default |
+| No implicit lazy loading | ✅ | every relationship is `lazy="raise"` or loads eagerly on purpose (`selectin`); `tests/test_no_lazy_loading.py` |
 | Expand-and-contract migrations | 🟡 | CI tests upgrade/downgrade; policy not written down |
 | Backups, RPO/RTO, restore drills | 🟡 | daily `pg_dump` + weekly verified restore; no WAL/PITR, off-site optional, no RPO/RTO |
 | Deletion, anonymisation, export | ✅ | 10-day grace then anonymisation; export misses DMs, posts, reports |
-| `mypy --strict` | 🟡 | staged (ADR-009): `game_engine`, `game_state`, `rating`, `connection_manager`, `ws_protocol`, `deps`, `security` strict (`pyproject.toml` overrides); the rest `check_untyped_defs` |
+| `mypy --strict` | ✅ | every module since 05.12.2026 (ADR-009): all 248 pass, no exemptions; an override that turns a strict check off fails `tests/test_strict_typing.py` |
 | Value objects / enums for results and terminations | ❌ | plain `int` ids, string tuples |
 | Pydantic `extra="forbid"` at boundaries | ❌ | not used; WS messages hand-parsed |
 | No swallowed exceptions | ✅ | no catch-all handler only passes (guard `tests/test_no_silent_except.py`) |
@@ -1352,6 +1352,12 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   `game_state`, `rating`); a module is added once it passes and never removed.
 - **Trade-offs:** two typing levels live side by side for a while.
 - **Review triggers:** when most of `src/` is on the list, turn on `strict` globally.
+- **Revised 05.12.2026:** inverted early - strict is the default for every module, and the modules that do not pass
+  yet (143 of 248) are listed with the strict checks off. Nothing is relaxed (the same two levels), but a new module
+  can no longer start untyped; the list may only shrink.
+- **Done 05.12.2026:** the list emptied the same day (steps 7-11 of task 35.16) - all 248 modules pass the strict
+  checks and `pyproject.toml` has no exemption left; `tests/test_strict_typing.py` fails on any override that turns a
+  strict check off again.
 
 #### ADR-010: Swiss pairing is a recorded simplification, not FIDE Dutch
 - **Status:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
@@ -1417,6 +1423,29 @@ Regence goes public only when every line is green (owner decision of 03.12.2026)
 | G-9 | Security: the standard's section 10 checklist and an outside review of auth, sessions and kid safety | the review table |
 | G-10 | Restore of a production-like database from backup onto a clean server, by the runbook, timed | the drill record |
 
+### Security self-assessment against section 10 (gate G-9, 05.12.2026)
+
+The input for the outside review of G-9: each requirement of section 10, where the code meets it and what is missing.
+Evidence was read from the code; a row is "done" only with a test named.
+
+| # | Requirement | Status | Evidence | Gap |
+|---|---|---|---|---|
+| 1 | Short access token, refresh cookie HttpOnly/Secure/SameSite, rotation, revocation | done | `src/services/auth_sessions.py` (sha256 in Redis, 60 s rotation grace, replay closes the device); `tests/test_auth_sessions.py`, `test_token_lifecycle.py` | - |
+| 2 | Argon2id password hashing | done | `src/core/security.py` (bcrypt hashes rehashed on login); `tests/test_password_argon2_and_guards.py` | - |
+| 3 | OAuth optional | done | `src/api/oauth.py`, `src/services/google_oauth.py`; `tests/test_google_oauth.py` | - |
+| 4 | 2FA mandatory for moderators and administrators | done for moderators | `two_factor.require_moderator`, owner endorsement; `tests/test_two_factor.py` | no administrator role exists: the owner acts through scripts on the server |
+| 5 | Password change / log out everywhere revokes sessions and closes sockets | done | `auth_sessions.revoke_everywhere`, `connection_manager.revoke_sessions`; `tests/test_token_lifecycle.py` | socket close proved with fake sockets only |
+| 6 | WS: one-time ticket, Origin allowlist, size and rate limits, connections per account and IP | done | `src/api/deps.py` (ticket GETDEL, `check_ws_origin`), `websockets.WS_MAX_MESSAGE_CHARS`, `WS_RATE_LIMITS`, `WS_MAX_CONNECTIONS_PER_USER/IP`; `tests/test_ws_hardening.py`, `test_ws_rate_limit.py` | - |
+| 7 | Rate limits per IP/account/action; login protection survives a limiter outage | done | `src/api/rate_limit.py` (account guard scopes fall back in-process, fail closed), nginx `account_guard` zone; `tests/test_password_argon2_and_guards.py`, `integration/test_login_limit_races.py` | - (the nginx rule: `tests/test_nginx_account_guard.py`) |
+| 8 | Replay and duplicates | done | `ws_protocol` (ply, `command_id`, `state_version`), `move_ack`; `tests/test_durable_moves.py`, `integration/test_game_races.py` | idempotency per command, not a generic `msg_id` (by design) |
+| 9 | Input validation, NFKC, confusables, PGN/FEN/upload limits | done | `src/schemas/user.py`, `src/core/name_skeleton.py`, `game_import.MAX_PGN_CHARS`, nginx `client_max_body_size`; no file uploads exist; `tests/test_username_confusables.py` | mixed-script check covers Latin/Cyrillic only (the skeleton covers look-alikes) |
+| 10 | Least-privilege DB roles; admin actions audited | partial | `src/db/roles.py` (owner, app, read-only without secrets), `moderation_actions` log; `tests/test_db_roles.py`, `integration/test_db_roles_pg.py` | - (owner scripts write audit rows too, `moderation.log_owner_action`, 05.12) |
+| 11 | Secrets in env, secret scanning, rotation documented | partial | `.env`, gitleaks in `security.yml`; `SECRET_KEY` rotation in `DEPLOY.md` | - (every secret's rotation: `DEPLOY.md` section 8k, 05.12) |
+| 12 | CSP without inline scripts, HSTS, nosniff, frame-ancestors, Permissions-Policy, CORS own origins | done | `frontend/security_headers.inc`, `nginx.conf` HSTS map, `CORSMiddleware`; `tests/test_security_headers.py` | `style-src 'unsafe-inline'`; Permissions-Policy lists three features |
+| 13 | pip-audit/npm audit, SAST, images pinned by digest, SBOM | partial | `security.yml` (pip-audit, npm audit, CodeQL, gitleaks), Dependabot | base images pinned by digest and a CycloneDX SBOM per run (`security.yml` job `sbom`, 05.12); no Semgrep |
+| 14 | Logs without personal data, IP retention documented, no trackers | done | `src/core/privacy_scrub.py`; game IPs 12 h (`fair_play.PLAYER_IP_TTL_S`); own product metrics only; `tests/test_privacy_scrub.py` | log and Sentry retention placeholders in the privacy policy (lawyer, owner item 1.5) |
+| 15 | Multi-accounting and abuse signals | partial | same-IP signal (`fair_play.remember_player_ip`), engine requests from the opponent's IP, Turnstile, invite mode; `tests/test_fair_play.py` | no persistent account linking or device signal; no moderator view of same-IP clusters |
+
 ### Tech-debt register
 
 Known gaps that are not bugs today but cost later. Open entries first; "not planned" means no task yet — it gets one
@@ -1434,7 +1463,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
 | TD-10 | Base images pinned by tag, not digest; images built on the server, no staging | audit | not planned (one server, ADR-008) |
-| TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); a CI run of release N-1 on N's schema - task 40.10 |
+| TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
 | TD-14 | A distributed server image would carry Stockfish's GPL duties (today it is only run, not shipped) | audit | watch |
@@ -1445,6 +1474,10 @@ when it starts to hurt or a nearby change touches it.
 | TD-19 | One WebSocket and one pub/sub channel per user carry everything (ADR-006) | review | at a scaling trigger |
 | TD-20 | Indexes on `games` are built inside the Alembic transaction, without `CONCURRENTLY` (`c1f6b4d8e2a5`, `f4c9e7a2b5d8`): writes to `games` wait while they build; fine while the table is small | cold audit 03.12.2026 | before `games` grows: a migration lint for `postgresql_concurrently` |
 | TD-21 | A new termination code recreates the result/termination CHECK of `games` and `correspondence_games` (`a7c3e9d1f5b2`, like `e1c7a9f3b5d2`): drop and create in one transaction validates every row under an ACCESS EXCLUSIVE lock, so all reads and writes of `games` wait for the full scan; fine while the table is small | cold audit 04.12.2026 | with TD-20 and 40.10: `NOT VALID` then `VALIDATE CONSTRAINT` in a separate step, checked by the migration lint |
+| TD-22 | A player not measured yet is refunded at most `UNMEASURED_LAG_MS` (100 ms) per move (`src/services/lag_probe.py`, 39.19): a player with a real round trip above 100 ms loses a little time on the moves before the first pong (about one round trip after the game starts) | cold audit 05.12.2026 | accepted: the measurement arrives within a round trip of `match_found`; revisit if players report it |
+| TD-24 | `email_undeliverable` (41.1) tells a signed-in player that an address they typed once bounced or complained here - a small address oracle, like `email_taken` | cold audit 06.12.2026 | accepted: a player linking a dead address must be told; the password reset keeps one answer for every address |
+| TD-25 | Nginx trusts the Hetzner Cloud Firewall as the only guard of the origin: ports 80/443 are published on all addresses, and no nginx allow-list repeats the Cloudflare ranges | cold audit 06.12.2026 | accepted for launch (`DEPLOY.md` section 4, step 5 says so); an nginx `allow`/`deny` copy of the ranges is a later hardening |
+| TD-23 | The premove queue shared by tabs (`usePremoves`, 41.8) runs only in the tab that changed it last; if that tab cannot run it (it shows an earlier position, its socket is down), the other tab does not, and the premove simply does not fire | cold audit 05.12.2026 | accepted: a premove is a convenience, the player still moves by hand; revisit with 41.8 follow-ups |
 
 #### External review of 03.12.2026
 
@@ -1524,6 +1557,8 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |
+| 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |
 | 04.12.2026 | By hand (the scheduled run failed to clone the repo), Friday (data, migrations, workers) + the night's `dev` (#511-#543) | 4 / 20 (1 P0) | sprint 39: 39.21-39.24, TD-21 |
 | 03.12.2026 | By hand, Thursday (children and community) + the last 24 h of `dev` | 32 / 45 (3 P0) | sprint 39: 39.1-39.20, TD-20 |
 | 03.12.2026 | External review (the whole snapshot) | 15 / 3 | #482-#485, TD-15..TD-19 |

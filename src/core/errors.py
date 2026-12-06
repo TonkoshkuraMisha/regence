@@ -241,6 +241,10 @@ ERROR_MESSAGES: dict[str, str] = {
     "patreon_off": "The Patreon webhook is not set up on this site",
     "patreon_signature_invalid": "The webhook signature does not match",
     "patreon_body_invalid": "The webhook body is not valid JSON",
+    # --- the mail provider's delivery webhook (task 41.1) ------------------------------------------------------
+    "mail_webhook_off": "The mail delivery webhook is not set up on this site",
+    "mail_webhook_unauthorized": "The mail delivery webhook token does not match",
+    "mail_webhook_body_invalid": "The mail delivery webhook body is not a JSON event or list of events",
     # --- correspondence games (task 17.2) --------------------------------------------------------------------
     "correspondence_days_invalid": "{days} days per move is not one of the offered choices",
     # Correspondence vacation (task 35.19): one at a time; at most the days left this year.
@@ -305,6 +309,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "account_in_game": "Finish your current game before deleting the account",
     "account_deletion_pending": "This account is scheduled for deletion on {delete_after}. You can restore it until then",
     "email_taken": "This e-mail is already linked to another account",
+    "email_undeliverable": "Letters to this e-mail do not arrive - the mail server refused them. Use another address",
     "email_link_invalid": "The link is invalid, expired or already used",
     "too_many_emails": "Too many letters requested, try again later",
     "lesson_progress_limit": "Too many lessons in progress (limit {max})",
@@ -362,15 +367,18 @@ class DomainError(Exception):
 
     @property
     def code(self) -> str:
-        return self.payload["code"]
+        code: str = self.payload["code"]
+        return code
 
     @property
     def params(self) -> dict[str, Any]:
-        return self.payload["params"]
+        params: dict[str, Any] = self.payload["params"]
+        return params
 
     @property
     def message(self) -> str:
-        return self.payload["message"]
+        message: str = self.payload["message"]
+        return message
 
     def to_http(self, status_code: int, headers: dict[str, str] | None = None) -> HTTPException:
         return ApiError(status_code, self.code, headers=headers, **self.params)

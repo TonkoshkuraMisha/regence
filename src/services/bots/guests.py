@@ -22,6 +22,7 @@ dates, none are given. There are no portraits or own opening books for the maste
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from src.services import openings
 from src.services.bots.personality import BotPersonalityConfig
@@ -153,7 +154,7 @@ def opening_position(name: str) -> str:
     return min(found, key=lambda line: len(line.moves)).epd
 
 
-def _guest(guest_id: str, pgn_name: str, era: str | None, rating: int, **style) -> Guest:
+def _guest(guest_id: str, pgn_name: str, era: str | None, rating: int, **style: Any) -> Guest:
     """Master of the past: personality from the style sliders, target_elo = rating, signature openings from
     SIGNATURE_OPENINGS."""
     white, black = SIGNATURE_OPENINGS.get(guest_id, ((), ()))

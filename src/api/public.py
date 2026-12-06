@@ -17,10 +17,13 @@ A machine-readable description of exactly these addresses (OpenAPI 3, task 38.2)
 stable public part is published. It is built once per process from the routes of this router.
 """
 
+from datetime import datetime
+from typing import Any
+
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import desc, func, select
+from sqlalchemy import Row, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -29,6 +32,7 @@ from src.api import profile
 from src.api.rate_limit import rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
@@ -81,11 +85,11 @@ def _hide_in_pgn(pgn: str, hidden: list[str]) -> str:
     return pgn
 
 
-def _iso(value) -> str | None:
+def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
-def _game_view(game: Game, white: str | None, black: str | None) -> dict:
+def _game_view(game: Game, white: str | None, black: str | None) -> JsonObject:
     return {
         "id": game.id, "white": white, "black": black, "result": game.result, "termination": game.termination,
         "rated": game.is_rated, "speed": classify_time_control(game.base_time_ms, game.increment_ms),
@@ -134,15 +138,15 @@ async def openapi_description(request: Request) -> dict[str, object]:
     return public_openapi(request.app)
 
 
-@router.get("")
-async def index():
+@router.get("", response_model=None)
+async def index() -> JsonObject:
     """What is in the API and what the request limit is."""
     return {"version": VERSION, "read_only": True, "endpoints": list(ENDPOINTS),
             "rate_limit": {"requests": settings.RATE_LIMIT_PUBLIC_API, "window_s": settings.RATE_LIMIT_WINDOW_S}}
 
 
-@router.get("/players/{username}")
-async def player(username: str, db: AsyncSession = Depends(get_db)):
+@router.get("/players/{username}", response_model=None)
+async def player(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Open API: the player's profile - ratings by category, the ladder, the number of games."""
     user = await _player(db, username)
     games = await db.scalar(select(func.count(Game.id)).where(*profile._archive_conditions(user.id))) or 0
@@ -154,7 +158,7 @@ async def player(username: str, db: AsyncSession = Depends(get_db)):
     }
 
 
-async def _games(db: AsyncSession, user: User, limit: int, offset: int, rated: bool | None) -> tuple[int, list]:
+async def _games(db: AsyncSession, user: User, limit: int, offset: int, rated: bool | None) -> tuple[int, list[Row[Any]]]:
     white, black = aliased(User), aliased(User)
     conditions = profile._archive_conditions(user.id)
     if rated is not None:
@@ -168,10 +172,10 @@ async def _games(db: AsyncSession, user: User, limit: int, offset: int, rated: b
     return total, list(rows)
 
 
-@router.get("/players/{username}/games")
+@router.get("/players/{username}/games", response_model=None)
 async def player_games(username: str, limit: int = Query(20, ge=1, le=MAX_GAMES), offset: int = Query(0, ge=0),
                        rated: bool | None = Query(None, description="Only rated (true) or only casual"),
-                       db: AsyncSession = Depends(get_db)):
+                       db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The player's finished games, from newest to oldest."""
     user = await _player(db, username)
     total, rows = await _games(db, user, limit, offset, rated)
@@ -180,9 +184,9 @@ async def player_games(username: str, limit: int = Query(20, ge=1, le=MAX_GAMES)
         for game, white, white_kid, black, black_kid in rows]}
 
 
-@router.get("/players/{username}/games.pgn", response_class=PlainTextResponse)
+@router.get("/players/{username}/games.pgn", response_model=None, response_class=PlainTextResponse)
 async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PGN_GAMES), offset: int = Query(0, ge=0),
-                           rated: bool | None = Query(None), db: AsyncSession = Depends(get_db)):
+                           rated: bool | None = Query(None), db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     """The same games as a single PGN file."""
     user = await _player(db, username)
     total, rows = await _games(db, user, limit, offset, rated)
@@ -193,11 +197,12 @@ async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PG
                              headers={"X-Total-Count": str(total)})
 
 
-@router.get("/players/{username}/rating-history")
+@router.get("/players/{username}/rating-history", response_model=None)
 async def player_rating_history(username: str, category: RatingCategory = Query("blitz"),
-                                limit: int = Query(200, ge=1, le=1000), db: AsyncSession = Depends(get_db)):
+                                limit: int = Query(200, ge=1, le=1000), db: AsyncSession = Depends(get_db)) -> JsonObject:
     await _player(db, username)
-    return await profile.get_rating_history(username, category, limit, db)
+    history: JsonObject = await profile.get_rating_history(username, category, limit, db)
+    return history
 
 
 async def _finished_game(db: AsyncSession, game_id: int) -> Game:
@@ -207,16 +212,16 @@ async def _finished_game(db: AsyncSession, game_id: int) -> Game:
     return game
 
 
-@router.get("/games/{game_id}.pgn", response_class=PlainTextResponse)
-async def game_pgn(game_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/games/{game_id}.pgn", response_model=None, response_class=PlainTextResponse)
+async def game_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     game = await _finished_game(db, game_id)
     players = [await db.get(User, game.white_player_id), await db.get(User, game.black_player_id)]
     hidden = [user.username for user in players if user is not None and user.kid_mode]
     return PlainTextResponse(_hide_in_pgn(game.pgn or "", hidden), media_type="application/x-chess-pgn")
 
 
-@router.get("/games/{game_id}")
-async def game(game_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/games/{game_id}", response_model=None)
+async def game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A finished game: who played, the result, the time control. Games in progress are not served."""
     record = await _finished_game(db, game_id)
     white = await db.get(User, record.white_player_id)
@@ -225,9 +230,9 @@ async def game(game_id: int, db: AsyncSession = Depends(get_db)):
                       _public_name(black.username, black.kid_mode) if black else "?")
 
 
-@router.get("/leaderboard")
+@router.get("/leaderboard", response_model=None)
 async def leaderboard(category: RatingCategory = Query("blitz"), limit: int = Query(50, ge=1, le=100),
-                      db: AsyncSession = Depends(get_db)):
+                      db: AsyncSession = Depends(get_db)) -> JsonObject:
     rows = await profile.get_leaderboard(category, limit, db)
     kids = set((await db.execute(select(User.username).where(
         User.username.in_([r["username"] for r in rows]), User.kid_mode.is_(True)))).scalars().all())
@@ -235,8 +240,8 @@ async def leaderboard(category: RatingCategory = Query("blitz"), limit: int = Qu
                                               for r in rows if r["username"] not in kids]}
 
 
-@router.get("/bots")
-async def bots(db: AsyncSession = Depends(get_db)):
+@router.get("/bots", response_model=None)
+async def bots(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Bot strength: declared and measured (with ±95 % and the number of games), calibration information and its logs."""
     catalog = await bots_api.get_bot_catalog(db)
     fields = ("id", "declared_rating", "rating", "measured", "games", "ci95", "live")

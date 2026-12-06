@@ -14,7 +14,7 @@ dependencies = [
     "annotated-types==0.8.0",
     "anyio==4.14.2",
     "argon2-cffi==25.1.0",
-    "asyncpg==0.31.0",
+    "asyncpg==0.32.0",
     "bcrypt==4.0.1",
     "billiard==4.2.4",
     "celery==5.6.3",
@@ -64,7 +64,7 @@ dependencies = [
     "tzdata==2026.3",
     "tzlocal==5.4.4",
     "urllib3==2.8.0",
-    "uvicorn==0.52.1",
+    "uvicorn==0.55.0",
     "vine==5.1.0",
     "watchfiles==1.2.0",
     "wcwidth==0.8.2",
@@ -123,18 +123,9 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 no_implicit_optional = true
 
-# Strict typing, stage by stage (task 35.16, docs/STANDARD.md): the modules listed here are held to `mypy --strict`
-# (the per-module form of it - `strict` itself is a global-only flag). Add a module once it passes; never remove one.
-[[tool.mypy.overrides]]
-module = [
-    "src.api.deps",
-    "src.api.ws_protocol",
-    "src.core.security",
-    "src.services.connection_manager",
-    "src.services.game_engine",
-    "src.services.game_state",
-    "src.services.rating",
-]
+# Strict typing (task 35.16, docs/STANDARD.md): every module is held to the per-module form of `mypy --strict`
+# (`strict` itself is a global-only flag), with no exemptions since 05.12.2026 - tests/test_strict_typing.py
+# fails if an override turns any of these checks off again.
 disallow_any_generics = true
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
@@ -164,13 +155,13 @@ precision = 1
 dev = [
     "aiosqlite==0.22.1",
     "coverage==7.17.2",
-    "fakeredis==2.37.0",
+    "fakeredis==2.41.0",
     "hypothesis==6.170.27",
     "iniconfig==2.3.0",
     "mypy==2.4.1",
     "pillow==13.0.0",
     "pluggy==1.6.0",
-    "pytest==9.1.1",
+    "pytest==9.2.0",
     "pytest-asyncio==1.4.0",
     "pytest-cov==7.1.0",
     "pytest-timeout==2.4.0",

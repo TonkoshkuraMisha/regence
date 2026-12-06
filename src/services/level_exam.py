@@ -19,8 +19,14 @@ on expiry; positions the player did not reach score no points. As in the final c
 import json
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import chess
+
+from src.core.types import JsonObject
+
+if TYPE_CHECKING:  # only for the annotation: exam imports this module, so Progress is imported where it is used
+    from src.services.exam import Progress
 
 DATA = Path(__file__).resolve().parent / "data" / "level_exams.json"
 # The beginning of a level exam section code: level0 ... level5.
@@ -32,7 +38,7 @@ SECONDS_PER_POSITION = 60
 
 
 @lru_cache(maxsize=1)
-def levels() -> dict[str, dict]:
+def levels() -> dict[str, JsonObject]:
     """Question sets from the data file: section code ("level3") -> level record. The file is read once per process."""
     with DATA.open(encoding="utf-8") as handle:
         return {f"{PREFIX}{item['level']}": item for item in json.load(handle)}
@@ -46,7 +52,7 @@ def is_level_section(section: str) -> bool:
     return section in levels()
 
 
-def questions(section: str) -> list[dict]:
+def questions(section: str) -> list[JsonObject]:
     """
     The level's questions for the client -- without answers; a question id is its ordinal number in the set, starting from 1.
     """
@@ -62,13 +68,13 @@ def time_limit_s(section: str) -> int | None:
     return SECONDS_PER_POSITION * len(levels()[section]["questions"])
 
 
-def question(section: str, question_id: int) -> dict | None:
+def question(section: str, question_id: int) -> JsonObject | None:
     """The full question record (with the answer) by number in the set; numbers outside the set -- None."""
     items = levels()[section]["questions"]
     return items[question_id - 1] if 1 <= question_id <= len(items) else None
 
 
-def progress(item: dict, played: list[str]):
+def progress(item: JsonObject, played: list[str]) -> Progress:
     """
     Checking the player's moves against the question solution (src/services/exam.play); without the moves field the solution
     is one move.
@@ -78,13 +84,13 @@ def progress(item: dict, played: list[str]):
     return play(chess.Board(item["fen"]), item.get("moves") or [item["answer"]], played)
 
 
-def is_correct(item: dict, uci: str) -> bool:
+def is_correct(item: JsonObject, uci: str) -> bool:
     return progress(item, [uci]).correct > 0
 
 
-def branch_profile(review: list[dict]) -> dict[str, dict]:
+def branch_profile(review: list[JsonObject]) -> dict[str, JsonObject]:
     """Correct / total by branch -- for the result and the skills map."""
-    profile: dict[str, dict] = {}
+    profile: dict[str, JsonObject] = {}
     for row in review:
         entry = profile.setdefault(row["branch"], {"correct": 0, "total": 0})
         entry["total"] += 1

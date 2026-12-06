@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.moderation import Report
 from src.models.user import User
 
@@ -23,7 +24,7 @@ REPORT_DAYS = 30
 TOP_TARGETS = 5
 
 
-async def summary(db: AsyncSession, now: datetime | None = None) -> dict:
+async def summary(db: AsyncSession, now: datetime | None = None) -> JsonObject:
     """Summary {days, opened, resolved, open_now, oldest_open_hours, by_kind, by_action, cheaters, top_targets}."""
     now = now or datetime.now(UTC)
     since = now - timedelta(days=REPORT_DAYS)
@@ -92,7 +93,7 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-async def transparency(db: AsyncSession, days: int, now: datetime | None = None) -> dict:
+async def transparency(db: AsyncSession, days: int, now: datetime | None = None) -> JsonObject:
     """
     The public moderation report for the last `days` days: notices from people by reason, requests raised by
     automation by kind, decisions by action (sponsor claims and translation suggestions are not moderation and are left

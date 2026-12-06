@@ -38,9 +38,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.moments import as_utc
+from src.core.types import JsonObject
 from src.models.correspondence import CorrespondenceChallenge, CorrespondenceGame, CorrespondenceVacation, Simul
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import Termination
+from src.models.game_outcome import GameResult, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
 from src.services import account_state, contact_rules, notifications, openings, player_kinds
@@ -73,9 +74,9 @@ class _Outbox:
     """
 
     def __init__(self) -> None:
-        self.items: list[tuple[int, dict]] = []
+        self.items: list[tuple[int, JsonObject]] = []
 
-    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: dict) -> None:
+    async def add(self, db: AsyncSession, user_id: int, kind: str, payload: JsonObject) -> None:
         self.items.append((user_id, await notifications.record(db, user_id, kind, payload, commit=False)))
 
     async def send(self) -> None:
@@ -111,7 +112,7 @@ async def _real_player(db: AsyncSession, username: str) -> User:
     return user
 
 
-async def create_challenge(db: AsyncSession, author: User, *, opponent: str | None, days: int, color: str) -> dict:
+async def create_challenge(db: AsyncSession, author: User, *, opponent: str | None, days: int, color: str) -> JsonObject:
     """A challenge to a player by name, or an open one (opponent None); the named player gets a notification."""
     if days not in rules.DAYS_PER_MOVE:
         raise DomainError("correspondence_days_invalid", days=days)
@@ -141,7 +142,7 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
     return await _challenge_view(db, challenge)
 
 
-async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) -> dict:
+async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) -> JsonObject:
     author = await db.get(User, challenge.from_id)
     target = await db.get(User, challenge.to_id) if challenge.to_id else None
     return {"id": challenge.id, "from": author.username if author else None,
@@ -149,7 +150,7 @@ async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) 
             "created_at": challenge.created_at.isoformat() if challenge.created_at else None}
 
 
-async def accept(db: AsyncSession, user: User, challenge_id: int) -> dict:
+async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
     """Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told."""
     challenge = await db.get(CorrespondenceChallenge, challenge_id)
     if challenge is None or (challenge.to_id is not None and challenge.to_id != user.id):
@@ -188,7 +189,7 @@ async def withdraw(db: AsyncSession, user: User, challenge_id: int) -> None:
 
 # --- the lists and one game -------------------------------------------------------------------------------------
 
-async def overview(db: AsyncSession, user: User) -> dict:
+async def overview(db: AsyncSession, user: User) -> JsonObject:
     """
     The player's correspondence page: games in progress (own move first, then by the nearest deadline), recently
     finished games, challenges to the player, the player's own challenges and open challenges of others.
@@ -220,7 +221,7 @@ async def overview(db: AsyncSession, user: User) -> dict:
     }
 
 
-async def view(db: AsyncSession, game: CorrespondenceGame, viewer: User | None) -> dict:
+async def view(db: AsyncSession, game: CorrespondenceGame, viewer: User | None) -> JsonObject:
     """A game for the client: players, moves, position, whose move and until when, a draw offer, the result."""
     white = await db.get(User, game.white_id)
     black = await db.get(User, game.black_id)
@@ -252,7 +253,7 @@ async def _game(db: AsyncSession, game_id: int, *, lock: bool = False) -> Corres
     return game
 
 
-async def get(db: AsyncSession, game_id: int, viewer: User) -> dict:
+async def get(db: AsyncSession, game_id: int, viewer: User) -> JsonObject:
     """One game; anyone signed in may look at it (correspondence games are public, like the live ones)."""
     return await view(db, await _game(db, game_id), viewer)
 
@@ -295,7 +296,7 @@ async def _settle_if_overdue(db: AsyncSession, game: CorrespondenceGame, now: da
 
 # --- moves and the end of the game ------------------------------------------------------------------------------
 
-async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -> dict:
+async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -> JsonObject:
     """
     The player's move. ply is the number of moves the player saw: a move sent from an outdated page (the opponent
     has moved since, or the same move is sent twice) is the refusal move_out_of_sync. A move declines the opponent's
@@ -326,7 +327,7 @@ async def move(db: AsyncSession, user: User, game_id: int, uci: str, ply: int) -
     return await view(db, game, user)
 
 
-async def resign(db: AsyncSession, user: User, game_id: int) -> dict:
+async def resign(db: AsyncSession, user: User, game_id: int) -> JsonObject:
     game, color = await _active_for(db, game_id, user)
     outbox = _Outbox()
     await _finish(db, game, rules.resignation(color), Termination.RESIGNATION, outbox)
@@ -335,12 +336,12 @@ async def resign(db: AsyncSession, user: User, game_id: int) -> dict:
     return await view(db, game, user)
 
 
-async def offer_draw(db: AsyncSession, user: User, game_id: int) -> dict:
+async def offer_draw(db: AsyncSession, user: User, game_id: int) -> JsonObject:
     """Offer a draw, or accept the opponent's pending offer (the game ends by agreement)."""
     game, color = await _active_for(db, game_id, user)
     outbox = _Outbox()
     if game.draw_offer and game.draw_offer != color:
-        await _finish(db, game, "1/2-1/2", Termination.DRAW_AGREEMENT, outbox)
+        await _finish(db, game, GameResult.DRAW, Termination.DRAW_AGREEMENT, outbox)
     elif game.draw_offer is None:
         game.draw_offer = color
         await outbox.add(db, _opponent_id(game, color), "correspondence_draw",
@@ -350,7 +351,7 @@ async def offer_draw(db: AsyncSession, user: User, game_id: int) -> dict:
     return await view(db, game, user)
 
 
-async def decline_draw(db: AsyncSession, user: User, game_id: int) -> dict:
+async def decline_draw(db: AsyncSession, user: User, game_id: int) -> JsonObject:
     game, color = await _active_for(db, game_id, user)
     if not game.draw_offer or game.draw_offer == color:
         raise DomainError("no_draw_offer")
@@ -376,7 +377,7 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
     pgn, final_fen = build_pgn(moves, white_name=white.username if white else "?",
                                black_name=black.username if black else "?", result=result,
                                event=SIMUL_EVENT if simul else EVENT, site=site, termination=reason.value)
-    winner = game.white_id if result == "1-0" else game.black_id if result == "0-1" else None
+    winner = game.white_id if result == GameResult.WHITE_WINS else game.black_id if result == GameResult.BLACK_WINS else None
     days_ms = (game.days_per_move or 0) * 86_400_000
     archived = Game(
         white_player_id=game.white_id, black_player_id=game.black_id, pgn=pgn, board_fen=final_fen, result=result,
@@ -421,7 +422,7 @@ async def vacation_until(db: AsyncSession, user_id: int, now: datetime) -> datet
     return max(ends) if ends else None
 
 
-async def vacation_status(db: AsyncSession, user: User, now: datetime | None = None) -> dict:
+async def vacation_status(db: AsyncSession, user: User, now: datetime | None = None) -> JsonObject:
     """For the correspondence page: the yearly allowance, the days left this year, the end of a vacation in progress."""
     moment = now or _now()
     vacations = await _vacations(db, user.id)
@@ -431,7 +432,7 @@ async def vacation_status(db: AsyncSession, user: User, now: datetime | None = N
             "until": until.isoformat() if until else None}
 
 
-async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime | None = None) -> dict:
+async def start_vacation(db: AsyncSession, user: User, days: int, now: datetime | None = None) -> JsonObject:
     """
     Books a vacation of whole days from now. Every running deadline of the player (their move, ordinary games - simul
     boards have none) moves by its length, and a deadline that starts while it lasts starts at its end. A deadline that

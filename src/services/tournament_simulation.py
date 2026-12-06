@@ -33,8 +33,9 @@ import chess
 from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import InvalidOutcome, from_chess
+from src.models.game_outcome import GameResult, InvalidOutcome, from_chess
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.services import tournaments
 from src.services.bots import memory as bot_memory
@@ -107,7 +108,7 @@ class SimulatedPlayer:
         self.temperature = temperature_cp(rating)
         self.rng = rng or random.Random()
 
-    def choose_move(self, fen: str) -> dict:
+    def choose_move(self, fen: str) -> JsonObject:
         """
         A simulation participant's move: from the opening book, otherwise random among the best moves with a weight that
         falls with the loss in evaluation (the lower the rating, the weaker it falls) and grows with the style bonus.
@@ -180,10 +181,10 @@ def adjudicate(board: chess.Board) -> str:
     else:
         white_cp = static_board_eval_cp(board, chess.WHITE)
     if white_cp > ADJUDICATE_CP:
-        return "1-0"
+        return GameResult.WHITE_WINS
     if white_cp < -ADJUDICATE_CP:
-        return "0-1"
-    return "1/2-1/2"
+        return GameResult.BLACK_WINS
+    return GameResult.DRAW
 
 
 def play_game(
@@ -274,7 +275,8 @@ async def save_and_record(
     return await tournaments.mark_for_queue(db, tournament)
 
 
-async def simulate(db: AsyncSession, tournament_game_id: int, play: Callable = play_game) -> list[int]:
+async def simulate(db: AsyncSession, tournament_game_id: int,
+                   play: Callable[..., tuple[list[str], str, str]] = play_game) -> list[int]:
     """
     Plays a tournament game between bots and records it. Returns the ids of the next games for simulation
     (empty if the game was already taken by another worker or the tournament is closed).

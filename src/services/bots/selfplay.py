@@ -33,6 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.bot_memory import BotTuning, BotTuningLog
+from src.models.game_outcome import white_score
 from src.services.bots.archetypes import ARCHETYPES, ARCHETYPES_BY_KEY, Archetype
 from src.services.bots.personality import BotPersonalityConfig
 
@@ -150,7 +151,7 @@ def pairings(rng: random.Random, games: int = GAMES_PER_RUN) -> list[tuple[Arche
     return [(a, b) if rng.random() < 0.5 else (b, a) for a, b in chosen]
 
 
-async def run(db: AsyncSession, games: int = GAMES_PER_RUN, play: Callable | None = None,
+async def run(db: AsyncSession, games: int = GAMES_PER_RUN, play: Callable[..., tuple[list[str], str, str]] | None = None,
               rng: random.Random | None = None) -> int:
     """Play self-play games and record the results; returns the number of games played."""
     # Import inside the function: tournament_simulation itself imports selfplay.
@@ -169,7 +170,7 @@ async def run(db: AsyncSession, games: int = GAMES_PER_RUN, play: Callable | Non
             bot.time_limit = min(bot.time_limit, sim.SIM_TIME_LIMIT_S)
             bots.append(bot)
         _moves, result, _termination = await asyncio.to_thread(play, bots[0], bots[1])
-        white_points = {"1-0": 1.0, "0-1": 0.0}.get(result, 0.5)
+        white_points = white_score(result)
         await record_game(db, white.key, black.config.target_elo, white_points)
         await record_game(db, black.key, white.config.target_elo, 1.0 - white_points)
         played += 1

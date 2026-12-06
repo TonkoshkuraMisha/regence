@@ -108,4 +108,5 @@ def scrub_event(event: dict[str, Any], hint: dict[str, Any] | None = None) -> di
     user = event.get("user")
     if isinstance(user, dict):
         event["user"] = {"id": user["id"]} if "id" in user else {}
-    return scrub_value(event)
+    scrubbed: dict[str, Any] = scrub_value(event)
+    return scrubbed

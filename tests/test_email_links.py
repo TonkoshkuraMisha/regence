@@ -12,7 +12,7 @@ from sqlalchemy import select, text, update
 from src.core.security import get_password_hash
 from src.models.email_token import EmailToken
 from src.models.user import User
-from src.services import mailer
+from src.services import mail_suppression, mailer
 
 API = "/api/v1/account"
 PASSWORD = "secret-pass-1"
@@ -78,6 +78,18 @@ async def test_email_needs_password_and_cannot_be_taken_twice(
                         json={"email": "ALICE@example.com", "password": PASSWORD})
     assert taken.status_code == 409 and taken.json()["detail"]["code"] == "email_taken"
 
+
+
+async def test_an_address_that_bounced_for_good_is_refused(client, db_session, test_user_1, token_user_1, outbox):
+    """Task 41.1: the provider reported the address as undeliverable - the player is told instead of waiting."""
+    await with_password(db_session, test_user_1)
+    await mail_suppression.record(db_session, [{"event": "hard_bounce", "email": "gone@example.com"}])
+    refused = client.post(f"{API}/email", headers=auth(token_user_1),
+                          json={"email": "Gone@Example.com", "password": PASSWORD})
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "email_undeliverable"
+    assert outbox == []
+    ok = client.post(f"{API}/email", headers=auth(token_user_1), json={"email": "fine@example.com", "password": PASSWORD})
+    assert ok.status_code < 300 and len(outbox) == 1
 
 async def test_password_reset_by_link(client, db_session, test_user_1, token_user_1, outbox):
     await verified(client, db_session, test_user_1, token_user_1, outbox)

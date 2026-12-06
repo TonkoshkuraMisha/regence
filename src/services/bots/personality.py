@@ -21,6 +21,7 @@ is created by the bot routes, tournament simulation and self-play (selfplay.py).
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from typing import Literal
@@ -29,6 +30,7 @@ import chess
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.core.errors import validation_error
+from src.core.types import JsonObject
 from src.services import openings
 from src.services.bots.base import BookEntry, HistoricalBot, bot_comment
 from src.services.bots.style import (
@@ -241,7 +243,7 @@ def _mobility_gain(c: MoveContext) -> float:
     return float(max(-20, min(20, gain)))
 
 
-def _material_perception(values: PieceValues):
+def _material_perception(values: PieceValues) -> Callable[[MoveContext], float]:
     """Bonus function for the "taste for pieces" rule: the deviation of the persona's values from the standard scale, in cp."""
 
     def bonus(c: MoveContext) -> float:
@@ -259,7 +261,7 @@ def _material_perception(values: PieceValues):
     return bonus
 
 
-def _scaled(weight: float, feature):
+def _scaled(weight: float, feature: Callable[[MoveContext], float]) -> Callable[[MoveContext], float]:
     """Bonus function: a feature feature(ctx) multiplied by the slider weight."""
     return lambda c: weight * feature(c)
 
@@ -414,7 +416,7 @@ def accepts_draw(config: BotPersonalityConfig, score_cp: int) -> bool:
 DRAW_OFFER_MIN_MOVE = 10
 
 
-def draw_answer(config: BotPersonalityConfig, score_cp: int | None, move_number: int) -> tuple[bool, dict]:
+def draw_answer(config: BotPersonalityConfig, score_cp: int | None, move_number: int) -> tuple[bool, JsonObject]:
     """Reply and remark: in the opening (before move 10) — "too early", later — by the evaluation and the attitude to draws."""
     if move_number < DRAW_OFFER_MIN_MOVE or score_cp is None:
         return False, bot_comment("personality.drawTooEarly")
@@ -486,7 +488,7 @@ class PersonalityBot(HistoricalBot):
         self.default_comment = default_comment_for(config)
         self.favorites = favorite_moves(config)
 
-    def _book_move(self, board: chess.Board) -> tuple[chess.Move, dict] | None:
+    def _book_move(self, board: chess.Board) -> tuple[chess.Move, JsonObject] | None:
         """A favourite-opening move while the position is in its lines; the opponent deviated — then the engine plays."""
         options = [(chess.Move.from_uci(uci), name) for uci, name in self.favorites.get(board.epd(), [])]
         options = [(move, name) for move, name in options if move in board.legal_moves]

@@ -17,6 +17,7 @@ from src.api.deps import get_current_user
 from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard
 from src.core.errors import ApiError, DomainError
 from src.core.security import check_password, create_user_token
+from src.core.types import JsonObject
 from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, username_key
@@ -63,14 +64,14 @@ async def _check_code[T](check: Awaitable[T], attempt: FailedAttemptGuard) -> T:
         raise exc.to_http(status.HTTP_400_BAD_REQUEST) from None
 
 
-@router.get("")
-async def get_status(user: User = Depends(get_current_user)):
+@router.get("", response_model=None)
+async def get_status(user: User = Depends(get_current_user)) -> JsonObject:
     """Whether two-step sign-in is on, whether the role requires it, recovery codes left."""
     return two_factor.status(user)
 
 
-@router.post("/setup")
-async def setup(payload: SetupIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.post("/setup", response_model=None)
+async def setup(payload: SetupIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     A new secret for the authenticator app (409 two_factor_already_on when it is on). The password is asked first
     (task 39.8): turning it off needs the password, so an account made with Google - whose password nobody knows -
@@ -86,9 +87,9 @@ async def setup(payload: SetupIn, user: User = Depends(get_current_user), db: As
         raise exc.to_http(status.HTTP_409_CONFLICT) from None
 
 
-@router.post("/enable")
+@router.post("/enable", response_model=None)
 async def enable(payload: CodeIn, request: Request, response: Response, user: User = Depends(get_current_user),
-                 db: AsyncSession = Depends(get_db)):
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Turns two-step sign-in on with a code from the app; the answer holds the recovery codes, shown only now. Every
     earlier session is revoked (task 39.4): a 30-day session won by the password alone must not outlive the second
@@ -105,7 +106,7 @@ async def enable(payload: CodeIn, request: Request, response: Response, user: Us
 
 
 @router.post("/disable", status_code=status.HTTP_204_NO_CONTENT)
-async def disable(payload: DisableIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def disable(payload: DisableIn, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     """Turns two-step sign-in off: the password and a code (from the app or a recovery code) are both needed."""
     await end_reads(db)  # the read of get_current_user: no pool connection held across Redis and the hash
     async with _guard(user) as attempt:

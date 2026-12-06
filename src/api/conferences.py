@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import arena as arena_service
@@ -30,9 +31,9 @@ class CountryIn(BaseModel):
     country: str | None = Field(None, min_length=2, max_length=2, pattern=r"^[A-Za-z]{2}$")
 
 
-@router.get("")
+@router.get("", response_model=None)
 async def conferences_page(request: Request, season: str | None = Query(None, pattern=SEASON),
-                           db: AsyncSession = Depends(get_db)):
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The season Conference Cup (the current month by default), the season's conference matches and upcoming ones - only
     of conferences with MIN_CONFERENCE_PLAYERS players (the rest are listed with their player counts, task 41.14), the
@@ -61,9 +62,9 @@ async def conferences_page(request: Request, season: str | None = Query(None, pa
     }
 
 
-@router.put("/me")
+@router.put("/me", response_model=None)
 async def set_my_country(payload: CountryIn, db: AsyncSession = Depends(get_db),
-                         user: User = Depends(get_current_user)):
+                         user: User = Depends(get_current_user)) -> JsonObject:
     """
     The country in one's own profile (users.country): the conference depends on it. The conference can be changed once per
     season - otherwise 409 country_change_too_soon; an unknown country code - 400.

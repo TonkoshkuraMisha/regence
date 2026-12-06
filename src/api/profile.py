@@ -31,7 +31,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, asc, case, desc, func, or_, select
+from sqlalchemy import ColumnElement, and_, asc, case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -40,9 +40,11 @@ from src.api.deps import get_current_user, optional_user
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.public_ids import PUBLIC_ID_RE
+from src.core.types import JsonObject
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
+from src.models.game_outcome import GameResult
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, legal, player_kinds, player_marks, sponsors
@@ -108,7 +110,7 @@ async def _find_user(db: AsyncSession, username: str) -> User | None:
     return result.scalars().first()
 
 
-async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: int) -> dict | None:
+async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | None:
     """
     Builds a full snapshot of the active game for the player (colour, clocks, FEN, PGN, state version) from the game state in
     Redis; None - the game is not in progress or the player does not take part in it. The clock of the side that is thinking is
@@ -168,8 +170,8 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     }
 
 
-@router.get("/me")
-async def get_my_profile(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/me", response_model=None)
+async def get_my_profile(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     One's own profile: ratings, the unfair-play flag (the numeric trust factor is not given out), e-mail, categories with a
     provisional
@@ -220,9 +222,9 @@ class SettingsIn(BaseModel):
     avatar: str | None = Field(None, pattern=r"^[wb][KQRBNP]-[0-7]$")
 
 
-@router.patch("/me/settings")
+@router.patch("/me/settings", response_model=None)
 async def update_my_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
-                             current_user: User = Depends(get_current_user)):
+                             current_user: User = Depends(get_current_user)) -> JsonObject:
     """
     Settings of one's own profile: the interface language and the "translation helper" mode (task 17.7), the theme set (18.3)
     and
@@ -250,12 +252,12 @@ _LEADERBOARD_RATING_COLUMN: dict[RatingCategory, Any] = {
 }
 
 
-@router.get("/leaderboard")
+@router.get("/leaderboard", response_model=None)
 async def get_leaderboard(
         category: RatingCategory = Query("blitz", description="Time-control category"),
         limit: int = Query(50, ge=1, le=100, description="Number of players in the top"),
         db: AsyncSession = Depends(get_db),
-):
+) -> list[JsonObject]:
     """
     The leaderboard of a category: without bots and archived players, without deleted accounts and players with the unfair-play
     flag. Open to everyone. The order is by the current rating of the category (users.<category>_rating); players with a
@@ -280,11 +282,11 @@ async def get_leaderboard(
     ]
 
 
-@router.get("/games/my-active")
+@router.get("/games/my-active", response_model=None)
 async def get_my_active_game(
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Returns the current active game of the authorised player (to synchronise the start and moves): the game id is from
     the Redis key user:{id}:current_game, the state is from there too. No game - {"active": false}.
@@ -301,7 +303,7 @@ async def get_my_active_game(
     return payload
 
 
-async def _active_game_payload_or_none(db: AsyncSession, user_id: int) -> dict | None:
+async def _active_game_payload_or_none(db: AsyncSession, user_id: int) -> JsonObject | None:
     """A snapshot of the player's game in progress, if there is one - for a lobby request that lost the race with WebSocket."""
     from src.services.game_state import state_manager
 
@@ -311,12 +313,12 @@ async def _active_game_payload_or_none(db: AsyncSession, user_id: int) -> dict |
     return await _build_active_game_payload(db, game_id, user_id)
 
 
-@router.post("/matchmaking/join")
+@router.post("/matchmaking/join", response_model=None)
 async def join_matchmaking_http(
         req: QueueJoinRequest,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """Publishes a challenge to the lobby over HTTP (or starts a match immediately if an opponent is already waiting)."""
     from src.services.matchmaker import MatchmakingError, matchmaker
 
@@ -345,20 +347,20 @@ async def join_matchmaking_http(
     return {"active": False, "queued": True}
 
 
-@router.post("/matchmaking/leave")
-async def leave_matchmaking_http(current_user: User = Depends(get_current_user)):
+@router.post("/matchmaking/leave", response_model=None)
+async def leave_matchmaking_http(current_user: User = Depends(get_current_user)) -> JsonObject:
     """Removes the player's challenge from the lobby queue."""
     from src.services.matchmaker import matchmaker
     await matchmaker.leave_queue(current_user.id)
     return {"status": "left"}
 
 
-@router.post("/matchmaking/accept/{target_user_id}")
+@router.post("/matchmaking/accept/{target_user_id}", response_model=None)
 async def accept_challenge_http(
         target_user_id: int,
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     Accepts an opponent's challenge from the lobby over HTTP and returns the data of the game that has started.
     Safe against races with the WebSocket message accept_challenge.
@@ -395,8 +397,8 @@ async def accept_challenge_http(
     return payload
 
 
-@router.get("/games/live")
-async def get_live_games(db: AsyncSession = Depends(get_db)):
+@router.get("/games/live", response_model=None)
+async def get_live_games(db: AsyncSession = Depends(get_db)) -> list[JsonObject]:
     """
     Returns the list of active games in progress right now (for the Live tab and spectator mode). Open to everyone.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
@@ -409,7 +411,7 @@ async def get_live_games(db: AsyncSession = Depends(get_db)):
     if not game_ids:
         return []
 
-    active_states: list[tuple[int, dict]] = []
+    active_states: list[tuple[int, JsonObject]] = []
     user_ids: set[int] = set()
 
     for gid_raw in game_ids:
@@ -462,8 +464,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db)):
     return live_list
 
 
-@router.get("/{username}/activity")
-async def get_user_activity(username: str, db: AsyncSession = Depends(get_db), viewer: User | None = Depends(optional_user)):
+@router.get("/{username}/activity", response_model=None)
+async def get_user_activity(username: str, db: AsyncSession = Depends(get_db),
+                            viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     The activity calendar of the last year (src/services/activity.py): games by day for everyone; the days the player
     was on the site - only to the player themselves.
@@ -474,8 +477,8 @@ async def get_user_activity(username: str, db: AsyncSession = Depends(get_db), v
     return await activity.calendar(db, user, include_visits=viewer is not None and viewer.id == user.id)
 
 
-@router.get("/{username}/achievements")
-async def get_user_achievements(username: str, db: AsyncSession = Depends(get_db)):
+@router.get("/{username}/achievements", response_model=None)
+async def get_user_achievements(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Achievements and the club title (task 17.6): progress for each, newly unlocked ones are recorded."""
     from src.services import achievements
 
@@ -485,8 +488,8 @@ async def get_user_achievements(username: str, db: AsyncSession = Depends(get_db
     return await achievements.evaluate(db, user)
 
 
-@router.get("/{username}")
-async def get_user_profile(username: str, db: AsyncSession = Depends(get_db)):
+@router.get("/{username}", response_model=None)
+async def get_user_profile(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The public profile of a player: ratings, avatar, ladder. There is nothing personal (e-mail, settings) in it."""
     user = await _resolve_user(db, username)
     if not user:
@@ -516,7 +519,7 @@ async def get_user_profile(username: str, db: AsyncSession = Depends(get_db)):
     }
 
 
-def _archive_conditions(user_id: int) -> list:
+def _archive_conditions(user_id: int) -> list[ColumnElement[bool]]:
     """The player's games that are shown in the history: finished and with a move record."""
     return [
         or_(Game.white_player_id == user_id, Game.black_player_id == user_id),
@@ -527,8 +530,8 @@ def _archive_conditions(user_id: int) -> list:
     ]
 
 
-@router.get("/{username}/stats")
-async def get_user_stats(username: str, db: AsyncSession = Depends(get_db)):
+@router.get("/{username}/stats", response_model=None)
+async def get_user_stats(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Totals over all of the player's games (the same ones as in the history): total, wins, draws, losses.
     Computed with one DB query - the profile page used to count them over the last 30 games.
@@ -538,13 +541,13 @@ async def get_user_stats(username: str, db: AsyncSession = Depends(get_db)):
         raise ApiError(404, "user_not_found", username=username)
 
     is_white = Game.white_player_id == user.id
-    won = or_(and_(is_white, Game.result == "1-0"), and_(~is_white, Game.result == "0-1"))
-    lost = or_(and_(is_white, Game.result == "0-1"), and_(~is_white, Game.result == "1-0"))
+    won = or_(and_(is_white, Game.result == GameResult.WHITE_WINS), and_(~is_white, Game.result == GameResult.BLACK_WINS))
+    lost = or_(and_(is_white, Game.result == GameResult.BLACK_WINS), and_(~is_white, Game.result == GameResult.WHITE_WINS))
     row = (await db.execute(
         select(
             func.count(Game.id),
             func.coalesce(func.sum(case((won, 1), else_=0)), 0),
-            func.coalesce(func.sum(case((Game.result == "1/2-1/2", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Game.result == GameResult.DRAW, 1), else_=0)), 0),
             func.coalesce(func.sum(case((lost, 1), else_=0)), 0),
         ).where(*_archive_conditions(user.id))
     )).one()
@@ -559,13 +562,13 @@ async def get_user_stats(username: str, db: AsyncSession = Depends(get_db)):
     }
 
 
-@router.get("/{username}/rating-history")
+@router.get("/{username}/rating-history", response_model=None)
 async def get_rating_history(
         username: str,
         category: RatingCategory = Query("blitz", description="Time-control category"),
         limit: int = Query(200, ge=1, le=1000, description="How many latest games to return"),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     The player's rating after each rated game of the category - in chronological order.
     Taken from the values saved when the game finished (rating before the game + change),
@@ -619,14 +622,14 @@ async def get_rating_history(
     return {"category": category, "current_rating": user.rating_for(category), "points": points}
 
 
-@router.get("/{username}/games")
+@router.get("/{username}/games", response_model=None)
 async def get_user_games(
         username: str,
         limit: int = Query(25, ge=1, le=2000),
         offset: int = Query(0, ge=0),
         sort: str = Query("desc"),
         db: AsyncSession = Depends(get_db),
-):
+) -> JsonObject:
     """
     The player's game history, paginated: finished games with a move record - with humans, with bots and archived, with
     the opponents' names and the rating change.
@@ -776,9 +779,9 @@ class BlindfoldIn(BaseModel):
     peeks: int = Field(0, ge=0, le=10_000)
 
 
-@router.post("/games/{game_id}/blindfold")
+@router.post("/games/{game_id}/blindfold", response_model=None)
 async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = Depends(get_db),
-                         current_user: User = Depends(get_current_user)):
+                         current_user: User = Depends(get_current_user)) -> JsonObject:
     """The "blindfold" mark for a casual game with a human (task 19.5): a participant, the game is finished and unrated."""
     game = await db.get(Game, game_id)
     if not game or current_user.id not in (game.white_player_id, game.black_player_id):
@@ -794,9 +797,9 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
 # The largest games.id (a PostgreSQL integer): a numeric game link above it is answered 404, never a 500.
 MAX_GAME_ID = 2**31 - 1
 
-@router.get("/games/ref/{ref}")
+@router.get("/games/ref/{ref}", response_model=None)
 async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-9]+$"),
-                           db: AsyncSession = Depends(get_db)):
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     A game link's id (task 35.14b): an old numeric one or a new random public one -> {"id", "public_id"}. The game page
     loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
@@ -813,8 +816,8 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
     return {"id": game.id, "public_id": game.public_id}
 
 
-@router.get("/games/{game_id}/summary")
-async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/games/{game_id}/summary", response_model=None)
+async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     The status and result of a game. Needed by a client that missed game_over (a WebSocket drop at the moment
     of finishing): by this response it finishes the game on its side instead of staying in an "eternal" game.
@@ -832,8 +835,8 @@ async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)):
     }
 
 
-@router.get("/games/{game_id}/pgn")
-async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db)):
+@router.get("/games/{game_id}/pgn", response_model=None)
+async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     """
     The game record as a PGN file (games.pgn as is). Open to everyone; the game status is not checked - for a game in progress
     what is already written to the database is returned.
@@ -846,8 +849,8 @@ async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db)):
     return PlainTextResponse(content=game.pgn, media_type="application/x-chess-pgn", headers=headers)
 
 
-@router.get("/matchmaking/queue")
-async def get_matchmaking_queue():
+@router.get("/matchmaking/queue", response_model=None)
+async def get_matchmaking_queue() -> list[JsonObject]:
     """Open lobby challenges (from Redis, src/services/matchmaker.get_queue_players). Open to everyone."""
     from src.services.matchmaker import matchmaker
     return await matchmaker.get_queue_players()

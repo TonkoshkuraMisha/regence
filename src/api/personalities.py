@@ -131,7 +131,8 @@ def _new(owner_id: int, item: PersonalityIn) -> BotPersonality:
 
 
 @router.get("", response_model=list[PersonalityOut])
-async def list_personalities(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def list_personalities(db: AsyncSession = Depends(get_db),
+                             user: User = Depends(get_current_user)) -> list[PersonalityOut]:
     rows = (await db.execute(
         select(BotPersonality).where(BotPersonality.owner_id == user.id).order_by(BotPersonality.id)
     )).scalars().all()
@@ -141,7 +142,7 @@ async def list_personalities(db: AsyncSession = Depends(get_db), user: User = De
 @router.post("", response_model=PersonalityOut, status_code=status.HTTP_201_CREATED)
 async def create_personality(
         payload: PersonalityIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> PersonalityOut:
     """
     Saves an opponent built in the workshop. Restrictions: at most MAX_PERSONALITIES_PER_USER per player, the name is not
     repeated among their opponents.
@@ -164,7 +165,7 @@ async def create_personality(
 @router.post("/import", response_model=PersonalityImportResult)
 async def import_personalities(
         payload: PersonalityImport, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> PersonalityImportResult:
     """
     Transfer of guest personalities from localStorage after login. Those that match by name and those that did not
     fit into the limit are skipped with a reason - the client shows them to the player.
@@ -199,7 +200,7 @@ async def update_personality(
         payload: PersonalityUpdate,
         db: AsyncSession = Depends(get_db),
         user: User = Depends(get_current_user),
-):
+) -> PersonalityOut:
     """Changes the name and/or settings of a saved opponent (only one's own)."""
     personality = await get_owned_personality(db, user.id, personality_id)
     if payload.name is not None:
@@ -221,7 +222,7 @@ async def update_personality(
 @router.delete("/{personality_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_personality(
         personality_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
-):
+) -> Response:
     personality = await get_owned_personality(db, user.id, personality_id)
     await db.delete(personality)
     await db.commit()

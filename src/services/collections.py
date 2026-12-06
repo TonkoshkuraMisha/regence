@@ -18,10 +18,13 @@ games, and it is served by the "Browse" section (src/api/watch.py).
 
 import io
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import chess
 import chess.pgn
+
+from src.models.game_outcome import FINISHED_RESULTS, GameResult
 
 # Collection codes (the client takes names from the catalogs by them) and the number of games in each.
 COLLECTIONS = ("shortest", "checks", "capture_streak", "peaceful", "promotions", "pawn_wars", "stalemates")
@@ -71,7 +74,7 @@ def game_metrics(pgn: str) -> Metrics | None:
     number per game is taken), mate and stalemate — by the final position.
     """
     game = chess.pgn.read_game(io.StringIO(pgn))
-    if game is None or "FEN" in game.headers or game.headers.get("Result") not in ("1-0", "0-1", "1/2-1/2"):
+    if game is None or "FEN" in game.headers or game.headers.get("Result") not in FINISHED_RESULTS:
         return None
     board = game.board()
     plies = checks = captures = streak = best_streak = promotions = most_passed = 0
@@ -88,7 +91,7 @@ def game_metrics(pgn: str) -> Metrics | None:
             most_passed = max(most_passed, passed_pawns(board))
     if plies == 0:
         return None
-    return Metrics(plies, game.headers["Result"] != "1/2-1/2", checks, captures, best_streak, promotions,
+    return Metrics(plies, game.headers["Result"] != GameResult.DRAW, checks, captures, best_streak, promotions,
                    most_passed, board.is_stalemate(), board.is_checkmate(),
                    zlib.crc32(" ".join(m.uci() for m in board.move_stack).encode()))
 
@@ -100,7 +103,8 @@ def rank_collections(metrics: dict[int, Metrics], size: int = PER_COLLECTION) ->
     """
     items = list(metrics.items())
 
-    def top(candidates, key, value) -> list[tuple[int, int]]:
+    def top(candidates: list[tuple[int, Metrics]], key: Callable[[Metrics], int | tuple[int, int]],
+            value: Callable[[Metrics], int]) -> list[tuple[int, int]]:
         """The first size games by the sort key; one and the same game (the archive has duplicates) is taken once."""
         chosen: list[tuple[int, int]] = []
         seen: set[int] = set()

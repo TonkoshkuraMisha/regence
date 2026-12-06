@@ -4,6 +4,7 @@ src/services/guess_selection.py; answers are served and scored by src/services/g
 """
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,7 +34,7 @@ class GuessPosition(Base):
     gap_cp: Mapped[int] = mapped_column(Integer)
     # Up to three best engine moves with evaluations: [[uci, cp], ...] - the player's answer is scored by them without the
     # engine.
-    lines: Mapped[list] = mapped_column(JSON)
+    lines: Mapped[list[Any]] = mapped_column(JSON)
     # A series: positions of one game in a row where each player move passes the selection.
     series_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
     series_index: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
@@ -41,7 +42,7 @@ class GuessPosition(Base):
     # (guess_selection.difficulty); then it changes by the answers of logged-in players (src/services/guess.answer).
     difficulty: Mapped[int] = mapped_column(Integer, index=True)
     # Theme codes of registry 13.0 (guess_selection.position_themes) - shown after the answer.
-    themes: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    themes: Mapped[list[Any]] = mapped_column(JSON, default=list, server_default="[]")
     plays: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     solved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

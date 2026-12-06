@@ -22,6 +22,7 @@ from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.security import create_user_token, hash_password
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.schemas.user import AccountFields
@@ -50,8 +51,8 @@ async def _signed_in(response: Response, user: User, request: Request) -> None:
     auth_sessions.set_refresh_cookie(response, token)
 
 
-@router.get("/google/start")
-async def google_start(next: str | None = Query(None, max_length=300)):
+@router.get("/google/start", response_model=None)
+async def google_start(next: str | None = Query(None, max_length=300)) -> RedirectResponse:
     try:
         url, state = await google_oauth.start(next)
     except DomainError as exc:
@@ -61,10 +62,10 @@ async def google_start(next: str | None = Query(None, max_length=300)):
     return response
 
 
-@router.get("/google/callback")
+@router.get("/google/callback", response_model=None)
 async def google_callback(request: Request, code: str | None = Query(None, max_length=2000),
                           state: str = Query("", max_length=200), error: str | None = Query(None, max_length=100),
-                          db: AsyncSession = Depends(get_db)):
+                          db: AsyncSession = Depends(get_db)) -> RedirectResponse:
     """Google's redirect back: sign in, or send the new player to the sign-up form, or report the refusal."""
     cookie_state = request.cookies.get(google_oauth.STATE_COOKIE)
     try:
@@ -90,16 +91,17 @@ async def google_callback(request: Request, code: str | None = Query(None, max_l
     return response
 
 
-@router.get("/google/signup/{token}")
-async def google_signup_info(token: str):
+@router.get("/google/signup/{token}", response_model=None)
+async def google_signup_info(token: str) -> JsonObject:
     try:
         return await google_oauth.signup_info(token)
     except DomainError as exc:
         raise exc.to_http(_CODES.get(exc.code, status.HTTP_400_BAD_REQUEST)) from exc
 
 
-@router.post("/google/signup")
-async def google_signup(payload: SignupIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
+@router.post("/google/signup", response_model=None)
+async def google_signup(payload: SignupIn, request: Request, response: Response,
+                        db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Complete a Google sign-up: the same checks as a password registration (the registration limit per address, consent,
     age, invite code, name), no usable password, Google's verified e-mail kept (not for a player under 16, task 39.2).
@@ -135,13 +137,13 @@ async def google_signup(payload: SignupIn, request: Request, response: Response,
     return {"access_token": create_user_token(user), "token_type": "bearer", "next": signup["next"]}
 
 
-@router.get("/identities")
-async def identities(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/identities", response_model=None)
+async def identities(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return {"identities": await google_oauth.identities(db, user), "google": google_oauth.enabled()}
 
 
 @router.delete("/identities/google", status_code=status.HTTP_204_NO_CONTENT)
-async def unlink_google(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def unlink_google(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     try:
         await google_oauth.unlink(db, user)
     except DomainError as exc:

@@ -175,11 +175,13 @@ class User(Base):
 
     def rating_for(self, category: RatingCategory) -> int:
         """The player's rating in a time-control category (the column <category>_rating)."""
-        return getattr(self, f"{category}_rating")
+        rating: int = getattr(self, f"{category}_rating")
+        return rating
 
     def games_played_for(self, category: RatingCategory) -> int:
         """The number of rated games in a category (the column <category>_games_played) - the K-factor depends on it."""
-        return getattr(self, f"{category}_games_played")
+        played: int = getattr(self, f"{category}_games_played")
+        return played
 
 
 # Profile, registration, player search and reports look up the name case-insensitively (lower(username)): without an index on

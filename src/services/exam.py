@@ -31,6 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.models.puzzle import Puzzle, PuzzleTheme
 from src.models.trainer import ExamResult
 from src.services import level_exam
@@ -73,7 +74,7 @@ def question_position(puzzle: Puzzle) -> chess.Board:
     return board
 
 
-async def build(db: AsyncSession, section: str, rng: random.Random | None = None) -> list[dict]:
+async def build(db: AsyncSession, section: str, rng: random.Random | None = None) -> list[JsonObject]:
     """
     Test questions: for each target strength -- one of the puzzles of the section closest by rating, without repeats.
     Questions go
@@ -192,28 +193,28 @@ class Graded:
     correct: int
     total: int
     estimate: int
-    review: list[dict]
-    branches: dict[str, dict] | None = None
+    review: list[JsonObject]
+    branches: dict[str, JsonObject] | None = None
     # Points: correct moves across all positions out of the possible (task B.4 -- the solution is played out to the end).
     points: int = 0
     max_points: int = 0
 
 
-def _review_row(qid: int, played: list[str], progress: Progress, board: chess.Board, solution: str, rating: int) -> dict:
+def _review_row(qid: int, played: list[str], progress: Progress, board: chess.Board, solution: str, rating: int) -> JsonObject:
     return {"id": qid, "answer": played[0] if played else "0000", "correct": progress.solved, "solution": solution,
             "solution_san": board.san(chess.Move.from_uci(solution)), "rating": rating,
             "points": progress.correct, "max_points": progress.total}
 
 
-def _graded(section: str, review: list[dict], scored: list[tuple[int, float]],
-            branches: dict[str, dict] | None = None) -> Graded:
+def _graded(section: str, review: list[JsonObject], scored: list[tuple[int, float]],
+            branches: dict[str, JsonObject] | None = None) -> Graded:
     return Graded(section, sum(int(row["correct"]) for row in review), len(review), estimate(scored), review, branches,
                   points=sum(row["points"] for row in review), max_points=sum(row["max_points"] for row in review))
 
 
 def _grade_level(user_id: int, section: str, answers: list[tuple[int, list[str]]]) -> tuple[Graded, ExamResult]:
     """Check of a course level exam against the fixed set: the result with a profile by branch and a result row."""
-    review: list[dict] = []
+    review: list[JsonObject] = []
     scored: list[tuple[int, float]] = []
     for qid, played in answers:
         item = level_exam.question(section, qid)
@@ -277,7 +278,7 @@ async def grade(db: AsyncSession, user_id: int, section: str, answers: list[tupl
     for pid, theme in (await db.execute(select(PuzzleTheme.puzzle_id, PuzzleTheme.theme)
                                         .where(PuzzleTheme.puzzle_id.in_(ids)))).tuples():
         themes.setdefault(pid, set()).add(theme)
-    review: list[dict] = []
+    review: list[JsonObject] = []
     scored: list[tuple[int, float]] = []
     for pid, played in answers:
         puzzle = puzzles.get(pid)
@@ -293,7 +294,7 @@ async def grade(db: AsyncSession, user_id: int, section: str, answers: list[tupl
     return result
 
 
-async def latest(db: AsyncSession, user_id: int) -> dict:
+async def latest(db: AsyncSession, user_id: int) -> JsonObject:
     """
     The latest result per test and the overall level -- the mean of the estimates of completed sections (without the endgame
     one).

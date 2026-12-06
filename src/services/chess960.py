@@ -16,6 +16,7 @@ import chess
 import chess.engine
 
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.services.bots.base import resolve_stockfish_path
 from src.services.engine_pool import EngineUnavailableError, get_engine_pool
 from src.services.game_engine import CHESS960_VARIANT, is_chess960_fen, read_pgn_game, terminal_outcome
@@ -122,7 +123,7 @@ class Record:
     fens: list[str] = field(default_factory=list)
     result: str | None = None
 
-    def view(self, game_id: int) -> dict:
+    def view(self, game_id: int) -> JsonObject:
         """The record for the client's 960 viewer (site archive and imported games), under the given game id."""
         return {"game_id": game_id, "start_fen": self.start_fen, "fens": self.fens, "moves": self.moves,
                 "sans": self.sans, "result": self.result}

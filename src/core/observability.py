@@ -47,11 +47,14 @@ from prometheus_client import (
 )
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.types import Scope
 
 from src.core.config import settings
 
 if TYPE_CHECKING:
     from sentry_sdk.types import Event, Hint
+    from sqlalchemy import Engine
+    from sqlalchemy.ext.asyncio import AsyncEngine
 
 logger = logging.getLogger(__name__)
 
@@ -233,7 +236,7 @@ def _collect_registry() -> CollectorRegistry:
     process."""
     if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
         registry = CollectorRegistry()
-        multiprocess.MultiProcessCollector(registry)
+        multiprocess.MultiProcessCollector(registry)  # type: ignore[no-untyped-call]  # prometheus_client leaves it untyped
         return registry
     return REGISTRY
 
@@ -262,10 +265,10 @@ def forget_worker_process(pid: int) -> None:
     the sum does not include the dead process. Counters (engine time) stay - their sum must not decrease.
     """
     if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
-        multiprocess.mark_process_dead(pid)
+        multiprocess.mark_process_dead(pid)  # type: ignore[no-untyped-call]  # prometheus_client leaves it untyped
 
 
-def route_template(scope) -> str:
+def route_template(scope: Scope) -> str:
     """
     The route template (/api/v1/profile/{username}), not the actual path - a finite set of labels.
 
@@ -274,12 +277,12 @@ def route_template(scope) -> str:
     segments as there are in the template - that is the substituted template.
     """
     route = scope.get("route")
-    template = getattr(route, "path_format", None) or getattr(route, "path", None)
+    template: str | None = getattr(route, "path_format", None) or getattr(route, "path", None)
     if not template:
         return "unmatched"
     if ":path}" in template:  # a parameter may contain "/", the segments cannot be matched
         return template
-    path_segments = scope.get("path", "").strip("/").split("/")
+    path_segments: list[str] = scope.get("path", "").strip("/").split("/")
     template_segments = template.strip("/").split("/")
     prefix_len = len(path_segments) - len(template_segments)
     if prefix_len <= 0:
@@ -307,7 +310,7 @@ async def http_metrics_middleware(
             HTTP_REQUEST_SECONDS.labels(request.method, route_label).observe(time.perf_counter() - start)
 
 
-def instrument_engine(engine) -> None:
+def instrument_engine(engine: AsyncEngine | Engine) -> None:
     """The counter of busy pool connections by the checkout/checkin events of the SQLAlchemy engine."""
     from sqlalchemy import event
 

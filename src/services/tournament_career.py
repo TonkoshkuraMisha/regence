@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.core.types import JsonObject
 from src.models.tournament import Tournament, TournamentPlayer
 from src.models.user import User
 from src.services import tournaments as tournaments_service
@@ -150,7 +151,7 @@ def unlocked(stage: Stage, best: dict[str, int]) -> bool:
     return best.get(previous.key, 99) <= previous.size // 2
 
 
-async def overview(db: AsyncSession, user: User) -> list[dict]:
+async def overview(db: AsyncSession, user: User) -> list[JsonObject]:
     """
     The player's career: stages with the best place taken and the "open" flag. A hidden invitational reveals neither
     opponents nor conditions.

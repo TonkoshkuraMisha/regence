@@ -13,7 +13,7 @@ random game for the 960 viewer: the client chess library has no 960 castling, so
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +24,7 @@ from src.api.fair_play import forbid_engine_help_during_game
 from src.api.rate_limit import enforce_rate_limit, rate_limit
 from src.core.config import settings
 from src.core.errors import DomainValueError
+from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.imported_game import ImportedGame
 from src.models.user import User
@@ -58,7 +59,7 @@ def _limit(requested: int) -> int:
     return max(1, min(requested, settings.GAME_IMPORT_MAX_GAMES))
 
 
-async def _finish(db: AsyncSession, user: User, result: dict) -> dict:
+async def _finish(db: AsyncSession, user: User, result: JsonObject) -> JsonObject:
     """New games go to the background review (and puzzles from mistakes); the client gets their cards."""
     added_ids: list[int] = result["added"]
     schedule_imported_analyses_in_background(added_ids)
@@ -67,15 +68,16 @@ async def _finish(db: AsyncSession, user: User, result: dict) -> dict:
             "duplicates": result["duplicates"], "skipped": result["skipped"]}
 
 
-def _http(exc: game_import.GameImportError):
+def _http(exc: game_import.GameImportError) -> HTTPException:
     headers = {"Retry-After": str(exc.params["retry_after"])} if "retry_after" in exc.params else None
     return exc.to_http(exc.status_code, headers=headers)
 
 
-@router.post("/fetch", dependencies=[Depends(switch_guard("game_import")), Depends(forbid_engine_help_during_game),
+@router.post("/fetch", response_model=None, dependencies=[Depends(switch_guard("game_import")),
+             Depends(forbid_engine_help_during_game),
                                      Depends(import_rate_limit)])
 async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_current_user),
-                           db: AsyncSession = Depends(get_db)):
+                           db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The player's latest games from lichess or chess.com by nickname."""
     try:
         result = await game_import.import_from_site(db, user, payload.source, payload.username, _limit(payload.max))
@@ -84,10 +86,11 @@ async def import_from_site(payload: SiteImportRequest, user: User = Depends(get_
     return await _finish(db, user, result)
 
 
-@router.post("/pgn", dependencies=[Depends(switch_guard("game_import")), Depends(forbid_engine_help_during_game),
+@router.post("/pgn", response_model=None, dependencies=[Depends(switch_guard("game_import")),
+             Depends(forbid_engine_help_during_game),
                                    Depends(import_rate_limit)])
 async def import_pgn(payload: PgnImportRequest, user: User = Depends(get_current_user),
-                     db: AsyncSession = Depends(get_db)):
+                     db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Games from the pasted PGN; the player's side is determined by the name in the headers."""
     try:
         result = await game_import.import_pgn(db, user, payload.pgn, payload.player, _limit(payload.max))
@@ -96,9 +99,9 @@ async def import_pgn(payload: PgnImportRequest, user: User = Depends(get_current
     return await _finish(db, user, result)
 
 
-@router.get("/games")
+@router.get("/games", response_model=None)
 async def list_games(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100),
-                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+                     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     return await game_import.list_games(db, user, offset, limit)
 
 
@@ -109,19 +112,20 @@ async def _own(db: AsyncSession, user: User, imported_id: int) -> ImportedGame:
         raise _http(exc) from None
 
 
-@router.get("/games/{imported_id}")
-async def get_game(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/games/{imported_id}", response_model=None)
+async def get_game(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     game = await _own(db, user, imported_id)
     return {**game_import.view(game), "puzzle_plies": await personal_puzzles.plies_for_imported(db, game.id, user)}
 
 
-@router.get("/games/{imported_id}/pgn", response_class=PlainTextResponse)
-async def get_pgn(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/games/{imported_id}/pgn", response_model=None, response_class=PlainTextResponse)
+async def get_pgn(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> str:
     return (await _own(db, user, imported_id)).pgn
 
 
-@router.get("/games/{imported_id}/chess960")
-async def get_chess960(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/games/{imported_id}/chess960", response_model=None)
+async def get_chess960(imported_id: int, user: User = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     An imported Fischer game step by step: the position after every ply (Shredder-FEN, castling replayed by the 960 rules),
     the moves (UCI, castling as "king takes its rook") and SAN. Another variant - not_chess960_game (400).
@@ -134,18 +138,19 @@ async def get_chess960(imported_id: int, user: User = Depends(get_current_user),
 
 
 @router.delete("/games/{imported_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_game(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def delete_game(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> None:
     await _own(db, user, imported_id)
     await game_import.remove(db, user, imported_id)
 
 
-def _report(game: ImportedGame, data: dict) -> dict:
+def _report(game: ImportedGame, data: JsonObject) -> JsonObject:
     return {**data, "game_id": game.id, "summary": summarize(data.get("moves", []), game.result)}
 
 
 @router.get("/games/{imported_id}/analysis", response_model=FullGameAnalysisResponse | None,
             dependencies=[Depends(forbid_engine_help_during_game)])
-async def get_analysis(imported_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def get_analysis(imported_id: int, user: User = Depends(get_current_user),
+                       db: AsyncSession = Depends(get_db)) -> JsonObject | None:
     """The finished review (after the background task) or null."""
     game = await _own(db, user, imported_id)
     data = game_import.cached_analysis(game)
@@ -158,7 +163,7 @@ async def get_analysis(imported_id: int, user: User = Depends(get_current_user),
                   Depends(rate_limit("analysis_game", "RATE_LIMIT_GAME_ANALYSIS")), Depends(GAME_ANALYSIS_QUOTA.check)],
 )
 async def run_analysis(imported_id: int, http: Request, force: bool = Query(default=False),
-                       user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+                       user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A review on request - if the background task has not reached it yet or the broker is unavailable; then puzzles from
     mistakes."""
     game = await _own(db, user, imported_id)
@@ -182,15 +187,15 @@ class SubscriptionRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=30, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-@router.get("/subscriptions")
-async def list_subscriptions(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+@router.get("/subscriptions", response_model=None)
+async def list_subscriptions(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Daily import (24.1): the sites the player follows and how the last run went."""
     return {"subscriptions": await game_import_schedule.list_for(db, user)}
 
 
-@router.put("/subscriptions/{source}", dependencies=[Depends(import_rate_limit)])
+@router.put("/subscriptions/{source}", response_model=None, dependencies=[Depends(import_rate_limit)])
 async def subscribe(source: Literal["lichess", "chesscom"], payload: SubscriptionRequest,
-                    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+                    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Turns the daily import from a site on or changes the username; the first run comes with the schedule."""
     try:
         return await game_import_schedule.subscribe(db, user, source, payload.username)
@@ -200,6 +205,6 @@ async def subscribe(source: Literal["lichess", "chesscom"], payload: Subscriptio
 
 @router.delete("/subscriptions/{source}", status_code=status.HTTP_204_NO_CONTENT)
 async def unsubscribe(source: Literal["lichess", "chesscom"], user: User = Depends(get_current_user),
-                      db: AsyncSession = Depends(get_db)):
+                      db: AsyncSession = Depends(get_db)) -> None:
     """Turns the daily import from a site off; the imported games stay."""
     await game_import_schedule.unsubscribe(db, user, source)

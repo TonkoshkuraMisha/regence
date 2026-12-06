@@ -27,6 +27,7 @@ import {gameSocket} from '../../../services/gameSocket';
 import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
+import {withTimeLimit} from '../../../services/timeLimit';
 import {GAME_ACTION_ERROR_CODES} from '../types';
 import {appendChat, chatItemFrom, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
@@ -55,6 +56,10 @@ export interface OpponentGone {
 
 /** How many polls in a row the server must answer "no active game" for the game to be considered finished. */
 const MISSING_GAME_POLLS = 2;
+/** How often the server is polled for one's own game and the lobby lists (a WebSocket safety net). */
+const POLL_EVERY_MS = 1500;
+/** The longest one poll may take, all its requests together; cut off, the next poll starts on its turn (task 39.29). */
+export const POLL_TIMEOUT_MS = 5000;
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
@@ -691,8 +696,8 @@ export function useGameSocket({
      * The game ended on the server, but game_over did not reach the client: we take the result over HTTP.
      * While the result is not recorded in the DB (status IN_PROGRESS), we do nothing and ask again.
      */
-    const concludeMissedGame = useCallback(async (missedGameId: number) => {
-        const res = await apiResponse(`/profile/games/${missedGameId}/summary`);
+    const concludeMissedGame = useCallback(async (missedGameId: number, signal?: AbortSignal) => {
+        const res = await apiResponse(`/profile/games/${missedGameId}/summary`, {signal});
         if (!res.ok) return;
         const summary = await res.json();
         if (summary.status !== 'COMPLETED' && summary.status !== 'ABORTED') return;
@@ -704,67 +709,83 @@ export function useGameSocket({
         setDrawOfferStatus(describeGameOver(result, summary.termination));
     }, [gameIdRef, gameOverResultRef, concludeGame, setDrawOfferStatus]);
 
-    // Polling the server every 1.5 s is a WebSocket safety net and the source of the lobby lists. One's own game in progress (my-active):
+    // Polling the server every POLL_EVERY_MS is a WebSocket safety net and the source of the lobby lists. One's own game in progress (my-active):
     // a new one is put on the board, a fresher version is caught up with, a vanished one is finished by summary. While a
     // bot game or spectating is in progress, my-active is not polled. The lobby and Live lists are read when one has no own game against a
-    // human or it is over.
+    // human or it is over. One poll at a time, each within POLL_TIMEOUT_MS: on a slow network they used to pile up and
+    // crowd out the moves' own requests; a my-active answer about the game the board had when it was asked is dropped if
+    // the board has moved on since (a late answer put a finished game back after a rematch - task 39.29).
     useEffect(() => {
+        let polling = false;
+        // Cleaned up (a bot game or spectating started, the board left): the poll in flight is abandoned, not applied.
+        const stopped = new AbortController();
         const syncLobbyAndActiveGame = async () => {
+            if (polling) return;
+            polling = true;
             const token = getToken();
             try {
-                if (token && !activeBot && !spectatingGameId) {
-                    const activeRes = await apiResponse(`/profile/games/my-active`, {
-                        headers: {'Authorization': `Bearer ${token}`}
-                    });
-                    if (activeRes.ok) {
-                        const activeData = await activeRes.json();
-                        if (activeData && activeData.active && activeData.game_id) {
-                            missingActivePollsRef.current = 0;
-                            if (gameIdRef.current !== Number(activeData.game_id)) {
-                                applyMatchFoundSnapshot(activeData);
-                                return;
-                            } else if (Number(activeData.state_version || 0) > stateVersionRef.current) {
-                                applyMoveMadeSnapshot(activeData);
+                await withTimeLimit(POLL_TIMEOUT_MS, 'server poll: no answer in time', async (signal) => {
+                    if (token && !activeBot && !spectatingGameId) {
+                        const askedFor = gameIdRef.current;
+                        const activeRes = await apiResponse(`/profile/games/my-active`, {
+                            headers: {'Authorization': `Bearer ${token}`}, signal,
+                        });
+                        if (activeRes.ok) {
+                            const activeData = await activeRes.json();
+                            if (signal.aborted || gameIdRef.current !== askedFor) return;   // given up, or the board moved on
+                            if (activeData && activeData.active && activeData.game_id) {
+                                missingActivePollsRef.current = 0;
+                                if (gameIdRef.current !== Number(activeData.game_id)) {
+                                    applyMatchFoundSnapshot(activeData);
+                                    return;
+                                } else if (Number(activeData.state_version || 0) > stateVersionRef.current) {
+                                    applyMoveMadeSnapshot(activeData);
+                                }
+                            } else if (gameIdRef.current && !gameOverResultRef.current) {
+                                // The game is in progress on screen, but the server no longer considers it active: game_over
+                                // was lost (a WebSocket drop at the moment of finishing). Two answers in a row,
+                                // so as not to confuse it with a request sent before the game started.
+                                missingActivePollsRef.current += 1;
+                                if (missingActivePollsRef.current >= MISSING_GAME_POLLS) {
+                                    await concludeMissedGame(gameIdRef.current, signal);
+                                }
+                            } else {
+                                missingActivePollsRef.current = 0;
                             }
-                        } else if (gameIdRef.current && !gameOverResultRef.current) {
-                            // The game is in progress on screen, but the server no longer considers it active: game_over
-                            // was lost (a WebSocket drop at the moment of finishing). Two answers in a row,
-                            // so as not to confuse it with a request sent before the game started.
-                            missingActivePollsRef.current += 1;
-                            if (missingActivePollsRef.current >= MISSING_GAME_POLLS) {
-                                await concludeMissedGame(gameIdRef.current);
-                            }
-                        } else {
-                            missingActivePollsRef.current = 0;
                         }
                     }
-                }
 
-                // The lobby is needed after a game ends too: its result is still on the board, but the player is already
-                // choosing the next opponent.
-                if (!gameIdRef.current || gameOverResultRef.current) {
-                    const [qRes, liveRes] = await Promise.all([
-                        apiResponse(`/profile/matchmaking/queue`),
-                        apiResponse(`/profile/games/live`)
-                    ]);
-                    if (qRes.ok) {
-                        setQueuePlayers(await qRes.json());
+                    // The lobby is needed after a game ends too: its result is still on the board, but the player is already
+                    // choosing the next opponent.
+                    if (!gameIdRef.current || gameOverResultRef.current) {
+                        const [qRes, liveRes] = await Promise.all([
+                            apiResponse(`/profile/matchmaking/queue`, {signal}),
+                            apiResponse(`/profile/games/live`, {signal}),
+                        ]);
+                        if (qRes.ok) {
+                            setQueuePlayers(await qRes.json());
+                        }
+                        if (liveRes.ok) {
+                            setLiveGames(await liveRes.json());
+                        }
+                    } else {
+                        // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
+                        setQueuePlayers((prev) => (prev.length ? [] : prev));
                     }
-                    if (liveRes.ok) {
-                        setLiveGames(await liveRes.json());
-                    }
-                } else {
-                    // Keep the same empty array: a fresh [] every poll re-rendered the whole board each 1.5 s.
-                    setQueuePlayers((prev) => (prev.length ? [] : prev));
-                }
+                }, stopped.signal);
             } catch (e) {
-                console.error('Failed to sync lobby/active game data', e);
+                if (!stopped.signal.aborted) console.error('Failed to sync lobby/active game data', e);
+            } finally {
+                polling = false;
             }
         };
 
-        syncLobbyAndActiveGame();
-        const interval = setInterval(syncLobbyAndActiveGame, 1500);
-        return () => clearInterval(interval);
+        void syncLobbyAndActiveGame();
+        const interval = setInterval(syncLobbyAndActiveGame, POLL_EVERY_MS);
+        return () => {
+            clearInterval(interval);
+            stopped.abort();
+        };
     }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);
 
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if

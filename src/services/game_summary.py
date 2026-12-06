@@ -28,6 +28,9 @@ is not stored: it is computed on every analysis delivery (src/api/analysis.py, s
 
 from collections.abc import Sequence
 
+from src.core.types import JsonObject
+from src.models.game_outcome import GameResult
+
 # All thresholds are in centipawns, the evaluation from White's point of view.
 LEAD_CP = 150           # a side's advantage: the evaluation is at least this in its favour
 WINNING_CP = 300        # a winning advantage (for "missed win")
@@ -50,7 +53,8 @@ def _clamp(value: int) -> int:
 
 def _winner(result: str | None) -> int:
     """+1 -- White won, -1 -- Black, 0 -- a draw or a game without a result."""
-    return {"1-0": 1, "0-1": -1}.get(result or "", 0)
+    winners: dict[str, int] = {GameResult.WHITE_WINS: 1, GameResult.BLACK_WINS: -1}
+    return winners.get(result or "", 0)
 
 
 def _leader(eval_cp: int) -> int:
@@ -79,7 +83,7 @@ def _lead_changes(evals: Sequence[int]) -> int:
     return changes
 
 
-def _turning_point(moves: Sequence[dict], evals: Sequence[int], winner: int) -> int | None:
+def _turning_point(moves: Sequence[JsonObject], evals: Sequence[int], winner: int) -> int | None:
     """
     A gross mistake by the loser after which the winner's advantage never left: the ply number or None. Conditions:
     the move loss is at least BLUNDER_CP, before it the winner did not have even half of LEAD_CP, and after it until the end of
@@ -100,7 +104,7 @@ def _turning_point(moves: Sequence[dict], evals: Sequence[int], winner: int) -> 
     return None
 
 
-def _key_moments(moves: Sequence[dict], evals: Sequence[int], color: str) -> dict:
+def _key_moments(moves: Sequence[JsonObject], evals: Sequence[int], color: str) -> JsonObject:
     """
     A side's best and worst moves (ply numbers or None). The best is a move with a loss of at most 10 and the biggest
     evaluation improvement over a couple of plies, if the improvement is at least 50; the worst is the move with the biggest
@@ -131,9 +135,9 @@ def _key_moments(moves: Sequence[dict], evals: Sequence[int], color: str) -> dic
     }
 
 
-def _missed_punishments(moves: Sequence[dict]) -> list[dict]:
+def _missed_punishments(moves: Sequence[JsonObject]) -> list[JsonObject]:
     """Plies where a side did not punish the opponent's big mistake -- the most costly first."""
-    missed: list[dict] = []
+    missed: list[JsonObject] = []
     for previous, move in zip(moves, moves[1:], strict=False):
         if previous.get("color") == move.get("color"):
             continue
@@ -143,7 +147,7 @@ def _missed_punishments(moves: Sequence[dict]) -> list[dict]:
     return sorted(missed[:MAX_MISSED], key=lambda item: item["ply"])
 
 
-def summarize(moves: Sequence[dict], result: str | None) -> dict | None:
+def summarize(moves: Sequence[JsonObject], result: str | None) -> JsonObject | None:
     """
     A summary by the analysis moves (moves from analysis_json) and the game result. An empty game -- None. Returns the game
     type

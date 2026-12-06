@@ -9,9 +9,10 @@ the top. Timed runs are played by the rules of puzzles.start_run; only accountin
 
 import datetime as dt
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.types import JsonObject
 from src.models.puzzle import PuzzleTimedScore
 from src.models.user import User
 from src.services import player_kinds
@@ -28,7 +29,7 @@ def week_start(day: dt.date) -> dt.date:
     return day - dt.timedelta(days=day.weekday())
 
 
-def _eligible():
+def _eligible() -> tuple[ColumnElement[bool], ...]:
     """Who enters the table: live players without a violator mark."""
     return player_kinds.ranked_players()
 
@@ -49,9 +50,9 @@ async def record_week(db: AsyncSession, user_id: int, minutes: int, score: int, 
         row.score = score
 
 
-def _ranked(rows: list[tuple[int, str, int]]) -> list[dict]:
+def _ranked(rows: list[tuple[int, str, int]]) -> list[JsonObject]:
     """Places by descending score; equal scores share a place (1, 2, 2, 4)."""
-    out: list[dict] = []
+    out: list[JsonObject] = []
     for index, (user_id, username, score) in enumerate(rows):
         place = out[-1]["place"] if out and out[-1]["score"] == score else index + 1
         out.append({"place": place, "user_id": user_id, "username": username, "score": score})
@@ -60,7 +61,7 @@ def _ranked(rows: list[tuple[int, str, int]]) -> list[dict]:
 
 async def leaders(
         db: AsyncSession, minutes: int, scope: str, user_id: int | None = None, today: dt.date | None = None,
-) -> dict:
+) -> JsonObject:
     """
     Table {rows: [{place, username, score, me}], me: my row or None}. rows - the TOP top; me - the player's row,
     if they are in the standings (including below the top). An unknown length or standing gives an empty table.

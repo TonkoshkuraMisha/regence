@@ -14,7 +14,7 @@ the start - this key signs the tokens of all players.
 """
 
 import json
-from typing import Annotated
+from typing import Annotated, Any, Self
 from urllib.parse import urlsplit
 
 from pydantic import field_validator, model_validator
@@ -132,6 +132,9 @@ class Settings(BaseSettings):
     SUPPORT_METHODS: list[dict[str, str]] = []
     # The Patreon webhook's secret (task 25.4, src/services/patreon.py; DEPLOY.md 8f): empty - the webhook is off.
     PATREON_WEBHOOK_SECRET: str = ""
+    # The Brevo delivery webhook's bearer token (task 41.1, src/services/mail_suppression.py; DEPLOY.md 8a): empty - the
+    # webhook is off and answers 404.
+    BREVO_WEBHOOK_TOKEN: str = ""
 
     # Web Push (task 24.2, src/services/web_push.py): the installation's VAPID private key, base64url (empty - push is
     # off; make one with scripts/dev/make_vapid_keys.py and keep it: a new key ends every subscription), and the contact
@@ -289,7 +292,7 @@ class Settings(BaseSettings):
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
-    def _split_origins(cls, value):
+    def _split_origins(cls, value: Any) -> Any:
         """CORS_ORIGINS from the environment: a comma-separated string or a JSON list; a ready list is taken as is."""
         if isinstance(value, str):
             text = value.strip()
@@ -299,7 +302,7 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _check_production_secrets(self):
+    def _check_production_secrets(self) -> Self:
         """
         In production a weak SECRET_KEY = the ability to forge the token of any user.
         It is better not to start at all than to run with the example key or a short key.

@@ -16,7 +16,9 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
+from src.core.types import JsonObject
 from src.models.puzzle import PersonalPuzzle, PuzzleAttempt
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.trainer import TrainerResult
@@ -41,7 +43,8 @@ def day_of(moment: datetime) -> date:
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).astimezone(UTC).date()
 
 
-async def _days(db: AsyncSession, column, user_column, user_id: int, since: datetime) -> Counter[date]:
+async def _days(db: AsyncSession, column: InstrumentedAttribute[datetime], user_column: InstrumentedAttribute[int],
+                user_id: int, since: datetime) -> Counter[date]:
     """How many records (puzzle attempts or trainers) the player has on each day starting from since."""
     rows = (await db.execute(select(column).where(user_column == user_id, column >= since))).scalars().all()
     return Counter(day_of(moment) for moment in rows if moment is not None)
@@ -66,7 +69,7 @@ async def streak_status(db: AsyncSession, user_id: int, now: datetime) -> tuple[
     return complete(today), streak
 
 
-async def plan(db: AsyncSession, user: User, now: datetime) -> dict:
+async def plan(db: AsyncSession, user: User, now: datetime) -> JsonObject:
     """
     Warm-up plan for today: steps (puzzles on weak themes, a trainer, opening repetition, own mistake), what is already
     done and how many days in a row the warm-up has been done.

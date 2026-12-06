@@ -8,15 +8,16 @@ nonce (src/api/websockets.py starts the loop); the client answers "pong" with th
 the answer is measured on whichever worker it lands. The sample is smoothed (RTT_WEIGHT of the new sample) and stored in
 the game state as {color}_rtt_ms; src/services/game_state.lag_credit_ms then refunds at most that much per move. A side
 not measured yet gets at most UNMEASURED_LAG_MS per move (task 39.19: a client that never answers "pong" used to get the
-full quota on its word); a ping goes out as the socket connects (src/api/websockets._rtt_pinger) and to both players as
-a game starts (src/services/matchmaker._notify_match_found), so an honest client is measured within a round trip. A
+full quota on its word); a ping goes out to both players as a game starts (src/services/matchmaker._notify_match_found)
+and, for a player who already has a game in progress, as the socket connects (src/api/websockets._rtt_pinger), so an
+honest client is measured within a round trip. A
 client that delays its "pong" can raise its own measurement, but never past the per-move and per-game quota (an
 accepted residual risk).
 """
 
 import secrets
-import time
 
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 
 # How often a player in a live game is pinged, how long a ping waits for its answer, and the share of a new sample
@@ -41,10 +42,17 @@ def smoothed(previous: int | None, sample_ms: int) -> int:
 
 
 def _now_ms() -> int:
-    return int(time.time() * 1000)
+    """
+    The game state's injected clock (src/services/game_state.Clock), so a round trip is measured on the same time line as
+    the game clocks it refunds, and a test that moves that clock moves this one too (task 39.32). Imported on use: the
+    game state imports this module on use as well.
+    """
+    from src.services.game_state import state_manager
+
+    return state_manager.clock.now_ms()
 
 
-async def new_ping(user_id: int) -> dict:
+async def new_ping(user_id: int) -> JsonObject:
     """The ping event for the player's connection; its send time waits in Redis for the answer."""
     nonce = secrets.token_hex(6)
     await redis_module.redis_client.set(_key(user_id, nonce), str(_now_ms()), ex=PING_TTL_S)
