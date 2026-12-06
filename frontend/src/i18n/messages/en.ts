@@ -1593,6 +1593,7 @@ export const en = {
         ladder_game_missing: 'The ladder game was not started or is out of date',
         ladder_game_mismatch: 'The game does not match the open ladder game',
         email_taken: 'This e-mail is already linked to another account',
+        email_undeliverable: 'Letters to this e-mail do not arrive — the mail server refused them. Use another address',
         email_link_invalid: 'The link is invalid, expired or already used',
         too_many_emails: 'Too many letters requested, try again later',
         account_in_game: 'Finish your current game before deleting the account',
