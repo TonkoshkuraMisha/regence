@@ -127,3 +127,20 @@ describe('results table', () => {
         expect(() => fireEvent.click(screen.getByTestId('celebration-csv'))).not.toThrow();
     });
 });
+
+describe('the end screen does not scroll into emptiness (bug of 06.12.2026)', () => {
+    it('the blurred backdrop and the rays are layers beside the scrolled content, not inside it', () => {
+        vi.stubGlobal('matchMedia', () => ({matches: true}));   // reduced motion: no confetti canvas
+        render(<TournamentCelebration place={1} title="Arena" size={4} onClose={() => undefined} rows={ROWS}/>);
+        const scroll = screen.getByTestId('celebration-scroll');
+        const backdrop = screen.getByTestId('celebration-backdrop');
+        // backdrop-filter makes an element the containing block of fixed descendants: the blurred layer holds nothing,
+        // and the huge rays are outside the scrolled content, so the wheel scrolls only what does not fit.
+        expect(backdrop.style.backdropFilter).toBe('blur(8px)');
+        expect(backdrop.childElementCount).toBe(0);
+        expect(scroll.contains(screen.getByTestId('celebration-rays'))).toBe(false);
+        expect(scroll.contains(screen.getByTestId('celebration-title'))).toBe(true);
+        expect(scroll.style.colorScheme).toBe('dark');
+        expect(screen.getByTestId('tournament-celebration').style.backdropFilter).toBe('');
+    });
+});

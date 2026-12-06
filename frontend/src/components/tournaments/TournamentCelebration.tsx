@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/tournaments/TournamentCelebration.tsx ---
 // Tournament end screen (owner decision, 17.11; final table - 21.11): after any tournament or arena ends -
-// a full-screen window. For a prize-winner (places 1-3): rays, a large trophy in the place colour (gold, silver, bronze) with a glint,
+// a full-screen window (the backdrop, the rays and the scrolled content are sibling layers - task 41.39).
+// For a prize-winner (places 1-3): rays, a large trophy in the place colour (gold, silver, bronze) with a glint,
 // a laurel wreath, confetti and fanfare. For the others - a calm place badge without fanfare. Next to the trophy - the player's summary
 // (points, wins/draws/losses, rating) and a scrollable table of all participants with avatars, ratings and points;
 // the player's row is highlighted and scrolled into view (rows are prepared by services/tournamentResults.ts). Above the table -
@@ -271,9 +272,7 @@ export function TournamentCelebration({place, title, size, onClose, rows, stats,
 
     return (
         <div role="dialog" aria-modal="true" aria-label={heading} data-testid="tournament-celebration"
-             className="fixed inset-0 z-[100] overflow-y-auto overflow-x-hidden"
-             style={{background: `radial-gradient(circle at 50% 40%, ${medal.glow} 0%, transparent 42%), rgba(10, 7, 3, 0.985)`,
-                 backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)'}}>
+             className="fixed inset-0 z-[100]">
             <style>{`
                 @keyframes regence-rays { to { transform: rotate(360deg); } }
                 @keyframes regence-pop { 0% { transform: scale(0.2) translateY(60px); opacity: 0; }
@@ -289,37 +288,51 @@ export function TournamentCelebration({place, title, size, onClose, rows, stats,
                     .regence-leaf, .regence-shine, .regence-anim { animation: none !important; }
                 }
             `}</style>
-            {/* Rays (background, does not scroll) */}
-            <div aria-hidden="true" className="regence-anim fixed left-1/2 top-[42%] w-[160vmax] h-[160vmax] -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-                 style={{
-                     background: `repeating-conic-gradient(${medal.ray} 0deg 6deg, transparent 6deg 18deg)`,
-                     maskImage: 'radial-gradient(circle, black 0%, transparent 60%)',
-                     WebkitMaskImage: 'radial-gradient(circle, black 0%, transparent 60%)',
-                     animation: calm ? undefined : 'regence-rays 40s linear infinite',
-                 }}/>
+            {/* The layers are siblings, not nested (bug of 06.12.2026): backdrop-filter makes an element the containing
+                block of its fixed descendants, so rays inside the blurred, scrolling window stretched the scrolled area -
+                the wheel scrolled the content away into an empty glow, with a light scrollbar beside it. */}
+            <div aria-hidden="true" className="absolute inset-0" data-testid="celebration-backdrop"
+                 style={{background: `radial-gradient(circle at 50% 40%, ${medal.glow} 0%, transparent 42%), rgba(10, 7, 3, 0.985)`,
+                     backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)'}}/>
+            {/* Rays: clipped to the screen and never part of the scrolled content */}
+            <div aria-hidden="true" className="absolute inset-0 overflow-hidden pointer-events-none">
+                <div className="regence-anim absolute left-1/2 top-[42%] w-[160vmax] h-[160vmax] -translate-x-1/2 -translate-y-1/2"
+                     data-testid="celebration-rays"
+                     style={{
+                         background: `repeating-conic-gradient(${medal.ray} 0deg 6deg, transparent 6deg 18deg)`,
+                         maskImage: 'radial-gradient(circle, black 0%, transparent 60%)',
+                         WebkitMaskImage: 'radial-gradient(circle, black 0%, transparent 60%)',
+                         animation: calm ? undefined : 'regence-rays 40s linear infinite',
+                     }}/>
+            </div>
             {!calm && <Confetti/>}
-            <div className={`relative z-[101] min-h-full flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-12 px-4 py-10 text-center ${withTable ? 'max-w-5xl mx-auto' : ''}`}>
-                <div className="flex flex-col items-center gap-3">
-                    <h2 className="regence-anim text-4xl sm:text-6xl font-black uppercase"
-                        style={{
-                            color: medal.light, textShadow: `0 0 24px ${medal.glow}, 0 4px 0 ${medal.dark}`,
-                            fontFamily: "Georgia, 'Times New Roman', serif", animation: calm ? undefined : 'regence-title 0.9s ease-out both',
-                        }} data-testid="celebration-title">
-                        {heading}
-                    </h2>
-                    <div className="regence-anim" style={{animation: calm ? undefined : 'regence-pop 0.9s cubic-bezier(.2,1.4,.4,1) 0.15s both'}}>
-                        {podium ? <Trophy place={rank}/> : <PlaceBadge place={place}/>}
+            {/* Only the content scrolls, and only when it does not fit (a phone); a dark scrollbar, no scrolling of the
+                page beneath. */}
+            <div className="absolute inset-0 overflow-y-auto overflow-x-hidden overscroll-contain" style={{colorScheme: 'dark'}}
+                 data-testid="celebration-scroll">
+                <div className={`relative z-[101] min-h-full flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-12 px-4 py-10 text-center ${withTable ? 'max-w-5xl mx-auto' : ''}`}>
+                    <div className="flex flex-col items-center gap-3">
+                        <h2 className="regence-anim text-4xl sm:text-6xl font-black uppercase"
+                            style={{
+                                color: medal.light, textShadow: `0 0 24px ${medal.glow}, 0 4px 0 ${medal.dark}`,
+                                fontFamily: "Georgia, 'Times New Roman', serif", animation: calm ? undefined : 'regence-title 0.9s ease-out both',
+                            }} data-testid="celebration-title">
+                            {heading}
+                        </h2>
+                        <div className="regence-anim" style={{animation: calm ? undefined : 'regence-pop 0.9s cubic-bezier(.2,1.4,.4,1) 0.15s both'}}>
+                            {podium ? <Trophy place={rank}/> : <PlaceBadge place={place}/>}
+                        </div>
+                        <p className="text-lg sm:text-2xl font-bold text-amber-100" data-testid="celebration-subtitle">{title}</p>
+                        <p className="text-base sm:text-lg text-amber-200/90">{t('celebration.place', {place, size})}</p>
+                        {stats && <StatsStrip stats={stats}/>}
+                        <button type="button" onClick={onClose} autoFocus data-testid="celebration-close"
+                                className="mt-2 px-6 py-2.5 rounded-full font-bold text-lg shadow-lg cursor-pointer"
+                                style={{background: `linear-gradient(180deg, ${medal.light}, ${medal.main})`, color: medal.dark}}>
+                            {t('celebration.continue')}
+                        </button>
                     </div>
-                    <p className="text-lg sm:text-2xl font-bold text-amber-100" data-testid="celebration-subtitle">{title}</p>
-                    <p className="text-base sm:text-lg text-amber-200/90">{t('celebration.place', {place, size})}</p>
-                    {stats && <StatsStrip stats={stats}/>}
-                    <button type="button" onClick={onClose} autoFocus data-testid="celebration-close"
-                            className="mt-2 px-6 py-2.5 rounded-full font-bold text-lg shadow-lg cursor-pointer"
-                            style={{background: `linear-gradient(180deg, ${medal.light}, ${medal.main})`, color: medal.dark}}>
-                        {t('celebration.continue')}
-                    </button>
+                    {withTable && <div className="w-full lg:w-[26rem] lg:shrink-0"><ResultsTable rows={rows} summary={summary} title={title} detailLabel={detailLabel}/></div>}
                 </div>
-                {withTable && <div className="w-full lg:w-[26rem] lg:shrink-0"><ResultsTable rows={rows} summary={summary} title={title} detailLabel={detailLabel}/></div>}
             </div>
             <button type="button" onClick={onClose} aria-label={t('celebration.continue')}
                     className="fixed top-3 right-3 z-[103] p-2 rounded-full bg-black/40 text-white hover:bg-black/60">
