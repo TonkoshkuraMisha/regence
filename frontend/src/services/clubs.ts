@@ -94,6 +94,8 @@ export interface AssignmentDraft {
 
 /** The coach's view of the club table for the club's own site (task 41.34). */
 export interface ClubTableStatus {
+    /** The children whose guardian allowed the table (the coach may take one out). */
+    allowed: string[];
     key_set: boolean;
     key_created_at: string | null;
     students: number;
@@ -102,10 +104,15 @@ export interface ClubTableStatus {
     kids_without_email: number;
 }
 
-/** What asking the guardians did: letters sent, children without a confirmed address, letters held by the limits. */
+/**
+ * What asking the guardians did: letters sent, letters still waiting from earlier (not sent again), children without a
+ * confirmed address, addresses the mail provider refused, letters held by the daily allowance.
+ */
 export interface ClubTableAsked {
     asked: number;
+    pending: number;
     no_email: number;
+    undeliverable: number;
     limited: number;
 }
 
@@ -138,6 +145,8 @@ export const clubsApi = {
     tableKey: (id: number) => request<{ key: string; created_at: string }>(`/${id}/table/key`, {method: 'POST'}),
     tableKeyRevoke: (id: number) => request<void>(`/${id}/table/key`, {method: 'DELETE'}),
     tableConsents: (id: number) => request<ClubTableAsked>(`/${id}/table/consents`, {method: 'POST'}),
+    tableWithdraw: (id: number, username: string) =>
+        request<void>(`/${id}/table/consents/${encodeURIComponent(username)}`, {method: 'DELETE'}),
     /** The guardian's club-table link from the letter (no sign-in needed). */
     tableConsentConfirm: (token: string) =>
         request<{ club: string; username: string }>('/table-consent-confirm', json('POST', {token})),

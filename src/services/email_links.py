@@ -225,31 +225,37 @@ async def request_club_consent(db: AsyncSession, user: User, club_id: int, club:
     club_guardian_email_required (the guardian links and confirms it in the settings first). A fresh letter for the same
     club is not sent again for CLUB_CONSENT_RESEND_S, and an address gets at most CLUB_CONSENT_LETTERS_PER_DAY.
     """
-    return await _guardian_letter(db, user, club_id, CLUB, "club_consent", "/clubs/guardian", club=club, coach=coach)
+    email, _ = await _guardian_letter(db, user, club_id, CLUB, "club_consent", "/clubs/guardian", club=club, coach=coach)
+    return email
 
 
-async def request_club_table_consent(db: AsyncSession, user: User, club_id: int, club: str, coach: str) -> str:
+async def request_club_table_consent(db: AsyncSession, user: User, club_id: int, club: str, coach: str) -> bool:
     """
-    The guardian's letter for the club table on an outside site (task 41.34): the same address, limits and refusals as
-    the membership consent (request_club_consent), its own purpose CLUB_TABLE and page /clubs/table-consent.
+    The guardian's letter for the club table on an outside site (task 41.34): the same address and refusals as the
+    membership consent (request_club_consent), its own purpose CLUB_TABLE, daily allowance and page
+    /clubs/table-consent. Returns whether a letter went out (False - one sent recently still waits, not sent again).
     """
-    return await _guardian_letter(db, user, club_id, CLUB_TABLE, "club_table_consent", "/clubs/table-consent",
-                                  club=club, coach=coach)
+    _, sent = await _guardian_letter(db, user, club_id, CLUB_TABLE, "club_table_consent", "/clubs/table-consent",
+                                     club=club, coach=coach)
+    return sent
 
 
 async def _guardian_letter(db: AsyncSession, user: User, club_id: int, purpose: str, kind: mailer.Kind, path: str,
-                           **params: str) -> str:
-    """A guardian's consent letter about a club (purpose CLUB or CLUB_TABLE); returns the masked address."""
+                           **params: str) -> tuple[str, bool]:
+    """
+    A guardian's consent letter about a club (purpose CLUB or CLUB_TABLE): the masked address and whether a letter went
+    out. Each purpose has its own resend window and daily allowance, so table letters never use up the membership ones.
+    """
     if not user.email:
         raise ApiError(409, "club_guardian_email_required")
     # A letter's issue time is its expiry minus the lifetime (expires_at is written by this module's clock).
     ttl = timedelta(seconds=settings.CLUB_CONSENT_TTL_S)
     issued_after = _now() + ttl
-    recent = select(func.count(EmailToken.id)).where(EmailToken.purpose.in_((CLUB, CLUB_TABLE)))
+    recent = select(func.count(EmailToken.id)).where(EmailToken.purpose == purpose)
     if await db.scalar(recent.where(EmailToken.user_id == user.id, EmailToken.subject_id == club_id,
-                                    EmailToken.purpose == purpose, EmailToken.used_at.is_(None),
+                                    EmailToken.used_at.is_(None),
                                     EmailToken.expires_at > issued_after - timedelta(seconds=CLUB_CONSENT_RESEND_S))):
-        return masked(user.email)
+        return masked(user.email), False
     if (await db.scalar(recent.where(EmailToken.email == user.email,
                                      EmailToken.expires_at > issued_after - timedelta(seconds=DAY_S)))
             or 0) >= CLUB_CONSENT_LETTERS_PER_DAY:
@@ -261,7 +267,7 @@ async def _guardian_letter(db: AsyncSession, user: User, club_id: int, purpose: 
         link=f"{settings.PUBLIC_BASE_URL.rstrip('/')}{path}?token={token}", **params,
     )
     await mailer.send(user.email, subject, body)
-    return masked(user.email)
+    return masked(user.email), True
 
 
 async def consume_club_consent(db: AsyncSession, token: str) -> EmailToken:

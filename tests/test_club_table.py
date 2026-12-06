@@ -124,7 +124,7 @@ async def test_a_child_is_shown_only_after_the_guardian_allows_it(
     assert status["key_set"] is True and status["kids"] == 1 and status["kids_allowed"] == 0
 
     asked = client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1)).json()
-    assert asked == {"asked": 1, "no_email": 0, "limited": 0}
+    assert asked == {"asked": 1, "pending": 0, "no_email": 0, "undeliverable": 0, "limited": 0}
     to, subject, body = letters[-1]
     assert to == "parent@example.org" and "AIK juniors" in subject and "/clubs/table-consent?token=" in body
 
@@ -144,7 +144,7 @@ async def test_a_child_without_an_address_is_counted_not_mailed(client, db_sessi
     db_session.add(ClubMember(club_id=club["id"], user_id=kid.id, pending_guardian=False))
     await db_session.commit()
     asked = client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1)).json()
-    assert asked == {"asked": 0, "no_email": 1, "limited": 0} and letters == []
+    assert asked == {"asked": 0, "pending": 0, "no_email": 1, "undeliverable": 0, "limited": 0} and letters == []
 
 
 async def test_only_the_coach_manages_the_key_and_a_new_key_or_a_revoke_stops_the_old_one(
@@ -163,3 +163,68 @@ async def test_only_the_coach_manages_the_key_and_a_new_key_or_a_revoke_stops_th
     assert client.delete(f"{CLUBS}/{club['id']}/table/key", headers=_auth(token_user_1)).status_code == 204
     assert client.get(table, headers={"X-Club-Key": second}).status_code == 404
     assert client.get(f"{CLUBS}/{club['id']}/table", headers=_auth(token_user_1)).json()["key_set"] is False
+
+
+async def _allowed_kid(client, db_session, club_row: dict, letters, coach_token: str, name: str = "young_one") -> User:
+    """A child member of the club whose guardian allowed the table."""
+    kid = await _kid(db_session, name)
+    await _join(client, club_row, kid)
+    assert client.post(f"{CLUBS}/guardian-confirm", json={"token": _link_token(letters[-1][2])}).status_code == 200
+    client.post(f"{CLUBS}/{club_row['id']}/table/consents", headers=_auth(coach_token))
+    assert client.post(f"{CLUBS}/table-consent-confirm", json={"token": _link_token(letters[-1][2])}).status_code == 200
+    return kid
+
+
+async def test_asking_again_soon_sends_no_second_letter_and_says_so(client, db_session, club, letters, token_user_1):
+    kid = await _kid(db_session, "waiting_kid")
+    await _join(client, club, kid)
+    client.post(f"{CLUBS}/guardian-confirm", json={"token": _link_token(letters[-1][2])})
+    first = client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1)).json()
+    again = client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1)).json()
+    assert first["asked"] == 1 and again == {"asked": 0, "pending": 1, "no_email": 0, "undeliverable": 0, "limited": 0}
+    assert sum(1 for _, subject, _ in letters if "AIK juniors" in subject and "results" in subject) == 1
+
+
+async def test_the_coach_can_take_a_child_out_of_the_table(client, db_session, club, letters, token_user_1):
+    await _allowed_kid(client, db_session, club, letters, token_user_1)
+    key = client.post(f"{CLUBS}/{club['id']}/table/key", headers=_auth(token_user_1)).json()["key"]
+    table = f"{PUBLIC}/clubs/{club['id']}/table"
+    assert [p["username"] for p in client.get(table, headers={"X-Club-Key": key}).json()["players"]] == ["young_one"]
+    assert client.get(f"{CLUBS}/{club['id']}/table", headers=_auth(token_user_1)).json()["allowed"] == ["young_one"]
+
+    assert client.delete(f"{CLUBS}/{club['id']}/table/consents/young_one", headers=_auth(token_user_1)).status_code == 204
+    assert client.get(table, headers={"X-Club-Key": key}).json()["players"] == []
+    assert client.delete(f"{CLUBS}/{club['id']}/table/consents/nobody", headers=_auth(token_user_1)).status_code == 404
+
+
+async def test_turning_kid_mode_off_clears_the_consent(client, db_session, club, letters, token_user_1):
+    from sqlalchemy import select
+
+    from src.core.security import get_password_hash
+    from src.models.club import ClubMember
+
+    kid = await _allowed_kid(client, db_session, club, letters, token_user_1)
+    kid.hashed_password = get_password_hash("kid-pass-12345")
+    await db_session.commit()
+    kid_id, kid_token = kid.id, create_user_token(kid)
+    # Through the real route: no guardian code on this account, so the password turns kid mode off.
+    off = client.post("/api/v1/account/kid-mode", json={"enabled": False, "password": "kid-pass-12345"},
+                      headers=_auth(kid_token))
+    assert off.status_code == 200 and off.json()["kid_mode"] is False
+    db_session.expire_all()
+    member = await db_session.scalar(select(ClubMember).where(ClubMember.user_id == kid_id))
+    assert member.table_consent_at is None
+
+
+async def test_table_letters_have_their_own_daily_allowance(client, db_session, club, letters, token_user_1,
+                                                            monkeypatch):
+    from src.services import email_links
+
+    # One letter of each kind per address a day: a table letter does not use up the membership one.
+    monkeypatch.setattr(email_links, "CLUB_CONSENT_LETTERS_PER_DAY", 1)
+    kid = await _kid(db_session, "allowance_kid")
+    await _join(client, club, kid)   # the membership letter (1 of 1 for its purpose)
+    client.post(f"{CLUBS}/guardian-confirm", json={"token": _link_token(letters[-1][2])})
+    asked = client.post(f"{CLUBS}/{club['id']}/table/consents", headers=_auth(token_user_1)).json()
+    assert asked["asked"] == 1 and asked["limited"] == 0
+

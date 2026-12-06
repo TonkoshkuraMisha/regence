@@ -3,7 +3,8 @@
 // secret key (made here, shown once - the server keeps only its hash; a new key replaces the old, revoke stops the
 // table), the address the site asks with the key in the X-Club-Key header, and the children: in kid mode a student is
 // in the table only after the guardian allows it by an e-mailed link, so the coach sees how many are allowed and can ask
-// the guardians. Data: services/clubs.ts (clubsApi.table*); the rules - src/services/club_table.py.
+// the guardians, and take a child out of the table (at the guardian's request). Data: services/clubs.ts
+// (clubsApi.table*); the rules - src/services/club_table.py.
 
 import {useEffect, useState} from 'react';
 import {Copy, KeyRound, Mail} from 'lucide-react';
@@ -106,10 +107,30 @@ export function ClubTableSection({clubId}: { clubId: number }) {
                             {t('clubs.table.ask')}
                         </Button>
                     )}
+                    {status.kids_without_email > 0 && (
+                        <span className="text-boxwood/70" data-testid="club-table-no-email">
+                            {t('clubs.table.noEmail', {count: status.kids_without_email})}
+                        </span>
+                    )}
                     {asked && (
                         <span role="status" className="text-emerald-200" data-testid="club-table-asked">
-                            {t('clubs.table.asked', {asked: asked.asked, noEmail: asked.no_email, limited: asked.limited})}
+                            {t('clubs.table.asked', {asked: asked.asked, pending: asked.pending, noEmail: asked.no_email,
+                                undeliverable: asked.undeliverable, limited: asked.limited})}
                         </span>
+                    )}
+                    {status.allowed.length > 0 && (
+                        <ul className="flex flex-wrap gap-2" data-testid="club-table-allowed">
+                            {status.allowed.map((name) => (
+                                <li key={name} className="flex items-center gap-1 rounded bg-black/30 px-2 py-1">
+                                    {name}
+                                    <Button size="sm" variant="ghost" disabled={busy}
+                                            title={t('clubs.table.withdraw')} aria-label={t('clubs.table.withdrawName', {name})}
+                                            onClick={() => void run(() => clubsApi.tableWithdraw(clubId, name))}>
+                                        ×
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
                     )}
                 </div>
             )}

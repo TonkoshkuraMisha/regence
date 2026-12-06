@@ -10,6 +10,9 @@ Children: a student in kid mode is in the table only after the guardian allowed 
 limits as the membership consent of task 36.2b). The public API otherwise never shows children (owner decision 9.1); the
 key keeps this table to the site the coach gave it to.
 
+A consent is withdrawn by the coach (withdraw - at the guardian's request), by the child leaving the club (the membership
+row goes), and by any change of kid mode (forget_consents).
+
 The key: "rct_" + 32 random bytes (urlsafe); only its SHA-256 is stored (Club.table_key_hash) and it is shown to the
 coach once. A new key replaces the old one; revoking it stops the table. A wrong key, no key or an unknown club answer
 the same 404 club_table_unavailable, so the address does not reveal which clubs exist.
@@ -22,7 +25,7 @@ import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import ApiError, DomainError
@@ -97,6 +100,7 @@ async def status(db: AsyncSession, coach: User, club_id: int) -> JsonObject:
     members = await _members(db, club.id)
     kids = [(user, member) for user, member in members if user.kid_mode]
     return {
+        "allowed": [user.username for user, member in kids if member.table_consent_at is not None],
         "key_set": club.table_key_hash is not None,
         "key_created_at": club.table_key_created_at.isoformat() if club.table_key_created_at else None,
         "students": len(members),
@@ -108,30 +112,59 @@ async def status(db: AsyncSession, coach: User, club_id: int) -> JsonObject:
 
 async def ask_consents(db: AsyncSession, coach: User, club_id: int) -> JsonObject:
     """
-    Letters to the guardians of the club's children not yet allowed in the table. A child without a confirmed address is
-    counted (the guardian links one first); the letter limits of email_links stop the rest, counted as limited.
+    Letters to the guardians of the club's children not yet allowed in the table. Counted apart: letters sent, letters
+    still waiting from earlier (not sent again within the resend window), children without a confirmed address (the
+    guardian links one first), addresses the mail provider refused before, and letters held by the daily allowance.
     """
     club = await clubs.coached_club(db, club_id, coach)
     club_name = club.name
     waiting = [user for user, member in await _members(db, club.id) if user.kid_mode and member.table_consent_at is None]
-    asked = no_email = limited = 0
+    counts = {"asked": 0, "pending": 0, "no_email": 0, "undeliverable": 0, "limited": 0}
     for child in waiting:
         if not child.email:
-            no_email += 1
+            counts["no_email"] += 1
             continue
         try:
-            await email_links.request_club_table_consent(db, child, club_id, club_name, coach.username)
-            asked += 1
+            sent = await email_links.request_club_table_consent(db, child, club_id, club_name, coach.username)
+            counts["asked" if sent else "pending"] += 1
         except ApiError as exc:
-            if exc.status_code == 409:
-                no_email += 1
+            if exc.code == "club_guardian_email_required":
+                counts["no_email"] += 1
+            elif exc.code == "email_undeliverable":
+                counts["undeliverable"] += 1
             else:
-                limited += 1
-    return {"asked": asked, "no_email": no_email, "limited": limited}
+                counts["limited"] += 1
+    return counts
+
+
+async def withdraw(db: AsyncSession, coach: User, club_id: int, username: str) -> None:
+    """
+    The coach takes a child out of the table - at the guardian's request, say: the consent is cleared, and a new one
+    needs a new letter. Not a member - club_not_member.
+    """
+    club = await clubs.coached_club(db, club_id, coach)
+    member = await db.scalar(select(ClubMember).join(User, User.id == ClubMember.user_id).where(
+        ClubMember.club_id == club.id, User.username == username))
+    if member is None:
+        raise DomainError("club_not_member")
+    member.table_consent_at = None
+    await db.commit()
+
+
+async def forget_consents(db: AsyncSession, user_id: int) -> None:
+    """
+    Kid mode was turned on or off (src/api/account.py): every table consent of the player is cleared (without commit),
+    so a child is never shown on a consent given for an earlier period.
+    """
+    await db.execute(update(ClubMember).where(ClubMember.user_id == user_id).values(table_consent_at=None))
 
 
 async def confirm_consent(db: AsyncSession, token: str) -> JsonObject:
-    """The guardian's link: the child's results may be in the club table. A link whose membership is gone - club_not_found."""
+    """
+    The guardian's link: the child's results may be in the club table. A link whose membership is gone - club_not_found.
+    The link names the child and the club, not one membership row: a child who left and joined again is allowed by a
+    still valid letter, which the guardian did open.
+    """
     row = await email_links.consume_club_table_consent(db, token)
     member: ClubMember | None = await db.scalar(
         select(ClubMember).where(ClubMember.club_id == (row.subject_id or 0), ClubMember.user_id == row.user_id))

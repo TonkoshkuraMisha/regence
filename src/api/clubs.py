@@ -9,7 +9,7 @@ The other routes need sign-in; the rules are src/services/clubs.py and src/servi
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Path, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -223,8 +223,10 @@ async def table_status(club_id: int, user: User = Depends(get_current_user),
 
 
 @router.post("/{club_id}/table/key", response_model=None)
-async def table_key(club_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def table_key(club_id: int, response: Response, user: User = Depends(get_current_user),
+                    db: AsyncSession = Depends(get_db)) -> JsonObject:
     """The coach makes a new key for the table (the old one stops working); the key is shown only in this answer."""
+    response.headers["Cache-Control"] = "no-store"  # the key must not stay in any cache on the way
     try:
         return await club_table.issue_key(db, user, club_id)
     except DomainError as exc:
@@ -246,6 +248,16 @@ async def table_consents(club_id: int, user: User = Depends(get_current_user),
     """The coach asks the guardians of the children not yet allowed in the table (one letter each, within the limits)."""
     try:
         return await club_table.ask_consents(db, user, club_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.delete("/{club_id}/table/consents/{username}", status_code=status.HTTP_204_NO_CONTENT)
+async def table_consent_withdraw(club_id: int, username: str, user: User = Depends(get_current_user),
+                                 db: AsyncSession = Depends(get_db)) -> None:
+    """The coach takes a child out of the table (e.g. at the guardian's request); a new consent needs a new letter."""
+    try:
+        await club_table.withdraw(db, user, club_id, username)
     except DomainError as exc:
         raise _http(exc) from exc
 

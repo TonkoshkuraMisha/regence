@@ -89,14 +89,14 @@ TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
                "player name, ratings and the number of games, wins, draws and losses of the last 30 days. No e-mail, "
                "messages or other personal data are shown.\n\nTo allow it, open the link:\n{link}\n\nThe link works "
                "for {days} days and only once. If you do not allow it, just ignore this letter: the child stays in the "
-               "club, but not in that table."),
+               "club, but not in that table. You can withdraw the consent at any time: ask the coach."),
         "uk": ("Результати {username} на сайті клубу «{club}»: ваша згода",
                "Вітаємо!\n\nТренер {coach} клубу «{club}» на regence просить показувати результати {username} (акаунт "
                "у дитячому режимі, зареєстрований із цією адресою) у таблиці клубу на власному сайті клубу: ім'я гравця, "
                "рейтинги, кількість партій, перемог, нічиїх і поразок за останні 30 днів. E-mail, листування та інші "
                "особисті дані не показуються.\n\nЩоб дозволити, відкрийте посилання:\n{link}\n\nПосилання діє {days} "
                "днів і лише один раз. Якщо не дозволяєте, просто проігноруйте лист: дитина лишиться в клубі, але не в "
-               "цій таблиці."),
+               "цій таблиці. Відкликати згоду можна будь-коли: попросіть тренера."),
     },
     "guardian_code": {
         "en": ("A new guardian code for {username} on regence",

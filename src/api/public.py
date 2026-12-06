@@ -3,7 +3,8 @@
 Open read-only API (task 24.3): the player's profile, their games and ratings, the leaderboard, bot strength; and a club's
 table for the club's own site behind the coach's key (task 41.34, src/services/club_table.py).
 
-The same as what is visible on the site without login anyway - in a stable form for one's own programs and research: addresses
+Apart from the club table, the same as what is visible on the site without login anyway -
+in a stable form for one's own programs and research: addresses
 under
 /api/v1/public do not change without a version change. Nothing personal: no e-mail, no settings, no unfinished games;
 deleted accounts have no profile. The limit is RATE_LIMIT_PUBLIC_API requests per window per address (or per player if
@@ -65,7 +66,7 @@ OPENAPI_TITLE = "Regence open API"
 OPENAPI_DESCRIPTION = (
     "Read-only: player profiles, finished games (JSON and PGN), rating history, the leaderboard, bot strength and a "
     "club's table for its own site (with the coach's key in the X-Club-Key header). "
-    "No personal data, no engine evaluations. Addresses do not change without a version change."
+    "No personal data beyond player names, no engine evaluations. Addresses do not change without a version change."
 )
 _openapi_cache: dict[str, object] = {}
 

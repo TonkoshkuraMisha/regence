@@ -8,7 +8,8 @@ import {ClubTableSection} from '../ClubTableSection';
 import {ClubTableConsentPage} from '../ClubTableConsentPage';
 import {setToken} from '../../../services/authToken';
 
-const STATUS = {key_set: false, key_created_at: null, students: 4, kids: 2, kids_allowed: 1, kids_without_email: 0};
+const STATUS = {allowed: ['young_one'], key_set: false, key_created_at: null, students: 4, kids: 2, kids_allowed: 1,
+    kids_without_email: 0};
 
 function stub(respond: (url: string, method: string) => {status?: number; body: unknown}) {
     const calls: {url: string; method: string; body: unknown}[] = [];
@@ -33,7 +34,11 @@ describe('club table section (coach)', () => {
                 status = {...status, key_set: true};
                 return {body: {key: 'rct_secret', created_at: '2026-12-06T20:00:00Z'}};
             }
-            if (url.endsWith('/clubs/7/table/consents')) return {body: {asked: 1, no_email: 0, limited: 0}};
+            if (url.endsWith('/clubs/7/table/consents')) return {body: {asked: 1, pending: 0, no_email: 0, undeliverable: 0, limited: 0}};
+            if (url.endsWith('/clubs/7/table/consents/young_one') && method === 'DELETE') {
+                status = {...status, allowed: [], kids_allowed: 0};
+                return {status: 204, body: null};
+            }
             return {body: status};
         });
         render(<MemoryRouter><ClubTableSection clubId={7}/></MemoryRouter>);
@@ -52,6 +57,14 @@ describe('club table section (coach)', () => {
         });
         expect(await screen.findByTestId('club-table-asked')).toHaveTextContent('Letters sent: 1');
         expect(calls.some((c) => c.url.endsWith('/clubs/7/table/consents') && c.method === 'POST')).toBe(true);
+
+        // The coach takes a child out of the table (at the guardian's request).
+        expect(screen.getByTestId('club-table-allowed')).toHaveTextContent('young_one');
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: 'Take young_one out of the table'}));
+        });
+        expect(screen.queryByTestId('club-table-allowed')).toBeNull();
+        expect(screen.getByTestId('club-table-kids')).toHaveTextContent('0 of 2');
     });
 });
 
