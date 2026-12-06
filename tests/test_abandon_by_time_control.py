@@ -71,3 +71,33 @@ def test_the_countdown_and_the_loop_deadline_use_the_same_limit(category):
     assert opponent_gone_fields(state, "white", NOW)["max_wait_ms"] == limit - 40_000
     # The timeout loop wakes up exactly when the absence reaches the limit.
     assert next_timeout_deadline_ms(state) == NOW - 40_000 + limit
+
+
+async def test_a_classical_disconnect_tells_the_opponent_ten_minutes_and_schedules_the_loop_for_then():
+    """The wiring, not only the rule: the disconnect event and the deadline the timeout loop is woken by (Redis)."""
+    import time
+
+    from src.services.game_state import GAME_DEADLINES_KEY, state_manager
+
+    class Recorder:
+        def __init__(self):
+            self.sent: list[tuple[int, dict]] = []
+
+        async def send_personal_message(self, message: dict, user_id: int):
+            self.sent.append((user_id, message))
+
+    await state_manager.initialize_game(game_id=4133, white_id=31, black_id=32, base_time_ms=1_800_000, increment_ms=10_000)
+    now = int(time.time() * 1000)
+    # Moves were made (no first-move deadline) and it is Black's move, so White's own clock is stopped.
+    await state_manager.update_game_state(4133, {"state_version": 5, "turn": "black", "last_move_at": now})
+
+    recorder = Recorder()
+    await state_manager.handle_player_disconnect(31, recorder)
+
+    (recipient, message), = recorder.sent
+    assert recipient == 32
+    assert 10 * MINUTE - 5_000 <= message["max_wait_ms"] <= 10 * MINUTE
+    score = await state_manager.redis.zscore(GAME_DEADLINES_KEY, "4133")
+    assert score is not None
+    # The loop wakes up when White's absence reaches 10 minutes (Black's own flag is 30 minutes away).
+    assert now + 10 * MINUTE - 5_000 <= score <= now + 10 * MINUTE + 5_000
