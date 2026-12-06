@@ -92,6 +92,30 @@ export interface AssignmentDraft {
     items: HomeworkItem[];
 }
 
+/** The coach's view of the club table for the club's own site (task 41.34). */
+export interface ClubTableStatus {
+    /** The children whose guardian allowed the table (the coach may take one out). */
+    allowed: string[];
+    key_set: boolean;
+    key_created_at: string | null;
+    students: number;
+    kids: number;
+    kids_allowed: number;
+    kids_without_email: number;
+}
+
+/**
+ * What asking the guardians did: letters sent, letters still waiting from earlier (not sent again), children without a
+ * confirmed address, addresses the mail provider refused, letters held by the daily allowance.
+ */
+export interface ClubTableAsked {
+    asked: number;
+    pending: number;
+    no_email: number;
+    undeliverable: number;
+    limited: number;
+}
+
 const request = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/clubs${path}`, init);
 const json = (method: string, body: unknown): RequestInit => ({method, body: JSON.stringify(body)});
 
@@ -116,7 +140,22 @@ export const clubsApi = {
     unassign: (id: number, assignmentId: number) =>
         request<void>(`/${id}/assignments/${assignmentId}`, {method: 'DELETE'}),
     progress: (id: number) => request<ClubProgress>(`/${id}/progress`),
+    /** The club table for the club's own site (task 41.34): status, a new key (shown once), revoke, guardian letters. */
+    tableStatus: (id: number) => request<ClubTableStatus>(`/${id}/table`),
+    tableKey: (id: number) => request<{ key: string; created_at: string }>(`/${id}/table/key`, {method: 'POST'}),
+    tableKeyRevoke: (id: number) => request<void>(`/${id}/table/key`, {method: 'DELETE'}),
+    tableConsents: (id: number) => request<ClubTableAsked>(`/${id}/table/consents`, {method: 'POST'}),
+    tableWithdraw: (id: number, username: string) =>
+        request<void>(`/${id}/table/consents/${encodeURIComponent(username)}`, {method: 'DELETE'}),
+    /** The guardian's club-table link from the letter (no sign-in needed). */
+    tableConsentConfirm: (token: string) =>
+        request<{ club: string; username: string }>('/table-consent-confirm', json('POST', {token})),
 };
+
+/** The address the club's site asks for the table (with the key in the X-Club-Key header). */
+export function clubTableUrl(id: number): string {
+    return `${window.location.origin}/api/v1/public/clubs/${id}/table`;
+}
 
 /** The invite link a coach shares: it opens the club preview with the join button. */
 export function inviteLink(code: string): string {

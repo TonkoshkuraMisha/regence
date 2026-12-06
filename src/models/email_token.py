@@ -23,7 +23,7 @@ class EmailToken(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    purpose: Mapped[str] = mapped_column(String(16), nullable=False)  # verify | reset | club
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False)  # verify | reset | club | club_table | ...
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     # For confirmation - the address being confirmed; for reset - the address the e-mail was sent to.
     email: Mapped[str] = mapped_column(String(254), nullable=False)

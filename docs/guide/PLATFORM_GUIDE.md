@@ -243,7 +243,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Teams** (`/teams`): a monthly league; points for games between players of different teams.
 - **Clubs and coaches** (`/clubs`): a coach leads up to 5 clubs of up to 60 students, gives homework from the course
   and trainers and sees each student's progress. Students join with the invite link; a coach may list the club in the
-  public catalogue. Free for everyone.
+  public catalogue. Free for everyone. **A table for the club's own website:** the coach makes a secret key on the club
+  page, and the club's site shows the students' names, ratings and the games, wins, draws and losses of the last 30
+  days; children appear only after their guardian allows it by an e-mailed link.
 - **Shared analysis** (`/study`): a room where the host moves the board and everyone sees it.
 - **Leaderboard** (`/leaderboard`): rankings by time control.
 - **Reports and moderation.** Report a message, post or player; moderators decide, and every penalising decision

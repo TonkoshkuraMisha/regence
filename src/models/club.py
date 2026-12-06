@@ -28,6 +28,10 @@ class Club(Base):
     # The coach's choice (task 26.2): a listed club is in the public catalogue and anyone may join it without the code.
     listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The club table for an outside site (task 41.34, src/services/club_table.py): only the SHA-256 of the coach's key is
+    # kept (the key itself is shown to the coach once); null - no key, the table is not served.
+    table_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    table_key_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ClubMember(Base):
@@ -42,6 +46,9 @@ class ClubMember(Base):
     # A player in kid mode joins only once a guardian confirms by the e-mailed link (task 36.2b): until then the row is
     # pending - the coach does not see the child and the child does not see the club (src/services/clubs.py).
     pending_guardian: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # When the guardian allowed a child's results in the club table for an outside site (task 41.34): a child in kid mode
+    # is in that table only once this is set; adults need no consent. Null - not allowed (or not asked).
+    table_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ClubAssignment(Base):

@@ -22,6 +22,7 @@ import {Button, Page, PageHeader, Section} from '../ui';
 import {AssignmentForm} from './AssignmentForm';
 import {HomeworkList} from './HomeworkList';
 import {ProgressTable} from './ProgressTable';
+import {ClubTableSection} from './ClubTableSection';
 
 const FIELD = 'px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light';
 
@@ -217,6 +218,11 @@ export function ClubPage() {
             {view.is_coach && progress && (
                 <Section title={t('clubs.progress')}>
                     <ProgressTable progress={progress} assignments={view.assignments}/>
+                </Section>
+            )}
+            {view.is_coach && (
+                <Section title={t('clubs.table.title')}>
+                    <ClubTableSection clubId={id}/>
                 </Section>
             )}
             {view.is_coach && (
