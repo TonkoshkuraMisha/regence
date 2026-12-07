@@ -33,7 +33,9 @@ LEGACY_PROTOCOL_VERSION = 1
 
 # Limits of the message fields: they keep garbage out of Redis keys, logs and the database.
 MAX_ID = 2**53 - 1                  # the largest integer a browser sends exactly
-MAX_BASE_TIME_MS = 4 * 3600 * 1000  # the longest time control a player can create: 4 hours
+# A wire bound, above the real limit: matchmaker.MAX_BASE_TIME_MS (3 hours) refuses a longer control
+# (invalid_time_control).
+MAX_BASE_TIME_MS = 4 * 3600 * 1000
 MAX_INCREMENT_MS = 180 * 1000       # the largest increment: 3 minutes
 MAX_RATING = 4000                   # rating bounds of a lobby challenge
 MAX_CODE_CHARS = 64                 # an invitation code, a command id

@@ -183,8 +183,6 @@ CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_
 type GameState = dict[str, Any]
 """The game:{id}:state hash after _coerce_state: the fields of _INT_STATE_KEYS are ints, the rest are strings."""
 
-"""A JSON object: a message to players, the result of an action, or a set of fields to write."""
-
 type StateGuard = Callable[[GameState], bool]
 """An extra condition on the fresh state, rechecked inside the transaction that finishes or aborts a game."""
 
@@ -458,7 +456,6 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     return None
 
 
-# A sorted set "game id -> the nearest clock check deadline (ms)"; maintained via next_timeout_deadline_ms.
 def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[str],
                  telemetry: list[JsonObject]) -> str | None:
     """
@@ -490,6 +487,7 @@ def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[st
     return str(pgn_game)
 
 
+# A sorted set "game id -> the nearest clock check deadline (ms)"; maintained via next_timeout_deadline_ms.
 GAME_DEADLINES_KEY = "game_deadlines"
 
 

@@ -107,6 +107,63 @@ def test_simulated_player_chooses_by_rating(monkeypatch):
     assert calls[0]["multipv"] == sim.SIM_CANDIDATES and calls[0]["depth"] == 6 and calls[0]["time_limit"] == 0.1
 
 
+
+def _eight_lines(**kwargs):
+    """Eight evaluated lines of the opening position, the best first (as the engine's MultiPV), 60 cp apart."""
+    ucis = ("e2e4", "d2d4", "g1f3", "c2c4", "b1c3", "e2e3", "a2a3", "h2h4")
+    return {chess.Move.from_uci(u): 40.0 - 60 * i for i, u in enumerate(ucis)}
+
+
+def test_a_slip_plays_a_beginners_error_the_temperature_never_does(monkeypatch):
+    # Task 41.40: below about 1150 the temperature does not weaken the choice among the engine's best lines; the slip does -
+    # a move of the worse half of the lines, or (BLUNDER_SHARE) any legal move, as the weak workshop bots err.
+    monkeypatch.setattr(sim, "analyse_with_stockfish", _eight_lines)
+    worse_half = {"b1c3", "e2e3", "a2a3", "h2h4"}
+    evaluated = set(worse_half) | {"e2e4", "d2d4", "g1f3", "c2c4"}
+
+    def picks(slip: float) -> list[str]:
+        player = SimulatedPlayer(ScriptedBot(), 2400, rng=random.Random(3), slip=slip)
+        return [player.choose_move(chess.STARTING_FEN)["uci"] for _ in range(600)]
+
+    steady, slipping = picks(0.0), picks(0.5)
+    assert sum(u in worse_half for u in steady) < 6                    # a master never picks the worst lines...
+    off_lines = sum(u not in evaluated for u in slipping)
+    assert 0.25 < sum(u in worse_half for u in slipping) / 600 < 0.45  # ...with half its moves a slip, it often does
+    assert 0.05 < off_lines / 600 < 0.25                               # and a third of the slips is any legal move
+
+
+def test_no_slip_keeps_the_random_sequence(monkeypatch):
+    # A player without a slip draws exactly as before 41.40: the tournament simulation's games stay reproducible.
+    monkeypatch.setattr(sim, "analyse_with_stockfish", _eight_lines)
+    a = SimulatedPlayer(ScriptedBot(), 1200, rng=random.Random(11))
+    b = SimulatedPlayer(ScriptedBot(), 1200, rng=random.Random(11), slip=0.0)
+    assert [a.choose_move(chess.STARTING_FEN)["uci"] for _ in range(50)] == [
+        b.choose_move(chess.STARTING_FEN)["uci"] for _ in range(50)]
+
+
+def test_the_weaker_move_rule():
+    from src.services.bots import personality
+
+    board = chess.Board()
+    scores = _eight_lines()
+    worse_half = sorted(scores, key=scores.get)[:4]
+
+    class Fixed:
+        def __init__(self, roll):
+            self.roll = roll
+
+        def random(self):
+            return self.roll
+
+        def choice(self, seq):
+            return seq[-1]
+
+    assert personality.weaker_move(board, scores, Fixed(0.9)) in worse_half          # an error among the lines
+    blunder = personality.weaker_move(board, scores, Fixed(personality.BLUNDER_SHARE / 2))
+    assert blunder == list(board.legal_moves)[-1]                                       # a gross blunder: any legal move
+    two = dict(list(scores.items())[:2])
+    assert personality.weaker_move(board, two, Fixed(0.9)) == chess.Move.from_uci("d2d4")   # never the best line
+
 def test_without_engine_the_static_analyser_is_used(monkeypatch):
     monkeypatch.setattr(sim, "analyse_with_stockfish", lambda **kwargs: {})
     player = SimulatedPlayer(ScriptedBot(), 2400, rng=random.Random(1))

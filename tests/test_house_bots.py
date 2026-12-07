@@ -57,12 +57,16 @@ async def _person(db_session, name: str, rating: int) -> User:
 def test_the_roster_and_the_choice_of_a_bot():
     bots = house_bots.roster("central")
     assert [(b.username, b.rating) for b in bots] == [
-        ("PawnBot_C", 1000), ("KnightBot_C", 1250), ("BishopBot_C", 1500), ("RookBot_C", 1750), ("QueenBot_C", 2000)]
-    assert house_bots.nearest(1320, bots).username == "KnightBot_C"
-    assert house_bots.nearest(1375, bots).username == "BishopBot_C"    # a tie goes to the stronger bot
+        ("PawnBot_C", 750), ("KnightBot_C", 1150), ("BishopBot_C", 1330), ("RookBot_C", 1520), ("QueenBot_C", 1740),
+        ("KingBot_C", 2000)]
+    assert [b.rating for b in bots] == sorted(b.rating for b in bots)  # the piece grows with the measured strength
+    assert house_bots.nearest(1300, bots).username == "BishopBot_C"
+    assert house_bots.nearest(1240, bots).username == "BishopBot_C"    # a tie (90 each way) goes to the stronger bot
+    assert house_bots.nearest(600, bots).username == "PawnBot_C"       # a newcomer meets the beginners' bot (41.40)
+    assert house_bots.nearest(900, bots).username == "PawnBot_C"
     assert house_bots.nearest(1500, []) is None
     assert house_bots.roster("atlantis") == []
-    assert len(set(house_bots.all_usernames())) == 25
+    assert len(set(house_bots.all_usernames())) == 30
 
 
 def test_thinking_time_follows_the_clock():
@@ -90,14 +94,14 @@ async def test_a_waiting_person_gets_the_nearest_bot_and_the_bot_moves(db_sessio
     await runner.tick(mono=1_000.0)
     seated = await db_session.scalar(select(func.count()).select_from(ArenaPlayer).where(
         ArenaPlayer.arena_id == running.id))
-    assert seated == 6                                   # the five bots joined, the person waits a little longer
+    assert seated == 7                                   # the six bots joined, the person waits a little longer
     assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
 
     assert await arena.ready(db_session, running, person) == {"waiting": True}    # the page repeats "Play"
     await runner.tick(mono=1_000.0 + house_bots.HUMAN_WAIT_S)
     game = (await db_session.execute(select(ArenaGame))).scalar_one()
     bot = await db_session.get(User, game.white_id if game.black_id == person.id else game.black_id)
-    assert bot.username == "KnightBot_C" and bot.is_bot     # 1250 is the nearest to 1290
+    assert bot.username == "BishopBot_C" and bot.is_bot     # 1330 is the nearest to 1290
 
     # The bot plays its move through make_move, like a person (white moves at once; as black it answers a move).
     if game.black_id == person.id:
@@ -163,7 +167,7 @@ async def test_the_switch_stops_new_pairs(db_session, runner, running, no_celery
 async def test_a_name_a_person_holds_is_never_played(db_session, runner):
     await _person(db_session, "QueenBot_C", 1800)          # registered before the names were reserved
     bots = await house_bots.bot_users(db_session, ["central"])
-    assert "QueenBot_C" not in {bot.username for bot in bots.values()} and len(bots) == 4
+    assert "QueenBot_C" not in {bot.username for bot in bots.values()} and len(bots) == 5
 
 
 async def test_a_failing_arena_step_never_stops_the_bots_moves(db_session, runner, running, no_celery_publish,
@@ -185,7 +189,7 @@ async def test_a_failing_arena_step_never_stops_the_bots_moves(db_session, runne
 async def test_a_failed_roster_refresh_keeps_the_known_bots(db_session, runner, running, monkeypatch):
     await runner.tick(mono=0.0)
     known = dict(runner.bots)
-    assert len(known) == 5
+    assert len(known) == len(house_bots.HOUSE_BOT_LEVELS)
 
     async def raced(db, conferences):
         return None                                 # another process was creating a bot at the same moment
@@ -201,7 +205,7 @@ async def test_a_bot_is_paired_only_with_the_person_it_was_sent_to(db_session, r
 
     closer, sent_to = await _person(db_session, "hb_closer", 1000), await _person(db_session, "hb_sent_to", 1400)
     bots = await house_bots.bot_users(db_session, ["central"])
-    pawn = next(uid for uid, bot in bots.items() if bot.rating == 1000)
+    pawn = next(uid for uid, bot in bots.items() if bot.username == "PawnBot_C")
     for user_id in (closer.id, sent_to.id, pawn):
         await arena.join(db_session, running, await db_session.get(User, user_id))
     now = str(datetime.now(UTC).timestamp())
@@ -222,6 +226,36 @@ async def test_a_process_that_does_not_lead_neither_pairs_nor_moves(db_session, 
     state = await state_manager.get_game_state(game.game_id)
     assert len(state["moves_uci"].split()) == 1     # the new leader plays it, not this process
     assert game.game_id not in runner._thinking
+
+
+async def test_a_stored_bot_rating_follows_its_level(db_session, monkeypatch):
+    # A new measurement (task 41.37) changes a level's rating: the bot's user row takes it on the next refresh.
+    first = await house_bots.bot_users(db_session, ["central"])
+    pawn_id = next(uid for uid, bot in first.items() if bot.username == "PawnBot_C")
+    levels = tuple((piece, 940 if piece == "Pawn" else rating, strength, style, slip)
+                   for piece, rating, strength, style, slip in house_bots.HOUSE_BOT_LEVELS)
+    monkeypatch.setattr(house_bots, "HOUSE_BOT_LEVELS", levels)
+    await house_bots.bot_users(db_session, ["central"])
+    pawn = await db_session.get(User, pawn_id)
+    await db_session.refresh(pawn)
+    assert (pawn.bullet_rating, pawn.blitz_rating, pawn.rapid_rating, pawn.classical_rating) == (940, 940, 940, 940)
+
+
+def test_the_strength_measurement_schedule():
+    from scripts.calibrate_bots import HOUSE_NEIGHBOURS, house_level, house_schedule
+
+    knight = house_level("house:Knight")
+    assert (knight.rating, knight.strength, knight.slip) == (1150, 800, 0.0)
+    assert house_level("house:Knight@1000").strength == 1000
+    tried = house_level("house:Pawn@750/0.3")                     # a strength and a slip share to try (41.40)
+    assert (tried.rating, tried.strength, tried.slip) == (house_level("house:Pawn").rating, 750, 0.3)
+    measured = {"archetype:a": 950, "archetype:b": 1010, "archetype:c": 1300, "archetype:d": 600, "archetype:e": 2200}
+    specs = house_schedule(["house:Knight"], measured, rounds=2, anchor_movetime=1.0)
+    opponents = {spec.black if spec.white == "house:Knight" else spec.white for spec in specs}
+    # The anchors within HOUSE_ANCHOR_SPAN of 1150 and the four bots measured nearest to it.
+    assert opponents == {"anchor:1350", "anchor:1600", "archetype:a", "archetype:b", "archetype:c", "archetype:d"}
+    assert len(opponents) == 2 + HOUSE_NEIGHBOURS
+    assert len(specs) == len(opponents) * 2 * 2                   # both colours, two rounds
 
 
 def test_house_bot_names_are_reserved():

@@ -9,7 +9,9 @@ but that needs time: at 0.1 s per move the rating stopped meaning anything (meas
 of 8, 2200 against 1700 - 4.5 of 8), and at full time a game takes over a minute - a tournament of 23 participants cannot
 be played that way. Therefore the simulation has its own model (SimulatedPlayer): the best moves are evaluated at full
 strength, and the participant chooses among them randomly, with a weight that falls with the loss in evaluation; the lower
-the rating, the slower it falls (temperature_cp). The opening book and the participant's style are kept.
+the rating, the slower it falls (temperature_cp). The opening book and the participant's style are kept. The model has a
+floor: even a flat choice among the SIM_CANDIDATES best lines plays at about 1150, so a weaker player (the arenas' house bot
+for newcomers, task 41.40) also slips - a share of its moves is a beginner's controlled error (personality.weaker_move).
 
 Each game is saved with a real PGN, without a rating, with the is_simulation mark: it does not enter Live,
 the archive and profile statistics and is opened in GameViewer by a link from the tournament. One tournament game is taken
@@ -47,6 +49,7 @@ from src.services.bots.base import (
     resolve_stockfish_path,
     static_board_eval_cp,
 )
+from src.services.bots.personality import weaker_move
 from src.services.engine_pool import engine_work
 
 logger = logging.getLogger(__name__)
@@ -101,12 +104,17 @@ def move_weights(
 class SimulatedPlayer:
     """A participant of a bot game: moves from its opening book, then by the simulation's strength model (see the module)."""
 
-    def __init__(self, bot: HistoricalBot, rating: int, rng: random.Random | None = None):
-        """rating sets the move choice temperature; rng is replaced in tests for reproducibility."""
+    def __init__(self, bot: HistoricalBot, rating: int, rng: random.Random | None = None, slip: float = 0.0):
+        """
+        rating sets the move choice temperature; slip - the share of moves (after the book) that are a beginner's
+        controlled error (personality.weaker_move), the only way below the temperature model's floor of about 1150 (the
+        house bot for newcomers, task 41.40); rng is replaced in tests for reproducibility.
+        """
         self.bot = bot
         self.rating = rating
         self.temperature = temperature_cp(rating)
         self.rng = rng or random.Random()
+        self.slip = slip
 
     def choose_move(self, fen: str) -> JsonObject:
         """
@@ -122,6 +130,9 @@ class SimulatedPlayer:
             board=board, engine_path=engine_path, depth=self.bot.search_depth, time_limit=self.bot.time_limit,
             multipv=SIM_CANDIDATES,
         ) or fallback_scores(board)
+        # The slip is drawn only when set, so a player without one keeps the random sequence it always had.
+        if self.slip and len(scores) > 1 and self.rng.random() < self.slip:
+            return {"uci": weaker_move(board, scores, self.rng).uci(), "source": "simulation"}
         style = {move: self.bot.evaluate_style_bonus(board, move)[0] for move in scores}
         weights = move_weights(scores, style, self.temperature)
         moves = list(weights)
