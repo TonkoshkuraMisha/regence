@@ -25,7 +25,7 @@ import asyncio
 import logging
 import random
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 import chess
 import chess.pgn
@@ -60,6 +60,7 @@ from src.services.bots.guests import GUESTS, GUESTS_BY_ID, GUESTS_BY_PGN_NAME, S
 from src.services.bots.masters import MASTERS
 from src.services.bots.personality import DRAW_OFFER_MIN_MOVE, BotPersonalityConfig, PersonalityBot, draw_answer
 from src.services.bots.philidor import resolve_stockfish_path
+from src.services.bots.repetition import MAX_SEEN_POSITIONS
 from src.services.engine_pool import engine_work
 from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, legal_move, terminal_outcome
 from src.services.rating import classify_time_control
@@ -174,10 +175,19 @@ BOT_TEMPO_MULTIPLIER = {
 }
 
 
+# The earlier positions of a game, sent with a move request (task 41.45): a winning bot does not repeat one of them.
+SeenPositions = Annotated[
+    list[Annotated[str, Field(max_length=100)]],
+    Field(default_factory=list, max_length=MAX_SEEN_POSITIONS,
+          description="FENs of the game since its last irreversible move (a winning bot avoids repeating them)"),
+]
+
+
 class BotMoveRequest(BaseModel):
-    """Request for a historical bot's move (POST /bots/move): who moves and in which position."""
+    """Request for a historical bot's move (POST /bots/move): who moves, in which position, and the positions seen before."""
     bot_id: str = Field(default="philidor", description="ID of the historical bot")
     fen: str = Field(..., max_length=100, description="Current position on the board in FEN format")
+    seen_positions: SeenPositions
 
 
 class BotComment(BaseModel):
@@ -214,6 +224,7 @@ class CustomBotMoveRequest(BaseModel):
         default=None, description="A saved personality of the player (login required) - instead of config",
     )
     fen: str = Field(..., max_length=100, description="Current position on the board in FEN format")
+    seen_positions: SeenPositions
 
     @model_validator(mode="after")
     def _config_or_saved(self) -> CustomBotMoveRequest:
@@ -696,7 +707,7 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
     in_opening = (board.fullmove_number - 1) * 2 + (board.turn == chess.BLACK) < bot_memory.BOOK_PLIES
     bot_memory.use_rival(await bot_memory.load_rival(db, payload.bot_id, user_id) if in_opening else None)
     with engine_work("bot_move"):
-        result = await asyncio.to_thread(bot.choose_move, payload.fen)
+        result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     thinking_time_ms = calculate_authentic_thinking_time_ms(
         bot_id=payload.bot_id,
         board=board,
@@ -744,7 +755,7 @@ async def get_custom_bot_move(
         ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config),
     )
     with engine_work("bot_move"):
-        result = await asyncio.to_thread(bot.choose_move, payload.fen)
+        result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     return BotMoveResponse(
         bot_id=bot.bot_id,
         uci=result["uci"],
