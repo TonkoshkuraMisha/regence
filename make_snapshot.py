@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 # --- FILE: make_snapshot.py ---
 """
-Create an LLM-ready multi-part text snapshot of the project.
+A text snapshot of the project for a model to read.
 
 Run from the project root:
-    python make_snapshot.py                  # full snapshot (code first, tests last)
-    python make_snapshot.py --no-tests       # working code and configs only (~13-15 parts, fits into the context whole)
-    python make_snapshot.py --scope backend  # backend only (ToDo, migrations, src, scripts)
-    python make_snapshot.py --scope frontend # frontend only
-    python make_snapshot.py --status         # project status summary only, no snapshot
-    python make_snapshot.py --core           # ONE file with the core of the project for an external review
-                                             # (_project_snapshot/regence_core_for_review.txt, ~14k lines)
+    python make_snapshot.py                          # ONE file with the core of the project (the default):
+                                                     # _project_snapshot/regence_core_for_review.txt, at most
+                                                     # MAX_CORE_LINES (17.5k, owner decision 05.12.2026)
+    python make_snapshot.py --status                 # project status summary only, no snapshot
+    python make_snapshot.py --parts                  # the whole repository in 80 KiB parts (hundreds of files with
+                                                     # the tests - only when every file is needed)
+    python make_snapshot.py --parts --no-tests       # the same without the tests
+    python make_snapshot.py --parts --scope backend  # backend only (ToDo, migrations, src, scripts)
 
-Each part is capped at 80 KiB by default so chat attachments are never
-truncated by upload limits.
+Every run first clears the files an earlier run wrote into the output folder (the core file, the parts, README.txt,
+STATUS.md, unreadable_files.txt), so the folder holds exactly what this run produced - a core run no longer sits next to
+hundreds of parts from an older one.
 """
 
 from __future__ import annotations
@@ -428,6 +430,11 @@ CORE_SECTIONS: list[tuple[str, list[str]]] = [
 ]
 # The width of the rows of the file map.
 CORE_MAP_WIDTH = 118
+# The core file's line limit: a deep review in one model window (about 15k lines, the owner's note of 02.12.2026; 17k on
+# 03.12 and 17.5k by the owner's decision of 05.12.2026 as the live-game core grew). Above it the run warns.
+MAX_CORE_LINES = 17_500
+# The files a run writes into the output folder, cleared before every run.
+SNAPSHOT_OUTPUTS = ("snapshot_[0-9][0-9][0-9].txt", "README.txt", "STATUS.md", "unreadable_files.txt")
 
 
 def _git_lines(root: Path, *args: str) -> list[str]:
@@ -507,9 +514,20 @@ def build_core(root: Path, output: Path) -> Path:
     return target
 
 
+def clear_outputs(output: Path) -> int:
+    """Removes the files an earlier run wrote into the output folder (SNAPSHOT_OUTPUTS and the core file); returns how
+    many. Nothing else in the folder is touched."""
+    removed = 0
+    for pattern in (*SNAPSHOT_OUTPUTS, CORE_FILE_NAME):
+        for old in output.glob(pattern):
+            old.unlink()
+            removed += 1
+    return removed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Create a multi-part project snapshot without truncation in chat."
+        description="A project snapshot for a model: by default one file with the core (--parts - the whole repository)."
     )
     parser.add_argument(
         "--root",
@@ -551,9 +569,14 @@ def main() -> int:
         help="Do not collapse large JSON opening books.",
     )
     parser.add_argument(
+        "--parts",
+        action="store_true",
+        help="The whole repository in --max-kb parts instead of the one core file (hundreds of files with the tests).",
+    )
+    parser.add_argument(
         "--core",
         action="store_true",
-        help=f"Write one file with the core of the project for an external review ({CORE_FILE_NAME}).",
+        help=f"The one core file ({CORE_FILE_NAME}) - the default, kept for old commands.",
     )
     parser.add_argument(
         "--status",
@@ -581,11 +604,19 @@ def main() -> int:
         print(status)
         return 0
 
-    if args.core:
-        target = build_core(root, args.output.expanduser().resolve() if args.output else root / OUTPUT_DIR_NAME)
+    output = args.output.expanduser().resolve() if args.output else root / OUTPUT_DIR_NAME
+    if output.is_dir():
+        removed = clear_outputs(output)
+        if removed:
+            print(f"Cleared {removed} files of an earlier snapshot in {output}")
+
+    if not args.parts:
+        target = build_core(root, output)
         size = target.stat().st_size
         lines = len(target.read_text(encoding="utf-8").splitlines())
         print(f"{target}: {lines} lines, {size // 1024} KiB, ~{size // 4 // 1000}k tokens")
+        if lines > MAX_CORE_LINES:
+            print(f"Warning: the core file is over {MAX_CORE_LINES} lines - trim CORE_SECTIONS (owner decision 05.12.2026).")
         return 0
 
     if args.max_mb is not None:
@@ -597,11 +628,6 @@ def main() -> int:
         print("Error: the part size must be greater than 10 KiB.", file=sys.stderr)
         return 2
 
-    output = (
-        args.output.expanduser().resolve()
-        if args.output
-        else root / OUTPUT_DIR_NAME
-    )
     # Leave a 3 KiB reserve for the part header and footer
     max_bytes = max(8192, int(max_kb * 1024) - 3072)
 
@@ -615,9 +641,6 @@ def main() -> int:
     parts = pack_parts(blocks, max_bytes)
 
     output.mkdir(parents=True, exist_ok=True)
-
-    for old in output.glob("snapshot_[0-9][0-9][0-9].txt"):
-        old.unlink()
 
     total_parts = len(parts)
     index_lines = [
@@ -678,7 +701,7 @@ def main() -> int:
         print(
             f"⚠️  Warning: the size (~{est_tokens // 1000}k tokens) exceeds the safe chat window "
             f"(~{SAFE_CONTEXT_TOKENS // 1000}k).\n"
-            f"   To keep all the code in the AI's memory, use: python make_snapshot.py --no-tests"
+            f"   For one file with the core run: python make_snapshot.py; for every file without tests: --parts --no-tests"
         )
     else:
         print("✅ The snapshot fits entirely into the AI context window without evicting the earlier parts.")

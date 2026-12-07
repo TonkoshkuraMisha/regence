@@ -10,10 +10,8 @@ from pathlib import Path
 import make_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
-# The comfortable limit for a deep review in one window (about 15k lines, see the owner's note of 02.12.2026); raised
-# to 17k on 03.12.2026 when the review-2 fixes (session lifecycle, one-channel actions) grew the live-game core, and to
-# 17.5k by the owner's decision of 05.12.2026 when the cold-audit fixes of the live client (39.28-39.31) did again.
-MAX_CORE_LINES = 17_500
+# The limit for a deep review in one window lives in the script (make_snapshot.MAX_CORE_LINES, owner decision 05.12.2026).
+MAX_CORE_LINES = make_snapshot.MAX_CORE_LINES
 
 
 def test_core_file_holds_every_core_file_whole(tmp_path):
@@ -32,3 +30,17 @@ def test_the_english_catalog_is_the_source_and_uk_needs_all_i18n():
     assert make_snapshot.is_text_candidate(catalog / "en.ts", "frontend/src/i18n/messages/en.ts")
     assert not make_snapshot.is_text_candidate(catalog / "uk.ts", "frontend/src/i18n/messages/uk.ts")
     assert make_snapshot.is_text_candidate(catalog / "uk.ts", "frontend/src/i18n/messages/uk.ts", include_all_i18n=True)
+
+
+def test_a_run_without_flags_writes_only_the_core_and_clears_an_older_snapshot(tmp_path, monkeypatch, capsys):
+    # The owner ran the script without flags on 07.12.2026 and got hundreds of parts: the default is now the one core
+    # file, and the files of an earlier run are cleared first (nothing else in the folder).
+    for name in ("snapshot_001.txt", "snapshot_287.txt", "README.txt", "STATUS.md"):
+        (tmp_path / name).write_text("old", encoding="utf-8")
+    (tmp_path / "notes.md").write_text("mine", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["make_snapshot.py", "--root", str(ROOT), "--output", str(tmp_path)])
+
+    assert make_snapshot.main() == 0
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["notes.md", make_snapshot.CORE_FILE_NAME]
+    assert "Cleared 4 files" in capsys.readouterr().out
