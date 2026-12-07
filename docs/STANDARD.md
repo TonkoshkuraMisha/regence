@@ -1279,8 +1279,9 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
 - **Context:** deadlines are shared by several processes through Redis, so they need one time line; a server outage
   must not burn a player's time.
 - **Alternatives:** a monotonic clock (correct within one process only, meaningless across processes).
-- **Decision:** wall-clock milliseconds through `Clock` / `SystemClock`; the timeout-loop leader writes a heartbeat,
-  and a gap of `OUTAGE_MIN_MS` (5 s) or more shifts every running game's clock forward (`compensate_outage`).
+- **Decision:** wall-clock milliseconds through `Clock` / `SystemClock`; every API process beats a heartbeat on its own
+  task (`heartbeat_loop`, not a step of the timeout pass - task 39.39), and a gap of `OUTAGE_MIN_MS` (5 s) or more shifts
+  every running game's clock forward (`compensate_outage`).
 - **Trade-offs:** a host clock jump under 5 s is charged to the mover; several hosts need NTP with skew < 50 ms.
 - **Review triggers:** a second host; a measured clock complaint traced to time skew.
 

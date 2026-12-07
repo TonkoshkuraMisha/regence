@@ -117,7 +117,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Start and stop of the API process. At start the common-password list is loaded (task 41.30) and the background game
     clock loop runs (flags, no-shows, abandoned
     games - state_manager.check_timeouts_loop; the loop exists in every uvicorn process, but the work is done by one leader -
-    the Redis key timeouts:leader); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled,
+    the Redis key timeouts:leader) and, after the start-up outage check, the heartbeat (state_manager.heartbeat_loop, every
+    process, task 39.39); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled,
     the Stockfish processes and the Redis connection are closed.
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
@@ -129,10 +130,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         await state_manager.compensate_outage()
     except Exception:
-        logger.exception("Outage compensation at startup failed; the timeout loop will retry")
-    timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
-    loop_lag_task = asyncio.create_task(watch_event_loop_lag())  # the event-loop lag metric (task 35.17)
-    background = [timeout_task, loop_lag_task]
+        logger.exception("Outage compensation at startup failed; the heartbeat loop will retry")
+    # The heartbeat and the timeout pass start only now: a beat before the start-up check would hide the downtime it has
+    # to compensate.
+    background = [asyncio.create_task(loop) for loop in state_manager.clock_loops(manager)]
+    background.append(asyncio.create_task(watch_event_loop_lag()))  # the event-loop lag metric (task 35.17)
     if settings.HOUSE_BOTS:
         # Bots in the conference arenas (task 41.36): every process runs the loop, one leader plays the bots.
         background.append(asyncio.create_task(HouseBotRunner().run()))
