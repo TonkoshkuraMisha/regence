@@ -46,10 +46,10 @@ async def test_abandoned_game_is_a_rated_loss(client, token_user_1, test_user_1,
     t = create(client, token_user_1, WEAK)
     game, _, _ = my_game(t)
     start(client, token_user_1, t, game)
-    assert start(client, token_user_1, t, game).json()["forfeited"] is False      # no confirmation - nothing changes
+    assert start(client, token_user_1, t, game, "report").json()["forfeited"] is False    # not confirmed - nothing changes
     after, games_after = await _rating(db_session, test_user_1.id)
     assert (after, games_after) == (before, games)
-    assert start(client, token_user_1, t, game, forfeit=True).json()["forfeited"] is True
+    assert start(client, token_user_1, t, game, "forfeit").json()["forfeited"] is True
     after, games_after = await _rating(db_session, test_user_1.id)
     assert after < before and games_after == games + 1
 

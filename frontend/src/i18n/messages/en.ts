@@ -1277,6 +1277,7 @@ export const en = {
         botGameOverGuest: 'The game against {bot} is over ({result}). Guest games are not saved: sign in to keep them.',
         gameNotSaved: 'The game could not be saved: no connection to the server. Its result is not recorded.',
         gameNotSavedRefused: 'The server did not save the game: {reason}',
+        gameSaveUncertain: 'The connection dropped while the game was being saved. It was most likely recorded: check the result in the tournament table.',
         botFlagFell: 'Flag fell! The game against {bot} ended on time ({result}).',
         botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',

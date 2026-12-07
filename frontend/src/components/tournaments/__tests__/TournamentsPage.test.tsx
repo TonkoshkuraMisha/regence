@@ -168,7 +168,7 @@ describe('tournament', () => {
     it('the round-robin table and starting your own game on the main board', async () => {
         stub({
             '/tournaments/7': () => roundRobin(), '/profile/me': () => ({username: 'Alice'}),
-            '/games/1/start': () => ({forfeited: false, game: game(1, 1, 1, 1, 4)}),
+            '/games/1/start?if_started=report': () => ({forfeited: false, game: game(1, 1, 1, 1, 4)}),
         });
         renderView();
 
@@ -186,7 +186,7 @@ describe('tournament', () => {
 
     it('an opponent from the workshop is passed on by character and archetype', async () => {
         const t = roundRobin({games: [game(1, 1, 1, 4, 2), game(2, 1, 2, 1, 3)] as Tournament['games']});
-        stub({'/tournaments/7': () => t, '/profile/me': () => ({username: 'Alice'}), '/games/1/start': () => ({forfeited: false})});
+        stub({'/tournaments/7': () => t, '/profile/me': () => ({username: 'Alice'}), '/games/1/start?if_started=report': () => ({forfeited: false})});
         renderView();
         const play = await screen.findByRole('button', {name: 'Play my game'});
         await act(async () => fireEvent.click(play));
@@ -216,7 +216,7 @@ describe('tournament', () => {
                 game(2, 1, 2, 2, 3, '1-0'),
             ] as Tournament['games'],
         });
-        stub({'/tournaments/7': () => knockout, '/profile/me': () => ({}), '/games/5/start': () => ({forfeited: false})});
+        stub({'/tournaments/7': () => knockout, '/profile/me': () => ({}), '/games/5/start?if_started=report': () => ({forfeited: false})});
         renderView();
         expect(await screen.findByTestId('bracket')).toBeInTheDocument();
         expect(screen.getAllByText('Semifinal').length).toBeGreaterThan(0);
@@ -254,8 +254,8 @@ describe('tournament', () => {
         vi.stubGlobal('confirm', confirm);
         const fetchMock = stub({
             '/tournaments/7': () => roundRobin(), '/profile/me': () => ({}),
-            '/games/1/start': () => ({already_started: true, forfeited: false, game: game(1, 1, 1, 1, 4)}),
-            '/games/1/start?forfeit=true': () => ({already_started: true, forfeited: true, game: game(1, 1, 1, 1, 4, '1-0')}),
+            '/games/1/start?if_started=report': () => ({already_started: true, forfeited: false, game: game(1, 1, 1, 1, 4)}),
+            '/games/1/start?if_started=forfeit': () => ({already_started: true, forfeited: true, game: game(1, 1, 1, 1, 4, '1-0')}),
         });
         renderView();
         const button = await screen.findByRole('button', {name: 'Play my game'});
@@ -270,12 +270,12 @@ describe('tournament', () => {
         vi.stubGlobal('confirm', vi.fn(() => false));
         const fetchMock = stub({
             '/tournaments/7': () => roundRobin(), '/profile/me': () => ({}),
-            '/games/1/start': () => ({already_started: true, forfeited: false, game: game(1, 1, 1, 1, 4)}),
+            '/games/1/start?if_started=report': () => ({already_started: true, forfeited: false, game: game(1, 1, 1, 1, 4)}),
         });
         renderView();
         const button = await screen.findByRole('button', {name: 'Play my game'});
         await act(async () => fireEvent.click(button));
-        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('forfeit=true'))).toBe(false);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('if_started=forfeit'))).toBe(false);
         expect(screen.queryByTestId('tournament-notice')).toBeNull();
         expect(screen.queryByTestId('location')).toBeNull();
     });
@@ -289,14 +289,14 @@ describe('tournament', () => {
         } as Parameters<typeof saveBotGameSnapshot>[0]);
         const fetchMock = stub({
             '/tournaments/7': () => roundRobin(), '/profile/me': () => ({}),
-            '/games/1/start': () => ({already_started: true, forfeited: false, game: game(1, 1, 1, 1, 4)}),
+            '/games/1/start?if_started=report': () => ({already_started: true, forfeited: false, game: game(1, 1, 1, 1, 4)}),
         });
         renderView();
         const button = await screen.findByRole('button', {name: 'Play my game'});
         await act(async () => fireEvent.click(button));
         expect(await screen.findByTestId('location')).toHaveTextContent('null');     // the board, which resumes the snapshot
         expect(confirm).not.toHaveBeenCalled();
-        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('forfeit=true'))).toBe(false);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('if_started=forfeit'))).toBe(false);
         clearBotGameSnapshot();
     });
 

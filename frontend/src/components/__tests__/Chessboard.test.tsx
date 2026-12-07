@@ -18,7 +18,6 @@ import {loadBotGameSnapshot, saveBotGameSnapshot} from '../../services/botGameSn
 import {claimBotGame, holdBotGame} from '../../services/botGameTabs';
 import {asLocks, FakeLocks} from '../../test/fakeLocks';
 import {playMove} from '../../test/boardMoves';
-import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -494,31 +493,12 @@ describe('a game with a bot from an arbitrary position', () => {
         expect(attempts()).toBe(1);
     });
 
-    it('a save lost on the way is repeated; a save that never arrives is said on the board', async () => {
-        const delays = SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, 1, 1, 1);
-        try {
-            const attempts = await mateWithSave(async (n) => {
-                if (n === 1) throw new TypeError('Failed to fetch');
-                return {ok: true, status: 200, json: async () => ({game_id: 999, status: 'finished', result: '1-0'})} as Response;
-            });
-            await waitFor(() => expect(attempts()).toBe(2));
-            expect(screen.queryByText(/could not be saved/)).toBeNull();
-        } finally {
-            SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, ...delays);
-        }
-    });
-
-    it('a save that never reaches the server is tried again and then reported', async () => {
-        const delays = SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, 1, 1, 1);
-        try {
-            const attempts = await mateWithSave(async () => {
-                throw new TypeError('Failed to fetch');
-            });
-            expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
-            expect(attempts()).toBe(4);
-        } finally {
-            SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, ...delays);
-        }
+    it('a plain game whose save never arrives is reported, not sent twice (no server guard against a duplicate)', async () => {
+        const attempts = await mateWithSave(async () => {
+            throw new TypeError('Failed to fetch');
+        });
+        expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
+        expect(attempts()).toBe(1);
     });
 
     it('without the checkbox the game starts from the ordinary setup', async () => {

@@ -340,17 +340,19 @@ class StartGameOut(BaseModel):
 
 @router.post("/{tournament_id}/games/{game_id}/start", response_model=StartGameOut)
 async def start_my_game(
-        tournament_id: int, game_id: int, forfeit: bool = False, db: AsyncSession = Depends(get_db),
-        user: User = Depends(get_current_user),
+        tournament_id: int, game_id: int, if_started: Literal["report", "forfeit"] = "forfeit",
+        db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> StartGameOut:
     """
-    Start one's own tournament game (task A.2). A repeated start of an already started game answers already_started and
-    changes nothing; with forfeit=true (the player confirmed it) it is a loss: a game being lost cannot be abandoned and
-    replayed (task 41.41).
+    Start one's own tournament game (task A.2). A repeated start of an already started game is a loss (if_started=forfeit -
+    the player confirmed it): a game being lost cannot be abandoned and replayed. With if_started=report it answers
+    already_started and changes nothing, so the client resumes the game or asks the player first (task 41.41). The default
+    is forfeit: a client from before 41.41 knows nothing of already_started and would start a fresh game the server accepts
+    - it keeps the old rule instead.
     """
     await owned(db, tournament_id, user)
     try:
-        started = await service.start_player_game(db, user, game_id, forfeit=forfeit)
+        started = await service.start_player_game(db, user, game_id, forfeit=if_started == "forfeit")
     except DomainError as exc:
         not_found = exc.code == "tournament_not_found"
         raise exc.to_http(status.HTTP_404_NOT_FOUND if not_found else status.HTTP_409_CONFLICT) from None

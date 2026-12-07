@@ -148,7 +148,7 @@ export const getTournament = (id: number) => call<Tournament>(`${BASE}/${id}`, {
  */
 export const startMyGame = (tournamentId: number, gameId: number, forfeit = false) =>
     call<{ already_started: boolean; forfeited: boolean; game: TournamentGame }>(
-        `${BASE}/${tournamentId}/games/${gameId}/start${forfeit ? '?forfeit=true' : ''}`, {method: 'POST'},
+        `${BASE}/${tournamentId}/games/${gameId}/start?if_started=${forfeit ? 'forfeit' : 'report'}`, {method: 'POST'},
         'tournaments.loadFailed',
     );
 
