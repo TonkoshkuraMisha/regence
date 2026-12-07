@@ -95,6 +95,7 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     fen_ply,
     flag_outcome,
     side_has_mating_material,
+    starting_side,
 )
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control, elo_calculator
@@ -574,7 +575,7 @@ class GameStateManager:
             "base_time_ms": str(base_time_ms),
             "increment_ms": str(increment_ms),
             "last_move_at": str(now_ms),
-            "turn": "white",
+            "turn": starting_side(start_fen),      # Black when the start position says so (task 42.1)
             "status": "in_progress",
             "white_disconnected": "false",
             "black_disconnected": "false",
@@ -1890,9 +1891,9 @@ class GameStateManager:
         await self.redis.delete(f"user:{black_id}:current_game")
 
         # An arena game (33.1): an abort before the first moves is a no-show by the one whose turn it was (voluntary abort in
-        # an arena
-        # is forbidden at entry, only the first-move timeout comes here).
-        no_show = "white" if state_version == 0 else "black"
+        # an arena is forbidden at entry, only the first-move timeout comes here). The side to move, not "White first":
+        # a game from a position may start with Black (task 42.1).
+        no_show = side_to_move(state)
         w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id, no_show=no_show)
 
         return {

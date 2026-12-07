@@ -3,9 +3,11 @@ Odds in a game with a person (21.1, network): the position from the invitation, 
 odds, "hourglass".
 """
 
+import io
 import time
 
 import chess
+import chess.pgn
 import pytest
 
 from src.api.websockets import create_rematch_game
@@ -61,6 +63,46 @@ async def test_invite_with_material_odds(db_session, giver):
     await db_session.refresh(game)
     assert f'[FEN "{game.initial_fen}"]' in game.pgn and "1. e4" in game.pgn
 
+
+
+@pytest.mark.parametrize("giver", ["creator", "acceptor"])
+async def test_tempo_odds_given_by_black_start_with_black_to_move(db_session, giver):
+    # Task 42.1 (external review 07.12): the game row and the Redis state said White to move while the position had Black
+    # to move - Black's move was refused as not_your_turn, White's was illegal, and the game stood until its abort.
+    a, b = await _users(db_session, 1500, 1500)
+    creator_colour = "black" if giver == "creator" else "white"      # the giver plays Black
+    invite = await matchmaker.create_private_invite(a.id, "a", 1500, *TC, color_pref=creator_colour,
+                                                    odds_kind=odds.TEMPO, odds_giver=giver)
+    started = await matchmaker.start_game_from_invite(invite["code"], b.id, db=db_session)
+    game = await db_session.get(Game, started["game_id"])
+    black_id = game.black_player_id
+    assert game.initial_fen == odds.TEMPO_FEN[chess.BLACK] and game.turn == "b"
+    state = await state_manager.get_game_state(started["game_id"])
+    assert state["turn"] == "black"
+
+    refused = await state_manager.process_atomic_move(started["game_id"], game.white_player_id, "c1", "g1f3")
+    assert refused["status"] != "success"
+    res = await state_manager.process_atomic_move(started["game_id"], black_id, "c2", "e7e5")
+    assert res["status"] == "success", res
+    state = await state_manager.get_game_state(started["game_id"])
+    assert state["pgn"].endswith("\n\n1... e5") and state["turn"] == "white"
+
+    await state_manager.finish_game(db_session, started["game_id"], "1-0", "resignation")
+    await db_session.refresh(game)
+    replay = chess.pgn.read_game(io.StringIO(game.pgn))
+    assert [m.uci() for m in replay.mainline_moves()] == ["e7e5"] and "1... e5" in game.pgn
+
+
+def test_the_first_mover_and_the_first_black_move_number():
+    from src.services.game_engine import engine, starting_side
+
+    assert starting_side(None) == "white" and starting_side(chess.STARTING_FEN) == "white"
+    assert starting_side(odds.TEMPO_FEN[chess.BLACK]) == "black" and starting_side(odds.TEMPO_FEN[chess.WHITE]) == "white"
+    header = odds.pgn_header(odds.TEMPO_FEN[chess.BLACK])
+    ok, data = engine.process_move(odds.TEMPO_FEN[chess.BLACK], "e7e5", header)
+    assert ok and data["new_pgn"].endswith("\n\n1... e5")             # numbered after the headers (it was a bare "e5")
+    ok, data = engine.process_move(data["new_fen"], "g1f3", data["new_pgn"])
+    assert ok and data["new_pgn"].endswith("1... e5 2. Nf3")
 
 async def test_invite_with_time_odds(db_session):
     a, b = await _users(db_session, 1500, 1500)
