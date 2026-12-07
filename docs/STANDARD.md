@@ -1477,6 +1477,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-22 | A player not measured yet is refunded at most `UNMEASURED_LAG_MS` (100 ms) per move (`src/services/lag_probe.py`, 39.19): a player with a real round trip above 100 ms loses a little time on the moves before the first pong (about one round trip after the game starts) | cold audit 05.12.2026 | accepted: the measurement arrives within a round trip of `match_found`; revisit if players report it |
 | TD-24 | `email_undeliverable` (41.1) tells a signed-in player that an address they typed once bounced or complained here - a small address oracle, like `email_taken` | cold audit 06.12.2026 | accepted: a player linking a dead address must be told; the password reset keeps one answer for every address |
 | TD-25 | Nginx trusts the Hetzner Cloud Firewall as the only guard of the origin: ports 80/443 are published on all addresses, and no nginx allow-list repeats the Cloudflare ranges | cold audit 06.12.2026 | accepted for launch (`DEPLOY.md` section 4, step 5 says so); an nginx `allow`/`deny` copy of the ranges is a later hardening |
+| TD-26 | A new release reloads a visible tab on any page where no game is running (`frontend/src/services/releaseCheck.ts`): an unsent post, a form, a puzzle or a lesson in progress is lost; only `Chessboard` sets `gameInProgress` | cold audit 07.12.2026 | accepted for now: a stale bundle breaks worse (41.31); revisit with a "dirty" flag for forms and trainers |
 | TD-23 | The premove queue shared by tabs (`usePremoves`, 41.8) runs only in the tab that changed it last; if that tab cannot run it (it shows an earlier position, its socket is down), the other tab does not, and the premove simply does not fire | cold audit 05.12.2026 | accepted: a premove is a convenience, the player still moves by hand; revisit with 41.8 follow-ups |
 
 #### External review of 03.12.2026
@@ -1557,8 +1558,9 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
-| 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |
+| 07.12.2026 | By hand (no scheduled audit pull request), Monday (live game core) + `dev` since 06.12 01:59 UTC (#622-#657) | 14 / 24 (no P0; P1: 2) | sprint 39: 39.39-39.52, TD-26; three comments fixed (`ws_protocol.MAX_BASE_TIME_MS`, two in `game_state.py`) |
 | 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |
+| 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |
 | 04.12.2026 | By hand (the scheduled run failed to clone the repo), Friday (data, migrations, workers) + the night's `dev` (#511-#543) | 4 / 20 (1 P0) | sprint 39: 39.21-39.24, TD-21 |
 | 03.12.2026 | By hand, Thursday (children and community) + the last 24 h of `dev` | 32 / 45 (3 P0) | sprint 39: 39.1-39.20, TD-20 |
 | 03.12.2026 | External review (the whole snapshot) | 15 / 3 | #482-#485, TD-15..TD-19 |
