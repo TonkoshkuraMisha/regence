@@ -6,7 +6,8 @@ The general order in which a bot chooses a move (HistoricalBot) and what it uses
    scripts/build_opening_books.py, plus a few "signature" lines in the bot's module), a move is taken from it at random,
    weighted by frequency in the prototype's games and by the bot's own experience (src/services/bots/memory.py).
 2. Candidates: the engine from the pool (src/services/engine_pool.py) evaluates several best moves at full strength;
-   without an engine — the static analyser (fallback_scores).
+   without an engine — the static analyser (fallback_scores). A bot that is clearly ahead drops the candidates that bring
+   back a position the game has already had (repetition.py, task 41.45), as long as another one keeps it ahead.
 3. Strength: the reference move is the one the engine would play with the bot's UCI_Elo strength limit
 (strength_reference_move). The selection window
    is built around it: the bot does not play noticeably stronger or noticeably weaker than the reference move (_window).
@@ -27,6 +28,7 @@ import logging
 import os
 import random
 import shutil
+from collections.abc import Collection
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +38,7 @@ import chess.engine
 
 from src.core.types import JsonObject
 from src.services.bots import memory
+from src.services.bots.repetition import avoid_repetition
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
 from src.services.engine_pool import EngineLease, get_engine_pool
 
@@ -457,13 +460,14 @@ class HistoricalBot:
         overrides)."""
         return bot_comment(note or self.default_comment)
 
-    def choose_move(self, fen: str) -> JsonObject:
+    def choose_move(self, fen: str, seen_positions: Collection[str] = ()) -> JsonObject:
         """
         The bot's move in a position: from the opening book, and when the book runs out — a style choice among engine
         candidates (the order
         is in the module description). Returns a dict: the move in UCI and SAN, the position after it, the move source and the
         bot's
-        remark. ValueError — the game in the position is already over.
+        remark. seen_positions - the FENs of the game since its last irreversible move (task 41.45): a winning bot does not
+        bring one of them back. ValueError — the game in the position is already over.
         """
         board = chess.Board(fen)
         if board.is_game_over():
@@ -483,10 +487,13 @@ class HistoricalBot:
                 "comment": comment,
             }
 
-        # 2. Engine (or static analyser) candidates, 3. choice by style
+        # 2. Engine (or static analyser) candidates; a winning bot does not bring a seen position back (task 41.45,
+        # repetition.py); 3. choice by style
         candidates = self._candidate_scores(board)
         used_stockfish, engine_path = candidates.used_engine, candidates.engine_path
-        best_move, note = self._select_move(board, candidates.scores, candidates.reference)
+        scores = avoid_repetition(board, candidates.scores, seen_positions)
+        reference = candidates.reference if candidates.reference in scores else None
+        best_move, note = self._select_move(board, scores, reference)
         comment = self._comment_for(board, best_move, note)
 
         san = board.san(best_move)

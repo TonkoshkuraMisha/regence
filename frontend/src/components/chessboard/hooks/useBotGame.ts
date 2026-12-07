@@ -26,6 +26,7 @@ import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../.
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen} from '../boardUtils';
+import {positionsSinceIrreversible} from '../seenPositions';
 import {clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
@@ -565,9 +566,13 @@ export function useBotGame({
         const requestStartedAt = Date.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
         const movePath = custom ? '/bots/custom-move' : '/bots/move';
+        // The game's positions since its last irreversible move: a winning bot does not repeat one into a draw (task 41.45).
+        const seen = positionsSinceIrreversible(game);
         const moveBody = (fen: string) => (custom
-            ? (custom.personalityId ? {fen, personality_id: custom.personalityId} : {fen, config: custom.config})
-            : {bot_id: activeBot, fen});
+            ? (custom.personalityId
+                ? {fen, personality_id: custom.personalityId, seen_positions: seen}
+                : {fen, config: custom.config, seen_positions: seen})
+            : {bot_id: activeBot, fen, seen_positions: seen});
 
         (async () => {
             try {
