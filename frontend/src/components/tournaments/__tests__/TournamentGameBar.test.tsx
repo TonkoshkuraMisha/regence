@@ -67,7 +67,7 @@ describe('tournament game bar', () => {
         vi.useFakeTimers({shouldAdvanceTime: true});
         let round = 1;
         const fetchMock = stub({
-            '/games/41/start': () => ({forfeited: false, game: game(41, 2, 3, 1, null)}),
+            '/games/41/start?if_started=report': () => ({forfeited: false, game: game(41, 2, 3, 1, null)}),
             '/tournaments/7': () => (round === 1
                 ? tournament([game(31, 1, 1, 2, '1-0'), game(32, 1, 3, 4, null)], 1)
                 : tournament([game(31, 1, 1, 2, '1-0'), game(32, 1, 3, 4, '1/2-1/2'), game(41, 2, 3, 1, null)], 2)),
@@ -86,7 +86,7 @@ describe('tournament game bar', () => {
         });
         const next = await screen.findByTestId('tournament-next-game');
         await act(async () => fireEvent.click(next));
-        expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/tournaments/7/games/41/start'))).toBe(true);
+        expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/tournaments/7/games/41/start?if_started=report'))).toBe(true);
         const probe = screen.getByTestId('probe').textContent ?? '';
         expect(probe.startsWith('/')).toBe(true);
         expect(probe).toContain('"tournamentGame"');

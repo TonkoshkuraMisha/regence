@@ -465,6 +465,42 @@ describe('a game with a bot from an arbitrary position', () => {
         expect(screen.getByText('57.')).toBeInTheDocument();
     });
 
+    // Task 41.41: a tournament mate was refused by the server and the page said nothing - the save is the result itself.
+    async function mateWithSave(save: (attempt: number) => Promise<Response>) {
+        const router = stubBotApi();
+        let attempts = 0;
+        const fetchMock = vi.fn(async (input: string | URL | Request) => (
+            String(input).includes('/bots/save-game') ? save(++attempts) : router(input)));
+        vi.stubGlobal('fetch', fetchMock);
+        renderChessboard();
+        await openBots();
+        await loadFen(KQ_VS_K);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /White/}));
+        });
+        clickSquare('h7');
+        clickSquare('a7');
+        return () => attempts;
+    }
+
+    it('a save the server refuses is said on the board, not swallowed, and not repeated', async () => {
+        const attempts = await mateWithSave(async () => ({
+            ok: false, status: 409,
+            json: async () => ({detail: {code: 'tournament_game_closed', params: {}, message: 'closed'}}),
+        }) as Response);
+        expect(await screen.findByText(/The server did not save the game: This tournament game is already finished/))
+            .toBeInTheDocument();
+        expect(attempts()).toBe(1);
+    });
+
+    it('a plain game whose save never arrives is reported, not sent twice (no server guard against a duplicate)', async () => {
+        const attempts = await mateWithSave(async () => {
+            throw new TypeError('Failed to fetch');
+        });
+        expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
+        expect(attempts()).toBe(1);
+    });
+
     it('without the checkbox the game starts from the ordinary setup', async () => {
         const fetchMock = stubBotApi();
         renderChessboard();
