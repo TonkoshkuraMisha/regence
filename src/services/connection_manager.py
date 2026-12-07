@@ -18,6 +18,7 @@ order, SPECTATOR_SEND_CONCURRENCY at a time - the mover and the timeout leader n
 """
 
 import asyncio
+import functools
 import json
 import logging
 import time
@@ -455,15 +456,20 @@ class ConnectionManager:
         """
         Records the player as a game spectator. One game can be watched at a time: the previous record is removed. Both records
         (the game's spectator set and the player's back reference) live SPECTATING_TTL_S. False - the game already has
-        MAX_SPECTATORS_PER_GAME spectators (task 39.40): the player is added, counted and taken out again when over, so
-        two at once can at worst both be refused, never leave the set over the cap.
+        MAX_SPECTATORS_PER_GAME spectators (task 39.40): the player is added, counted and taken out again when over (two at
+        once may both be refused, and the set is over the cap only for that moment); a refused player keeps watching the
+        game they watched before.
         """
         gid, uid = int(game_id), int(user_id)
-        await self.remove_user_from_all_spectating(uid)
+        if str(gid) == await self.redis.get(_spectating_key(uid)):
+            return True                                  # already watching this game
         await self.redis.sadd(_spectators_key(gid), str(uid))
         if int(await self.redis.scard(_spectators_key(gid))) > MAX_SPECTATORS_PER_GAME:
+            # Refused before leaving the game the player watches now: that one keeps its events.
             await self.redis.srem(_spectators_key(gid), str(uid))
             return False
+        await self.remove_user_from_all_spectating(uid)
+        await self.redis.sadd(_spectators_key(gid), str(uid))     # the old game may have been this one's set too
         await self.redis.expire(_spectators_key(gid), SPECTATING_TTL_S)
         await self.redis.set(_spectating_key(uid), str(gid), ex=SPECTATING_TTL_S)
         return True
@@ -488,25 +494,30 @@ class ConnectionManager:
         members = await self.redis.smembers(_spectators_key(int(game_id)))
         return {int(m) for m in members}
 
-    async def broadcast_to_spectators(self, game_id: int, message: dict[str, Any]) -> None:
+    async def broadcast_to_spectators(
+            self, game_id: int, message: dict[str, Any], receivers: set[int] | None = None,
+    ) -> None:
         """
         Sends a message to all game spectators - to each as a personal one, to all their tabs on all workers - in the
         background (task 39.40): the caller (the mover's message loop, the timeout leader) returns at once, so spectators
         never delay a move or another game's flag. A game's events reach its spectators in the order they were sent
-        (each fan-out waits for the game's previous one), at most SPECTATOR_SEND_CONCURRENCY at a time.
+        (each fan-out waits for the game's previous one), at most SPECTATOR_SEND_CONCURRENCY at a time. receivers - these
+        spectators only (the game chat leaves out kids); None - everyone watching when the fan-out runs.
         """
         gid = int(game_id)
-        task = asyncio.create_task(self._fan_out(gid, message, self._spectator_tails.get(gid)))
+        task = asyncio.create_task(self._fan_out(gid, message, receivers, self._spectator_tails.get(gid)))
         self._spectator_tails[gid] = task
-        task.add_done_callback(self._forget_tail)
+        task.add_done_callback(functools.partial(self._forget_tail, gid))
 
-    def _forget_tail(self, task: asyncio.Task[None]) -> None:
+    def _forget_tail(self, game_id: int, task: asyncio.Task[None]) -> None:
         """Drops a finished fan-out unless a later one of its game has replaced it."""
-        for game_id, tail in list(self._spectator_tails.items()):
-            if tail is task:
-                del self._spectator_tails[game_id]
+        if self._spectator_tails.get(game_id) is task:
+            del self._spectator_tails[game_id]
 
-    async def _fan_out(self, game_id: int, message: dict[str, Any], previous: asyncio.Task[None] | None) -> None:
+    async def _fan_out(
+            self, game_id: int, message: dict[str, Any], receivers: set[int] | None,
+            previous: asyncio.Task[None] | None,
+    ) -> None:
         """One fan-out: after the game's previous one, to every spectator, SPECTATOR_SEND_CONCURRENCY at a time."""
         if previous is not None:
             await asyncio.wait([previous])         # order; a failed or cancelled one does not stop this one
@@ -517,7 +528,11 @@ class ConnectionManager:
                 async with gate:
                     await self.send_personal_message(message, uid)
 
-            await asyncio.gather(*(one(uid) for uid in await self.get_spectator_ids(game_id)))
+            uids = receivers if receivers is not None else await self.get_spectator_ids(game_id)
+            # Every send finishes before the next fan-out of the game starts, even if one of them fails.
+            results = await asyncio.gather(*(one(uid) for uid in uids), return_exceptions=True)
+            for failure in (r for r in results if isinstance(r, Exception)):
+                logger.error("An event of game %s did not reach a spectator: %r", game_id, failure)
         except Exception:
             logger.exception("Sending an event of game %s to its spectators failed", game_id)
 

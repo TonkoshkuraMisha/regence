@@ -543,9 +543,11 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     await ctx.release_db()
     # The server's copy for checking reports (task 39.14): the text exactly as relayed.
     await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
-    # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
-    for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
+    # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy. The
+    # spectators get it through the game's fan-out (task 39.40), so a chat line never overtakes an earlier move.
+    for user_id in (game.white_id, game.black_id):
         await manager.send_personal_message(message, user_id)
+    await manager.broadcast_to_spectators(game.game_id, message, spectators - kids - {game.white_id, game.black_id})
 
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------

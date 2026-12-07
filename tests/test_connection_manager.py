@@ -436,13 +436,29 @@ async def test_a_slow_spectator_does_not_hold_the_caller(mgr):
 
 @pytest.mark.asyncio
 async def test_a_games_events_reach_its_spectators_in_order(mgr):
-    slow = SlowSocket(0.05)
-    mgr._user_sockets[120] = {slow}
+    # The first event is slow to send and the later ones fast: without the per-game chain they would overtake it.
+    class Varying(FakeSocket):
+        async def send_text(self, text):
+            await asyncio.sleep(0.2 if json.loads(text)["n"] == 0 else 0)
+            self.sent.append(text)
+
+    spectator = Varying()
+    mgr._user_sockets[120] = {spectator}
     await mgr.add_spectator(61, 120)
     for n in range(5):
         await mgr.broadcast_to_spectators(61, {"n": n})
     await mgr.settle_spectators()
-    assert [json.loads(text)["n"] for text in slow.sent] == [0, 1, 2, 3, 4]
+    assert [json.loads(text)["n"] for text in spectator.sent] == [0, 1, 2, 3, 4]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_spectator_keeps_watching_the_game_before(mgr, monkeypatch):
+    # Review of 39.40: the old game was left before the cap was checked - a refusal cost the player both games.
+    monkeypatch.setattr(cm, "MAX_SPECTATORS_PER_GAME", 1)
+    assert await mgr.add_spectator(64, 1)
+    assert await mgr.add_spectator(65, 2)
+    assert await mgr.add_spectator(65, 1) is False
+    assert await mgr.get_spectator_ids(64) == {1} and await mgr.redis.get("user:1:spectating") == "64"
 
 
 @pytest.mark.asyncio
