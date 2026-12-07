@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 # --- FILE: make_snapshot.py ---
 """
-Create an LLM-ready multi-part text snapshot of the project.
+A text snapshot of the project for a model to read, in parts of at most MAX_PART_LINES (3,500) lines - about 130-150 KB,
+the size a model reads whole without losing a line (owner decision 07.12.2026).
 
 Run from the project root:
-    python make_snapshot.py                  # full snapshot (code first, tests last)
-    python make_snapshot.py --no-tests       # working code and configs only (~13-15 parts, fits into the context whole)
-    python make_snapshot.py --scope backend  # backend only (ToDo, migrations, src, scripts)
-    python make_snapshot.py --scope frontend # frontend only
-    python make_snapshot.py --status         # project status summary only, no snapshot
-    python make_snapshot.py --core           # ONE file with the core of the project for an external review
-                                             # (_project_snapshot/regence_core_for_review.txt, ~14k lines)
+    python make_snapshot.py                          # the core of the project (the default): the rules, the
+                                                     # architecture and the live-game core, at most MAX_CORE_LINES
+                                                     # (17.5k) in all -> _project_snapshot/regence_core_<i>_of_<n>.txt
+    python make_snapshot.py --status                 # project status summary only, no snapshot
+    python make_snapshot.py --parts                  # the whole repository (hundreds of parts with the tests)
+    python make_snapshot.py --parts --no-tests       # the same without the tests
+    python make_snapshot.py --parts --scope backend  # backend only (ToDo, migrations, src, scripts)
 
-Each part is capped at 80 KiB by default so chat attachments are never
-truncated by upload limits.
+Each part holds whole files between "=== FILE: path ===" and "=== END FILE: path ==="; a file longer than a part is split
+into pieces named with their line numbers, so every line is in exactly one part. Every run first clears the files an
+earlier run wrote into the output folder (the parts, the old single core file, README.txt, STATUS.md,
+unreadable_files.txt), so the folder holds exactly what this run produced.
 """
 
 from __future__ import annotations
@@ -26,7 +29,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-DEFAULT_MAX_KB = 80
+# One portion of a snapshot, in lines (owner decision 07.12.2026): a model reads a part of up to 3,500 lines (about
+# 130-150 KB) whole, so no line of it is lost. Every part, of the core and of --parts, keeps to it.
+MAX_PART_LINES = 3_500
+# ...and at most this many bytes (the same decision: 130-150 KB): a part of long lines (tables) ends here before its lines do.
+MAX_PART_BYTES = 150 * 1024
+# Lines a part's own header takes (title, how to read the parts, the files in it, a rule).
+PART_HEADER_LINES = 6
 OUTPUT_DIR_NAME = "_project_snapshot"
 MAX_DATA_JSON_BYTES = 15 * 1024  # Collapse large JSON files (> 15 KB)
 SAFE_CONTEXT_TOKENS = 260_000  # Safe token threshold for one chat window without evicting earlier parts
@@ -289,14 +298,15 @@ def maybe_summarize_large_json(path: Path, relative: str, content: str, full_jso
         return content
 
 
-def make_file_blocks(
+def read_text_files(
         root: Path,
         files: list[Path],
         full_json: bool = False,
 ) -> tuple[list[tuple[str, str]], list[str]]:
-    blocks: list[tuple[str, str]] = []
+    """The text of each file as (relative path, content with \n line ends; a large JSON book summarised), and the
+    files that could not be read."""
+    texts: list[tuple[str, str]] = []
     unreadable: list[str] = []
-
     for path in files:
         relative = path.relative_to(root).as_posix()
         try:
@@ -304,94 +314,98 @@ def make_file_blocks(
         except OSError as exc:
             unreadable.append(f"{relative}: {exc}")
             continue
-
         content = content.replace("\r\n", "\n").replace("\r", "\n")
-        content = maybe_summarize_large_json(path, relative, content, full_json)
-
-        sep = "=" * 88
-        block = (
-            f"\n{sep}\n"
-            f"FILE: {relative}\n"
-            f"{sep}\n"
-            f"{content.rstrip()}\n"
-        )
-        blocks.append((relative, block))
-
-    return blocks, unreadable
+        texts.append((relative, maybe_summarize_large_json(path, relative, content, full_json)))
+    return texts, unreadable
 
 
-def split_oversized_block(relative: str, block: str, max_bytes: int) -> list[tuple[str, str]]:
-    """Splits one very large file at line boundaries if it alone exceeds the part limit."""
-    if len(block.encode("utf-8")) <= max_bytes:
-        return [(relative, block)]
+def _size(lines: list[str]) -> int:
+    """The bytes these lines take in a part (UTF-8, a newline after each)."""
+    return sum(len(line.encode("utf-8")) + 1 for line in lines)
 
-    pieces: list[tuple[str, str]] = []
-    remaining = block
-    part_idx = 1
 
-    while remaining:
-        low, high = 1, len(remaining)
-        best = 1
-
-        while low <= high:
-            middle = (low + high) // 2
-            size = len(remaining[:middle].encode("utf-8"))
-            if size <= max_bytes:
-                best = middle
-                low = middle + 1
-            else:
-                high = middle - 1
-
-        if best < len(remaining):
-            newline = remaining.rfind("\n", 0, best)
-            if newline > best // 2:
-                best = newline + 1
-
-        chunk_text = remaining[:best]
-        label = f"{relative} (chunk {part_idx})"
-        pieces.append((label, chunk_text))
-        remaining = remaining[best:]
-        part_idx += 1
-
+def file_pieces(
+        path: str, content: str, room: int, room_bytes: int = MAX_PART_BYTES - 2048,
+) -> list[tuple[str, list[str]]]:
+    """
+    One file as blocks of lines between "=== FILE: path ===" and "=== END FILE: path ===": whole when it fits into room
+    lines and room_bytes; otherwise in pieces within both, each named with its line numbers ("path (lines 1-3494 of
+    5120)") - every line of the file is in exactly one piece.
+    """
+    lines = content.rstrip("\n").split("\n") if content.strip() else []
+    body = max(1, room - 3)            # the two separators and a blank line after the block
+    body_bytes = room_bytes - 300      # the separators with a long path and its line numbers
+    if len(lines) <= body and _size(lines) <= body_bytes:
+        return [(path, [f"=== FILE: {path} ===", *lines, f"=== END FILE: {path} ===", ""])]
+    chunks: list[tuple[int, list[str]]] = []
+    start = 0
+    while start < len(lines):
+        chunk: list[str] = []
+        size = 0
+        while start + len(chunk) < len(lines) and len(chunk) < body:
+            line_size = len(lines[start + len(chunk)].encode("utf-8")) + 1
+            if chunk and size + line_size > body_bytes:
+                break
+            chunk.append(lines[start + len(chunk)])
+            size += line_size
+        chunks.append((start, chunk))
+        start += len(chunk)
+    pieces = []
+    for first, chunk in chunks:
+        label = f"{path} (lines {first + 1}-{first + len(chunk)} of {len(lines)})"
+        pieces.append((label, [f"=== FILE: {label} ===", *chunk, f"=== END FILE: {label} ===", ""]))
     return pieces
 
 
-def pack_parts(
-        blocks: list[tuple[str, str]],
-        max_bytes: int,
-) -> list[tuple[list[str], str]]:
-    """Packs file blocks into parts so that each part is strictly <= max_bytes."""
-    chunks: list[tuple[str, str]] = []
-    for relative, block in blocks:
-        chunks.extend(split_oversized_block(relative, block, max_bytes))
-
-    parts: list[tuple[list[str], str]] = []
-    current_files: list[str] = []
-    current_texts: list[str] = []
-    current_size = 0
-
-    for label, chunk in chunks:
-        chunk_size = len(chunk.encode("utf-8"))
-        if current_texts and current_size + chunk_size > max_bytes:
-            parts.append((current_files, "".join(current_texts)))
-            current_files = []
-            current_texts = []
-            current_size = 0
-
-        current_files.append(label)
-        current_texts.append(chunk)
-        current_size += chunk_size
-
-    if current_texts:
-        parts.append((current_files, "".join(current_texts)))
-
-    return parts or [([], "[No suitable text files found]\n")]
+def pack_by_lines(
+        pieces: list[tuple[str, list[str]]], room: int, room_bytes: int = MAX_PART_BYTES - 2048,
+) -> list[tuple[list[str], list[str]]]:
+    """Packs the blocks in their order into parts of at most room lines and room_bytes; a block is never split
+    (file_pieces already cut every block to fit). Returns (labels, lines) per part."""
+    parts: list[tuple[list[str], list[str]]] = []
+    labels: list[str] = []
+    lines: list[str] = []
+    size = 0
+    for label, block in pieces:
+        block_size = _size(block)
+        if lines and (len(lines) + len(block) > room or size + block_size > room_bytes):
+            parts.append((labels, lines))
+            labels, lines, size = [], [], 0
+        labels.append(label)
+        lines += block
+        size += block_size
+    if lines:
+        parts.append((labels, lines))
+    return parts
 
 
-# --- The core file for an external review (--core) --------------------------------------------------
-# One file that a model can analyse without losing detail (about 14k lines, ~180k tokens): the rules and architecture,
-# the full code of the live-game core, infrastructure and the client side of a live game. A new core module is added
-# to its section here; everything else stays reachable through the map of source files at the top of the file.
+def write_parts(output: Path, name: str, title: str, parts: list[tuple[list[str], list[str]]]) -> list[Path]:
+    """Writes the parts as name.format(i, n) with a short header (title, how to read them, the files inside); every part
+    is at most MAX_PART_LINES lines."""
+    output.mkdir(parents=True, exist_ok=True)
+    total = len(parts)
+    written = []
+    for number, (labels, lines) in enumerate(parts, start=1):
+        header = [
+            f"{title} - PART {number} OF {total}",
+            f"Read all {total} parts in order. Each holds whole files; a file longer than a part is split with its line "
+            "numbers in the separators.",
+            f"Files in this part: {', '.join(labels)}",
+            "=" * 78,
+            "",
+        ]
+        target = output / name.format(number, total)
+        target.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
+        written.append(target)
+    return written
+
+
+# --- The core of the project for an external review (the default) ---------------------------------------------------
+# The rules and architecture, the full code of the live-game core, infrastructure and the client side of a live game -
+# at most MAX_CORE_LINES in all, in parts of at most MAX_PART_LINES (regence_core_<i>_of_<n>.txt). A new core module is
+# added to its section here; everything else stays reachable through the map of source files at the start of part 1.
+CORE_PART_NAME = "regence_core_{}_of_{}.txt"
+# The single core file of the runs before the parts (07.12.2026): cleared like the other outputs.
 CORE_FILE_NAME = "regence_core_for_review.txt"
 CORE_SECTIONS: list[tuple[str, list[str]]] = [
     ("1. Rules and architecture", [
@@ -428,6 +442,12 @@ CORE_SECTIONS: list[tuple[str, list[str]]] = [
 ]
 # The width of the rows of the file map.
 CORE_MAP_WIDTH = 118
+# The core file's line limit: a deep review in one model window (about 15k lines, the owner's note of 02.12.2026; 17k on
+# 03.12 and 17.5k by the owner's decision of 05.12.2026 as the live-game core grew). Above it the run warns.
+MAX_CORE_LINES = 17_500
+# The files a run writes into the output folder, cleared before every run.
+SNAPSHOT_OUTPUTS = ("snapshot_[0-9][0-9][0-9].txt", "snapshot_*_of_*.txt", "regence_core_*_of_*.txt", "README.txt",
+                    "STATUS.md", "unreadable_files.txt")
 
 
 def _git_lines(root: Path, *args: str) -> list[str]:
@@ -441,7 +461,7 @@ def _git_lines(root: Path, *args: str) -> list[str]:
     return result.stdout.splitlines()
 
 
-def build_core(root: Path, output: Path) -> Path:
+def build_core(root: Path, output: Path) -> list[Path]:
     """
     Writes the core file: a header (what the project is, what is in and out, what to review), the contents, a map of
     every source file of the server, the client and the migrations (tests and lesson content left out), then the
@@ -469,7 +489,7 @@ def build_core(root: Path, output: Path) -> Path:
         "Stack: Python 3.14, FastAPI, SQLAlchemy 2 (asyncpg), PostgreSQL 16, Redis 7 (game state, WATCH/MULTI),",
         "Celery, python-chess, Stockfish; React 19 + TypeScript, Vite, Tailwind v4; Docker Compose; GitHub Actions.",
         "",
-        f"WHAT IS IN THIS FILE ({code_lines} lines of the project's files): the rules the project holds itself to, the",
+        f"WHAT IS IN THESE PARTS ({code_lines} lines of the project's files): the rules the project holds itself to, the",
         "architecture, and the full code of the live-game core - protocol, moves, clocks, results, rating, matchmaking,",
         "fair play, accounts and child safety - plus infrastructure, CI and the client side of a live game. NOT",
         "included: bots, mentor, puzzles, school, library, social features, UI pages (the board component only",
@@ -496,76 +516,67 @@ def build_core(root: Path, output: Path) -> Path:
             row += name + "  "
         out.append(row.rstrip())
     out.append("")
-    for title, files in present:
-        out += ["#" * 78, f"# {title}", "#" * 78, ""]
-        for f in files:
-            out += [f"=== FILE: {f} ===", contents[f].rstrip("\n"), f"=== END FILE: {f} ===", ""]
 
-    output.mkdir(parents=True, exist_ok=True)
-    target = output / CORE_FILE_NAME
-    target.write_text("\n".join(out) + "\n", encoding="utf-8")
-    return target
+    room = MAX_PART_LINES - PART_HEADER_LINES
+    pieces: list[tuple[str, list[str]]] = [("introduction and map", out)] if len(out) <= room else [
+        (f"introduction (lines {k + 1}-{min(k + room, len(out))})", out[k:k + room]) for k in range(0, len(out), room)]
+    for title, files in present:
+        section = ["#" * 78, f"# {title}", "#" * 78, ""]
+        for index, f in enumerate(files):
+            for number, (label, block) in enumerate(file_pieces(f, contents[f], room - len(section))):
+                # The section's title travels with its first file, never alone at the end of a part.
+                pieces.append((label, (section if index == 0 and number == 0 else []) + block))
+    for old_part in output.glob("regence_core_*_of_*.txt") if output.is_dir() else []:
+        old_part.unlink()
+    return write_parts(output, CORE_PART_NAME, "REGENCE - CORE SNAPSHOT FOR AN EXTERNAL REVIEW", pack_by_lines(pieces, room))
+
+
+def clear_outputs(output: Path) -> int:
+    """Removes the files an earlier run wrote into the output folder (SNAPSHOT_OUTPUTS and the core file); returns how
+    many. Nothing else in the folder is touched."""
+    removed = 0
+    for pattern in (*SNAPSHOT_OUTPUTS, CORE_FILE_NAME):
+        for old in output.glob(pattern):
+            old.unlink()
+            removed += 1
+    return removed
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Create a multi-part project snapshot without truncation in chat."
+        description=f"A project snapshot for a model in parts of at most {MAX_PART_LINES} lines: by default the core "
+                    "(--parts - the whole repository)."
+    )
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="Project root (current folder by default).")
+    parser.add_argument(
+        "--parts",
+        action="store_true",
+        help="The whole repository instead of the core (with the tests - hundreds of parts; see --no-tests, --scope).",
     )
     parser.add_argument(
-        "--root",
-        type=Path,
-        default=Path.cwd(),
-        help="Project root (current folder by default).",
-    )
-    parser.add_argument(
-        "--max-kb",
-        type=float,
-        default=DEFAULT_MAX_KB,
-        help=f"Maximum size of one part in KiB (default {DEFAULT_MAX_KB} KiB).",
-    )
-    parser.add_argument(
-        "--max-mb",
-        type=float,
-        default=None,
-        help="Alternative limit in MiB (overrides --max-kb if given).",
+        "--core",
+        action="store_true",
+        help="The core of the project - the default, kept for old commands.",
     )
     parser.add_argument(
         "--no-tests",
         action="store_true",
-        help="Exclude all tests (tests/, __tests__/, e2e/, *.test.*) so that all the code fits into the AI context.",
+        help="With --parts: leave out the tests (tests/, __tests__/, e2e/, *.test.*).",
     )
     parser.add_argument(
         "--scope",
         choices=("all", "code", "backend", "frontend"),
         default="all",
-        help="Snapshot scope: all (everything), code (code without tests), backend, frontend.",
+        help="With --parts: all (everything), code (code without tests), backend, frontend.",
     )
     parser.add_argument(
         "--all-i18n",
         action="store_true",
-        help="Include both language catalogs (en.ts and uk.ts), not just the source en.ts.",
+        help="With --parts: both language catalogs (en.ts and uk.ts), not just the source en.ts.",
     )
-    parser.add_argument(
-        "--full-json",
-        action="store_true",
-        help="Do not collapse large JSON opening books.",
-    )
-    parser.add_argument(
-        "--core",
-        action="store_true",
-        help=f"Write one file with the core of the project for an external review ({CORE_FILE_NAME}).",
-    )
-    parser.add_argument(
-        "--status",
-        action="store_true",
-        help="Only print the project status summary, no snapshot.",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=None,
-        help=f"Output folder (default ./{OUTPUT_DIR_NAME}).",
-    )
+    parser.add_argument("--full-json", action="store_true", help="With --parts: do not collapse large JSON books.")
+    parser.add_argument("--status", action="store_true", help="Only print the project status summary, no snapshot.")
+    parser.add_argument("--output", type=Path, default=None, help=f"Output folder (default ./{OUTPUT_DIR_NAME}).")
     args = parser.parse_args()
 
     root = args.root.expanduser().resolve()
@@ -581,108 +592,53 @@ def main() -> int:
         print(status)
         return 0
 
-    if args.core:
-        target = build_core(root, args.output.expanduser().resolve() if args.output else root / OUTPUT_DIR_NAME)
-        size = target.stat().st_size
-        lines = len(target.read_text(encoding="utf-8").splitlines())
-        print(f"{target}: {lines} lines, {size // 1024} KiB, ~{size // 4 // 1000}k tokens")
+    output = args.output.expanduser().resolve() if args.output else root / OUTPUT_DIR_NAME
+    if output.is_dir():
+        removed = clear_outputs(output)
+        if removed:
+            print(f"Cleared {removed} files of an earlier snapshot in {output}")
+
+    if not args.parts:
+        written = build_core(root, output)
+        total_lines = report(written)
+        if total_lines > MAX_CORE_LINES:
+            print(f"Warning: the core is over {MAX_CORE_LINES} lines - trim CORE_SECTIONS (owner decision 05.12.2026).")
         return 0
 
-    if args.max_mb is not None:
-        max_kb = args.max_mb * 1024.0
-    else:
-        max_kb = args.max_kb
-
-    if max_kb <= 10:
-        print("Error: the part size must be greater than 10 KiB.", file=sys.stderr)
-        return 2
-
-    output = (
-        args.output.expanduser().resolve()
-        if args.output
-        else root / OUTPUT_DIR_NAME
-    )
-    # Leave a 3 KiB reserve for the part header and footer
-    max_bytes = max(8192, int(max_kb * 1024) - 3072)
-
-    files = collect_files(
-        root,
-        no_tests=args.no_tests,
-        include_all_i18n=args.all_i18n,
-        scope=args.scope,
-    )
-    blocks, unreadable = make_file_blocks(root, files, full_json=args.full_json)
-    parts = pack_parts(blocks, max_bytes)
-
-    output.mkdir(parents=True, exist_ok=True)
-
-    for old in output.glob("snapshot_[0-9][0-9][0-9].txt"):
-        old.unlink()
-
-    total_parts = len(parts)
-    index_lines = [
-        status,
-        "=" * 88,
-        f"PROJECT: {root.name} (scope={args.scope}, no_tests={args.no_tests})",
-        f"ROOT: {root}",
-        f"FILES INCLUDED: {len(blocks)}",
-        f"PARTS: {total_parts} (target <= {max_kb:.0f} KiB per part)",
-        "",
-        "UPLOAD ALL PARTS IN NUMERICAL ORDER (snapshot_001.txt .. snapshot_00N.txt).",
-        "",
-        "TABLE OF CONTENTS BY PART:",
-    ]
-
-    print(f"Project: {root} (mode: scope={args.scope}, no_tests={args.no_tests})")
-    print(f"Text files included: {len(blocks)}")
-    print(f"Number of parts: {total_parts} (limit ~{max_kb:.0f} KiB per file)\n")
-
-    total_size = 0
-    dash_line = "-" * 88
-    for number, (part_files, content) in enumerate(parts, start=1):
-        filename = f"snapshot_{number:03d}.txt"
-        status_block = f"{status}\n{'=' * 88}\n" if number == 1 else ""
-        header = (
-                status_block
-                + f"PROJECT SNAPSHOT — PART {number}/{total_parts}\n"
-                  f"Project: {root.name}\n"
-                  f"Files in this part ({len(part_files)}): {', '.join(part_files)}\n"
-                  f"{dash_line}\n"
-        )
-        footer = (
-            f"\n{dash_line}\n"
-            f"END OF PART {number}/{total_parts}\n"
-        )
-        destination = output / filename
-        destination.write_text(header + content + footer, encoding="utf-8", newline="\n")
-        size = destination.stat().st_size
-        total_size += size
-
-        print(f"  [{number:02d}/{total_parts:02d}] {filename}: {size / 1024:.1f} KiB ({len(part_files)} files)")
-        index_lines.append(f"\n--- {filename} ({size / 1024:.1f} KiB) ---")
-        for pf in part_files:
-            index_lines.append(f"  - {pf}")
-
-    (output / "README.txt").write_text("\n".join(index_lines) + "\n", encoding="utf-8")
+    files = collect_files(root, no_tests=args.no_tests, include_all_i18n=args.all_i18n, scope=args.scope)
+    texts, unreadable = read_text_files(root, files, full_json=args.full_json)
+    room = MAX_PART_LINES - PART_HEADER_LINES
+    pieces = [("project status", status.rstrip("\n").split("\n") + [""])]
+    for relative, content in texts:
+        pieces += file_pieces(relative, content, room)
+    parts = pack_by_lines(pieces, room)
+    written = write_parts(output, "snapshot_{:03d}_of_{}.txt", f"PROJECT SNAPSHOT ({root.name}, scope={args.scope}, "
+                          f"no_tests={args.no_tests})", parts)
     (output / "STATUS.md").write_text(status, encoding="utf-8")
-
     if unreadable:
-        report = output / "unreadable_files.txt"
-        report.write_text("\n".join(unreadable), encoding="utf-8")
-        print(f"\nCould not read files: {len(unreadable)} (see {report})")
-
-    est_tokens = int(total_size / 3.5)
-    print(f"\nDone! Snapshot folder: {output}")
-    print(f"Total size: {total_size / 1024:.1f} KiB (~{est_tokens // 1000}k tokens)")
-    if est_tokens > SAFE_CONTEXT_TOKENS:
-        print(
-            f"⚠️  Warning: the size (~{est_tokens // 1000}k tokens) exceeds the safe chat window "
-            f"(~{SAFE_CONTEXT_TOKENS // 1000}k).\n"
-            f"   To keep all the code in the AI's memory, use: python make_snapshot.py --no-tests"
-        )
-    else:
-        print("✅ The snapshot fits entirely into the AI context window without evicting the earlier parts.")
+        report_file = output / "unreadable_files.txt"
+        report_file.write_text("\n".join(unreadable), encoding="utf-8")
+        print(f"Could not read files: {len(unreadable)} (see {report_file})")
+    print(f"Text files included: {len(texts)}")
+    report(written)
     return 0
+
+
+def report(written: list[Path]) -> int:
+    """Prints each part with its lines and size and the total; returns the total of lines."""
+    total_lines = total_bytes = 0
+    for path in written:
+        lines = len(path.read_text(encoding="utf-8").splitlines())
+        size = path.stat().st_size
+        total_lines += lines
+        total_bytes += size
+        print(f"  {path.name}: {lines} lines, {size // 1024} KiB")
+    print(f"{len(written)} parts of at most {MAX_PART_LINES} lines in {written[0].parent if written else '-'}: "
+          f"{total_lines} lines, {total_bytes // 1024} KiB, ~{total_bytes // 4 // 1000}k tokens")
+    if total_bytes // 4 > SAFE_CONTEXT_TOKENS:
+        print(f"Note: more than one model window (~{SAFE_CONTEXT_TOKENS // 1000}k tokens) in all - give the parts in turns, "
+              "or run without --parts for the core.")
+    return total_lines
 
 
 if __name__ == "__main__":
