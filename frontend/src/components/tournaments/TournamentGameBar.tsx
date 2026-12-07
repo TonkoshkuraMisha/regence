@@ -4,7 +4,8 @@
 // "Tournament table" and waiting while the bots finish the round. ContinueTournaments - on the main page: tournaments waiting for
 // the player's game, so they can return to them even after a page reload.
 // Data: services/tournaments.ts - getTournament (polled every BAR_POLL_MS while we wait for the game result and the bots finish
-// the round), startMyGame (the server starts the game itself and counts an abandoned one as a loss), listTournaments (for
+// the round), playMyGame (the server starts the game itself; one started before is resumed from this browser's snapshot or,
+// confirmed by the player, counted as a loss - task 41.41), listTournaments (for
 // ContinueTournaments). Rendered in Chessboard.tsx; the prize-winner celebration - TournamentCelebration.tsx.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -15,9 +16,10 @@ import type {I18n, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {
-    botGamesRunning, gameStart, getTournament, listTournaments, myPendingGame, opponentPage, participantName, startMyGame,
+    botGamesRunning, gameStart, getTournament, listTournaments, myPendingGame, opponentPage, participantName, playMyGame,
     totalRounds,
 } from '../../services/tournaments';
+import {hasTournamentGameSnapshot} from '../../services/botGameSnapshot';
 import type {Tournament, TournamentSummary} from '../../services/tournaments';
 import {eventTitle} from '../../services/timeMachine';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
@@ -117,8 +119,14 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
     const playNext = async () => {
         if (!next) return;
         try {
-            const started = await startMyGame(tournament.id, next.id);
-            if (started.forfeited) {
+            const outcome = await playMyGame(tournament.id, next.id, hasTournamentGameSnapshot,
+                () => window.confirm(t('tournaments.abandonedConfirm')));
+            if (outcome === 'cancelled') return;
+            if (outcome === 'resume') {
+                navigate('/');
+                return;
+            }
+            if (outcome === 'forfeited') {
                 setNotice({key: 'tournaments.forfeitedAbandoned'});
                 void load();
                 return;

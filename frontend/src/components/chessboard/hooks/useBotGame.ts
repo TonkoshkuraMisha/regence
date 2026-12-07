@@ -6,7 +6,9 @@
 // /bots/custom-move (a workshop opponent: the id of a saved one or the sliders themselves), POST /bots/draw-offer (a draw
 // offer), POST /bots/save-game (saving; only for a signed-in player, a guest's game is not saved). The bot's remark
 // arrives as a botComments.* catalog key; the server sends no text. Saving responds with the game id in the archive,
-// a corrected result (if the server counts differently), and for the ladder and tournament, their result.
+// a corrected result (if the server counts differently), and for the ladder and tournament, their result. A save lost on the
+// way or met by a busy server is repeated (SAVE_RETRY_DELAYS_MS); a refusal or a save that never arrived is said on the board
+// (task 41.41: a tournament mate was refused and nothing was shown).
 
 import {giverColor, oddsFen, oddsTimes} from '../odds';
 import type {OddsChoice} from '../odds';
@@ -219,6 +221,14 @@ export interface UseBotGameResult {
  * /bots/custom-move (with a retry on network failure, 5xx, 408 and 429), a loss on time,
  * a draw by offer, saving the finished game to the archive via /bots/save-game.
  */
+/** Pauses before the repeats of a game save that did not reach the server or met a busy one (ms); then the player is told. */
+export const SAVE_RETRY_DELAYS_MS = [2_000, 5_000, 15_000];
+
+/** A save answer worth repeating: no answer yet from a server that is down or busy, a rate limit, an expired session. */
+export function isRetriableSaveStatus(code: number): boolean {
+    return code >= 500 || code === 401 || code === 408 || code === 429;
+}
+
 export function useBotGame({
     game, myColor, gameOverResult, whiteTimeMs, blackTimeMs, isSearching, setIsSearching,
     activeBot, setActiveBot,
@@ -280,11 +290,8 @@ export function useBotGame({
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
         const movesUci = verboseMoves.map((m: any) => `${m.from}${m.to}${m.promotion || ''}`);
-        try {
-            const response = await apiResponse(`/bots/save-game`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`},
-                body: JSON.stringify({
+        {
+            const body = JSON.stringify({
                     bot_id: botId, player_color: playerColor, result,
                     ladder: ladderRef.current,
                     ...(tournamentGameRef.current ? {tournament_game_id: tournamentGameRef.current} : {}),
@@ -305,9 +312,33 @@ export function useBotGame({
                     start_fen: customStartFen(completedGame),
                     base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
                     increment_ms: Math.round(effectiveIncSeconds * 1000)
-                })
-            });
-            if (response.ok) {
+                });
+            // Task 41.41: a lost request or a busy server is retried; a refusal is said on the board, never swallowed - in a
+            // tournament or the ladder the save is the result itself.
+            let response: Response | null = null;
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    response = await apiResponse(`/bots/save-game`, {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken() ?? token}`},
+                        body,
+                    });
+                } catch (err) {
+                    console.error('Failed to save the bot game:', err);
+                    response = null;
+                }
+                if (response !== null && !isRetriableSaveStatus(response.status)) break;
+                if (attempt >= SAVE_RETRY_DELAYS_MS.length) break;
+                await new Promise((resolve) => window.setTimeout(resolve, SAVE_RETRY_DELAYS_MS[attempt]));
+            }
+            if (response === null || !response.ok) {
+                const refusal = response !== null && !isRetriableSaveStatus(response.status) ? await readApiError(response) : null;
+                setDrawOfferStatus(refusal
+                    ? status('status.gameNotSavedRefused', {reason: refusal})
+                    : status('status.gameNotSaved'));
+                return;
+            }
+            {
                 const data = await response.json();
                 if (data.game_id) setSavedBotGameId(data.game_id);
                 // The server judged otherwise (for example, the flag fell while the opponent lacked material, a draw):
@@ -337,8 +368,6 @@ export function useBotGame({
                     setDrawOfferStatus(ladderOutcomeMessage(data.ladder));
                 }
             }
-        } catch (err) {
-            console.error('Failed to save the bot game:', err);
         }
     }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted]);
 

@@ -1275,6 +1275,8 @@ export const en = {
         challengePublishedCasual: 'You posted a casual challenge in the lobby ({timeControl})…',
         botGameOver: 'The game against {bot} is over and saved to the archive ({result}).',
         botGameOverGuest: 'The game against {bot} is over ({result}). Guest games are not saved: sign in to keep them.',
+        gameNotSaved: 'The game could not be saved: no connection to the server. Its result is not recorded.',
+        gameNotSavedRefused: 'The server did not save the game: {reason}',
         botFlagFell: 'Flag fell! The game against {bot} ended on time ({result}).',
         botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
@@ -4433,6 +4435,7 @@ export const en = {
         withdrawConfirm: 'Withdraw from the tournament? Your remaining games will count as losses.',
         withdrawn: 'You withdrew: your remaining games count as losses, the bots finish theirs.',
         forfeitedAbandoned: 'This game was already started and abandoned — it counts as a loss.',
+        abandonedConfirm: 'This game was already started, and it is not saved in this browser. Starting it again counts it as a loss. Continue?',
         forfeited: 'The game counts as a loss in the tournament: {reason}.',
         forfeitReasons: {
             engine_hint: 'the engine suggested a move for your side',

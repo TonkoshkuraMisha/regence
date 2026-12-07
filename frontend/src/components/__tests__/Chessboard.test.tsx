@@ -18,6 +18,7 @@ import {loadBotGameSnapshot, saveBotGameSnapshot} from '../../services/botGameSn
 import {claimBotGame, holdBotGame} from '../../services/botGameTabs';
 import {asLocks, FakeLocks} from '../../test/fakeLocks';
 import {playMove} from '../../test/boardMoves';
+import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -463,6 +464,61 @@ describe('a game with a bot from an arbitrary position', () => {
         expect(body).toMatchObject({start_fen: KQ_VS_K, moves_uci: ['h7a7'], result: '1-0'});
         // The log numbers the move by the position: the 57th, not the first.
         expect(screen.getByText('57.')).toBeInTheDocument();
+    });
+
+    // Task 41.41: a tournament mate was refused by the server and the page said nothing - the save is the result itself.
+    async function mateWithSave(save: (attempt: number) => Promise<Response>) {
+        const router = stubBotApi();
+        let attempts = 0;
+        const fetchMock = vi.fn(async (input: string | URL | Request) => (
+            String(input).includes('/bots/save-game') ? save(++attempts) : router(input)));
+        vi.stubGlobal('fetch', fetchMock);
+        renderChessboard();
+        await openBots();
+        await loadFen(KQ_VS_K);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: /White/}));
+        });
+        clickSquare('h7');
+        clickSquare('a7');
+        return () => attempts;
+    }
+
+    it('a save the server refuses is said on the board, not swallowed, and not repeated', async () => {
+        const attempts = await mateWithSave(async () => ({
+            ok: false, status: 409,
+            json: async () => ({detail: {code: 'tournament_game_closed', params: {}, message: 'closed'}}),
+        }) as Response);
+        expect(await screen.findByText(/The server did not save the game: This tournament game is already finished/))
+            .toBeInTheDocument();
+        expect(attempts()).toBe(1);
+    });
+
+    it('a save lost on the way is repeated; a save that never arrives is said on the board', async () => {
+        const delays = SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, 1, 1, 1);
+        try {
+            const attempts = await mateWithSave(async (n) => {
+                if (n === 1) throw new TypeError('Failed to fetch');
+                return {ok: true, status: 200, json: async () => ({game_id: 999, status: 'finished', result: '1-0'})} as Response;
+            });
+            await waitFor(() => expect(attempts()).toBe(2));
+            expect(screen.queryByText(/could not be saved/)).toBeNull();
+        } finally {
+            SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, ...delays);
+        }
+    });
+
+    it('a save that never reaches the server is tried again and then reported', async () => {
+        const delays = SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, 1, 1, 1);
+        try {
+            const attempts = await mateWithSave(async () => {
+                throw new TypeError('Failed to fetch');
+            });
+            expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
+            expect(attempts()).toBe(4);
+        } finally {
+            SAVE_RETRY_DELAYS_MS.splice(0, SAVE_RETRY_DELAYS_MS.length, ...delays);
+        }
     });
 
     it('without the checkbox the game starts from the ordinary setup', async () => {

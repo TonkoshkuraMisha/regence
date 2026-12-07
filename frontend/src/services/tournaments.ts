@@ -142,11 +142,33 @@ export const getFormatSizes = () =>
 
 export const listTournaments = () => call<TournamentSummary[]>(BASE, {method: 'GET'}, 'tournaments.loadFailed');
 export const getTournament = (id: number) => call<Tournament>(`${BASE}/${id}`, {method: 'GET'}, 'tournaments.loadFailed');
-/** Start your game (task A.2): restarting an already started game is a loss, forfeited = true. */
-export const startMyGame = (tournamentId: number, gameId: number) =>
-    call<{ forfeited: boolean; game: TournamentGame }>(
-        `${BASE}/${tournamentId}/games/${gameId}/start`, {method: 'POST'}, 'tournaments.loadFailed',
+/**
+ * Start your game (task A.2). A game started before answers already_started and changes nothing; with forfeit (the player
+ * confirmed it) restarting it is a loss, forfeited = true (task 41.41).
+ */
+export const startMyGame = (tournamentId: number, gameId: number, forfeit = false) =>
+    call<{ already_started: boolean; forfeited: boolean; game: TournamentGame }>(
+        `${BASE}/${tournamentId}/games/${gameId}/start${forfeit ? '?forfeit=true' : ''}`, {method: 'POST'},
+        'tournaments.loadFailed',
     );
+
+/** What "Play" leads to: a new game on the board, the game this browser holds, a confirmed loss, or nothing. */
+export type PlayOutcome = 'play' | 'resume' | 'forfeited' | 'cancelled';
+
+/**
+ * "Play" for one's tournament game (task 41.41): a game started before is resumed when this browser holds its snapshot
+ * (hasSnapshot), otherwise given up as a loss only if the player confirms it (confirmLoss) - never silently, so a second
+ * tab or a press while the game is on the board cannot turn a game in progress into a loss.
+ */
+export async function playMyGame(
+    tournamentId: number, gameId: number, hasSnapshot: (gameId: number) => boolean, confirmLoss: () => boolean,
+): Promise<PlayOutcome> {
+    const started = await startMyGame(tournamentId, gameId);
+    if (!started.already_started) return 'play';
+    if (hasSnapshot(gameId)) return 'resume';
+    if (!confirmLoss()) return 'cancelled';
+    return (await startMyGame(tournamentId, gameId, true)).forfeited ? 'forfeited' : 'play';
+}
 
 /** Resign the tournament (task A.3): the player's remaining games are losses. */
 export const withdrawTournament = (tournamentId: number) =>

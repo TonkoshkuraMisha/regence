@@ -38,8 +38,9 @@ def my_game(t):
     return game, color, opponent
 
 
-def start(client, token, t, game):
-    return client.post(f"{API}/{t['id']}/games/{game['id']}/start", headers=auth(token))
+def start(client, token, t, game, forfeit=False):
+    suffix = "?forfeit=true" if forfeit else ""
+    return client.post(f"{API}/{t['id']}/games/{game['id']}/start{suffix}", headers=auth(token))
 
 
 def loss(color):
@@ -143,10 +144,24 @@ def test_save_requires_a_started_game(client, token_user_1):
 def test_restarting_an_abandoned_game_is_a_loss(client, token_user_1):
     t = create(client, token_user_1)
     game, color, _ = my_game(t)
-    assert start(client, token_user_1, t, game).json()["forfeited"] is False
-    # The player abandoned a lost game and starts it again.
-    again = start(client, token_user_1, t, game).json()
+    first = start(client, token_user_1, t, game).json()
+    assert (first["already_started"], first["forfeited"]) == (False, False)
+    # The player abandoned a lost game and starts it again, confirming the loss (task A.2).
+    again = start(client, token_user_1, t, game, forfeit=True).json()
     assert again["forfeited"] is True and again["game"]["result"] == loss(color)
+
+
+def test_a_repeated_start_without_confirmation_keeps_the_game_and_its_mate(client, token_user_1):
+    # Task 41.41: a "Play" from a second tab (or pressed while the game was on the board) recorded a loss, and the mate
+    # delivered a minute later was refused with tournament_game_closed.
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    again = start(client, token_user_1, t, game).json()
+    assert (again["already_started"], again["forfeited"], again["game"]["result"]) == (True, False, None)
+    won = "1-0" if color == "white" else "0-1"
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent, result=won))
+    assert saved.status_code == 200, saved.text
 
 
 def test_engine_hint_during_the_game_turns_it_into_a_loss(client, token_user_1):

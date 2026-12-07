@@ -331,21 +331,26 @@ async def _schedule_bot_games(db: AsyncSession, tournament: Tournament) -> None:
 
 
 class StartGameOut(BaseModel):
+    # The game had been started before: without forfeit nothing changed - the client resumes it from its snapshot or asks
+    # the player to confirm the loss (task 41.41).
+    already_started: bool
     forfeited: bool
     game: GameOut
 
 
 @router.post("/{tournament_id}/games/{game_id}/start", response_model=StartGameOut)
 async def start_my_game(
-        tournament_id: int, game_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
+        tournament_id: int, game_id: int, forfeit: bool = False, db: AsyncSession = Depends(get_db),
+        user: User = Depends(get_current_user),
 ) -> StartGameOut:
     """
-    Start one's own tournament game (task A.2). A repeated start of an already started game is a loss: a game being lost
-    cannot be abandoned and replayed.
+    Start one's own tournament game (task A.2). A repeated start of an already started game answers already_started and
+    changes nothing; with forfeit=true (the player confirmed it) it is a loss: a game being lost cannot be abandoned and
+    replayed (task 41.41).
     """
     await owned(db, tournament_id, user)
     try:
-        started = await service.start_player_game(db, user, game_id)
+        started = await service.start_player_game(db, user, game_id, forfeit=forfeit)
     except DomainError as exc:
         not_found = exc.code == "tournament_not_found"
         raise exc.to_http(status.HTTP_404_NOT_FOUND if not_found else status.HTTP_409_CONFLICT) from None
@@ -354,7 +359,8 @@ async def start_my_game(
     if started.forfeited:
         await _schedule_bot_games(db, started.played.tournament)
     await db.refresh(started.played.game)
-    return StartGameOut(forfeited=started.forfeited, game=_game(started.played.game))
+    return StartGameOut(already_started=started.already_started, forfeited=started.forfeited,
+                        game=_game(started.played.game))
 
 
 @router.post("/{tournament_id}/withdraw", response_model=TournamentOut)
