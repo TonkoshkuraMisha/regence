@@ -19,6 +19,8 @@ from src.services import game_state as game_state_module
 from src.services.game_state import (
     GAME_DEADLINES_KEY,
     HEARTBEAT_KEY,
+    OUTAGE_LOCK_KEY,
+    OUTAGE_LOCK_TTL_MS,
     OUTAGE_MIN_MS,
     evaluate_clock_expiry,
     next_timeout_deadline_ms,
@@ -199,7 +201,44 @@ async def test_a_slow_timeout_pass_is_not_an_outage(clock, real_redis, monkeypat
     await _loops_until(lambda: len(passes) >= 3, *state_manager.clock_loops(None))     # the loops main.py starts
 
     assert clock.now_ms() - START_MS >= 18_000                   # three slow passes went by...
-    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before    # ...and no clock was moved
+    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before    # ...and no clock was moved...
+    assert clock.now_ms() - int(await real_redis.get(HEARTBEAT_KEY)) < OUTAGE_MIN_MS  # ...because the beat kept going
+
+
+async def test_a_lock_left_by_a_redis_drop_does_not_stop_the_heartbeat(clock, real_redis, monkeypatch):
+    # Review of 39.39: Redis dropped inside the compensation, so its lock stayed for OUTAGE_LOCK_TTL_MS. Every beat used to
+    # wait on it and write nothing, and when it expired the next beat took the lock's lifetime for an outage.
+    gid = await _running_game()
+    await state_manager.compensate_outage()
+    before = int((await state_manager.get_game_state(gid))["last_move_at"])
+    await real_redis.set(OUTAGE_LOCK_KEY, "a-process-that-lost-redis", px=OUTAGE_LOCK_TTL_MS)
+    monkeypatch.setattr(game_state_module, "HEARTBEAT_EVERY_S", 0.001)
+    ticks = []
+
+    async def ticking():
+        while True:
+            clock.advance(500)
+            ticks.append(1)
+            await asyncio.sleep(0.003)
+
+    await _loops_until(lambda: len(ticks) >= 20, state_manager.heartbeat_loop(), ticking())   # 10 s under the stale lock
+    await real_redis.delete(OUTAGE_LOCK_KEY)                       # it expires
+    assert await state_manager.compensate_outage(wait=False) == 0
+    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before
+
+
+async def test_a_beat_during_a_compensation_does_not_cancel_it(clock, real_redis):
+    # The lock is taken in one transaction with the heartbeat's read: a beat of another process that finds the lock taken
+    # writes the heartbeat, but the holder has already read the gap - it is paid exactly once.
+    gid = await _running_game()
+    await real_redis.set(HEARTBEAT_KEY, START_MS)
+    clock.advance(120_000)
+    before = int((await state_manager.get_game_state(gid))["last_move_at"])
+
+    results = await asyncio.gather(state_manager.compensate_outage(), state_manager.compensate_outage(wait=False))
+
+    assert sorted(results) == [0, 120_000]
+    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before + 120_000
 
 
 async def test_redis_gone_for_ten_seconds_is_still_an_outage(clock, real_redis, monkeypatch):
@@ -208,19 +247,22 @@ async def test_redis_gone_for_ten_seconds_is_still_an_outage(clock, real_redis, 
     await state_manager.compensate_outage()
     before = int((await state_manager.get_game_state(gid))["last_move_at"])
     monkeypatch.setattr(game_state_module, "HEARTBEAT_EVERY_S", 0.001)
-    real_set = real_redis.set
+    real_pipeline, real_set = real_redis.pipeline, real_redis.set
     beats: list[int] = []
 
-    async def flaky_set(key, value, *args, **kwargs):
-        if clock.now_ms() - START_MS < 10_000:                  # every beat of these 10 s fails
+    def unreachable_pipeline(*args, **kwargs):
+        if clock.now_ms() - START_MS < 10_000:                  # every beat of these 10 s finds Redis gone
             clock.advance(500)
             raise ConnectionError("Redis is unreachable")
-        result = await real_set(key, value, *args, **kwargs)
+        return real_pipeline(*args, **kwargs)
+
+    async def recorded_set(key, value, *args, **kwargs):
         if key == HEARTBEAT_KEY:
             beats.append(int(value))
-        return result
+        return await real_set(key, value, *args, **kwargs)
 
-    monkeypatch.setattr(real_redis, "set", flaky_set)
+    monkeypatch.setattr(real_redis, "pipeline", unreachable_pipeline)
+    monkeypatch.setattr(real_redis, "set", recorded_set)
     await _loops_until(lambda: bool(beats), state_manager.heartbeat_loop())
 
     assert beats[0] == START_MS + 10_000

@@ -176,6 +176,8 @@ HEARTBEAT_KEY = "server:heartbeat_ms"
 # step of the timeout leader's pass, a pass slower than OUTAGE_MIN_MS (a lock wait, a follow-up, slow spectators) looked
 # like an outage, and every running game was given the pass's time.
 HEARTBEAT_EVERY_S = 0.5
+# While beats keep failing (Redis gone), one warning per this many beats (~10 s).
+HEARTBEAT_LOG_EVERY = 20
 OUTAGE_LOCK_KEY = "server:outage_compensation"
 OUTAGE_MIN_MS = 5000
 # How often the timeout leader looks for games whose deadline has come, s.
@@ -1257,23 +1259,34 @@ class GameStateManager:
             except WatchError:
                 return False
 
-    async def compensate_outage(self) -> int:
+    async def compensate_outage(self, wait: bool = True) -> int:
         """
         Task 35.2: if the heartbeat is OUTAGE_MIN_MS or more behind now, the server was down (or the clock jumped forward):
         every running game's clock fields move forward by the gap, so nobody loses time to it. Then the heartbeat is
-        written. One process at a time (OUTAGE_LOCK_KEY); a process that finds the lock taken waits until it is released,
-        so it never serves moves before the clocks are fixed. Returns the compensated gap in ms (0 - none).
+        written. One process at a time (OUTAGE_LOCK_KEY), and the lock is taken in one transaction with the heartbeat's
+        read, so no other write can slip between them and hide a gap. A process that finds the lock taken:
+        - wait (the start-up check) - waits until it is released, so it never serves moves before the clocks are fixed;
+        - otherwise (a beat of heartbeat_loop) - only writes the heartbeat and goes on: the holder has already read the gap,
+          and a lock left behind by a Redis drop inside the critical section (it lives OUTAGE_LOCK_TTL_MS) must not stop
+          every beat and turn its own lifetime into a false outage (task 39.39).
+        Returns the compensated gap in ms (0 - none).
         """
-        token = f"{WORKER_ID}:{self.clock.now_ms()}"
-        if not await self.redis.set(OUTAGE_LOCK_KEY, token, nx=True, px=OUTAGE_LOCK_TTL_MS):
+        now_ms = self.clock.now_ms()
+        token = f"{WORKER_ID}:{now_ms}"
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.set(OUTAGE_LOCK_KEY, token, nx=True, px=OUTAGE_LOCK_TTL_MS)
+            pipe.get(HEARTBEAT_KEY)
+            acquired, last = await pipe.execute()
+        if not acquired:
+            if not wait:
+                await self.redis.set(HEARTBEAT_KEY, now_ms)
+                return 0
             for _ in range(int(OUTAGE_LOCK_TTL_MS / 1000 / OUTAGE_LOCK_POLL_S)):
                 if not await self.redis.exists(OUTAGE_LOCK_KEY):
                     break
                 await asyncio.sleep(OUTAGE_LOCK_POLL_S)
             return 0
         try:
-            now_ms = self.clock.now_ms()
-            last = await self.redis.get(HEARTBEAT_KEY)
             gap = now_ms - int(last) if last is not None else 0
             compensated = 0
             if gap >= OUTAGE_MIN_MS:
@@ -1687,13 +1700,20 @@ class GameStateManager:
         """
         An endless loop of every API process, every HEARTBEAT_EVERY_S: the heartbeat, with the outage check
         (compensate_outage). It is not a step of the timeout pass, so a slow pass is never taken for an outage (task 39.39);
-        while Redis is unreachable the beats fail, and the first beat after it returns compensates the gap.
+        while Redis is unreachable the beats fail, and the first beat after it returns compensates the gap. A failing run is
+        logged on its first beat and then every HEARTBEAT_LOG_EVERY beats, not twice a second.
         """
+        failures = 0
         while True:
             try:
-                await self.compensate_outage()
+                await self.compensate_outage(wait=False)
+                if failures:
+                    logger.info("Heartbeat restored after %s failed beats", failures)
+                failures = 0
             except Exception as exc:
-                logger.warning("Heartbeat failed, the next beat retries: %s", exc)
+                if failures % HEARTBEAT_LOG_EVERY == 0:
+                    logger.warning("Heartbeat failed (%s in a row), the next beat retries: %s", failures + 1, exc)
+                failures += 1
             await asyncio.sleep(HEARTBEAT_EVERY_S)
 
     async def check_timeouts_loop(self, manager: GameNotifier) -> None:
