@@ -383,6 +383,7 @@ async def test_spectators_lifecycle(mgr):
     await mgr.add_spectator(50, 2)
     assert await mgr.get_spectator_ids(50) == {1, 2}
     await mgr.broadcast_to_spectators(50, {"m": 1})
+    await mgr.settle_spectators()                   # the fan-out runs in the background (task 39.40)
     assert a.sent and b.sent
 
     # one game can be watched at a time
@@ -394,3 +395,105 @@ async def test_spectators_lifecycle(mgr):
     assert await mgr.redis.get("user:1:spectating") == "51"
     await mgr.remove_spectator(51, 1)
     assert await mgr.redis.get("user:1:spectating") is None
+
+
+# --- Task 39.40: spectators never hold a move; their fan-out is bounded and ordered ------------------------------------
+
+class SlowSocket(FakeSocket):
+    """A spectator's socket that takes its time over every send, counting how many sends run at once."""
+
+    running = 0
+    peak = 0
+
+    def __init__(self, delay: float):
+        super().__init__()
+        self.delay = delay
+
+    async def send_text(self, text):
+        SlowSocket.running += 1
+        SlowSocket.peak = max(SlowSocket.peak, SlowSocket.running)
+        try:
+            await asyncio.sleep(self.delay)
+            self.sent.append(text)
+        finally:
+            SlowSocket.running -= 1
+
+
+@pytest.mark.asyncio
+async def test_a_slow_spectator_does_not_hold_the_caller(mgr):
+    # The mover's message loop and the timeout leader await this call: one by one, each spectator could hold it for
+    # WS_SEND_TIMEOUT_S (2 s) - a popular game delayed the next move and every other game's flag.
+    loop = asyncio.get_running_loop()
+    for uid in range(100, 110):
+        mgr._user_sockets[uid] = {SlowSocket(0.3)}
+        await mgr.add_spectator(60, uid)
+    started = loop.time()
+    await mgr.broadcast_to_spectators(60, {"event": "move_made"})
+    assert loop.time() - started < 0.05                    # returned at once
+    await mgr.settle_spectators()
+    assert all(next(iter(mgr._user_sockets[uid])).sent for uid in range(100, 110))
+
+
+@pytest.mark.asyncio
+async def test_a_games_events_reach_its_spectators_in_order(mgr):
+    slow = SlowSocket(0.05)
+    mgr._user_sockets[120] = {slow}
+    await mgr.add_spectator(61, 120)
+    for n in range(5):
+        await mgr.broadcast_to_spectators(61, {"n": n})
+    await mgr.settle_spectators()
+    assert [json.loads(text)["n"] for text in slow.sent] == [0, 1, 2, 3, 4]
+
+
+@pytest.mark.asyncio
+async def test_spectators_are_sent_to_a_bounded_number_at_a_time(mgr):
+    SlowSocket.running = SlowSocket.peak = 0
+    for uid in range(200, 300):
+        mgr._user_sockets[uid] = {SlowSocket(0.01)}
+        await mgr.add_spectator(62, uid)
+    await mgr.broadcast_to_spectators(62, {"event": "move_made"})
+    await mgr.settle_spectators()
+    assert 1 < SlowSocket.peak <= cm.SPECTATOR_SEND_CONCURRENCY
+
+
+@pytest.mark.asyncio
+async def test_a_game_takes_no_more_spectators_than_the_cap(mgr, monkeypatch):
+    monkeypatch.setattr(cm, "MAX_SPECTATORS_PER_GAME", 2)
+    assert await mgr.add_spectator(63, 1) and await mgr.add_spectator(63, 2)
+    assert await mgr.add_spectator(63, 3) is False
+    assert await mgr.get_spectator_ids(63) == {1, 2}
+    assert await mgr.redis.get("user:3:spectating") is None
+    await mgr.remove_spectator(63, 1)
+    assert await mgr.add_spectator(63, 3)                  # a place freed - the next one is let in
+
+
+@pytest.mark.asyncio
+async def test_a_failing_subscription_is_logged_but_not_flooded(mgr, monkeypatch, caplog):
+    calls = {"n": 0}
+
+    async def failing(**kwargs):
+        calls["n"] += 1
+        if calls["n"] > 2 * cm.PUBSUB_WARN_EVERY + 1:
+            raise asyncio.CancelledError
+        raise ConnectionError("redis down")
+
+    async def no_sleep(_):
+        return None
+
+    mgr.pubsub.get_message = failing
+    monkeypatch.setattr(cm.asyncio, "sleep", no_sleep)
+    with caplog.at_level("WARNING"), pytest.raises(asyncio.CancelledError):
+        await mgr._listen_pubsub()
+    warnings = [r for r in caplog.records if "PubSub listener failing" in r.getMessage()]
+    assert len(warnings) == 3                               # the 1st, 21st and 41st of 41 failures
+
+
+@pytest.mark.asyncio
+async def test_closing_a_socket_that_never_answers_is_bounded(mgr, monkeypatch):
+    class Hanging(FakeSocket):
+        async def close(self, code=1000):
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 0.05)
+    mgr._user_sockets[7] = {Hanging()}
+    await asyncio.wait_for(mgr._close_local_sockets(7), timeout=1)

@@ -435,7 +435,9 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
         # A player gets every event of their own game already; as a spectator too they would get each twice (N-08).
         raise _Ignore
 
-    await manager.add_spectator(game.game_id, ctx.user.id)
+    if not await manager.add_spectator(game.game_id, ctx.user.id):
+        await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
+        return
     white_user = await ctx.db.get(User, game.white_id)
     black_user = await ctx.db.get(User, game.black_id)
     white_time, black_time = _compute_live_clocks(game.state)

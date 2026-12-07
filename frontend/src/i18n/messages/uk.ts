@@ -1730,6 +1730,7 @@ export const uk: Messages = {
         club_assignment_not_found: 'Такого завдання немає',
         club_due_past: 'Строк має бути в майбутньому',
         spectate_unavailable: 'Партію вже закінчено або не знайдено',
+        spectators_full: 'У цієї партії вже стільки глядачів, скільки вона може прийняти - спробуйте трохи згодом',
         chat_forbidden: 'Писати в чат партії можуть лише її учасники',
         draw_offer_too_soon: 'Нічию можна запропонувати лише раз за хід',
         game_not_in_progress: 'Партія не триває',

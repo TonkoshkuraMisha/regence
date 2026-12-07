@@ -12,6 +12,9 @@ Delivery: a message is sent at once to the user's local sockets and is always pu
 to the channel `user:{uid}` with the id of the sending worker. The other workers deliver it to their
 tabs of this user, the sender skips its own message (no duplicates). A message for everybody (the drain warning
 before a restart, task 35.10) goes the same way through the channel BROADCAST_CHANNEL.
+
+Spectators (task 39.40): a game takes at most MAX_SPECTATORS_PER_GAME; its events reach them in the background, in
+order, SPECTATOR_SEND_CONCURRENCY at a time - the mover and the timeout leader never wait for a slow spectator.
 """
 
 import asyncio
@@ -56,6 +59,14 @@ def _is_session_revoked(raw: str) -> bool:
 
 # Lifetime of spectator records (6 hours): insurance against stuck records if a spectator vanished without disconnecting.
 SPECTATING_TTL_S = 6 * 60 * 60
+# Spectators of one game at most (task 39.40): a popular game must not grow its fan-out without bound; the next one is
+# refused with spectators_full.
+MAX_SPECTATORS_PER_GAME = 500
+# How many spectators of a game are sent an event at once (task 39.40): each send waits up to WS_SEND_TIMEOUT_S, so one
+# by one a slow few held every later spectator, and the mover's next message, for seconds.
+SPECTATOR_SEND_CONCURRENCY = 32
+# While the Redis subscription keeps failing, one warning per this many failed passes (~10 s), not a silent debug line.
+PUBSUB_WARN_EVERY = 20
 
 
 def _presence_key(uid: int) -> str:
@@ -93,6 +104,8 @@ class ConnectionManager:
         self.pubsub = self.redis.pubsub()
         self._listener_task: asyncio.Task[None] | None = None
         self._heartbeat_task: asyncio.Task[None] | None = None
+        # The latest spectator fan-out of each game (task 39.40): the next one waits for it, so events keep their order.
+        self._spectator_tails: dict[int, asyncio.Task[None]] = {}
 
     # ------------------------------------------------------------------ background tasks
 
@@ -125,6 +138,7 @@ class ConnectionManager:
 
     async def _listen_pubsub(self) -> None:
         """Delivers to local sockets messages published by other workers."""
+        failures = 0
         while True:
             try:
                 if not getattr(self.pubsub, "subscribed", False):
@@ -132,6 +146,7 @@ class ConnectionManager:
                     continue
 
                 message = await self.pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                failures = 0
                 if not message or message.get("type") != "message":
                     continue
                 channel = str(message.get("channel", ""))
@@ -145,7 +160,11 @@ class ConnectionManager:
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                logger.debug("PubSub listener loop warning: %s", e)
+                # Cross-worker delivery is down while this fails: said in the log, not hidden at debug (task 39.40).
+                if failures % PUBSUB_WARN_EVERY == 0:
+                    logger.warning("PubSub listener failing (%s in a row), messages from other workers wait: %s",
+                                   failures + 1, e)
+                failures += 1
                 await asyncio.sleep(0.5)
 
     async def _on_remote_message(self, uid: int, raw: str) -> None:
@@ -389,7 +408,8 @@ class ConnectionManager:
     async def _close_local_sockets(self, uid: int) -> None:
         for ws in list(self._user_sockets.get(uid, set())):
             try:
-                await ws.close(code=WS_CLOSE_SESSION_REVOKED)
+                # Bounded like a send (task 39.40): a peer that never answers the close must not hold the caller.
+                await asyncio.wait_for(ws.close(code=WS_CLOSE_SESSION_REVOKED), timeout=settings.WS_SEND_TIMEOUT_S)
             except Exception as exc:  # usually already closed; disconnect in the connection handler will remove it
                 logger.debug("Closing a revoked socket of user %s failed: %r", uid, exc)
 
@@ -431,16 +451,22 @@ class ConnectionManager:
 
     # ------------------------------------------------------------------ spectators
 
-    async def add_spectator(self, game_id: int, user_id: int) -> None:
+    async def add_spectator(self, game_id: int, user_id: int) -> bool:
         """
         Records the player as a game spectator. One game can be watched at a time: the previous record is removed. Both records
-        (the game's spectator set and the player's back reference) live SPECTATING_TTL_S.
+        (the game's spectator set and the player's back reference) live SPECTATING_TTL_S. False - the game already has
+        MAX_SPECTATORS_PER_GAME spectators (task 39.40): the player is added, counted and taken out again when over, so
+        two at once can at worst both be refused, never leave the set over the cap.
         """
         gid, uid = int(game_id), int(user_id)
         await self.remove_user_from_all_spectating(uid)
         await self.redis.sadd(_spectators_key(gid), str(uid))
+        if int(await self.redis.scard(_spectators_key(gid))) > MAX_SPECTATORS_PER_GAME:
+            await self.redis.srem(_spectators_key(gid), str(uid))
+            return False
         await self.redis.expire(_spectators_key(gid), SPECTATING_TTL_S)
         await self.redis.set(_spectating_key(uid), str(gid), ex=SPECTATING_TTL_S)
+        return True
 
     async def remove_spectator(self, game_id: int, user_id: int) -> None:
         gid, uid = int(game_id), int(user_id)
@@ -463,9 +489,42 @@ class ConnectionManager:
         return {int(m) for m in members}
 
     async def broadcast_to_spectators(self, game_id: int, message: dict[str, Any]) -> None:
-        """Broadcasts a message to all game spectators -- to each as a personal one, to all their tabs on all workers."""
-        for uid in await self.get_spectator_ids(game_id):
-            await self.send_personal_message(message, uid)
+        """
+        Sends a message to all game spectators - to each as a personal one, to all their tabs on all workers - in the
+        background (task 39.40): the caller (the mover's message loop, the timeout leader) returns at once, so spectators
+        never delay a move or another game's flag. A game's events reach its spectators in the order they were sent
+        (each fan-out waits for the game's previous one), at most SPECTATOR_SEND_CONCURRENCY at a time.
+        """
+        gid = int(game_id)
+        task = asyncio.create_task(self._fan_out(gid, message, self._spectator_tails.get(gid)))
+        self._spectator_tails[gid] = task
+        task.add_done_callback(self._forget_tail)
+
+    def _forget_tail(self, task: asyncio.Task[None]) -> None:
+        """Drops a finished fan-out unless a later one of its game has replaced it."""
+        for game_id, tail in list(self._spectator_tails.items()):
+            if tail is task:
+                del self._spectator_tails[game_id]
+
+    async def _fan_out(self, game_id: int, message: dict[str, Any], previous: asyncio.Task[None] | None) -> None:
+        """One fan-out: after the game's previous one, to every spectator, SPECTATOR_SEND_CONCURRENCY at a time."""
+        if previous is not None:
+            await asyncio.wait([previous])         # order; a failed or cancelled one does not stop this one
+        try:
+            gate = asyncio.Semaphore(SPECTATOR_SEND_CONCURRENCY)
+
+            async def one(uid: int) -> None:
+                async with gate:
+                    await self.send_personal_message(message, uid)
+
+            await asyncio.gather(*(one(uid) for uid in await self.get_spectator_ids(game_id)))
+        except Exception:
+            logger.exception("Sending an event of game %s to its spectators failed", game_id)
+
+    async def settle_spectators(self) -> None:
+        """Waits until every queued spectator fan-out has been sent (tests, an orderly shutdown)."""
+        while self._spectator_tails:
+            await asyncio.wait(list(self._spectator_tails.values()))
 
 
 manager = ConnectionManager()
