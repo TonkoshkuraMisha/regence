@@ -19,7 +19,7 @@ import {
     botGamesRunning, gameStart, getTournament, listTournaments, myPendingGame, opponentPage, participantName, playMyGame,
     totalRounds,
 } from '../../services/tournaments';
-import {hasTournamentGameSnapshot} from '../../services/botGameSnapshot';
+import {tournamentGameHeldHere} from '../../services/pendingBotSave';
 import type {Tournament, TournamentSummary} from '../../services/tournaments';
 import {eventTitle} from '../../services/timeMachine';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
@@ -119,7 +119,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
     const playNext = async () => {
         if (!next) return;
         try {
-            const outcome = await playMyGame(tournament.id, next.id, hasTournamentGameSnapshot,
+            const outcome = await playMyGame(tournament.id, next.id, tournamentGameHeldHere,
                 () => window.confirm(t('tournaments.abandonedConfirm')));
             if (outcome === 'cancelled') return;
             if (outcome === 'resume') {

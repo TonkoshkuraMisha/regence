@@ -6,9 +6,11 @@
 // /bots/custom-move (a workshop opponent: the id of a saved one or the sliders themselves), POST /bots/draw-offer (a draw
 // offer), POST /bots/save-game (saving; only for a signed-in player, a guest's game is not saved). The bot's remark
 // arrives as a botComments.* catalog key; the server sends no text. Saving responds with the game id in the archive,
-// a corrected result (if the server counts differently), and for the ladder and tournament, their result. A save lost on the
-// way or met by a busy server is repeated (SAVE_RETRY_DELAYS_MS); a refusal or a save that never arrived is said on the board
-// (task 41.41: a tournament mate was refused and nothing was shown).
+// a corrected result (if the server counts differently), and for the ladder and tournament, their result. A save carries its own
+// save_id and is put aside first (services/pendingBotSave.ts); a save lost on the way or met by a busy server is repeated
+// (SAVE_RETRY_DELAYS_MS), one that never got an answer is sent again when the board next opens - the server answers a
+// repeat with the game already written (task 41.44); a refusal is said on the board (task 41.41: a tournament mate was
+// refused and nothing was shown).
 
 import {giverColor, oddsFen, oddsTimes} from '../odds';
 import type {OddsChoice} from '../odds';
@@ -26,6 +28,7 @@ import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
 import {clocksAfterGap} from '../../../services/botGameSnapshot';
+import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
 import type {GamePlayer, PendingPromotion} from '../types';
 import {readApiError} from '../../../services/apiErrors';
@@ -230,8 +233,19 @@ export function isRetriableSaveStatus(code: number): boolean {
     return code >= 500 || code === 401 || code === 408 || code === 429;
 }
 
-/** HTTP 409: the server holds the game as already closed. */
-const HTTP_CONFLICT = 409;
+/** The server's last word on a save: taken, or refused for good - a lost request or a busy server is not one. */
+export function isFinalSaveAnswer(response: Response | null): response is Response {
+    return response !== null && (response.ok || !isRetriableSaveStatus(response.status));
+}
+
+/** One POST /bots/save-game with the session token as it is now (a refreshed one if the session was renewed meanwhile). */
+function postGameSave(body: string, token: string): Promise<Response> {
+    return apiResponse(`/bots/save-game`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken() ?? token}`},
+        body,
+    });
+}
 
 /**
  * Sends a game save, repeating it after each of delays while the request is lost or meets a busy server (task 41.41);
@@ -318,6 +332,7 @@ export function useBotGame({
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
         const movesUci = verboseMoves.map((m: any) => `${m.from}${m.to}${m.promotion || ''}`);
+        const saveId = newSaveId();
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,
             ladder: ladderRef.current,
@@ -338,27 +353,21 @@ export function useBotGame({
             // A game from a custom position: the server checks the moves from the same position.
             start_fen: customStartFen(completedGame),
             base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
-            increment_ms: Math.round(effectiveIncSeconds * 1000)
+            increment_ms: Math.round(effectiveIncSeconds * 1000),
+            // The save's own id (task 41.44): a repeat of it gets the game already written, never a second one.
+            save_id: saveId,
         });
-        // Task 41.41: a refusal is said on the board, never swallowed - in a tournament or the ladder the save is the result
-        // itself. Only those counted games are retried when the request was lost or the server busy: their server-side
-        // session makes a repeat harmless, while a plain game has no such guard and a repeat could archive it twice.
-        const counted = Boolean(ladderRef.current || tournamentGameRef.current);
+        // Tasks 41.41 and 41.44: the save is put aside first and repeated while the request is lost or the server busy; a
+        // refusal is said on the board, never swallowed - in a tournament or the ladder the save is the result itself. One
+        // that never got an answer stays aside and is sent again when the board next opens.
+        rememberPendingSave({username: currentUsername, saveId, body, tournamentGameId: tournamentGameRef.current});
         const generation = saveGenerationRef.current;
-        const sent = await sendGameSave(() => apiResponse(`/bots/save-game`, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken() ?? token}`},
-            body,
-        }), counted ? SAVE_RETRY_DELAYS_MS : []);
+        const sent = await sendGameSave(() => postGameSave(body, token), SAVE_RETRY_DELAYS_MS);
+        const response = sent.response;
+        if (isFinalSaveAnswer(response)) clearPendingSave(saveId);    // taken or refused for good: nothing left to send
         // A new game began while this one was being saved: its answer must not touch the new game's state.
         if (generation !== saveGenerationRef.current) return;
-        const response = sent.response;
         if (response === null || !response.ok) {
-            if (response !== null && sent.attempts > 1 && response.status === HTTP_CONFLICT) {
-                // A repeat met a closed game: the first request most likely got through, only its answer was lost.
-                setDrawOfferStatus(status('status.gameSaveUncertain'));
-                return;
-            }
             const refusal = response !== null && !isRetriableSaveStatus(response.status) ? await readApiError(response) : null;
             setDrawOfferStatus(refusal
                 ? status('status.gameNotSavedRefused', {reason: refusal})
@@ -393,7 +402,33 @@ export function useBotGame({
             setLadderOutcome(data.ladder);
             setDrawOfferStatus(ladderOutcomeMessage(data.ladder));
         }
-    }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted]);
+    }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted, currentUsername]);
+
+    // A save put aside by an earlier visit (task 41.44): sent again once the player is known, with its own save_id - the
+    // server answers a repeat with the game already written.
+    const deliveringRef = useRef(false);
+    useEffect(() => {
+        if (!currentUsername || deliveringRef.current) return;
+        const pending = loadPendingSaves(currentUsername);
+        const token = getToken();
+        if (pending.length === 0 || !token) return;
+        deliveringRef.current = true;
+        const generation = saveGenerationRef.current;
+        void (async () => {
+            for (const save of pending) {
+                const {response} = await sendGameSave(() => postGameSave(save.body, token), SAVE_RETRY_DELAYS_MS);
+                if (!isFinalSaveAnswer(response)) continue;     // still no server: it waits for the next visit
+                clearPendingSave(save.saveId);
+                // Said only while the board has no newer game of its own to report on.
+                if (generation !== saveGenerationRef.current) continue;
+                const refusal = response.ok ? null : await readApiError(response);
+                setDrawOfferStatus(refusal
+                    ? status('status.gameNotSavedRefused', {reason: refusal})
+                    : status('status.pendingSaveDelivered'));
+            }
+            deliveringRef.current = false;
+        })();
+    }, [currentUsername, setDrawOfferStatus]);
 
     // Common start of a bot game, new or resumed from a snapshot: resets the board state and sets the position, clocks,
     // player colour and side labels. The ladder, tournament and handicap flags are set by the caller.

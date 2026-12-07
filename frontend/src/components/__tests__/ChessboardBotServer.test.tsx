@@ -14,6 +14,7 @@ import {setToken} from '../../services/authToken';
 import {openBots} from '../../test/newGame';
 import {playMove} from '../../test/boardMoves';
 import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
+import {fastSaveRetries} from '../../test/fastSaveRetries';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -101,11 +102,17 @@ describe('game result by the server answer', {timeout: SLOW_FLOW_TIMEOUT_MS}, ()
 
     it('a failure to save the game is written to the log, said on the board (41.41) and does not break the board', async () => {
         const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        await startBotGame(FOOLS_MATE_REPLIES, {saveGame: () => Promise.reject(new Error('offline'))});
-        await playFoolsMate();
-        await waitFor(() => expect(errors).toHaveBeenCalledWith('Failed to save the bot game:', expect.any(Error)));
-        expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
-        expect(document.querySelector('[data-square="e4"]')).not.toBeNull();
+        const restore = fastSaveRetries();
+        try {
+            await startBotGame(FOOLS_MATE_REPLIES, {saveGame: () => Promise.reject(new Error('offline'))});
+            await playFoolsMate();
+            await waitFor(() => expect(errors).toHaveBeenCalledWith('Failed to save the bot game:', expect.any(Error)));
+            expect(await screen.findByText(/could not be saved yet: no connection to the server/)).toBeInTheDocument();
+            expect(document.querySelector('[data-square="e4"]')).not.toBeNull();
+        } finally {
+            restore();
+            localStorage.clear();
+        }
     });
 });
 
