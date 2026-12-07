@@ -10,7 +10,8 @@ src/services/tournament_simulation.py (is_simulation).
 Main fields: pgn - the move record; board_fen, turn, clocks and state_version - the state of a game in progress (it is restored
 from them if it vanished from Redis); result and termination - the result and its reason; players' ratings at the start
 and the change after the game; analysis_json - the saved engine review; positions_indexed - the game is already laid out into
-the position index.
+the position index; client_save_id - the client's id of a bot game save, unique, so a repeated save gets the game
+already written (task 41.44).
 """
 
 import enum
@@ -74,6 +75,10 @@ class Game(Base):
     # NULL for games from before it (their numeric links keep working).
     public_id: Mapped[str | None] = mapped_column(String(12), unique=True, index=True, nullable=True,
                                                   default=new_public_id)
+    # The client's id of one save of a bot game (task 41.44, POST /bots/save-game): a repeat of a save whose answer was lost
+    # meets the unique key and gets the game already written instead of a second one. NULL - games of other kinds and
+    # saves from clients before 41.44.
+    client_save_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     # RESTRICT is a deliberate decision (database audit 29.1, finding 5): a player with games is not deleted, the account
     # is anonymised (src/services/account.py), and the games stay with the opponent and in statistics. The same for winner_id
     # and moves.

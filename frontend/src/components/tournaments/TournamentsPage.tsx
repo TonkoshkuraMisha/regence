@@ -26,7 +26,7 @@ import {
     participantName,
     playMyGame, totalRounds as roundsTotal, withdrawTournament,
 } from '../../services/tournaments';
-import {hasTournamentGameSnapshot} from '../../services/botGameSnapshot';
+import {tournamentGameHeldHere} from '../../services/pendingBotSave';
 import {eventTitle} from '../../services/timeMachine';
 import {LegendsAnnouncement} from './LegendsWeek';
 import {RealResult} from './TimeMachine';
@@ -311,7 +311,7 @@ export function TournamentView() {
         try {
             // The server starts the game (task A.2): an abandoned game restarted with the player's consent is a loss, and one
             // this browser holds is resumed (task 41.41).
-            const outcome = await playMyGame(tournament.id, pending.id, hasTournamentGameSnapshot,
+            const outcome = await playMyGame(tournament.id, pending.id, tournamentGameHeldHere,
                 () => window.confirm(t('tournaments.abandonedConfirm')));
             if (outcome === 'cancelled') return;
             if (outcome === 'resume') {

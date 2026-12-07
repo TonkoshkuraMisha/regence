@@ -5,7 +5,7 @@
 // as a real PvP.
 
 import {StrictMode} from 'react';
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, cleanup} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import Chessboard from '../Chessboard';
@@ -18,6 +18,9 @@ import {loadBotGameSnapshot, saveBotGameSnapshot} from '../../services/botGameSn
 import {claimBotGame, holdBotGame} from '../../services/botGameTabs';
 import {asLocks, FakeLocks} from '../../test/fakeLocks';
 import {playMove} from '../../test/boardMoves';
+import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
+import {loadPendingSaves} from '../../services/pendingBotSave';
+import {fastSaveRetries} from '../../test/fastSaveRetries';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -493,12 +496,49 @@ describe('a game with a bot from an arbitrary position', () => {
         expect(attempts()).toBe(1);
     });
 
-    it('a plain game whose save never arrives is reported, not sent twice (no server guard against a duplicate)', async () => {
-        const attempts = await mateWithSave(async () => {
-            throw new TypeError('Failed to fetch');
-        });
-        expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
-        expect(attempts()).toBe(1);
+    it('a busy server to the last repeat keeps the save aside: only a final answer erases it (review of 41.44)', async () => {
+        const restore = fastSaveRetries();
+        try {
+            const attempts = await mateWithSave(async () => ({ok: false, status: 503, json: async () => ({})}) as Response);
+            expect(await screen.findByText(/could not be saved yet/)).toBeInTheDocument();
+            expect(attempts()).toBe(1 + SAVE_RETRY_DELAYS_MS.length);
+            expect(loadPendingSaves('TestPlayer')).toHaveLength(1);
+        } finally {
+            restore();
+            localStorage.clear();
+        }
+    });
+
+    it('a save that never arrives is repeated with one save id, kept aside and sent when the board opens again (41.44)', async () => {
+        const restore = fastSaveRetries();
+        try {
+            const attempts = await mateWithSave(async () => {
+                throw new TypeError('Failed to fetch');
+            });
+            expect(await screen.findByText(/could not be saved yet: no connection to the server/)).toBeInTheDocument();
+            expect(attempts()).toBe(1 + SAVE_RETRY_DELAYS_MS.length);
+            const pending = loadPendingSaves('TestPlayer');
+            expect(pending).toHaveLength(1);
+            const saveId = JSON.parse(pending[0].body).save_id;
+            expect(saveId).toBe(pending[0].saveId);
+
+            // The next visit: the board sends the same save again, the server takes it.
+            cleanup();
+            const router = stubBotApi();
+            const bodies: string[] = [];
+            vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+                if (!String(input).includes('/bots/save-game')) return router(input);
+                bodies.push(String(init?.body));
+                return {ok: true, status: 200, json: async () => ({game_id: 999, status: 'finished', result: '1-0'})} as Response;
+            }));
+            renderChessboard();
+            expect(await screen.findByText(/not saved before for lack of connection, is now saved/)).toBeInTheDocument();
+            expect(bodies.map((b) => JSON.parse(b).save_id)).toEqual([saveId]);
+            expect(loadPendingSaves('TestPlayer')).toEqual([]);
+        } finally {
+            restore();
+            localStorage.clear();
+        }
     });
 
     it('without the checkbox the game starts from the ordinary setup', async () => {
