@@ -19,7 +19,7 @@ import {claimBotGame, holdBotGame} from '../../services/botGameTabs';
 import {asLocks, FakeLocks} from '../../test/fakeLocks';
 import {playMove} from '../../test/boardMoves';
 import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
-import {clearPendingSave, loadPendingSave} from '../../services/pendingBotSave';
+import {loadPendingSaves} from '../../services/pendingBotSave';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
 
 vi.mock('../../services/gameSocket', () => ({
@@ -496,6 +496,19 @@ describe('a game with a bot from an arbitrary position', () => {
         expect(attempts()).toBe(1);
     });
 
+    it('a busy server to the last repeat keeps the save aside: only a final answer erases it (review of 41.44)', async () => {
+        const restore = fastSaveRetries();
+        try {
+            const attempts = await mateWithSave(async () => ({ok: false, status: 503, json: async () => ({})}) as Response);
+            expect(await screen.findByText(/could not be saved yet/)).toBeInTheDocument();
+            expect(attempts()).toBe(1 + SAVE_RETRY_DELAYS_MS.length);
+            expect(loadPendingSaves('TestPlayer')).toHaveLength(1);
+        } finally {
+            restore();
+            localStorage.clear();
+        }
+    });
+
     it('a save that never arrives is repeated with one save id, kept aside and sent when the board opens again (41.44)', async () => {
         const restore = fastSaveRetries();
         try {
@@ -504,10 +517,10 @@ describe('a game with a bot from an arbitrary position', () => {
             });
             expect(await screen.findByText(/could not be saved yet: no connection to the server/)).toBeInTheDocument();
             expect(attempts()).toBe(1 + SAVE_RETRY_DELAYS_MS.length);
-            const pending = loadPendingSave('TestPlayer');
-            expect(pending).not.toBeNull();
-            const saveId = JSON.parse(pending!.body).save_id;
-            expect(saveId).toBeTruthy();
+            const pending = loadPendingSaves('TestPlayer');
+            expect(pending).toHaveLength(1);
+            const saveId = JSON.parse(pending[0].body).save_id;
+            expect(saveId).toBe(pending[0].saveId);
 
             // The next visit: the board sends the same save again, the server takes it.
             cleanup();
@@ -521,10 +534,10 @@ describe('a game with a bot from an arbitrary position', () => {
             renderChessboard();
             expect(await screen.findByText(/not saved before for lack of connection, is now saved/)).toBeInTheDocument();
             expect(bodies.map((b) => JSON.parse(b).save_id)).toEqual([saveId]);
-            expect(loadPendingSave('TestPlayer')).toBeNull();
+            expect(loadPendingSaves('TestPlayer')).toEqual([]);
         } finally {
             restore();
-            clearPendingSave();
+            localStorage.clear();
         }
     });
 

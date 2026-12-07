@@ -55,3 +55,35 @@ def test_a_repeated_tournament_save_is_not_refused_for_its_closed_session(client
     assert again.json()["game_id"] == first.json()["game_id"]
     assert again.json()["tournament_id"] == t["id"]
     assert again.json()["rating_delta"] == first.json()["rating_delta"]
+
+
+def test_a_tournament_save_that_failed_midway_is_completed_by_its_repeat(client, token_user_1, monkeypatch):
+    # Review of 41.44: the game used to be committed before the tournament result; a failure between them and then a repeat
+    # found the game and said "saved" while the result and the rating were never recorded.
+    from src.services import tournaments
+
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game, "report")
+    body = save_body(game, color, opponent, save_id="save-0004-midway")
+    real_record = tournaments.record_result
+    calls = []
+
+    async def failing_once(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("the process died between the game and the result")
+        return await real_record(*args, **kwargs)
+
+    monkeypatch.setattr(tournaments, "record_result", failing_once)
+    try:
+        failed = client.post(SAVE, headers=auth(token_user_1), json=body).status_code
+    except RuntimeError:
+        failed = 500
+    assert failed == 500 and len(calls) == 1
+    again = client.post(SAVE, headers=auth(token_user_1), json=body)
+    assert again.status_code == 200, again.text
+    assert again.json()["tournament_id"] == t["id"] and again.json()["rating_delta"] is not None
+    state = client.get(f"/api/v1/tournaments/{t['id']}", headers=auth(token_user_1)).json()
+    recorded = next(g for g in state["games"] if g["id"] == game["id"])
+    assert recorded["result"] is not None and recorded["game_id"] == again.json()["game_id"]

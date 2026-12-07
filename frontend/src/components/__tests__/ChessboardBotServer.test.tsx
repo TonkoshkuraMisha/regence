@@ -14,7 +14,6 @@ import {setToken} from '../../services/authToken';
 import {openBots} from '../../test/newGame';
 import {playMove} from '../../test/boardMoves';
 import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
-import {clearPendingSave} from '../../services/pendingBotSave';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
 
 vi.mock('../../services/gameSocket', () => ({
@@ -112,7 +111,7 @@ describe('game result by the server answer', {timeout: SLOW_FLOW_TIMEOUT_MS}, ()
             expect(document.querySelector('[data-square="e4"]')).not.toBeNull();
         } finally {
             restore();
-            clearPendingSave();
+            localStorage.clear();
         }
     });
 });

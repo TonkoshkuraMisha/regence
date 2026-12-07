@@ -1011,7 +1011,13 @@ async def save_bot_game(
             player_score = 1.0 - player_score
         ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score, session.assisted)
     await product_metrics.record_event(db, current_user.id, product_metrics.GAME_FINISHED)
-    await db.commit()
+    if tournament_game is None:
+        await db.commit()
+    else:
+        # A tournament game is committed together with its result and the rating (record_result commits): a failure
+        # between them must not leave the game written and the result not - a repeat of the save (task 41.44) would find
+        # the game and report it saved while the tournament never heard of it.
+        await db.flush()
     await db.refresh(new_game)
     if ladder_game is not None:
         await ladder_service.clear_session(current_user.id)
@@ -1025,7 +1031,6 @@ async def save_bot_game(
             (tournament_session.assisted if tournament_session else None) or ("coach" if payload.assisted else None)
         )
         tournament_result = tournament_service.loss_for(payload.player_color) if tournament_forfeit else result
-        await ladder_service.clear_session(current_user.id, "tournament")
         # The result goes to the tournament; the bot games opened by it are counted by the worker.
         # All tournaments are rated (owner's decision): the player's rating - by the game result in the tournament.
         rating_change = tournament_service.apply_rating(current_user, tournament_game, tournament_result)
@@ -1037,6 +1042,9 @@ async def save_bot_game(
         await tournament_service.record_result(
             db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
         )
+        # Only once the result is committed: a save that failed before it is repeated (task 41.44) and must still find
+        # its session.
+        await ladder_service.clear_session(current_user.id, "tournament")
         await db.refresh(tournament_game.tournament)
         schedule_tournament_simulations_in_background(
             await tournament_service.mark_for_queue(db, tournament_game.tournament)

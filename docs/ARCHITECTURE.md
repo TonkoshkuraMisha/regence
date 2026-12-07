@@ -691,7 +691,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `localStorage` (`services/botGameSnapshot.ts`, key `regence_bot_game`, valid for a day, only for the same player) is
   written after every move and when the page is closed, and when the board is opened the game continues with the clocks
   reduced by the reload time. A finished game's save carries its own `save_id` and waits in `localStorage`
-  (`services/pendingBotSave.ts`, key `regence_pending_bot_save`) until the server takes or refuses it; it is repeated
+  (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
   while the network is down and sent again when the board next opens, and the server answers a repeat with the game
   already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
   position is hidden; stored in the snapshot as `paused`); in a ladder or tournament game there is no pause, and there

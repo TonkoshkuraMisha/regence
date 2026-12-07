@@ -27,7 +27,7 @@ import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen} from '../boardUtils';
 import {clocksAfterGap} from '../../../services/botGameSnapshot';
-import {clearPendingSave, loadPendingSave, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
+import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
 import type {GamePlayer, PendingPromotion} from '../types';
 import {readApiError} from '../../../services/apiErrors';
@@ -232,6 +232,11 @@ export function isRetriableSaveStatus(code: number): boolean {
     return code >= 500 || code === 401 || code === 408 || code === 429;
 }
 
+/** The server's last word on a save: taken, or refused for good - a lost request or a busy server is not one. */
+export function isFinalSaveAnswer(response: Response | null): response is Response {
+    return response !== null && (response.ok || !isRetriableSaveStatus(response.status));
+}
+
 /** One POST /bots/save-game with the session token as it is now (a refreshed one if the session was renewed meanwhile). */
 function postGameSave(body: string, token: string): Promise<Response> {
     return apiResponse(`/bots/save-game`, {
@@ -326,6 +331,7 @@ export function useBotGame({
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
         const movesUci = verboseMoves.map((m: any) => `${m.from}${m.to}${m.promotion || ''}`);
+        const saveId = newSaveId();
         const body = JSON.stringify({
             bot_id: botId, player_color: playerColor, result,
             ladder: ladderRef.current,
@@ -348,16 +354,16 @@ export function useBotGame({
             base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
             increment_ms: Math.round(effectiveIncSeconds * 1000),
             // The save's own id (task 41.44): a repeat of it gets the game already written, never a second one.
-            save_id: newSaveId(),
+            save_id: saveId,
         });
         // Tasks 41.41 and 41.44: the save is put aside first and repeated while the request is lost or the server busy; a
         // refusal is said on the board, never swallowed - in a tournament or the ladder the save is the result itself. One
         // that never got an answer stays aside and is sent again when the board next opens.
-        rememberPendingSave({username: currentUsername, body, tournamentGameId: tournamentGameRef.current});
+        rememberPendingSave({username: currentUsername, saveId, body, tournamentGameId: tournamentGameRef.current});
         const generation = saveGenerationRef.current;
         const sent = await sendGameSave(() => postGameSave(body, token), SAVE_RETRY_DELAYS_MS);
         const response = sent.response;
-        if (response !== null) clearPendingSave();      // taken or refused for good: nothing left to send
+        if (isFinalSaveAnswer(response)) clearPendingSave(saveId);    // taken or refused for good: nothing left to send
         // A new game began while this one was being saved: its answer must not touch the new game's state.
         if (generation !== saveGenerationRef.current) return;
         if (response === null || !response.ok) {
@@ -402,19 +408,24 @@ export function useBotGame({
     const deliveringRef = useRef(false);
     useEffect(() => {
         if (!currentUsername || deliveringRef.current) return;
-        const pending = loadPendingSave(currentUsername);
+        const pending = loadPendingSaves(currentUsername);
         const token = getToken();
-        if (!pending || !token) return;
+        if (pending.length === 0 || !token) return;
         deliveringRef.current = true;
+        const generation = saveGenerationRef.current;
         void (async () => {
-            const {response} = await sendGameSave(() => postGameSave(pending.body, token), SAVE_RETRY_DELAYS_MS);
+            for (const save of pending) {
+                const {response} = await sendGameSave(() => postGameSave(save.body, token), SAVE_RETRY_DELAYS_MS);
+                if (!isFinalSaveAnswer(response)) continue;     // still no server: it waits for the next visit
+                clearPendingSave(save.saveId);
+                // Said only while the board has no newer game of its own to report on.
+                if (generation !== saveGenerationRef.current) continue;
+                const refusal = response.ok ? null : await readApiError(response);
+                setDrawOfferStatus(refusal
+                    ? status('status.gameNotSavedRefused', {reason: refusal})
+                    : status('status.pendingSaveDelivered'));
+            }
             deliveringRef.current = false;
-            if (response === null) return;          // still no server: it stays aside for the next visit
-            clearPendingSave();
-            const refusal = response.ok ? null : await readApiError(response);
-            setDrawOfferStatus(refusal
-                ? status('status.gameNotSavedRefused', {reason: refusal})
-                : status('status.pendingSaveDelivered'));
         })();
     }, [currentUsername, setDrawOfferStatus]);
 
