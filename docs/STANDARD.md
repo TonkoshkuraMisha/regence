@@ -1559,6 +1559,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 07.12.2026 | External review of the core snapshot (9 parts), every claim checked by four independent passes, the P0 by hand, reproduced where possible | 41 confirmed or partly (P0: 5, P1: 11), 9 not confirmed, 2 already recorded (39.41, 39.46) | sprint 42 (top priority, owner decision 07.12): 42.1-42.22 |
 | 07.12.2026 | By hand (no scheduled audit pull request), Monday (live game core) + `dev` since 06.12 01:59 UTC (#622-#657) | 14 / 24 (no P0; P1: 2) | sprint 39: 39.39-39.52, TD-26; three comments fixed (`ws_protocol.MAX_BASE_TIME_MS`, two in `game_state.py`) |
 | 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |
 | 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |
