@@ -82,3 +82,43 @@ async def test_a_pair_that_cannot_start_leaves_the_rest_of_the_round(pg, real_re
         assert len(live) == 1
         assert (await db.get(Game, live[0].game_id)).status == GameStatus.IN_PROGRESS
         assert await real_redis.exists(f"game:{live[0].game_id}:state")      # it went live after the commit
+        slots = {row.user_id: row.game_id for row in (await db.execute(select(ActiveGamePlayer))).scalars()}
+        assert slots[live[0].white_id] == slots[live[0].black_id] == live[0].game_id   # its live slots survived
+        drawn = next(g for g in played if g.result is not None)
+        scores = {p.user_id: p.score for p in (await db.execute(
+            select(ArenaPlayer).where(ArenaPlayer.arena_id == arena_id))).scalars()}
+        assert scores[drawn.white_id] == scores[drawn.black_id] > 0          # the draw without play is scored
+
+
+async def test_a_game_that_cannot_go_live_is_committed_and_recovered(pg, real_redis, monkeypatch):
+    # Review of 42.2: the round is committed before any game goes live; a game whose launch fails (Redis gone at that
+    # moment) keeps its rows and live slots, the others go live, and the reconciliation gives it its state.
+    from src.services.game_state import state_manager
+    from src.services.matchmaker import matchmaker
+
+    arena_id, _ = await _swiss(pg, 4)
+    real_launch = matchmaker.launch_prepared_game
+    failed: list[int] = []
+
+    async def flaky(created, manager, arena):
+        if not failed:
+            failed.append(int(created["game_id"]))
+            raise ConnectionError("Redis is unreachable")
+        return await real_launch(created, manager, arena)
+
+    monkeypatch.setattr(matchmaker, "launch_prepared_game", flaky)
+    monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", pg)
+    await _advance(pg, arena_id)
+
+    current, per_round = await _round_of(pg, arena_id)
+    assert (current, per_round) == (1, {1: 2})
+    async with pg() as db:
+        games = (await db.execute(select(ArenaGame).where(ArenaGame.arena_id == arena_id))).scalars().all()
+        for g in games:
+            assert (await db.get(Game, g.game_id)).status == GameStatus.IN_PROGRESS
+    launched = [g.game_id for g in games if g.game_id not in failed]
+    assert await real_redis.exists(f"game:{launched[0]}:state") and not await real_redis.exists(f"game:{failed[0]}:state")
+
+    for _ in range(2):                                       # an orphan is recovered on its second sighting
+        await state_manager.reconcile_unfinished_games()
+    assert await real_redis.exists(f"game:{failed[0]}:state")

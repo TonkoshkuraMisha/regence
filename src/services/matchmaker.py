@@ -63,6 +63,8 @@ if TYPE_CHECKING:  # types only: both modules import this one on use
     from src.services.game_state import GameStateManager
 
 logger = logging.getLogger(__name__)
+# The table whose primary key refuses a second live game of a player (task 35.6): its violation means "busy".
+LIVE_SLOT_KEY = "active_game_players"
 
 # The player's reservation while a game starts: released right after the start; the TTL is needed so that a crashed process
 # does not
@@ -227,7 +229,9 @@ class Matchmaker:
         the game's end and the row's removal) is removed first, so a stale row never locks a player out; a row of a game
         still in progress stays and the commit fails with the primary key - the player is busy.
         """
-        for user_id in user_ids:
+        # In id order: two starts that share players then take their rows in the same order and cannot deadlock (review of
+        # 42.2 - an arena round and a normal start at once).
+        for user_id in sorted(user_ids):
             existing = await session.get(ActiveGamePlayer, user_id)
             if existing is not None:
                 live = await session.get(Game, existing.game_id)
@@ -628,6 +632,9 @@ class Matchmaker:
                 record(session, int(created["game_id"]))
                 await session.flush()
         except IntegrityError as exc:
+            # Only the live-slot key means "busy"; any other broken constraint is a defect and must surface.
+            if LIVE_SLOT_KEY not in str(exc.orig):
+                raise
             raise MatchmakingError("players_busy") from exc
         return {**created, "base_time_ms": base_ms, "increment_ms": inc_ms}
 
