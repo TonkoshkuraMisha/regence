@@ -99,12 +99,13 @@ describe('game result by the server answer', {timeout: SLOW_FLOW_TIMEOUT_MS}, ()
         await waitFor(() => expect(screen.getByText('Result under FIDE rules: 1/2-1/2')).toBeInTheDocument());
     });
 
-    it('a failure to save the game is written to the log and does not break the board', async () => {
+    it('a failure to save the game is written to the log, said on the board (41.41) and does not break the board', async () => {
         const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         await startBotGame(FOOLS_MATE_REPLIES, {saveGame: () => Promise.reject(new Error('offline'))});
         await playFoolsMate();
         await waitFor(() => expect(errors).toHaveBeenCalledWith('Failed to save the bot game:', expect.any(Error)));
-        expect(screen.getByText(/The game against .* is over/)).toBeInTheDocument();
+        expect(await screen.findByText(/The game could not be saved: no connection to the server/)).toBeInTheDocument();
+        expect(document.querySelector('[data-square="e4"]')).not.toBeNull();
     });
 });
 
