@@ -2,13 +2,14 @@
 House bots (task 41.36, owner decision of 06.12.2026 - an exception to the feature freeze): a newcomer should always find a
 game, so every conference arena has a few bots that play live arena games with people and, now and then, with each other.
 
-Who: HOUSE_BOT_LEVELS - five bots per active conference, measured from about 1150 to 2000 ("PawnBot_C" ... "QueenBot_C"),
+Who: HOUSE_BOT_LEVELS - six bots per active conference, measured from about 750 to 2000 ("PawnBot_C" ... "KingBot_C"),
 user rows with is_bot and no login. The rules of part 1 apply to them as to every bot: a robot mark wherever a name is
 shown, a fixed rating (a person's rating moves), no podium, day cups or league (game_state, arena_awards, arena_league,
 anticheat); they have no country, so conference standings and the Cup never count them. A bot plays in the style of a
 workshop archetype at the strength its rating sets, with the cheap search of the tournament simulation
 (tournament_simulation.SimulatedPlayer: book moves, then a few engine candidates at a low depth sampled by a rating
-temperature) - the engine through its pool, as every engine use.
+temperature; the newcomers' Pawn also slips into a beginner's error now and then, task 41.40) - the engine through its
+pool, as every engine use.
 
 What the runner does (HouseBotRunner.run, an asyncio task of the API process started by the lifespan when HOUSE_BOTS is
 set; one leader across processes - the Redis key HOUSE_BOTS_LEADER_KEY). Every TICK_S:
@@ -67,26 +68,32 @@ class HouseBot:
     One house bot: its user name; rating - its fixed rating (shown, and the one a person's Elo is computed against);
     strength - the rating its move choice is tuned to (tournament_simulation.temperature_cp), chosen so that the bot's
     measured strength matches rating (task 41.37, scripts/calibrate_bots.py --house); the archetype whose style it plays;
-    its conference.
+    slip - the share of its moves that are a beginner's error (tournament_simulation.SimulatedPlayer, task 41.40: the
+    only way below the move choice model's floor of about 1150); its conference.
     """
     username: str
     rating: int
     strength: int
     style: str
+    slip: float
     conference: str
 
 
-# The five levels of every conference: the piece in the name grows with the strength. (piece, rating, strength, style).
-# rating is measured (task 41.37, scripts/calibrate_bots.py --house; runs in scripts/calibration_runs/2026-12-0*_house_bots_*):
-# Pawn 1151 +-144, Knight 1331 +-134, Bishop 1520 +-103, Rook 1740 +-97, Queen 1995 +-110 - rounded to tens. strength was
-# chosen so the levels spread: the model does not play weaker than about 1150 (below strength 800 nothing changes), and in
-# the knight-lover's style (archetype:cavalier) the Rook stayed near 1630 at any strength, so it plays the hunter's.
-HOUSE_BOT_LEVELS: tuple[tuple[str, int, int, str], ...] = (
-    ("Pawn", 1150, 800, "archetype:adventurer"),
-    ("Knight", 1330, 1150, "archetype:gambiteer"),
-    ("Bishop", 1520, 1550, "archetype:centralist"),
-    ("Rook", 1740, 1900, "archetype:hunter"),
-    ("Queen", 2000, 2200, "archetype:strategist"),
+# The six levels of every conference: the piece in the name grows with the strength, the King on top.
+# (piece, rating, strength, style, slip). rating is measured (tasks 41.37 and 41.40, scripts/calibrate_bots.py --house; runs
+# in scripts/calibration_runs/2026-12-0*_house_bots_*): Pawn 742 +-85, Knight 1151 +-144, Bishop 1331 +-134, Rook 1520 +-103,
+# Queen 1740 +-97, King 1995 +-110 - rounded to tens. strength was chosen so the levels spread: the model does not play
+# weaker than about 1150 (below strength 800 nothing changes), so the newcomers' Pawn (players start at 600-1000,
+# onboarding.starting_rating) also slips: a quarter of its moves is a beginner's error (slip 0.15 measured 817, 0.25 - 749
+# and 742, 0.35 - 749); in the knight-lover's style (archetype:cavalier) the Queen's level stayed near 1630 at any
+# strength, so it plays the hunter's.
+HOUSE_BOT_LEVELS: tuple[tuple[str, int, int, str, float], ...] = (
+    ("Pawn", 750, 800, "archetype:rusher", 0.25),
+    ("Knight", 1150, 800, "archetype:adventurer", 0.0),
+    ("Bishop", 1330, 1150, "archetype:gambiteer", 0.0),
+    ("Rook", 1520, 1550, "archetype:centralist", 0.0),
+    ("Queen", 1740, 1900, "archetype:hunter", 0.0),
+    ("King", 2000, 2200, "archetype:strategist", 0.0),
 )
 # The conference letter in a bot's name (a bot plays only in its own conference's arenas).
 CONFERENCE_CODES = {"central": "C", "western": "W", "northern": "N", "southern": "S", "eastern": "E"}
@@ -138,8 +145,8 @@ def roster(conference: str) -> list[HouseBot]:
     code = CONFERENCE_CODES.get(conference)
     if code is None:
         return []
-    return [HouseBot(f"{piece}Bot_{code}", rating, strength, style, conference)
-            for piece, rating, strength, style in HOUSE_BOT_LEVELS]
+    return [HouseBot(f"{piece}Bot_{code}", rating, strength, style, slip, conference)
+            for piece, rating, strength, style, slip in HOUSE_BOT_LEVELS]
 
 
 def all_usernames() -> list[str]:
@@ -474,4 +481,4 @@ def build_player(bot: HouseBot, rng: random.Random) -> SimulatedPlayer:
     engine = PersonalityBot(selfplay.tuned_config(ARCHETYPES_BY_KEY[bot.style]))
     engine.search_depth = min(engine.search_depth, simulation.SIM_MAX_DEPTH)
     engine.time_limit = min(engine.time_limit, simulation.SIM_TIME_LIMIT_S)
-    return simulation.SimulatedPlayer(engine, bot.strength, rng)
+    return simulation.SimulatedPlayer(engine, bot.strength, rng, slip=bot.slip)

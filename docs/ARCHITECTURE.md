@@ -384,7 +384,7 @@ For each section: what it does → files → where the data comes from → how i
   hour of the day (task 41.36), in the evening also 2+1 bullet and an evening 5+3, plus Swiss arenas. Arenas are created
   on a list request (and every minute by the house bots' runner), 6 hours ahead. The start reminder is a beat task once a
   minute.
-- **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): five bots per conference (measured 1150-2000, task 41.37) sit in every
+- **House bots** (task 41.36, `house_bots.py`, on with `HOUSE_BOTS`): six bots per conference (measured 750-2000, tasks 41.37 and 41.40) sit in every
   conference arena so a newcomer always finds a game. One API process leads (Redis key `house_bots:leader`); every 2 s
   it seats the bots, gives a person who waited 8 s for a pair the bot nearest to their rating through `arena.ready`,
   keeps one bot-vs-bot game per conference for "Playing now", and plays the bots' moves after a human-like pause through
