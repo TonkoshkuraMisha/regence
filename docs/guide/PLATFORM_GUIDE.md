@@ -212,7 +212,7 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   Swiss arenas are played in rounds. The top three get trophies in their profile. A finished arena shows the podium
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
-  free to play you for a few seconds, one of the arena's house bots (marked 🤖, from about 1000 to 2000) takes the
+  free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 1150 to 2000) takes the
   game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
