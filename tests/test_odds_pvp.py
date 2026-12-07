@@ -104,6 +104,22 @@ def test_the_first_mover_and_the_first_black_move_number():
     ok, data = engine.process_move(data["new_fen"], "g1f3", data["new_pgn"])
     assert ok and data["new_pgn"].endswith("1... e5 2. Nf3")
 
+
+def test_the_clock_and_the_first_moves_follow_the_side_that_started():
+    # Review of 42.1: nothing on the clock path may assume White moves first.
+    from src.services.game_state import evaluate_clock_expiry, moves_made_by, next_timeout_deadline_ms
+
+    state = {"turn": "black", "state_version": 0, "last_move_at": 1_000, "white_time_ms": 60_000,
+             "black_time_ms": 5_000, "white_id": 1, "black_id": 2, "status": "in_progress"}
+    assert next_timeout_deadline_ms(state) <= 1_000 + 5_000 + 1_000           # Black's clock is the one running
+    assert evaluate_clock_expiry(state, 1_000 + 4_000) is None
+    assert evaluate_clock_expiry(state, 1_000 + 5_000 + 5_000)[1] == 1        # Black flagged: White wins
+    assert (moves_made_by(state, "black"), moves_made_by(state, "white")) == (0, 0)
+    after_black = {**state, "turn": "white", "state_version": 1}
+    assert (moves_made_by(after_black, "black"), moves_made_by(after_black, "white")) == (1, 0)
+    white_first = {**state, "turn": "black", "state_version": 1}
+    assert (moves_made_by(white_first, "white"), moves_made_by(white_first, "black")) == (1, 0)
+
 async def test_invite_with_time_odds(db_session):
     a, b = await _users(db_session, 1500, 1500)
     invite = await matchmaker.create_private_invite(a.id, "a", 1500, 300000, 0, color_pref="black",
