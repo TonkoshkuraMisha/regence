@@ -173,7 +173,7 @@ async def test_move_request_passes_the_rival_into_the_move_thread(client, token_
     await db_session.commit()
     seen = []
 
-    def fake_choose(fen):
+    def fake_choose(fen, seen_positions=()):
         seen.append(memory._rival.get())
         return {"uci": "e7e5", "san": "e5", "fen_after": fen, "source": "opening_book",
                 "comment": {"key": "common.positional", "params": {}}}
