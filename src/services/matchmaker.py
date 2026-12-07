@@ -407,10 +407,13 @@ class Matchmaker:
             now_ms: int,
             is_rated: bool = True,
             odds: JsonObject | None = None,
+            commit: bool = True,
     ) -> JsonObject | None:
         """
         Creates the game record in ``games`` (status IN_PROGRESS) and returns the data for the Redis state and the
-        match_found event; None -- one of the players is not in the DB. Ratings at the start of the game
+        match_found event; None -- one of the players is not in the DB. commit=False (an arena round, task 42.2): the
+        record stays in the caller's transaction, and a busy player's IntegrityError is the caller's to roll back.
+        Ratings at the start of the game
         (``white_initial_rating``,
         ``black_initial_rating``) are taken fresh from ``users`` by time control category. The category is computed
         from the game's base_time and inc_time, not from the time reduced by odds. odds (``_odds_start``) sets the starting
@@ -450,13 +453,18 @@ class Matchmaker:
         await session.flush()
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
-        try:
+        if not commit:
             with session.no_autoflush:
                 await self._claim_live_slots(session, new_game.id, white_user.id, black_user.id)
-            await session.commit()
-        except IntegrityError as exc:
-            await session.rollback()
-            raise MatchmakingError("players_busy") from exc
+            await session.flush()
+        else:
+            try:
+                with session.no_autoflush:
+                    await self._claim_live_slots(session, new_game.id, white_user.id, black_user.id)
+                await session.commit()
+            except IntegrityError as exc:
+                await session.rollback()
+                raise MatchmakingError("players_busy") from exc
         await session.refresh(new_game)
 
         return {
@@ -560,7 +568,13 @@ class Matchmaker:
         created = await create(session, int(time.time() * 1000))
         if not created:
             return None
+        return await self._launch(created, base_time, inc_time, connection_manager, arena)
 
+    async def _launch(
+            self, created: JsonObject, base_time: int, inc_time: int, connection_manager: ConnectionManager | None,
+            arena: JsonObject | None,
+    ) -> JsonObject:
+        """A committed game goes live: its Redis state, then match_found to both players."""
         await self._state_manager.initialize_game(
             game_id=created["game_id"],
             white_id=created["white_id"],
@@ -581,6 +595,53 @@ class Matchmaker:
         )
         return {**created, "base_time_ms": base_time, "increment_ms": inc_time,
                 "fen": created.get("start_fen") or chess.STARTING_FEN}
+
+    async def prepare_round_game(
+            self, session: AsyncSession, white_id: int, black_id: int, base_time_ms: int, increment_ms: int,
+            record: Callable[[AsyncSession, int], None],
+    ) -> JsonObject:
+        """
+        One game of an arena round (task 42.2), written inside the caller's transaction: the game row, both live slots and
+        the caller's own row (record(session, game_id) - the arena game) in one savepoint. Nothing is committed, no Redis
+        state is made, nobody is told: the caller commits the whole round at once under its lock, then calls
+        launch_prepared_game for each game. Before, every pair committed on its own: the round lock was gone after the
+        first pair, a parallel advance saw no game of the new round and opened the next one, and a later pair's failure
+        rolled back the first pair's arena row while its game was already being played.
+        MatchmakingError - this pair cannot start (a player busy, absent, the server draining); only its savepoint is
+        rolled back, the rest of the round stays.
+        """
+        await drain.ensure_accepting_games()
+        white_id, black_id = int(white_id), int(black_id)
+        if white_id == black_id:
+            raise MatchmakingError("self_play")
+        base_ms, inc_ms = validate_time_control(base_time_ms, increment_ms)
+        for uid in (white_id, black_id):
+            await self._ensure_not_in_game(uid, is_self=True)
+        try:
+            async with session.begin_nested():
+                created = await self._create_game_record(
+                    session, white_id, black_id, base_ms, inc_ms, self._state_manager.clock.now_ms(), True,
+                    commit=False,
+                )
+                if created is None:
+                    raise MatchmakingError("player_not_found")
+                record(session, int(created["game_id"]))
+                await session.flush()
+        except IntegrityError as exc:
+            raise MatchmakingError("players_busy") from exc
+        return {**created, "base_time_ms": base_ms, "increment_ms": inc_ms}
+
+    async def launch_prepared_game(
+            self, created: JsonObject, connection_manager: ConnectionManager | None, arena: JsonObject | None,
+    ) -> JsonObject:
+        """A game of prepare_round_game, after the caller's commit: off the queue and spectating, its Redis state, and
+        match_found to both players."""
+        from src.services.connection_manager import manager as ws_manager
+        for uid in (int(created["white_id"]), int(created["black_id"])):
+            await self.leave_queue(uid)
+            await ws_manager.remove_user_from_all_spectating(uid)
+        return await self._launch(created, int(created["base_time_ms"]), int(created["increment_ms"]),
+                                  connection_manager, arena)
 
     async def start_pvp_game(
             self,
