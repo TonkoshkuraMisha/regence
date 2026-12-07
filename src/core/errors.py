@@ -326,6 +326,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "tournament_game_closed": "This tournament game is already finished",
     "tournament_game_mismatch": "The game does not match your tournament game",
     "tournament_game_not_started": "Start your tournament game from the tournament page",
+    "save_id_taken": "This game save belongs to another account",
     # --- game import from other sites (task 24.1) ----------------------------------------------------
     "import_rate_limited": "Too many imports, please try again in {retry_after} s",
     "import_source_unknown": "Unknown site",

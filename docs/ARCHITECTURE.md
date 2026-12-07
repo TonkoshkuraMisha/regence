@@ -690,7 +690,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `App.tsx` answers by opening the sign-in window). A game with a bot survives a reload: a snapshot in
   `localStorage` (`services/botGameSnapshot.ts`, key `regence_bot_game`, valid for a day, only for the same player) is
   written after every move and when the page is closed, and when the board is opened the game continues with the clocks
-  reduced by the reload time. In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
+  reduced by the reload time. A finished game's save carries its own `save_id` and waits in `localStorage`
+  (`services/pendingBotSave.ts`, key `regence_pending_bot_save`) until the server takes or refuses it; it is repeated
+  while the network is down and sent again when the board next opens, and the server answers a repeat with the game
+  already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
   position is hidden; stored in the snapshot as `paused`); in a ladder or tournament game there is no pause, and there
   is no cancelling of a game with a bot at all. On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the

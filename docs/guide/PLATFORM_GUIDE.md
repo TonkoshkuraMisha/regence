@@ -221,7 +221,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Monthly league** (on `/arenas`): arena points of the month per time control.
 - **Tournaments against bots** (`/tournaments`): round-robin and knockout, and a career of tournaments of rising
   strength. A game you started and left is resumed in the same browser; elsewhere, starting it again counts it as a loss,
-  and the site asks you first. If the server cannot save a finished game, the board says so instead of staying silent.
+  and the site asks you first. If the server cannot save a finished game, the board says so instead of staying silent;
+  a game that could not be sent for lack of connection is kept in the browser and sent when you next open the board.
 - **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
   week** (one event a week for everyone) and the monthly **legends season**.
 - **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or

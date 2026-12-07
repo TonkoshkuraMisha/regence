@@ -34,6 +34,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api import deps
@@ -267,6 +268,10 @@ class BotGameSaveRequest(BaseModel):
             raise PydanticCustomError("termination", "termination not claimable by a client")
         return reason.value
     moves_uci: list[str] = Field(default_factory=list, max_length=1000, description="List of moves made in UCI format")
+    save_id: str | None = Field(
+        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$",
+        description="The client's id of this save (task 41.44): a repeat returns the game already written",
+    )
     start_fen: str | None = Field(
         default=None, max_length=120,
         description="Starting position of the game (FEN), if it did not start from the standard setup",
@@ -783,6 +788,30 @@ async def _ladder_game_for_save(
     return session, *found
 
 
+async def _already_saved(db: AsyncSession, user_id: int, save_id: str) -> BotGameSaveResponse | None:
+    """
+    The answer for a save already written under this client save id (task 41.44): the game, its result, its tournament and
+    the player's rating change recorded on it. None - not saved yet. The id of another account's game - 409 save_id_taken.
+    """
+    from src.models.tournament import TournamentGame
+
+    game = (await db.execute(select(Game).where(Game.client_save_id == save_id))).scalar_one_or_none()
+    if game is None:
+        return None
+    if user_id not in (game.white_player_id, game.black_player_id):
+        raise ApiError(409, "save_id_taken")
+    tournament_id = (await db.execute(
+        select(TournamentGame.tournament_id).where(TournamentGame.game_id == game.id))).scalar_one_or_none()
+    white = game.white_player_id == user_id
+    before = game.white_initial_rating if white else game.black_initial_rating
+    delta = game.white_rating_delta if white else game.black_rating_delta
+    return BotGameSaveResponse(
+        game_id=game.id, status="finished", result=str(game.result), tournament_id=tournament_id,
+        rating_before=before, rating_delta=delta,
+        rating_after=before + delta if before is not None and delta is not None else None,
+    )
+
+
 async def _tournament_game_for_save(
         db: AsyncSession, user: User, payload: BotGameSaveRequest,
 ) -> tournament_service.PlayerGame:
@@ -880,6 +909,11 @@ async def save_bot_game(
     if payload.blindfold and (payload.ladder or payload.tournament_game_id):
         # Blindfold play is training: it does not exist in the ladder and the tournament (task 19.5).
         raise ApiError(400, "blindfold_not_allowed")
+    # A repeat of a save whose answer was lost (task 41.44): the game is already written - its answer again, before the
+    # ladder or tournament checks, which would refuse the closed session.
+    user_id = current_user.id  # read now: a refused copy below rolls the session back and expires the row
+    if payload.save_id is not None and (saved := await _already_saved(db, user_id, payload.save_id)) is not None:
+        return saved
     if payload.bot_id != CUSTOM_BOT_ID and payload.bot_id not in BOT_METADATA:
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     personality_name, personality_elo = await _resolve_personality_for_save(db, current_user, payload)
@@ -954,8 +988,21 @@ async def save_bot_game(
     )
 
     new_game = Game(**game_kwargs, personality_name=personality_name, assisted=payload.assisted,
-                    blindfold_level=payload.blindfold, blindfold_peeks=payload.peeks if payload.blindfold else None)
+                    blindfold_level=payload.blindfold, blindfold_peeks=payload.peeks if payload.blindfold else None,
+                    client_save_id=payload.save_id)
     db.add(new_game)
+    try:
+        # The insert goes first, so the unique client_save_id decides here, before the ladder step: PostgreSQL makes a
+        # second copy of one save wait for the first and then refuses it (an IntegrityError at this flush, not at commit).
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        # The refused copy is still attached to the session: the lookup must not flush it again.
+        with db.no_autoflush:
+            saved = await _already_saved(db, user_id, payload.save_id) if payload.save_id is not None else None
+        if saved is not None:
+            return saved
+        raise
     ladder_outcome = None
     if ladder_game is not None:
         session, rung_index, rung = ladder_game
