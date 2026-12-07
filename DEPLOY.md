@@ -312,9 +312,10 @@ startup and logs an error if Redis runs otherwise (`game_state.check_redis_durab
 in `games:db_sync_pending` and the timeout-loop leader catches it up within a tick; the alert `RegenceDbCopyLagging`
 fires if a copy stays behind for a minute.
 
-**No time lost to an outage (task 35.2).** The timeout-loop leader writes a heartbeat to Redis every 0.5 s. A process
-that starts after a gap of 5 s or more (a crash, a deploy, a host reboot) first moves the clocks of every running game
-forward by the gap, before it serves any move; a game recovered from the database after a Redis loss restarts the
+**No time lost to an outage (task 35.2).** Every API process writes a heartbeat to Redis every 0.5 s, on a task of its
+own (a slow timeout pass is not an outage, task 39.39). A process that starts after a gap of 5 s or more (a crash, a
+deploy, a host reboot) first moves the clocks of every running game forward by the gap, before it serves any move; the
+same happens on the first beat after Redis was unreachable for 5 s or more; a game recovered from the database after a Redis loss restarts the
 mover's clock at that moment. The log line `Server outage of N ms` records each compensation.
 
 ## 6. Monitoring

@@ -24,10 +24,11 @@ A move (process_atomic_move) is one Redis transaction (WATCH/MULTI): move order,
 (src/services/game_engine.py), time deduction, the new position. A repeat of the same command (command_id) is not applied.
 
 Clocks: time runs for the side to move, from the moment of the last move by the server clock; a connection break does not
-stop it. A server outage does (task 35.2): the heartbeat server:heartbeat_ms is written by the timeout-loop leader, and a
-gap of OUTAGE_MIN_MS or more moves every running game's clock timestamps forward by the gap (compensate_outage, also run
-at process start before any move is served); a game recovered from the database after a Redis loss restarts the mover's
-clock at the recovery moment. All time reads go through the injected clock (Clock, SystemClock).
+stop it. A server outage does (task 35.2): every API process beats the heartbeat server:heartbeat_ms on a task of its own
+(heartbeat_loop - not a step of the timeout pass, so a slow pass is no outage, task 39.39), and a gap of OUTAGE_MIN_MS or
+more moves every running game's clock timestamps forward by the gap (compensate_outage: at process start before any move
+is served, then on every beat); a game recovered from the database after a Redis loss restarts the mover's clock at the
+recovery moment. All time reads go through the injected clock (Clock, SystemClock).
 The lag quota is LAG_PER_MOVE_MS and LAG_PER_GAME_MS: network delay (server time minus the
 thinking time stated by the client) is returned to the player within the quota, and the flag falls with a delay by its
 remainder.
@@ -51,7 +52,7 @@ import datetime
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import UTC
 from typing import Any, Protocol
 
@@ -166,13 +167,19 @@ RECONCILE_GRACE_MS = 30_000
 # How often the timeout loop leader runs the Redis/DB reconciliation.
 RECONCILE_INTERVAL_MS = 30_000
 
-# Task 35.2: a server outage must not cost players time. The timeout-loop leader writes a heartbeat every tick; a
-# process that starts (or a leader that ticks) after a gap of OUTAGE_MIN_MS or more shifts the clock fields of every
-# running game by the gap, as if the clocks had been frozen (compensate_outage). Shorter gaps are a leader hand-over
-# (TIMEOUTS_LEADER_TTL_MS + a tick) and are covered by the lag quota.
+# Task 35.2: a server outage must not cost players time. Every API process beats a heartbeat every HEARTBEAT_EVERY_S
+# (heartbeat_loop); a process that starts (or beats) after a gap of OUTAGE_MIN_MS or more shifts the clock fields of every
+# running game by the gap, as if the clocks had been frozen (compensate_outage). So a gap means no process could reach
+# Redis - every process down, or Redis gone - and shorter gaps are covered by the lag quota.
 HEARTBEAT_KEY = "server:heartbeat_ms"
+# How often each process beats, s: well under OUTAGE_MIN_MS. The beat has its own task (task 39.39): when it was the first
+# step of the timeout leader's pass, a pass slower than OUTAGE_MIN_MS (a lock wait, a follow-up, slow spectators) looked
+# like an outage, and every running game was given the pass's time.
+HEARTBEAT_EVERY_S = 0.5
 OUTAGE_LOCK_KEY = "server:outage_compensation"
 OUTAGE_MIN_MS = 5000
+# How often the timeout leader looks for games whose deadline has come, s.
+TIMEOUT_TICK_S = 0.5
 # The lock lives at most this long if its holder dies; a waiting process gives up after the same time.
 OUTAGE_LOCK_TTL_MS = 30_000
 OUTAGE_LOCK_POLL_S = 0.05
@@ -1669,15 +1676,35 @@ class GameStateManager:
             logger.warning("Timeouts leadership check failed, running loop anyway: %s", exc)
             return True
 
+    def clock_loops(self, manager: GameNotifier) -> list[Coroutine[Any, Any, None]]:
+        """
+        The loops every API process runs once the start-up outage check is done (src/main.py lifespan): the heartbeat and
+        the timeout pass - two tasks, so a slow pass never delays a beat (task 39.39).
+        """
+        return [self.heartbeat_loop(), self.check_timeouts_loop(manager)]
+
+    async def heartbeat_loop(self) -> None:
+        """
+        An endless loop of every API process, every HEARTBEAT_EVERY_S: the heartbeat, with the outage check
+        (compensate_outage). It is not a step of the timeout pass, so a slow pass is never taken for an outage (task 39.39);
+        while Redis is unreachable the beats fail, and the first beat after it returns compensates the gap.
+        """
+        while True:
+            try:
+                await self.compensate_outage()
+            except Exception as exc:
+                logger.warning("Heartbeat failed, the next beat retries: %s", exc)
+            await asyncio.sleep(HEARTBEAT_EVERY_S)
+
     async def check_timeouts_loop(self, manager: GameNotifier) -> None:
         """
-        An endless loop, twice a second: if this process is the leader, it checks games whose deadline has come (flag,
-        no-show, abandoned game) and periodically reconciles Redis with the database.
+        An endless loop, every TIMEOUT_TICK_S: if this process is the leader, it checks games whose deadline has come (flag,
+        no-show, abandoned game) and periodically reconciles Redis with the database. The heartbeat is not its job
+        (heartbeat_loop).
         """
         while True:
             try:
                 if await self._hold_timeouts_leadership():
-                    await self.compensate_outage()
                     await self.check_timeouts_once(manager)
                     await self.sync_pending_games()
                     await self._maybe_reconcile(manager)
@@ -1686,7 +1713,7 @@ class GameStateManager:
                 # errors of individual games are isolated in check_timeouts_once.
                 logger.exception("Error in check_timeouts_loop")
 
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(TIMEOUT_TICK_S)
 
     async def check_timeouts_once(self, manager: GameNotifier, now_ms: int | None = None) -> None:
         """

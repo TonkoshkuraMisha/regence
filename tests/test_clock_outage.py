@@ -3,7 +3,8 @@
 Task 35.2: a server outage costs no player any time. After a heartbeat gap of OUTAGE_MIN_MS or more, every running
 game's clock timestamps move forward by the gap (the clocks were frozen); a leader hand-over shorter than that changes
 nothing; two processes starting at once compensate exactly once; a game recovered from the database after a Redis loss
-restarts the mover's clock at the recovery moment. Time is a fake clock injected into the manager.
+restarts the mover's clock at the recovery moment. The heartbeat has its own task (task 39.39): a timeout pass slower than
+OUTAGE_MIN_MS is not an outage, while Redis gone for that long still is. Time is a fake clock injected into the manager.
 """
 
 import asyncio
@@ -155,3 +156,72 @@ async def test_a_game_recovered_from_the_database_restarts_the_movers_clock(
     assert int(state["last_move_at"]) == START_MS
     assert evaluate_clock_expiry(state, clock.now_ms()) is None
     assert int(state["white_time_ms"]) == 40_000
+
+
+async def _loops_until(condition, *loops) -> None:
+    """Runs the loops until condition() holds (in real time they spin fast; the fake clock carries the server time)."""
+    tasks = [asyncio.create_task(loop) for loop in loops]
+    try:
+        for _ in range(2_000):
+            if condition():
+                return
+            await asyncio.sleep(0.002)
+        pytest.fail("the loops never reached the condition")
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def test_a_slow_timeout_pass_is_not_an_outage(clock, real_redis, monkeypatch):
+    # Task 39.39: the beat was the first step of the leader's pass, so a pass of 6 s (a lock wait, a follow-up, slow
+    # spectators - while this process kept serving moves) was charged as an outage: every game got 6 s for nothing.
+    gid = await _running_game()
+    await state_manager.compensate_outage()                     # the start-up check
+    before = int((await state_manager.get_game_state(gid))["last_move_at"])
+    monkeypatch.setattr(game_state_module, "HEARTBEAT_EVERY_S", 0.001)
+    monkeypatch.setattr(game_state_module, "TIMEOUT_TICK_S", 0.001)
+    passes = []
+
+    async def slow_pass(manager, now_ms=None):
+        for _ in range(12):                                     # 6 s of server time inside one pass
+            clock.advance(500)
+            await asyncio.sleep(0.003)
+        passes.append(clock.now_ms())
+
+    async def nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(state_manager, "check_timeouts_once", slow_pass)
+    monkeypatch.setattr(state_manager, "sync_pending_games", nothing)
+    monkeypatch.setattr(state_manager, "_maybe_reconcile", nothing)
+
+    await _loops_until(lambda: len(passes) >= 3, *state_manager.clock_loops(None))     # the loops main.py starts
+
+    assert clock.now_ms() - START_MS >= 18_000                   # three slow passes went by...
+    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before    # ...and no clock was moved
+
+
+async def test_redis_gone_for_ten_seconds_is_still_an_outage(clock, real_redis, monkeypatch):
+    # The process lives, but nobody can move without Redis: the first beat after it returns gives the time back.
+    gid = await _running_game()
+    await state_manager.compensate_outage()
+    before = int((await state_manager.get_game_state(gid))["last_move_at"])
+    monkeypatch.setattr(game_state_module, "HEARTBEAT_EVERY_S", 0.001)
+    real_set = real_redis.set
+    beats: list[int] = []
+
+    async def flaky_set(key, value, *args, **kwargs):
+        if clock.now_ms() - START_MS < 10_000:                  # every beat of these 10 s fails
+            clock.advance(500)
+            raise ConnectionError("Redis is unreachable")
+        result = await real_set(key, value, *args, **kwargs)
+        if key == HEARTBEAT_KEY:
+            beats.append(int(value))
+        return result
+
+    monkeypatch.setattr(real_redis, "set", flaky_set)
+    await _loops_until(lambda: bool(beats), state_manager.heartbeat_loop())
+
+    assert beats[0] == START_MS + 10_000
+    assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before + 10_000
