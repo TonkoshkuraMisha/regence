@@ -601,7 +601,7 @@ of the site keeps working. The announcement shows a banner on every page in the 
 passes. Before the deploy itself use the drain mode (section 3).
 
 **House bots** (task 41.36, `src/services/house_bots.py`). With `HOUSE_BOTS=true` in `.env` (and `docker compose up -d`)
-five bots per conference (`PawnBot_C` 1150 ... `QueenBot_C` 2000, measured; the letter is the conference) sit in every conference
+six bots per conference (`PawnBot_C` 750 for newcomers ... `KingBot_C` 2000, measured; the letter is the conference) sit in every conference
 arena: a person who finds nobody for about 8 seconds gets the bot nearest to their rating, and one bot-vs-bot game per
 conference keeps "Playing now" alive. Their rating never changes and they take no prizes. To stop new bot pairs at once:
 `site_switches.py pause house_bots` (running games are played to the end); for good: `HOUSE_BOTS=false` and a restart.

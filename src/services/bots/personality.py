@@ -21,10 +21,10 @@ is created by the bot routes, tournament simulation and self-play (selfplay.py).
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
-from typing import Literal
+from typing import Literal, Protocol, TypeVar
 
 import chess
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -211,6 +211,30 @@ def strength_for(target_elo: int) -> Strength:
         error_rate=round(error_rate, 4),
     )
 
+
+
+_T = TypeVar("_T")
+
+
+class Chooser(Protocol):
+    """The randomness a controlled error draws from: the random module itself (PersonalityBot) or a seeded random.Random
+    (the simulation's SimulatedPlayer, tests)."""
+
+    def random(self) -> float: ...
+
+    def choice(self, seq: Sequence[_T]) -> _T: ...
+
+
+def weaker_move(board: chess.Board, scores: dict[chess.Move, float], rng: Chooser) -> chess.Move:
+    """
+    A controlled error (the weak bots' slip, like a beginner's): in BLUNDER_SHARE of cases a random legal move - a gross
+    blunder; otherwise a move from the worse half of the evaluated lines (scores: move -> evaluation, at least two). Shared
+    by PersonalityBot (its ERROR_RATE_CURVE share) and the simulation's SimulatedPlayer (its slip share, house bots).
+    """
+    if rng.random() < BLUNDER_SHARE:
+        return rng.choice(list(board.legal_moves))
+    ranked = sorted(scores, key=lambda mv: scores[mv], reverse=True)
+    return rng.choice(ranked[max(1, len(ranked) // 2):])
 
 # --- Move features for the sliders -------------------------------------------------------------
 
@@ -528,10 +552,6 @@ class PersonalityBot(HistoricalBot):
         # beginner's.
         scores = self._draw_attitude(board, scores)
         if self.strength.error_rate and len(scores) > 1 and random.random() < self.strength.error_rate:
-            if random.random() < BLUNDER_SHARE:
-                weaker = random.choice(list(board.legal_moves))
-            else:
-                ranked = sorted(scores, key=lambda mv: scores[mv], reverse=True)
-                weaker = random.choice(ranked[max(1, len(ranked) // 2):])
+            weaker = weaker_move(board, scores, random)
             return weaker, self.evaluate_style_bonus(board, weaker)[1]
         return super()._select_move(board, scores, reference)

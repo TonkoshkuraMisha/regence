@@ -18,11 +18,12 @@ among themselves and with the anchors. Result: src/services/bots/calibration.jso
 The house bots of the arenas (task 41.37, src/services/house_bots.py) are measured with --house: every level plays the
 anchors within HOUSE_ANCHOR_SPAN of its rating (at least the nearest) and the HOUSE_NEIGHBOURS bots of calibration.json
 measured nearest to it, those fixed at their measured ratings, so only the house bots are fitted. A level can be tried at
-another strength (the rating its move choice is tuned to): "Pawn@1150". The result is printed (and logged by the caller
-into scripts/calibration_runs/); calibration.json is not changed - the levels' numbers live in house_bots.HOUSE_BOT_LEVELS.
+another strength (the rating its move choice is tuned to) and slip share (task 41.40): "Knight@1150", "Pawn@800/0.25".
+The result is printed (and logged by the caller into scripts/calibration_runs/); calibration.json is not changed - the
+levels' numbers live in house_bots.HOUSE_BOT_LEVELS.
 
     python scripts/calibrate_bots.py --house --rounds 2 --workers 3
-    python scripts/calibrate_bots.py --house Pawn@1150 Knight@1300 --rounds 2
+    python scripts/calibrate_bots.py --house Knight@1150 Pawn@800/0.25 --rounds 2
 """
 
 import argparse
@@ -109,13 +110,16 @@ _HOUSE_PLAYERS: dict[str, object] = {}
 
 
 def house_level(key: str):
-    """A house bot by its calibration key: "house:Pawn" (the level as set) or "house:Pawn@1150" (another strength)."""
+    """A house bot by its calibration key: "house:Pawn" (the level as set), "house:Pawn@1150" (another strength) or
+    "house:Pawn@800/0.3" (another strength and slip share)."""
     from src.services import house_bots
 
-    name, _, strength = key.removeprefix("house:").partition("@")
-    for piece, rating, level_strength, style in house_bots.HOUSE_BOT_LEVELS:
+    name, _, tuning = key.removeprefix("house:").partition("@")
+    strength, _, slip = tuning.partition("/")
+    for piece, rating, level_strength, style, level_slip in house_bots.HOUSE_BOT_LEVELS:
         if piece == name:
-            return house_bots.HouseBot(f"{piece}Bot", rating, int(strength or level_strength), style, "central")
+            return house_bots.HouseBot(f"{piece}Bot", rating, int(strength or level_strength), style,
+                                       float(slip or level_slip), "central")
     raise SystemExit(f"Unknown house bot level: {name}")
 
 
@@ -354,8 +358,9 @@ def main() -> None:
         fitted = fit(games, declared, also_fixed={k: v for k, v in measured.items() if not k.startswith("house:")})
         for key, entry in sorted(fitted.items(), key=lambda kv: kv[1]["rating"]):
             if key.startswith("house:"):
+                level = house_level(key)
                 print(f"{key:28} {entry['rating']:5} ±{entry['ci95']}  (target {entry['declared']}, "
-                      f"strength {house_level(key).strength}, {entry['score']}/{entry['games']})", flush=True)
+                      f"strength {level.strength}, slip {level.slip}, {entry['score']}/{entry['games']})", flush=True)
         _stop(pool)
         return
     fitted = fit(games, declared)

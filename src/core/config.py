@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
     # shortened (for example "central") so as not to split them across the arenas of five time zones.
     ARENA_CONFERENCES: str = "central,western,northern,southern,eastern"
-    # House bots in the conference arenas (task 41.36, src/services/house_bots.py): five bots per conference play live
+    # House bots in the conference arenas (task 41.36, src/services/house_bots.py): six bots per conference play live
     # arena games with people who find no one, so a newcomer always gets a game. Off by default (CI, development); during
     # an incident the "house_bots" switch pauses new pairs without a restart (scripts/site_switches.py).
     HOUSE_BOTS: bool = False
