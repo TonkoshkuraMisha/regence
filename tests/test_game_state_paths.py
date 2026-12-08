@@ -517,9 +517,12 @@ async def test_a_15_second_game_without_a_first_move_is_aborted_not_lost(db_sess
 async def test_the_first_move_deadline_is_never_later_than_the_clock():
     state = {"turn": "white", "state_version": 0, "last_move_at": 1_000, "white_time_ms": 15_000,
              "black_time_ms": 15_000, "white_id": 1, "black_id": 2}
-    assert gs.next_timeout_deadline_ms(state) == 1_000 + 15_000              # the abort, before the flag at +15.3 s
-    assert gs.first_move_abort_ms(state) == 15_000
+    flag_at = 15_000 + gs.lag_allowance_ms(state, "white")
+    assert gs.first_move_abort_ms(state) == flag_at                         # the abort falls when the flag would
+    assert gs.next_timeout_deadline_ms(state) == 1_000 + flag_at
     assert gs.first_move_abort_ms({**state, "white_time_ms": 180_000}) == gs.FIRST_MOVE_ABORT_MS
+    berserked = {**state, "white_time_ms": 15_000, "base_time_ms": 30_000}  # a berserk 30+0 before the first move
+    assert gs.first_move_abort_ms(berserked) == flag_at
 
 
 async def test_a_first_move_after_its_window_is_refused_and_the_game_aborted(db_session):
@@ -528,7 +531,8 @@ async def test_a_first_move_after_its_window_is_refused_and_the_game_aborted(db_
     await state_manager.update_game_state(8102, {"last_move_at": str(now - 15_400)})
 
     late = await state_manager.process_atomic_move(8102, white.id, "c-late", "e2e4")
-    assert late["status"] != "game_over" and late.get("code") == "game_not_in_progress"
+    assert late["status"] == "error" and late["reason"] == "game_inactive"
+    assert late["fen"] and "state_version" in late                            # the client takes its shown move back
     state = await state_manager.get_game_state(8102)
     assert state["status"] == "in_progress" and not state.get("result")      # no flag result written
 

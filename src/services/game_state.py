@@ -510,8 +510,12 @@ def first_move_abort_ms(state: GameState) -> int:
     rating: FIRST_MOVE_ABORT_MS, or its own clock when that is shorter (task 42.4) - so the abort always comes before the
     flag, and a no-show on the first move is never a rated loss on time (15+0, a berserk 30+0 at 15 s).
     """
-    clock = int(state.get(f"{side_to_move(state)}_time_ms") or FIRST_MOVE_ABORT_MS)
-    return max(0, min(FIRST_MOVE_ABORT_MS, clock))
+    mover = side_to_move(state)
+    stored = state.get(f"{mover}_time_ms")
+    clock = FIRST_MOVE_ABORT_MS if stored is None or stored == "" else int(stored)
+    # The clock plus its lag allowance - the moment the flag would fall: a first move sent in time but delayed in the
+    # network is still accepted, exactly as it was before (review of 42.4).
+    return max(0, min(FIRST_MOVE_ABORT_MS, clock + lag_allowance_ms(state, mover)))
 
 
 def next_timeout_deadline_ms(state: GameState) -> int:
@@ -983,7 +987,8 @@ class GameStateManager:
                         # The first moves (task 42.4): a side whose clock ran out before its first move did not show up -
                         # the game is aborted by the timeout loop (its deadline has come), never finished as a rated flag.
                         await pipe.unwatch()
-                        return {"status": "error", "code": "game_not_in_progress"}
+                        # With the position (review of 42.4): the client takes its shown move back, then gets the abort.
+                        return _move_rejection("game_inactive", state)
                     if remaining_after_move <= 0:
                         # The flag fell before the move: finish the game in the same transaction so that
                         # check_timeouts_loop or another handler does not finish it again.
