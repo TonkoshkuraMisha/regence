@@ -116,8 +116,9 @@ async def test_feed_is_closed_and_a_kids_posts_stay_private(client, db_session, 
     assert post.status_code == 403
     # A guest does not see the kid's earlier posts in the profile feed.
     assert client.get(f"/api/v1/feed/user/{test_user_1.username}").json()["posts"] == []
-    public = client.get(f"/api/v1/profile/{test_user_1.username}").json()
-    assert public["kid_mode"] is True
+    # The profile itself is closed to a guest (owner decision 08.12.2026, task 44.5): unknown, like a missing name.
+    public = client.get(f"/api/v1/profile/{test_user_1.username}")
+    assert public.status_code == 404 and public.json()["detail"]["code"] == "user_not_found"
 
 
 async def test_study_room_chat_is_closed_but_the_board_is_open(client, db_session, test_user_1, test_user_2,
