@@ -345,7 +345,8 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     otherwise the next player to press "Play" would be paired with a busy player. partners limits whom the player may be
     paired with (a house bot is sent to one person or one bot, task 41.36); None - anyone waiting. Two players with a
     block between them are never paired, and a pair whose start is refused for the moment (RETRY_PAIRING_CODES) leaves
-    both waiting, the busy opponent excepted (task 42.7).
+    both waiting, the busy opponent excepted (task 42.7). Swiss and match rounds (advance_swiss) pair by the standings
+    and do not look at blocks: a round is not a choice of opponent, and skipping a pairing would break it.
     """
     from src.services.connection_manager import manager
     from src.services.matchmaker import MatchmakingError, matchmaker
