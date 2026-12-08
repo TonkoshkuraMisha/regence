@@ -285,3 +285,62 @@ async def test_evaluate_game_without_moves_returns_empty(db_session):
     db_session.add(game)
     await db_session.commit()
     assert await evaluate_game_telemetry(db_session, game.id) == {}
+
+
+async def _human_game(db_session, prefix: str) -> tuple[User, Game]:
+    """A finished game with a human rhythm on both sides: no penalty of its own, so only the same-IP signal acts."""
+    player = User(username=f"{prefix}_player", hashed_password="pw", trust_factor=100)
+    opponent = User(username=f"{prefix}_opp", hashed_password="pw", trust_factor=100)
+    db_session.add_all([player, opponent])
+    await db_session.commit()
+    game = Game(white_player_id=player.id, black_player_id=opponent.id, status=GameStatus.COMPLETED, is_rated=True,
+                result="1-0")
+    db_session.add(game)
+    await db_session.commit()
+    times = [900, 1400, 3200, 8500, 2100, 14200, 1700, 6400, 950, 11800, 2800, 5100]
+    db_session.add_all([Move(game_id=game.id, player_id=player.id if i % 2 else opponent.id, move_number=i + 4,
+                             notation="e2e4", san="e4", time_taken_ms=t, window_blurred_before_move=False,
+                             network_lag_ms=15) for i, t in enumerate(times, start=1)])
+    await db_session.commit()
+    return player, game
+
+
+@pytest.mark.asyncio
+async def test_engine_requests_from_the_players_address_reach_a_moderator(db_session, monkeypatch):
+    """
+    Task 42.12 (external review of 07.12): engine requests from another account at the player's address during the game
+    were only logged. Now the count is kept in the game's telemetry summary, and from
+    review_same_ip_engine_requests on, a moderator gets a review request saying why (context same_ip_engine:N).
+    """
+    from src.api import fair_play
+
+    player, game = await _human_game(db_session, "same_ip")
+
+    async def requests(game_id, player_id):
+        return 5 if player_id == player.id else 0
+
+    monkeypatch.setattr(fair_play, "engine_requests_during_game", requests)
+    await evaluate_game_telemetry(db_session, game.id)
+    await db_session.refresh(game)
+    assert game.telemetry_summary["white"]["engine_requests_same_ip"] == 5
+    assert game.telemetry_summary["black"]["engine_requests_same_ip"] == 0
+    review = (await db_session.execute(select(Report).where(Report.target_id == player.id,
+                                                            Report.kind == "cheat_review"))).scalar_one()
+    assert review.context == "same_ip_engine:5" and review.game_id == game.id
+
+
+@pytest.mark.asyncio
+async def test_a_single_engine_request_from_the_address_is_only_recorded(db_session, monkeypatch):
+    """Below the threshold - different people may share a network - the count is kept, nobody is reported."""
+    from src.api import fair_play
+
+    player, game = await _human_game(db_session, "one_ip")
+
+    async def requests(game_id, player_id):
+        return 1 if player_id == player.id else 0
+
+    monkeypatch.setattr(fair_play, "engine_requests_during_game", requests)
+    await evaluate_game_telemetry(db_session, game.id)
+    await db_session.refresh(game)
+    assert game.telemetry_summary["white"]["engine_requests_same_ip"] == 1
+    assert (await db_session.execute(select(Report).where(Report.target_id == player.id))).first() is None

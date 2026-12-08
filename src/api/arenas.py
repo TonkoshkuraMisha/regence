@@ -25,7 +25,7 @@ from src.db.session import get_db
 from src.models.arena import Arena
 from src.models.user import RatingCategory, User
 from src.services import arena as service
-from src.services import arena_awards, arena_league, conferences
+from src.services import arena_awards, arena_league, conferences, kid_mode
 from src.services.matchmaker import MatchmakingError
 from src.services.switches import switch_guard
 
@@ -49,7 +49,7 @@ async def _views(db: AsyncSession, rows: list[Arena], now: datetime) -> list[Jso
 
 
 @router.get("", response_model=None)
-async def list_arenas(db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def list_arenas(request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Arenas in progress, upcoming (6 hours ahead) and recently finished; the schedule is topped up on request.
     Finished arenas that nobody joined are not shown: with a schedule of five conferences they would clutter the list.
@@ -61,7 +61,8 @@ async def list_arenas(db: AsyncSession = Depends(get_db)) -> JsonObject:
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)
-    return {"arenas": [v for v in views if v["status"] != "finished" or v["players"] > 0]}
+    shown = {"arenas": [v for v in views if v["status"] != "finished" or v["players"] > 0]}
+    return await kid_mode.mask_hidden_players(db, await optional_user_id(request, db), shown)
 
 
 @router.get("/league", response_model=None)
@@ -73,7 +74,8 @@ async def arena_league_table(request: Request, category: RatingCategory = Query(
     category. It does not affect
     the rating. Open to everyone; for a logged-in user - their row (me), even if they are below the first rows of the table.
     """
-    return await arena_league.league(db, category, season, await optional_user_id(request, db))
+    viewer_id = await optional_user_id(request, db)
+    return await kid_mode.mask_hidden_players(db, viewer_id, await arena_league.league(db, category, season, viewer_id))
 
 
 @router.get("/current", response_model=None)
@@ -132,11 +134,13 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
     # One read of the arena's games for the table and, once the arena is over, the numbers under the podium (task 33.7,
     # src/services/arena_results.py); a running arena gets none - the page polls it every few seconds (task 39.13).
     table, numbers = await service.results(db, arena.id, with_summary=card["status"] == "finished")
-    return {**card, "standings": table, "summary": numbers,
+    page = {**card, "standings": table, "summary": numbers,
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
             "match": await service.match_view(db, arena) if arena.format == "match" else None}
+    # A child the viewer may not see stays in the table and on the boards, anonymous (task 44.5).
+    return await kid_mode.mask_hidden_players(db, user_id, page)
 
 
 @router.post("/{arena_id}/join", response_model=None, dependencies=[Depends(switch_guard("arenas"))])

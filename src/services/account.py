@@ -22,11 +22,13 @@ Anonymisation is not row removal: games are shared with opponents and stay in th
 player's name (deleted_<id>). Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
 tournaments with bots, repertoires, achievements, study materials, bot memory of the player, email links, product events,
 arena reminders, timed puzzle scores, the clubs the player leads with their homework, push subscriptions, Google
-sign-in) and the social ones in SOCIAL_TABLES (follows both ways, notifications, direct messages both ways, blocks, hidden
-conversations, posts with their comments and likes, own comments and likes, team membership, club membership); in the
-profile - e-mail, country, kid mode and the guardian code, the sponsor badge and the player's own sponsor claims
-(task 25.4). The password becomes an unusable hash.
-Moderation reports and arena results stay: they are other players' records too. Tables not listed are left untouched.
+sign-in, feedback, correspondence vacations, passed ladder rungs) and the social ones in SOCIAL_TABLES (follows both ways,
+notifications, direct messages both ways, blocks, hidden conversations, posts with their comments and likes, own comments
+and likes, team membership, club membership, correspondence challenges both ways); the player's open simuls are cancelled
+and their team passes to another member (_leave_shared); in the profile - e-mail, country, kid mode and the guardian code,
+the sponsor badge and the player's own sponsor claims (task 25.4). The password becomes an unusable hash.
+Every other table that refers to the player stays on purpose, with its reason in KEPT_TABLES (games shared with opponents,
+arena results, moderation records); a guard test fails on a table that is in no list (task 45.14).
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -45,12 +47,14 @@ from src.core.errors import ApiError
 from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaReminder
+from src.models.beta import Feedback
 from src.models.bot_memory import BotRival, BotRivalStat
 from src.models.club import Club, ClubMember
-from src.models.correspondence import CorrespondenceVacation
+from src.models.correspondence import CorrespondenceChallenge, CorrespondenceVacation, Simul, SimulEntry
 from src.models.email_token import EmailToken
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame, ImportSubscription
+from src.models.ladder import LadderBeaten
 from src.models.lesson import LessonProgress
 from src.models.moderation import Report
 from src.models.oauth import OAuthIdentity
@@ -63,11 +67,11 @@ from src.models.rating_history import RatingHistory
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
 from src.models.study import StudyMaterial
-from src.models.team import TeamMember
+from src.models.team import Team, TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import auth_sessions, clubs, google_oauth, mail_suppression, sponsors, two_factor, web_push
+from src.services import auth_sessions, clubs, google_oauth, league, mail_suppression, sponsors, two_factor, web_push
 from src.services.account_state import delete_after
 from src.services.username_policy import ANONYMISED_NAME_PREFIX
 
@@ -112,7 +116,8 @@ def _owned(*columns: Any) -> Callable[[int], Any]:
 
 # Sections exported row by row with all their columns (_row): section -> (model, which rows are the player's).
 # Together with the sections built by hand in export_data they cover every table that anonymise erases; the test
-# tests/test_account.py checks it, so a new personal table cannot be left out of the export.
+# tests/test_account.py checks it, so a new personal table cannot be left out of the export (and
+# tests/test_account_erasure_coverage.py that no table referring to the player is in no list).
 GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "timed_puzzle_scores": (PuzzleTimedScore, _owned(PuzzleTimedScore.user_id)),
     "activity_days": (ProductEvent, _owned(ProductEvent.user_id)),
@@ -129,7 +134,11 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "rating_history": (RatingHistory, _owned(RatingHistory.user_id)),
     "follows": (Follow, _owned(Follow.follower_id, Follow.followee_id)),
     "notifications": (Notification, _owned(Notification.user_id)),
-    "direct_messages": (DirectMessage, _owned(DirectMessage.sender_id, DirectMessage.recipient_id)),
+    # A message the filter held back is the sender's alone until a moderator releases it - the recipient never saw it,
+    # so their export does not carry it either (task 45.16, finding C-4; the same rule as direct_messages._seen_by).
+    "direct_messages": (DirectMessage, lambda user_id: or_(
+        DirectMessage.sender_id == user_id,
+        and_(DirectMessage.recipient_id == user_id, DirectMessage.held.is_(False)))),
     "blocks": (Block, _owned(Block.blocker_id, Block.blocked_id)),
     "hidden_conversations": (HiddenConversation, _owned(HiddenConversation.user_id)),
     "posts": (Post, _owned(Post.author_id)),
@@ -138,6 +147,14 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "team_memberships": (TeamMember, _owned(TeamMember.user_id)),
     "patreon_events": (PatreonEvent, _owned(PatreonEvent.user_id)),
     "correspondence_vacations": (CorrespondenceVacation, _owned(CorrespondenceVacation.user_id)),
+    "correspondence_challenges": (CorrespondenceChallenge, _owned(CorrespondenceChallenge.from_id,
+                                                                  CorrespondenceChallenge.to_id)),
+    "feedback": (Feedback, _owned(Feedback.user_id)),
+    "ladder_rungs_passed": (LadderBeaten, _owned(LadderBeaten.user_id)),
+    # What _leave_shared cancels or hands over (independent review of 45.14): the export shows it first.
+    "simuls_hosted": (Simul, _owned(Simul.host_id)),
+    "simul_entries": (SimulEntry, _owned(SimulEntry.user_id)),
+    "teams_owned": (Team, _owned(Team.owner_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
@@ -320,6 +337,9 @@ PERSONAL_TABLES = (
     (ExamResult, ExamResult.user_id), (BotRival, BotRival.user_id), (BotRivalStat, BotRivalStat.user_id),
     (Club, Club.coach_id), (PushSubscription, PushSubscription.user_id), (OAuthIdentity, OAuthIdentity.user_id),
     (PatreonEvent, PatreonEvent.user_id),
+    # Task 45.14: these were left behind - free-text feedback, correspondence vacations, passed ladder rungs.
+    (Feedback, Feedback.user_id), (CorrespondenceVacation, CorrespondenceVacation.user_id),
+    (LadderBeaten, LadderBeaten.user_id),
 )
 # Social rows: (model, columns - a row goes when any of them is the player). Comments and likes go before posts; posts
 # take the rest of their comments and likes with them (ON DELETE CASCADE).
@@ -330,7 +350,32 @@ SOCIAL_TABLES = (
     (HiddenConversation, (HiddenConversation.user_id, HiddenConversation.other_id)),
     (PostComment, (PostComment.author_id,)), (PostLike, (PostLike.user_id,)), (Post, (Post.author_id,)),
     (TeamMember, (TeamMember.user_id,)), (ClubMember, (ClubMember.user_id,)),
+    # Task 45.14: open correspondence challenges, sent and received (they stayed listed and acceptable).
+    (CorrespondenceChallenge, (CorrespondenceChallenge.from_id, CorrespondenceChallenge.to_id)),
 )
+# Tables that refer to the player and stay after the erasure, with the reason (task 45.14). A guard test
+# (tests/test_account_erasure_coverage.py) fails when a table referring to users is in none of PERSONAL_TABLES,
+# SOCIAL_TABLES and this map, so a new personal table cannot be forgotten again.
+KEPT_TABLES: dict[str, str] = {
+    "games": "shared with the opponent: the game stays in their history and rating under deleted_<id>",
+    "moves": "the moves of those shared games",
+    "active_game_players": "a game in progress refuses the deletion, so nothing of the player is left here",
+    "correspondence_games": "shared with the opponent, like games",
+    "rating_history": "the rating points of those shared games, under the anonymised name",
+    "arena_players": "arena standings are other players' results too",
+    "arena_games": "the pairings of those standings",
+    "arena_awards": "the podium of a finished arena belongs to its other players too",
+    "tournament_players": "only the player's own tournaments with bots hold them; those go (ON DELETE CASCADE)",
+    "reports": "moderation records concern other players too; the reported words stay as evidence (moderation and legal "
+               "claims), while the player's own comments as a reporter are emptied (_leave_shared)",
+    "moderation_actions": "the moderation audit log, the moderator's note included (the record of a decision)",
+    "invites": "the invite audit: who brought whom in invite mode, and the moderator's note on whom a code was given",
+    "library_annotations": "site content written for every reader of the library",
+    "library_collections": "site content: collections are kept by the library's curators",
+    "simuls": "an open one is cancelled (_leave_shared); a running or finished one is the record of its boards",
+    "simul_entries": "an entry in an open simul goes (_leave_shared); in a started one it is the record of a board",
+    "teams": "the player leaves (league.remove_member): the earliest member becomes the owner, the last one takes it",
+}
 
 
 async def _ensure_not_in_game(db: AsyncSession, user: User) -> None:
@@ -395,11 +440,37 @@ async def _anonymous_name(db: AsyncSession, user_id: int) -> str:
     return next(f"{base}_{n}" for n in range(1, len(taken) + 2) if f"{base}_{n}" not in taken)
 
 
+async def _leave_shared(db: AsyncSession, user: User) -> None:
+    """
+    Shared things the player takes part in (task 45.14): the player's open simuls are cancelled with their entries, their
+    entries in other open simuls go, and they leave their team (ownership passes on, see league.remove_member). Started
+    simuls stay as the record of their boards.
+    """
+    open_simuls = select(Simul.id).where(Simul.status == "open")
+    own_open = select(Simul.id).where(Simul.host_id == user.id, Simul.status == "open")
+    await db.execute(delete(SimulEntry).where(or_(SimulEntry.simul_id.in_(own_open),
+                                                  (SimulEntry.user_id == user.id) & SimulEntry.simul_id.in_(open_simuls))))
+    await db.execute(delete(Simul).where(Simul.host_id == user.id, Simul.status == "open"))
+    await league.remove_member(db, user.id)
+    # The player's own words in reports they filed (the comment) go; the report itself stays (KEPT_TABLES).
+    await db.execute(update(Report).where(Report.reporter_id == user.id).values(comment=None))
+    # A team still owned by the player (one they did not belong to - the data allows it): it passes to its earliest
+    # member, or goes when nobody is left in it.
+    for team in (await db.execute(select(Team).where(Team.owner_id == user.id))).scalars().all():
+        heir = (await db.execute(select(TeamMember.user_id).where(TeamMember.team_id == team.id)
+                                 .order_by(TeamMember.joined_at, TeamMember.id))).scalars().first()
+        if heir is None:
+            await db.delete(team)
+        else:
+            team.owner_id = heir
+
+
 async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -> None:
     """
     Step 2: erases personal and social data and anonymises the users row (see the module description). The row stays so
     that games keep their opponent; its name becomes deleted_<id> (or a free variant of it, see _anonymous_name).
     """
+    await _leave_shared(db, user)
     for model, column in PERSONAL_TABLES:
         await db.execute(delete(model).where(column == user.id))
     for social_model, columns in SOCIAL_TABLES:

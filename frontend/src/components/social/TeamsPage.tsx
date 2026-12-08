@@ -6,6 +6,7 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import {Shield} from 'lucide-react';
+import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -52,9 +53,9 @@ export function TeamsPage() {
                         <span className="text-sm">{t('teams.points', {n: mine.points})}</span>
                     </div>
                     <ul className="text-sm">
-                        {mine.members.map((m) => (
-                            <li key={m.username} className="flex justify-between">
-                                <span>{m.username}{m.owner && <span className="text-xs text-amber-300"> · {t('teams.owner')}</span>}</span>
+                        {mine.members.map((m, index) => (
+                            <li key={`${m.username ?? 'hidden'}-${m.points}-${index}`} className="flex justify-between">
+                                <span>{playerLabel(m.username, t)}{m.owner && <span className="text-xs text-amber-300"> · {t('teams.owner')}</span>}</span>
                                 <span className="font-mono">{m.points}</span>
                             </li>
                         ))}

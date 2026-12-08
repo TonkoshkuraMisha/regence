@@ -164,16 +164,18 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
     return created
 
 
-async def flag_for_review(db: AsyncSession, user: User, game_id: int | None) -> None:
+async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
     """
     The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto (if
-    there is no open one yet). The flag itself is not set: only a moderator's mark_cheater sets it (task 35.5). Without
-    commit: the calling code saves the request together with the trust penalty.
+    there is no open one yet). context says why for the moderator (a code: "same_ip_engine:N" - engine requests from the
+    player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a moderator's
+    mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the trust penalty.
     """
     exists = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "cheat_review", Report.status == "open"))
     if exists is None:
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id))
+        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id,
+                      context=context))
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,
@@ -254,9 +256,16 @@ def _aware(value: datetime) -> datetime:
 
 
 async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> None:
-    """Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned."""
+    """
+    Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned. Only this decision's
+    ban goes (task 46.3): the player stays banned until the end of the latest other chat ban that still stands - one
+    successful appeal used to clear every ban.
+    """
     if target is not None and decision.action == "chat_ban":
-        target.chat_banned_until = None
+        latest = await db.scalar(select(func.max(Report.resolved_at)).where(
+            Report.target_id == target.id, Report.action == "chat_ban", Report.id != decision.id))
+        until = _aware(latest) + timedelta(hours=CHAT_BAN_HOURS) if latest is not None else None
+        target.chat_banned_until = until if until is not None and until > _now() else None
     if decision.subject and decision.kind in TEXT_KINDS:
         try:
             text = await load_text(db, decision.subject)

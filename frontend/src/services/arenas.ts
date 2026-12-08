@@ -59,7 +59,9 @@ export function conferenceKey(value: string | null | undefined): ConferenceKey |
 /** Arena standings row (arena.standings on the server): places are already assigned by the server. */
 export interface ArenaStanding {
     place: number;
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     /** A house bot (task 41.36): marked in the table, never on the podium. */
     bot?: boolean;
     /** Arena points: win 2, draw 1; during a «fire» streak — doubled. */
@@ -108,7 +110,9 @@ export interface ArenaConferenceRow {
 
 /** Player on a conference match board: points in match units (win 1, draw ½). */
 export interface MatchSeat {
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     rating: number;
     score: number;
 }
@@ -156,7 +160,9 @@ export type LeagueCategory = 'bullet' | 'blitz' | 'rapid' | 'classical';
 /** Row of the monthly arena league (src/services/arena_league.py): places are assigned by the server. */
 export interface LeagueRow {
     place: number;
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     /** Sum of the season's arena points in the category. */
     score: number;
     /** Points of the best arena — the first tiebreak on equal sums. */

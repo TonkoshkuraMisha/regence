@@ -21,7 +21,7 @@ from src.core.errors import DomainValueError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
-from src.services import defense_drills, generated_drills, personal_puzzles, puzzle_leaders
+from src.services import defense_drills, generated_drills, kid_mode, personal_puzzles, puzzle_leaders
 from src.services import mate_course as mate_course_service
 from src.services import puzzles as service
 
@@ -306,7 +306,7 @@ async def timed_leaders(
     """The timed-run leaderboard: scope "week" - the current week, "all" - records; plus one's own row."""
     if minutes not in puzzle_leaders.MINUTES or scope not in puzzle_leaders.SCOPES:
         raise DomainValueError("invalid_timed_leaders", minutes=minutes, scope=scope).to_http(400)
-    return await puzzle_leaders.leaders(db, minutes, scope, user.id)
+    return await kid_mode.mask_hidden_players(db, user.id, await puzzle_leaders.leaders(db, minutes, scope, user.id))
 
 
 @router.post("/{puzzle_id}/move", response_model=None)

@@ -113,7 +113,8 @@ async def test_a_child_is_challenged_only_by_players_the_child_follows(client, t
     test_user_2.kid_mode = True
     await db_session.commit()
     stranger = client.post(f"{API}/challenge/player2", json={"code": await _invite(test_user_1)}, headers=auth(token_user_1))
-    assert stranger.status_code == 403 and stranger.json()["detail"]["code"] == "challenge_closed"
+    # The child is unknown to a stranger (owner decision 08.12.2026, task 44.5), not just closed.
+    assert stranger.status_code == 404 and stranger.json()["detail"]["code"] == "user_not_found"
     client.post(f"{API}/follow/player1", headers=auth(token_user_2))   # the child follows player1 (a friend, a coach)
     friend = client.post(f"{API}/challenge/player2", json={"code": await _invite(test_user_1)}, headers=auth(token_user_1))
     assert friend.status_code == 200

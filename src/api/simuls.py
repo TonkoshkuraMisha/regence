@@ -16,7 +16,12 @@ from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
+from src.services import kid_mode
 from src.services import simuls as service
+
+# Where a simul's payload names players: the host, the list of entrants, each board's opponent. A child the viewer may
+# not see is anonymous in all of them (task 44.5).
+SIMUL_NAME_KEYS = ("host", "entrants", "opponent")
 
 router = APIRouter(dependencies=[Depends(rate_limit("simuls", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
 
@@ -38,8 +43,9 @@ class SimulRequest(BaseModel):
 
 @router.get("", response_model=None)
 async def listing(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
-    return {"simuls": await service.listing(db, user), "min_boards": service.MIN_BOARDS,
-            "max_boards": service.MAX_BOARDS}
+    listed = {"simuls": await service.listing(db, user), "min_boards": service.MIN_BOARDS,
+              "max_boards": service.MAX_BOARDS}
+    return await kid_mode.mask_hidden_players(db, user.id, listed, name_keys=SIMUL_NAME_KEYS)
 
 
 @router.post("", response_model=None)
@@ -54,9 +60,10 @@ async def create(payload: SimulRequest, user: User = Depends(get_current_user),
 @router.get("/{simul_id}", response_model=None)
 async def get_simul(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
-        return await service.get(db, simul_id, user)
+        page = await service.get(db, simul_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
+    return await kid_mode.mask_hidden_players(db, user.id, page, name_keys=SIMUL_NAME_KEYS)
 
 
 @router.post("/{simul_id}/join", response_model=None)

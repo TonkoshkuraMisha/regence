@@ -110,3 +110,26 @@ async def test_the_appeal_route(client, db_session, test_user_1, test_user_2, to
     assert created.status_code == 201
     again = client.post("/api/v1/moderation/decision-appeal", json={"report_id": decision.id}, headers=headers)
     assert again.status_code == 409
+
+
+async def test_overturning_one_chat_ban_keeps_a_later_one(db_session, test_user_1, test_user_2):
+    """
+    Task 46.3 (consistency review of 09.12): the overturn of a chat ban used to clear users.chat_banned_until even when
+    a later, separate ban had set it - one successful appeal wiped every ban. Now only the overturned decision's ban
+    goes: the player stays banned until the end of the latest ban that still stands.
+    """
+    first, second = await _moderators(db_session)
+    old = await _report(db_session, test_user_1, test_user_2)
+    await moderation.resolve(db_session, first, old.id, "chat_ban")
+    later = await _report(db_session, test_user_1, test_user_2)
+    await moderation.resolve(db_session, first, later.id, "chat_ban")
+
+    appeal = await moderation.decision_appeal(db_session, test_user_2, old.id, None)
+    await moderation.resolve(db_session, second, appeal.id, "overturn")
+    await db_session.refresh(test_user_2)
+    assert moderation.chat_banned(test_user_2)                         # the later ban still stands
+
+    appeal = await moderation.decision_appeal(db_session, test_user_2, later.id, None)
+    await moderation.resolve(db_session, second, appeal.id, "overturn")
+    await db_session.refresh(test_user_2)
+    assert not moderation.chat_banned(test_user_2)                     # no standing ban is left

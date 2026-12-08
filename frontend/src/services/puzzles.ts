@@ -207,7 +207,9 @@ export interface TimedResult {
 /** A row of the timed-run leaderboard; me — this is the player's own row. */
 export interface LeaderRow {
     place: number;
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     score: number;
     me: boolean;
 }

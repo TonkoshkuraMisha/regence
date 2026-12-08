@@ -39,15 +39,27 @@ def odds_fen(kind: str, giver: chess.Color) -> str | None:
     return board.fen()
 
 
+# Time odds: the giver plays with base / TIME_ODDS_SHARE, at least TIME_ODDS_MIN_MS, but never more than base /
+# TIME_ODDS_MAX_SHARE - so in a control under three minutes the floor cannot turn the odds round (task 42.9: with a 30 s
+# base the giver used to get 60 s against 30 s). The client mirror is oddsTimes in frontend/.../chessboard/odds.ts.
+TIME_ODDS_SHARE = 3
+TIME_ODDS_MIN_MS = 60_000
+TIME_ODDS_MAX_SHARE = 2
+
+
+def odds_time_cut(base_ms: int) -> int:
+    """The giver's starting time for time odds: a third of the base, at least a minute, never more than half of it."""
+    return min(max(TIME_ODDS_MIN_MS, round(base_ms / TIME_ODDS_SHARE)), round(base_ms / TIME_ODDS_MAX_SHARE))
+
+
 def odds_times(kind: str, giver: chess.Color, base_ms: int) -> tuple[int, int]:
     """
-    Starting time of white and black. Time odds: the giver has a third of the base time, but at least a minute;
-    the opponent has the full time. The lower bound is not compared with the base time: with a control shorter than
-    a minute the giver would get more than the opponent.
+    Starting time of white and black. Time odds: the giver has odds_time_cut(base) - always less than the opponent,
+    who has the full time.
     """
     if kind != "time":
         return base_ms, base_ms
-    cut = max(60_000, round(base_ms / 3))
+    cut = odds_time_cut(base_ms)
     return (cut, base_ms) if giver == chess.WHITE else (base_ms, cut)
 
 

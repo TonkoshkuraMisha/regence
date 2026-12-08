@@ -240,3 +240,21 @@ async def test_a_deletion_request_erases_the_long_login_sessions(client, db_sess
     monkeypatch.setattr(auth_sessions, "forget_all", forget_all)
     assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
     assert forgotten == [test_user_1.id]
+
+
+async def test_the_export_does_not_carry_a_held_message_to_its_recipient(client, token_user_1, test_user_1,
+                                                                         test_user_2, db_session):
+    """
+    Task 45.16 (finding C-4 of the second cold pass): a message the insult filter held back is seen only by its sender
+    until a moderator releases it; the recipient's data export used to carry it anyway. The sender's export keeps it.
+    """
+    pair = dm.pair_key(test_user_1.id, test_user_2.id)
+    db_session.add_all([DirectMessage(pair_key=pair, sender_id=test_user_2.id, recipient_id=test_user_1.id,
+                                      body="held insult", held=True),
+                        DirectMessage(pair_key=pair, sender_id=test_user_2.id, recipient_id=test_user_1.id,
+                                      body="a friendly line")])
+    await db_session.commit()
+    received = client.get(f"{API}/export", headers=auth(token_user_1)).json()["direct_messages"]
+    assert [m["body"] for m in received] == ["a friendly line"]
+    sent = await account.export_data(db_session, await db_session.get(User, test_user_2.id))
+    assert {m["body"] for m in sent["direct_messages"]} == {"held insult", "a friendly line"}
