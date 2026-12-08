@@ -49,10 +49,13 @@ export function oddsFen(kind: OddsKind, giver: 'white' | 'black'): string | null
     return [packed, 'w', castling || '-', ...rest].join(' ');
 }
 
-/** Starting time of the sides with time odds: the giver has a third (at least a minute). */
+/**
+ * Starting time of the sides with time odds: the giver has a third, at least a minute, but never more than half - so a
+ * control under three minutes cannot turn the odds round (task 42.9). Mirror of src/services/odds.py odds_time_cut.
+ */
 export function oddsTimes(kind: OddsKind, giver: 'white' | 'black', whiteMs: number, blackMs: number): { white: number; black: number } {
     if (kind !== 'time') return {white: whiteMs, black: blackMs};
-    const cut = (ms: number) => Math.max(60_000, Math.round(ms / 3));
+    const cut = (ms: number) => Math.min(Math.max(60_000, Math.round(ms / 3)), Math.round(ms / 2));
     return giver === 'white' ? {white: cut(whiteMs), black: blackMs} : {white: whiteMs, black: cut(blackMs)};
 }
 
