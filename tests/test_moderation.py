@@ -204,7 +204,8 @@ async def test_language_settings_and_translation_suggestion(client, db_session, 
 
     saved = client.patch("/api/v1/profile/me/settings", json={"language": "uk", "translation_helper": True},
                          headers=auth(token_user_1))
-    assert saved.json() == {"language": "uk", "translation_helper": True, "theme_preset": None, "avatar": None}
+    assert saved.json() == {"language": "uk", "translation_helper": True, "theme_preset": None, "avatar": None,
+                            "show_presence": True}
     assert client.patch("/api/v1/profile/me/settings", json={"language": "de"}, headers=auth(token_user_1)).status_code == 422
     me = client.get("/api/v1/profile/me", headers=auth(token_user_1)).json()
     assert (me["language"], me["translation_helper"]) == ("uk", True)
