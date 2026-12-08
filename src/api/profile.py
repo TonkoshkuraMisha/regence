@@ -914,11 +914,10 @@ async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
     if viewer_id not in (game.white_player_id, game.black_player_id):
         # A finished game against a child the viewer may not see: the child's name and rating become "?" (task 44.5).
         hidden = await kid_mode.hidden_kids(db, viewer_id, (game.white_player_id, game.black_player_id))
-        children = [await db.get(User, uid) for uid in hidden]
+        names = (await db.scalars(select(User.username).where(User.id.in_(hidden)))).all() if hidden else []
         pgn_text = kid_mode.hide_in_pgn(pgn_text, {side for side, uid in (("white", game.white_player_id),
                                                                           ("black", game.black_player_id))
-                                                   if uid in hidden},
-                                        [child.username for child in children if child is not None])
+                                                   if uid in hidden}, names)
 
     headers = {"Content-Disposition": f"attachment; filename=regence_game_{game_id}.pgn"}
     return PlainTextResponse(content=pgn_text, media_type="application/x-chess-pgn", headers=headers)

@@ -6,6 +6,7 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        unknownPlayer: 'Unknown player',
         hiddenPlayer: 'Hidden player',
         botMark: 'Bot',
         actionFailed: 'That did not work — please try again',

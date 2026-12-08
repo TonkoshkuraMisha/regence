@@ -93,3 +93,24 @@ async def test_the_pgn_of_a_finished_game_hides_the_childs_name_and_rating(clien
         assert '[White "adult_p"]' in text
     for viewer in (adult, friend, kid):
         assert '[Black "kid_p"]' in pgn(viewer)
+
+
+@pytest.mark.parametrize("pgn", [
+    '[White "adult_p"]\r\n[Black   "kid_p"]\r\n[BlackElo "2400"]\r\n\r\n1. e4 *',     # CRLF, extra spaces
+    '[White "adult_p"]\n  [Black "kid_p" ]\n[BlackElo  "2400"]\n\n1. e4 *',              # indented, spaced
+])
+def test_hide_in_pgn_survives_odd_spacing(pgn):
+    from src.services.kid_mode import hide_in_pgn
+
+    hidden = hide_in_pgn(pgn, {"black"})
+    assert "kid_p" not in hidden and "2400" not in hidden and "adult_p" in hidden
+
+
+def test_hide_in_pgn_by_name_and_with_escaped_quotes():
+    from src.services.kid_mode import hide_in_pgn
+
+    swapped = '[White "kid_p"]\n[Black "adult_p"]\n[WhiteElo "2400"]\n\n1. e4 *'   # headers not following the table
+    assert "kid_p" not in hide_in_pgn(swapped, {"black"}, ["kid_p"])
+    quoted = '[White "a \\"b\\" c"]\n[Black "x"]\n\n1. e4 *'
+    assert hide_in_pgn(quoted, {"white"}).startswith('[White "?"]')
+    assert hide_in_pgn(quoted, set()) == quoted

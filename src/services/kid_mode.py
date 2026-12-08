@@ -101,10 +101,12 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
     return or_(User.kid_mode.is_(False), User.id == viewer_id, User.id.in_(chosen_by_kid))
 
 
-# A PGN tag pair of a side's name or rating, e.g. [White "kid_k"] or [BlackElo "1500"].
-_SIDE_TAG = re.compile(r'^\[(White|Black)(Elo)? "[^"\n]*"\]', re.MULTILINE)
+# A PGN tag pair of a side's name or rating, e.g. [White "kid_k"] or [BlackElo "1500"]: any spacing, a value with escaped
+# quotes (\") - an imported or hand-made PGN is not always written the way the server writes it.
+_TAG_VALUE = r'"((?:[^"\\\n]|\\.)*)"'
+_SIDE_TAG = re.compile(r'^[ \t]*\[(White|Black)(Elo)?\s+' + _TAG_VALUE + r'\s*\]', re.MULTILINE)
 # A PGN tag pair of a side's name only, with the name captured.
-_NAME_TAG = re.compile(r'^\[(White|Black) "([^"\n]*)"\]', re.MULTILINE)
+_NAME_TAG = re.compile(r'^[ \t]*\[(White|Black)\s+' + _TAG_VALUE + r'\s*\]', re.MULTILINE)
 
 
 def hide_in_pgn(pgn: str, sides: set[str], names: Iterable[str] = ()) -> str:
