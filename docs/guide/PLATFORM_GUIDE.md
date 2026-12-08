@@ -129,6 +129,8 @@ You can play **one live game at a time**. Correspondence games and simuls are se
   board, arrows to move between squares, Enter or Space to pick a square.
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
+- **Against a bot** (a casual game): **Pause**, and **Abort game** until your first move - the game is not saved and does
+  not count. In a ladder or tournament game there is neither.
 - **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language.
 - **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
   up to 0.3 s per move and 2 s per game of network delay is given back.

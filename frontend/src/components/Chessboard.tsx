@@ -443,6 +443,10 @@ export default function Chessboard() {
     const isRatedBotGame = isLadderGame || isTournamentGame;
     // A pause is given only by a friendly bot game: in a ladder or tournament game it would let one think without a clock.
     const canPauseBot = Boolean(activeBot) && !gameId && !isRatedBotGame && !gameOverResult;
+    // A casual bot game may be cancelled until the player's own first move (owner request 08.12.2026, task 44.7): the
+    // same games that may be paused; a ladder or tournament game never (it would let a player dodge a loss).
+    const myTurnColor = myColor === 'white' ? 'w' : 'b';
+    const canAbortBotGame = canPauseBot && !history.some((move) => move?.color === myTurnColor);
     useEffect(() => {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);
@@ -879,9 +883,19 @@ export default function Chessboard() {
         handleResetSandbox();
     };
 
-    // Cancelling a game before the second ply is only in a game against a human: the server decides (abort_game -> game_over with the result '*').
-    // In a bot game there is no cancel: leaving means resigning or pausing (owner's decision 22.11).
+    // Cancelling a game: against a human before the second ply, the server decides (abort_game -> game_over with the result
+    // '*'); a casual bot game before the player's first move (task 44.7) ends here with no result - nothing is saved, the
+    // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set).
     const handleAbortGame = () => {
+        if (activeBot && !gameId) {
+            if (!canAbortBotGame) return;
+            setPendingPromotion(null);
+            setPremove(null);
+            setGameOverResult('*');
+            setDrawOfferStatus(status('status.botAborted'));
+            playAudio('decline');
+            return;
+        }
         if (!gameId || gameOverResult || history.length >= 2) return;
         setPendingPromotion(null);
         setPremove(null);
@@ -1714,6 +1728,7 @@ export default function Chessboard() {
             blackPlayer={shownBlackPlayer}
             navigate={navigate}
             onAbortGame={handleAbortGame}
+            canAbortBotGame={canAbortBotGame}
             onPauseToggle={canPauseBot ? () => setBotPaused((p) => !p) : undefined}
             paused={botPaused}
             onBerserk={canBerserk ? handleBerserk : undefined}
