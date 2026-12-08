@@ -21,7 +21,7 @@ from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH
-from src.services import direct_challenge, notifications, player_kinds, player_marks, presence, presence_rules
+from src.services import direct_challenge, kid_watchers, notifications, player_kinds, player_marks, presence, presence_rules
 
 router = APIRouter(dependencies=[Depends(rate_limit("social", "RATE_LIMIT_PUZZLES"))])
 
@@ -105,6 +105,8 @@ async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User
     target = await _player(db, username)
     await db.execute(delete(Follow).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     await db.commit()
+    # A child who stops following a player who is watching the child's live game takes that view away (task 44.4).
+    await kid_watchers.drop_hidden_spectators(db, user, only=[target.id])
     return await relation(username, db, user)
 
 

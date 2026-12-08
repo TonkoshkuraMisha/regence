@@ -23,7 +23,13 @@ What the mode changes (each check sits where the action is; the codes are in src
   challenge - to or from a child needs the child to follow the other player (src/services/contact_rules.py); the player
   search finds a child only for the players the child follows (src/api/social.py); the open API (src/api/public.py) has
   no profile, games or history of a child, leaves the child out of its leaderboard and hides the child's name in the
-  games of others.
+  games of others;
+- a child's live game (task 44.4): only the players the child follows may watch it (spectate_game in
+  src/api/websockets.py answers anyone else spectate_unavailable, as for a finished game) or see it in the list of games
+  in progress (GET /profile/games/live, src/api/profile.py), nor reach it by its link, summary or PGN while it runs;
+  a spectator who was watching before is removed when the player turns kid mode on or the child stops following them
+  (src/services/kid_watchers.py); the status dot of task 44.1 (src/services/presence.py) follows the same rule. The
+  one rule for "may this viewer see that child" is hidden_kids below.
 Playing, puzzles, lessons, tournaments and arenas are unchanged: the openness rule (CLAUDE.md, invariant 7) holds.
 """
 
@@ -35,6 +41,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.models.social import Follow
 from src.models.user import User
 
 # Length of the guardian code: short enough to remember, long enough not to be guessed in the few attempts the
@@ -62,6 +69,20 @@ async def kid_ids(db: AsyncSession, user_ids: Iterable[int]) -> set[int]:
     if not ids:
         return set()
     return set((await db.scalars(select(User.id).where(User.id.in_(ids), User.kid_mode.is_(True)))).all())
+
+
+async def hidden_kids(db: AsyncSession, viewer_id: int | None, user_ids: Iterable[int]) -> set[int]:
+    """
+    Which of these players are children the viewer may not see (owner decision 9.1): in kid mode, not the viewer
+    themselves and not following the viewer. A guest (viewer_id None) may see no child. One query for the children,
+    one for their follows - for a whole list.
+    """
+    kids = await kid_ids(db, {int(uid) for uid in user_ids} - ({viewer_id} if viewer_id is not None else set()))
+    if not kids or viewer_id is None:
+        return kids
+    following = await db.scalars(select(Follow.follower_id).where(Follow.follower_id.in_(kids),
+                                                                  Follow.followee_id == viewer_id))
+    return kids - set(following.all())
 
 
 def ensure_not_kid(user: User | None, code: str) -> None:
