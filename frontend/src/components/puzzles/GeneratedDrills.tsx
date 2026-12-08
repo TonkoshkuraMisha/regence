@@ -15,6 +15,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {DRILL_KINDS, DRILL_PIECES, drillSupported, puzzlesApi} from '../../services/puzzles';
 import type {DrillKind, DrillPiece, DrillRun, DrillRunResult, DrillView} from '../../services/puzzles';
+import {isStale, useRequestEpoch} from '../../services/staleGuard';
 import {PuzzleBoard} from './PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {solutionSan, toMove} from './puzzleNotation';
@@ -63,6 +64,8 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     const [records, setRecords] = useState<Record<string, number>>({});
     const [error, setError] = useState<UiMessage | null>(null);
     const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+    // Which exercise the answers belong to (task 45.10): load() advances it, a late answer for the previous one is dropped.
+    const epoch = useRequestEpoch();
     const supported = drillSupported(kind, piece);
     const combo = `${kind}.${piece}.${level}`;
 
@@ -95,21 +98,26 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     };
 
     const load = useCallback(async (inRun = false) => {
+        // A new exercise: answers still in flight for the previous one are dropped, its timers stop (task 45.10).
+        const mine = epoch.advance();
+        timers.current.forEach(clearTimeout);
+        timers.current = [];
         setError(null);
         setPhase('loading');
         try {
             if (inRun) {
-                const view = await puzzlesApi.drillsRunNext();
+                const view = epoch.keep(mine, await puzzlesApi.drillsRunNext());
                 setRun(view.run);
                 present(view);
             } else {
-                present(await puzzlesApi.drillsNext(kind, piece, level));
+                present(epoch.keep(mine, await puzzlesApi.drillsNext(kind, piece, level)));
             }
         } catch (err) {
+            if (isStale(err)) return;                     // a newer load owns the board now
             setError(errorMessage(err, 'common.networkError'));
             setPhase('idle');
         }
-    }, [kind, piece, level]);
+    }, [kind, piece, level, epoch]);
 
     const finishRun = useCallback(async () => {
         try {
@@ -157,9 +165,10 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         setFen(game.fen());
         setLastMove({from: move.from, to: move.to});
         const moves = [...line, uci];
+        const mine = epoch.current();
         setPhase('waiting');
         try {
-            const answer = await puzzlesApi.drillsAnswer(drill.key, moves, run !== null);
+            const answer = epoch.keep(mine, await puzzlesApi.drillsAnswer(drill.key, moves, run !== null));
             setMark({square: uci.slice(2, 4), ok: answer.correct});
             if (!answer.done && answer.reply) {
                 const reply = answer.reply;
@@ -185,6 +194,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
                 else later(() => void load(true), NEXT_DELAY_MS);
             }
         } catch (err) {
+            if (isStale(err)) return;                     // the player went on to the next exercise
             setFen(fen);
             setError(errorMessage(err, 'common.networkError'));
             setPhase('solving');
