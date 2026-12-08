@@ -64,6 +64,7 @@ async def test_flag_during_move_attempt_is_draw_vs_insufficient_material():
     await state_manager.update_game_state(41, {
         "board_fen": "8/8/8/4k3/8/8/2n5/K7 w - - 0 60",
         "last_move_at": int(time.time() * 1000) - 70000,
+        "state_version": 118,          # a game in progress: before the first moves a flag is an abort (task 42.4)
     })
 
     res = await state_manager.process_atomic_move(41, 10, "cmd-flag", "a1b1")

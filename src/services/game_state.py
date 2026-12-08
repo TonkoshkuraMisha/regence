@@ -184,6 +184,9 @@ OUTAGE_MIN_MS = 5000
 TIMEOUT_TICK_S = 0.5
 # The lock lives at most this long if its holder dies; a waiting process gives up after the same time.
 OUTAGE_LOCK_TTL_MS = 30_000
+# The first-move window (a no-show before the first two plies aborts the game unrated); first_move_abort_ms caps it by the
+# mover's clock (task 42.4).
+FIRST_MOVE_ABORT_MS = 30_000
 OUTAGE_LOCK_POLL_S = 0.05
 # Absolute moments in the game hash that run with the clock and move with it on compensation.
 CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_disconnect_started_at")
@@ -500,6 +503,16 @@ def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[st
 GAME_DEADLINES_KEY = "game_deadlines"
 
 
+def first_move_abort_ms(state: GameState) -> int:
+    """
+    How long the side to move may wait before its first move (the first two plies) before the game is aborted without a
+    rating: FIRST_MOVE_ABORT_MS, or its own clock when that is shorter (task 42.4) - so the abort always comes before the
+    flag, and a no-show on the first move is never a rated loss on time (15+0, a berserk 30+0 at 15 s).
+    """
+    clock = int(state.get(f"{side_to_move(state)}_time_ms") or FIRST_MOVE_ABORT_MS)
+    return max(0, min(FIRST_MOVE_ABORT_MS, clock))
+
+
 def next_timeout_deadline_ms(state: GameState) -> int:
     """
     The next moment (absolute ms) when a game may see a flag, abandonment or
@@ -514,7 +527,7 @@ def next_timeout_deadline_ms(state: GameState) -> int:
     deadlines = [last_move_at + int(state.get(f"{mover}_time_ms", 0) or 0) + lag_allowance_ms(state, mover)]
 
     if int(state.get("state_version", 0) or 0) < 2:
-        deadlines.append(last_move_at + 30000)
+        deadlines.append(last_move_at + first_move_abort_ms(state))
 
     for color in ("white", "black"):
         if state.get(f"{color}_disconnected") == "true":
@@ -965,6 +978,11 @@ class GameStateManager:
                     lag_credit = lag_credit_ms(state, mover, elapsed_ms, client_elapsed_ms)
                     lag_used = int(state.get(f"{mover}_lag_ms") or 0) + lag_credit
                     remaining_after_move = (white_time if is_white_turn else black_time) - elapsed_ms + lag_credit
+                    if remaining_after_move <= 0 and int(state.get("state_version", 0)) < 2:
+                        # The first moves (task 42.4): a side whose clock ran out before its first move did not show up -
+                        # the game is aborted by the timeout loop (its deadline has come), never finished as a rated flag.
+                        await pipe.unwatch()
+                        return {"status": "error", "code": "game_not_in_progress"}
                     if remaining_after_move <= 0:
                         # The flag fell before the move: finish the game in the same transaction so that
                         # check_timeouts_loop or another handler does not finish it again.
@@ -1810,9 +1828,10 @@ class GameStateManager:
             await self.redis.zrem(GAME_DEADLINES_KEY, game_id_str)
             return
 
-        if int(state.get("state_version", 0)) < 2 and now_ms - int(state.get("last_move_at", now_ms)) >= 30000:
+        if (int(state.get("state_version", 0)) < 2
+                and now_ms - int(state.get("last_move_at", now_ms)) >= first_move_abort_ms(state)):
             async with AsyncSessionLocal() as db:
-                await self.check_first_move_abort_timeout(db, game_id, manager=manager, timeout_ms=30000)
+                await self.check_first_move_abort_timeout(db, game_id, manager=manager)
             return
 
         white_id, black_id = int(state["white_id"]), int(state["black_id"])
@@ -2061,10 +2080,11 @@ class GameStateManager:
             await manager.broadcast_to_spectators(payload["game_id"], payload)
 
     async def check_first_move_abort_timeout(self, db: AsyncSession, game_id: int, manager: GameNotifier | None = None,
-                                             timeout_ms: int = 30000) -> bool:
+                                             timeout_ms: int | None = None) -> bool:
         """
-        Checks whether timeout_ms (30 s by default) has expired for the first 2 plies of a game; if it has --
-        aborts the game (abort_game) and broadcasts game_over. Returns True if the game was aborted.
+        Checks whether timeout_ms (by default first_move_abort_ms: 30 s, or the mover's clock when shorter - task 42.4)
+        has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game) and broadcasts game_over.
+        Returns True if the game was aborted.
         """
         state = await self.get_game_state(game_id)
         if not state or state.get("status") != "in_progress":
@@ -2075,11 +2095,12 @@ class GameStateManager:
 
         now_ms = self.clock.now_ms()
         last_move_at = int(state.get("last_move_at", now_ms))
-        if now_ms - last_move_at < timeout_ms:
+        if now_ms - last_move_at < (timeout_ms if timeout_ms is not None else first_move_abort_ms(state)):
             return False
 
         def _still_idle(fresh: GameState) -> bool:
-            return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= timeout_ms
+            window = timeout_ms if timeout_ms is not None else first_move_abort_ms(fresh)
+            return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= window
 
         res = await self.abort_game(db, game_id, guard=_still_idle)
         if res.get("status") == "aborted" and manager is not None:

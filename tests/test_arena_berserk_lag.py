@@ -120,7 +120,8 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
     for game_id, client_ms, outcome in ((3302, 900, "success"), (3303, None, "game_over")):
         await state_manager.initialize_game(game_id=game_id, white_id=11, black_id=12, base_time_ms=60_000,
                                             increment_ms=0)
-        await state_manager.update_game_state(game_id, {"white_time_ms": 1000, **SLOW_LINK})
+        # Past the first two plies: a flag before the first move is an abort since task 42.4, not a loss on time.
+        await state_manager.update_game_state(game_id, {"white_time_ms": 1000, "state_version": 2, **SLOW_LINK})
         await _rewind(game_id, frozen_clock, 1150)                              # the move arrived 150 ms after the flag
         res = await state_manager.process_atomic_move(game_id, 11, "c1", "e2e4", client_elapsed_ms=client_ms)
         assert res["status"] == outcome
