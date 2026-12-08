@@ -35,8 +35,8 @@ export function ArenaLeague() {
     const me = data?.me ?? null;
     const meShown = me !== null && table.some((row) => row.username === me.username);
 
-    const line = (row: LeagueRow, own: boolean) => (
-        <tr key={`${row.place}-${row.username}`} className={own ? 'text-amber-200 font-bold' : ''}
+    const line = (row: LeagueRow, own: boolean, index = 0) => (
+        <tr key={`${row.place}-${row.username ?? `hidden-${index}`}`} className={own ? 'text-amber-200 font-bold' : ''}
             data-testid={own ? 'league-me' : `league-row-${row.place}`}>
             <td className="pr-2">{row.place}</td>
             <td className="pr-2 break-all">{playerLabel(row.username, t)}</td>
@@ -68,7 +68,7 @@ export function ArenaLeague() {
                         </tr>
                     </thead>
                     <tbody>
-                        {table.map((row) => line(row, row.username === me?.username))}
+                        {table.map((row, index) => line(row, row.username === me?.username, index))}
                         {me && !meShown && line(me, true)}
                     </tbody>
                 </table>

@@ -57,7 +57,7 @@ export interface QueuePlayer {
     /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
     username: string | null;
     hidden?: boolean;
-    rating: number;
+    rating: number | null;
     base_time_ms: number;
     increment_ms: number;
     /** false means a challenge to a friendly game. */

@@ -932,4 +932,5 @@ async def get_matchmaking_queue(db: AsyncSession = Depends(get_db),
     follow (task 44.5).
     """
     from src.services.matchmaker import matchmaker
-    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players())
+    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players(),
+                                              keep=("user_id",))   # the challenge is accepted by it

@@ -38,11 +38,15 @@ async def test_mask_keeps_rows_in_place_and_hides_only_the_child(db_session, peo
         return {"rows": [{"place": 1, "username": "Kid_T", "rating": 2400, "score": 9},
                          {"place": 2, "username": "adult_t", "rating": 1500, "score": 7}],
                 "match": {"boards": [{"home": {"username": "kid_t", "rating": 2400}, "guest": {"username": "adult_t"}}]},
-                "me": {"username": "stranger_t"}}
+                "me": {"username": "stranger_t"},
+                "league": [{"place": 1, "user_id": kid.id, "username": "kid_t", "conference": "europe",
+                            "performance": 2380, "score": 3}]}
 
     for viewer in (None, stranger.id):
         seen = await kid_mode.mask_hidden_players(db_session, viewer, payload())
         assert seen["rows"][0] == {"place": 1, "username": None, "rating": None, "score": 9, "hidden": True}
+        assert seen["league"] == [{"place": 1, "user_id": None, "username": None, "conference": None,
+                                   "performance": None, "score": 3, "hidden": True}]
         assert seen["rows"][1]["username"] == "adult_t" and "hidden" not in seen["rows"][1]
         assert seen["match"]["boards"][0]["home"] == {"username": None, "rating": None, "hidden": True}
         assert seen["me"] == {"username": "stranger_t"}
@@ -82,6 +86,7 @@ async def test_a_childs_lobby_challenge_stays_open_but_anonymous(client, people)
     for viewer in (None, stranger):
         (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(viewer)).json()
         assert (row["username"], row["rating"], row["hidden"]) == (None, None, True)
+        assert row["min_rating"] is None and row["max_rating"] is None
         assert row["user_id"] == kid.id      # the challenge can still be accepted
     (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(friend)).json()
     assert row["username"] == "kid_t"

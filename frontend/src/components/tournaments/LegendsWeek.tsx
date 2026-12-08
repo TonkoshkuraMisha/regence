@@ -31,8 +31,8 @@ export function LegendsWeek({busy, onStart}: { busy: boolean; onStart: (eventKey
     const {t} = useI18n();
     const week = useLegendsWeek();
     if (!week) return null;
-    const row = (r: LegendsRow) => (
-        <li key={`${r.place}-${r.username}`} data-testid="legends-row" aria-current={r.me ? 'true' : undefined}
+    const row = (r: LegendsRow, index = 0) => (
+        <li key={`${r.place}-${r.username ?? `hidden-${index}`}`} data-testid="legends-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
             <span className="flex-1 truncate">{playerLabel(r.username, t)}</span>
@@ -79,8 +79,8 @@ export function LegendsSeason() {
         };
     }, []);
     if (!season) return null;
-    const row = (r: LegendsSeasonRow) => (
-        <li key={`${r.place}-${r.username}`} data-testid="legends-season-row" aria-current={r.me ? 'true' : undefined}
+    const row = (r: LegendsSeasonRow, index = 0) => (
+        <li key={`${r.place}-${r.username ?? `hidden-${index}`}`} data-testid="legends-season-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
             <span className="flex-1 truncate">{playerLabel(r.username, t)}</span>

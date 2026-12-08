@@ -106,41 +106,60 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
 
 
 # The fields of a table row about the player that a hidden child's row loses besides the name.
-_MASKED_FIELDS = ("rating",)
+# A rating, a stable id, a region or anything a rating can be worked out from (an arena performance, a lobby
+# challenge's rating bounds) would let a stranger recognise the child across tables.
+_MASKED_FIELDS = ("rating", "user_id", "conference", "performance", "min_rating", "max_rating")
 
 
-def _named_rows(value: object) -> Iterator[dict[str, Any]]:
-    """Every dict inside a JSON-like value that carries a player's name in "username" (nested lists and dicts too)."""
+# The key a player's name usually has in a payload; its row's hidden mark is "hidden", other keys get "<key>_hidden".
+NAME_KEY = "username"
+
+
+def _name_slots(value: object, keys: frozenset[str]) -> Iterator[tuple[dict[str, Any] | list[Any], Any, str]]:
+    """
+    Every place inside a JSON-like value that holds a player's name: (container, key or index, the name key) for a
+    string under one of `keys`, or for a string item of a list under one of `keys` (like a simul's "entrants").
+    """
     if isinstance(value, dict):
-        if isinstance(value.get("username"), str):
-            yield value
-        for item in value.values():
-            yield from _named_rows(item)
+        for key, item in value.items():
+            if key in keys and isinstance(item, str):
+                yield value, key, key
+            elif key in keys and isinstance(item, list):
+                yield from ((item, i, key) for i, name in enumerate(item) if isinstance(name, str))
+            else:
+                yield from _name_slots(item, keys)
     elif isinstance(value, list | tuple):
         for item in value:
-            yield from _named_rows(item)
+            yield from _name_slots(item, keys)
 
 
-async def mask_hidden_players[T](db: AsyncSession, viewer_id: int | None, payload: T) -> T:
+async def mask_hidden_players[T](db: AsyncSession, viewer_id: int | None, payload: T,
+                                 name_keys: Iterable[str] = (NAME_KEY,), keep: Iterable[str] = ()) -> T:
     """
-    A table the site shows - arena standings and match boards, leagues, weekly tables, the lobby (task 44.5, step 2) -
-    with every row of a child the viewer may not see kept in its place but anonymous: "username" and "rating" become
-    None and "hidden" True, so places and totals stay right and the client shows "Hidden player". One query for all the
-    names of the payload; changes it in place and returns it.
+    A table or view the site shows - arena standings and match boards, leagues, weekly tables, the lobby (task 44.5,
+    step 2), correspondence games and challenges, simuls (step 3) - with every name of a child the viewer may not see
+    kept in its place but anonymous: the name becomes None; a "username" row also loses the _MASKED_FIELDS (except
+    those in `keep` - the lobby keeps "user_id", the handle to accept the challenge by) and gets "hidden" True, another
+    key gets "<key>_hidden" True (in a list of names only the name becomes None). Places, scores and totals stay right
+    and the client shows "Hidden player". One query for all the names of the payload; changes it in place.
     """
-    rows = list(_named_rows(payload))
-    names = {row["username"].lower() for row in rows}
+    slots = list(_name_slots(payload, frozenset(name_keys)))
+    kept = frozenset(keep)
+    names = {container[at].lower() for container, at, _ in slots}
     if not names:
         return payload
     hidden = set((await db.scalars(select(func.lower(User.username)).where(
         func.lower(User.username).in_(names), User.kid_mode.is_(True), not_(visible_clause(viewer_id))))).all())
-    for row in rows:
-        if row["username"].lower() in hidden:
-            row["username"] = None
-            for field in _MASKED_FIELDS:
-                if field in row:
-                    row[field] = None
-            row["hidden"] = True
+    for container, at, key in slots:
+        if container[at].lower() not in hidden:
+            continue
+        container[at] = None
+        if isinstance(container, dict):
+            container["hidden" if key == NAME_KEY else f"{key}_hidden"] = True
+            if key == NAME_KEY:
+                for field in _MASKED_FIELDS:
+                    if field in container and field not in kept:
+                        container[field] = None
     return payload
 
 
