@@ -483,9 +483,17 @@ def recovered_moves_uci(board_fen: str, pgn: str, initial_fen: str | None, plies
     The game's UCI move list (the state's moves_uci) rebuilt from its stored PGN when Redis lost the game (task 42.13):
     without it a game that ends with no new move is recorded with an empty line - an arena draw by agreement counted as
     an early draw with 0 points, and the PGN lost its headers, clocks and ECO. "" for a game with no moves yet; None when
-    the stored PGN does not lead to the stored position (the state then keeps replaying its PGN, as before the list).
+    the stored PGN does not lead to the stored position or the start cannot be set up (the state then keeps replaying
+    its PGN, as before the list). plies is games.state_version: it counts moves only (berserk and offers do not touch it);
+    the stored copy may lag the PGN by a move, which only makes the replayed list the longer, correct one.
     """
-    board = restore_board(board_fen, pgn, start_fen=initial_fen)
+    try:
+        board = restore_board(board_fen, pgn, start_fen=initial_fen)
+    except ValueError as exc:
+        # A start position that cannot be set up (a corrupt initial_fen): the game still recovers, without the list,
+        # as it did before the list was rebuilt (review of 42.13).
+        logger.error("Cannot rebuild the move list of a recovered game: %s", exc)
+        return None
     if board.move_stack:
         return " ".join(move.uci() for move in board.move_stack)
     return "" if plies == 0 else None

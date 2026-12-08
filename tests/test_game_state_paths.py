@@ -579,3 +579,8 @@ async def test_a_recovered_game_with_unreplayable_history_keeps_the_old_fallback
     await db_session.commit()
     state = await state_manager._recover_state_from_db(8041)
     assert "moves_uci" not in state
+
+
+def test_a_start_that_cannot_be_set_up_leaves_the_move_list_unrebuilt():
+    """Review of 42.13: a corrupt initial_fen must not make the whole recovery fail - the list is simply not rebuilt."""
+    assert gs.recovered_moves_uci(chess.Board().fen(), "1. e4", "not a fen", 1) is None
