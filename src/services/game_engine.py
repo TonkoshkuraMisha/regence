@@ -89,6 +89,15 @@ def game_variant(fen: str | None, pgn: str | None = "") -> str:
     return "chess960" if CHESS960_HEADER in (pgn or "") or is_chess960_fen(fen) else "standard"
 
 
+def starting_side(fen: str | None) -> str:
+    """
+    Who moves first in a game from this start position: "white" or "black" (the side-to-move field of the FEN; the
+    standard start - White). A game is created and its state initialised by it (task 42.1): the "two moves in a row" odds
+    given by Black start with Black to move, and a game that said White had Black's moves refused and White's illegal.
+    """
+    return "black" if fen and len(fen.split()) > 1 and fen.split()[1] == "b" else "white"
+
+
 def legal_move(board: chess.Board, uci: str) -> chess.Move | None:
     """
     The player's move uci if it is exactly one of the legal moves of the position, as the rules library writes them
@@ -361,10 +370,13 @@ class GameEngine:
 
         # Build the PGN string in O(1) without rebuilding the whole tree
         pgn_base = (current_pgn or "").strip()
+        # A Black move is numbered ("1... e5") when it is the first move written - after no moves or only the headers of a
+        # game from a position (task 42.1: the headers made the first Black move a bare "e5").
+        no_moves_yet = not pgn_base or pgn_base.endswith("]")
         if is_white_turn:
             move_token = f"{fullmove_number}. {san}"
         else:
-            move_token = san if pgn_base else f"{fullmove_number}... {san}"
+            move_token = f"{fullmove_number}... {san}" if no_moves_yet else san
         # After the headers of a game from a position (SetUp/FEN) the moves start on a new line, as in a PGN document.
         separator = "\n\n" if pgn_base.endswith("]") else " "
         new_pgn = f"{pgn_base}{separator}{move_token}".strip()

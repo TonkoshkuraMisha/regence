@@ -112,6 +112,7 @@ async def test_spectator_receives_live_moves_and_chat():
 
         move_event = {"event": "move_made", "game_id": game_id, "san": "e4"}
         await broadcast_to_game_participants_and_spectators(game_id, white_id, black_id, move_event)
+        await manager.settle_spectators()             # spectators are sent to in the background (task 39.40)
 
         assert received[white_id][0]["san"] == "e4"
         assert received[black_id][0]["san"] == "e4"
@@ -119,6 +120,7 @@ async def test_spectator_receives_live_moves_and_chat():
 
         chat_event = {"event": "chat_message", "game_id": game_id, "sender": "Spectator", "text": "👏 Nice move!"}
         await broadcast_to_game_participants_and_spectators(game_id, white_id, black_id, chat_event)
+        await manager.settle_spectators()
         assert received[spectator_id][1]["event"] == "chat_message"
         assert received[white_id][1]["text"] == "👏 Nice move!"
 

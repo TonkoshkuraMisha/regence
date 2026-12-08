@@ -95,6 +95,7 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     fen_ply,
     flag_outcome,
     side_has_mating_material,
+    starting_side,
 )
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control, elo_calculator
@@ -271,6 +272,13 @@ def _move_rejection(reason: str, raw_state: GameState) -> JsonObject:
         "fen": raw_state.get("board_fen") or STARTING_FEN,
         "pgn": raw_state.get("pgn", ""),
     }
+
+
+def moves_made_by(state: GameState, color: str) -> int:
+    """How many moves this side has made: the side to move started when the number of plies is even (task 42.1)."""
+    plies = int(state.get("state_version", 0) or 0)
+    starter = side_to_move(state) if plies % 2 == 0 else ("black" if side_to_move(state) == "white" else "white")
+    return (plies + 1) // 2 if color == starter else plies // 2
 
 
 def side_to_move(state: GameState) -> str:
@@ -574,7 +582,7 @@ class GameStateManager:
             "base_time_ms": str(base_time_ms),
             "increment_ms": str(increment_ms),
             "last_move_at": str(now_ms),
-            "turn": "white",
+            "turn": starting_side(start_fen),      # Black when the start position says so (task 42.1)
             "status": "in_progress",
             "white_disconnected": "false",
             "black_disconnected": "false",
@@ -717,7 +725,10 @@ class GameStateManager:
                     return None
 
                 now_ms = self.clock.now_ms()
-                turn_str = "white" if db_game.turn in ("w", "white") else "black"
+                # The side to move of the stored position, not the turn column: a game created before task 42.1 with
+                # Black to move from its start position has turn "w" there.
+                turn_str = starting_side(db_game.board_fen) if db_game.board_fen else (
+                    "white" if db_game.turn in ("w", "white") else "black")
                 white_time = db_game.white_time_ms if db_game.white_time_ms is not None else db_game.base_time_ms
                 black_time = db_game.black_time_ms if db_game.black_time_ms is not None else db_game.base_time_ms
                 # A running game is recovered only after Redis lost it - an outage on our side. The mover's clock
@@ -1135,8 +1146,10 @@ class GameStateManager:
                     half = int(state["base_time_ms"]) // 2
                     updates = {f"{color}_time_ms": str(half), f"{color}_berserk": "1"}
                     fresh = {**state, f"{color}_time_ms": half, f"{color}_berserk": "1"}
-                    # White has not moved yet at version 0, Black at version no more than 1.
-                    moved = int(state.get("state_version", 0)) > (0 if color == "white" else 1)
+                    # Before one's own first move: the side that moved first has made none at version 0, the other
+                    # none up to version 1 - whichever side started (task 42.1: a game from a position may start
+                    # with Black).
+                    moved = moves_made_by(state, color) > 0
                     if moved or live_clock_ms(fresh, color, now_ms) <= 0:
                         await pipe.unwatch()
                         return {"status": "error", "code": "berserk_too_late"}
@@ -1890,9 +1903,9 @@ class GameStateManager:
         await self.redis.delete(f"user:{black_id}:current_game")
 
         # An arena game (33.1): an abort before the first moves is a no-show by the one whose turn it was (voluntary abort in
-        # an arena
-        # is forbidden at entry, only the first-move timeout comes here).
-        no_show = "white" if state_version == 0 else "black"
+        # an arena is forbidden at entry, only the first-move timeout comes here). The side to move, not "White first":
+        # a game from a position may start with Black (task 42.1).
+        no_show = side_to_move(state)
         w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id, no_show=no_show)
 
         return {
