@@ -196,7 +196,12 @@ async def refresh_session(request: Request, response: Response,
     deletion).
     """
     token = auth_sessions.read_refresh_cookie(request.cookies)
-    found = await auth_sessions.rotate(token, request.headers.get("user-agent"))
+    try:
+        found = await auth_sessions.rotate(token, request.headers.get("user-agent"))
+    except auth_sessions.SessionStoreUnavailable:
+        # Nothing is known about the session: 503 and the cookie stays, so the client retries (task 42.3); a 401 here
+        # erased the cookie and signed the player out for good over a Redis blip.
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "session_store_unavailable") from None
     user = await db.get(User, found[0]) if found else None
     if (token is None or found is None or user is None or user.deleted_at is not None
             or (user.token_version or 0) != found[1]):

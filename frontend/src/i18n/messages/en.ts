@@ -1696,6 +1696,7 @@ export const en = {
         club_assignment_not_found: 'There is no such homework',
         club_due_past: 'The due date must be in the future',
         spectate_unavailable: 'The game is already over or was not found',
+        session_store_unavailable: 'Sign-in is briefly unavailable, please try again in a moment',
         chat_forbidden: 'Only the players can write in the game chat',
         draw_offer_too_soon: 'A draw can be offered only once per move',
         game_not_in_progress: 'The game is not in progress',

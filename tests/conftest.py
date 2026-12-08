@@ -79,6 +79,9 @@ class MockPipeline:
     async def get(self, name):
         return await self.redis.get(name)
 
+    async def hget(self, name, key):
+        return await self.redis.hget(name, key)
+
     def set(self, name, value, ex=None):
         self.commands.append(("set", name, value, ex))
 
@@ -160,6 +163,9 @@ class MockAsyncRedis:
         if kwargs:
             self.store[name].update({str(k): str(v) for k, v in kwargs.items()})
         return len(mapping or {}) + len(kwargs)
+
+    async def hget(self, name, key):
+        return (await self.hgetall(name)).get(key)
 
     async def hgetall(self, name):
         return self.store.get(name, {})
