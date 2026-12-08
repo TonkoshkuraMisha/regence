@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError, DomainValueError
 from src.core.types import JsonObject
 from src.models.game import Game, GameStatus
+from src.models.user import User
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
 from src.services.coach import comment_for_move
@@ -384,6 +385,14 @@ async def evaluate_pgn(pgn_text: str) -> JsonObject:
     """
     depth = LIGHT_REVIEW_DEPTH if is_light_analysis() else REVIEW_DEPTH
     return await asyncio.to_thread(_evaluate_board_sequence_sync, pgn_text, depth)
+
+
+def may_recompute(user: User | None, game: Game) -> bool:
+    """
+    Whether a review may be recomputed on request (force) - one of the game's players or a moderator (task 45.18): a
+    recomputation occupies a pool engine for up to a minute, so anyone else gets the stored review.
+    """
+    return user is not None and (user.is_moderator or user.id in (game.white_player_id, game.black_player_id))
 
 
 class AnalysisService:

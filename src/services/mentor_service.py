@@ -25,6 +25,7 @@ from typing import Literal
 import chess
 
 from src.core.types import JsonObject
+from src.services.game_engine import captured_piece
 
 MotifCode = Literal[
     "hanging",            # a piece can be captured with a material gain
@@ -404,7 +405,7 @@ def _trapped(board: chess.Board) -> list[Motif]:
         safe = False
         for move in list(board.legal_moves):
             # A capturing move pays off if what is then given up is no more than what was taken.
-            taken = _value(board.piece_at(move.to_square)) if board.is_capture(move) else 0
+            taken = _value(captured_piece(board, move))
             where = move.to_square if move.from_square == square else square
             board.push(move)
             try:
