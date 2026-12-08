@@ -48,7 +48,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, activity, arena_awards, legal, player_kinds, player_marks, sponsors
+from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -407,9 +407,12 @@ async def accept_challenge_http(
 
 
 @router.get("/games/live", response_model=None)
-async def get_live_games(db: AsyncSession = Depends(get_db)) -> list[JsonObject]:
+async def get_live_games(db: AsyncSession = Depends(get_db),
+                         viewer: User | None = Depends(optional_user)) -> list[JsonObject]:
     """
-    Returns the list of active games in progress right now (for the Live tab and spectator mode). Open to everyone.
+    Returns the list of active games in progress right now (for the Live tab and spectator mode). Open to everyone, but a
+    child's game is listed only for the players the child follows (kid_mode.hidden_kids, task 44.4): a guest or a
+    stranger does not learn that the child is playing.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
     spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter. New games first.
     """
@@ -443,6 +446,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db)) -> list[JsonObject]
 
     users_res = await db.execute(select(User).where(User.id.in_(user_ids)))
     users_map = {u.id: u for u in users_res.scalars().all()}
+    hidden = await kid_mode.hidden_kids(db, viewer.id if viewer else None, user_ids)
+    active_states = [(gid, state) for gid, state in active_states
+                     if int(state["white_id"]) not in hidden and int(state["black_id"]) not in hidden]
 
     live_list: list[dict[str, Any]] = []
     for gid, state in active_states:
