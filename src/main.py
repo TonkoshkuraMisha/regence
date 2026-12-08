@@ -109,6 +109,8 @@ init_sentry("api")
 
 # How long /health waits for PostgreSQL and Redis (each separately) before considering the service unavailable.
 HEALTH_CHECK_TIMEOUT_S = 2.0
+# How long a shutdown waits for the events still queued for spectators (task 39.40), s.
+SPECTATOR_SETTLE_S = 2.0
 
 
 @asynccontextmanager
@@ -141,6 +143,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     yield
 
+    # The events still queued for spectators go out first, for a moment at most (task 39.40).
+    try:
+        await asyncio.wait_for(manager.settle_spectators(), timeout=SPECTATOR_SETTLE_S)
+    except TimeoutError:
+        logger.warning("Spectator events still queued at shutdown were dropped")
     # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
     for task in background:

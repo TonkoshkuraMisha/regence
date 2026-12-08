@@ -301,6 +301,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "club_due_past": "The due date must be in the future",
     # --- actions in a game (WebSocket) ----------------------------------------------------------------
     "spectate_unavailable": "The game is already over or was not found",
+    "spectators_full": "This game has as many spectators as it can take - try again a little later",
     "chat_forbidden": "Only the players of the game can write in its chat",
     "draw_offer_too_soon": "A draw can be offered once per move",
     "game_not_in_progress": "The game is not in progress",
