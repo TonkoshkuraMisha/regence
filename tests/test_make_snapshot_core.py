@@ -1,9 +1,9 @@
 # --- FILE: tests/test_make_snapshot_core.py ---
 """
 make_snapshot.py: the core of the project for an external review, by default, in parts of at most MAX_PART_LINES (3,500,
-owner decision 07.12.2026) - every listed core file present, every line of it in exactly one part, at most
-MAX_CORE_LINES in all (owner decision 05.12.2026); a run clears an older snapshot; the language catalog rule follows the
-two-language policy (en.ts is the source, uk.ts only with --all-i18n).
+owner decision 07.12.2026) - every listed core file present, every line of it in exactly one part, with no limit on the
+core's length (owner decision 08.12.2026: the limit is on a part, not on the project); a run clears an older snapshot;
+the language catalog rule follows the two-language policy (en.ts is the source, uk.ts only with --all-i18n).
 """
 
 import re
@@ -12,7 +12,6 @@ from pathlib import Path
 import make_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_CORE_LINES = make_snapshot.MAX_CORE_LINES
 PIECE = re.compile(r"^=== FILE: (?P<path>\S+)(?: \(lines (?P<start>\d+)-(?P<end>\d+) of (?P<total>\d+)\))? ===$")
 
 
@@ -22,7 +21,6 @@ def test_the_core_is_in_parts_of_at_most_3500_lines_with_every_core_line(tmp_pat
     assert len(parts) >= 2 and all(len(text.splitlines()) <= make_snapshot.MAX_PART_LINES for text in texts)
     assert all(part.stat().st_size <= make_snapshot.MAX_PART_BYTES for part in parts)     # 130-150 KB a part
     assert [p.name for p in parts] == [f"regence_core_{i}_of_{len(parts)}.txt" for i in range(1, len(parts) + 1)]
-    assert sum(len(text.splitlines()) for text in texts) <= MAX_CORE_LINES
     assert "MAP OF SOURCE FILES" in texts[0]
 
     covered: dict[str, set[int]] = {}

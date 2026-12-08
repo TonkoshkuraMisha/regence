@@ -116,6 +116,25 @@ async def test_no_show_loses_and_unknown_abort_closes_without_points(client, db_
     assert await arena.open_games(db_session, item.id) == 0
 
 
+
+async def test_the_no_show_is_the_side_to_move_even_when_black_starts(client, db_session, test_user_1, test_user_2,
+                                                                       token_user_1, token_user_2):
+    # Task 42.1: the no-show was "White at version 0" - in a game from a position with Black to move it blamed White.
+    now = datetime.now(UTC)
+    item = blitz(now, started=timedelta(minutes=5), left=timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for token in (token_user_1, token_user_2):
+        client.post(f"{API}/{item.id}/join", headers=auth(token))
+    client.post(f"{API}/{item.id}/ready", headers=auth(token_user_1))
+    game_id = client.post(f"{API}/{item.id}/ready", headers=auth(token_user_2)).json()["game_id"]
+    await state_manager.update_game_state(game_id, {"turn": "black"})
+
+    assert (await state_manager.abort_game(db_session, game_id))["status"] == "aborted"
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one()
+    await db_session.refresh(record)
+    assert (record.result, record.white_points, record.black_points) == ("1-0", 2, 0)
+
 @pytest.mark.parametrize("results, expected", [
     ([], None),
     ([(1500, 1.0), (1500, 0.0)], 1500),
