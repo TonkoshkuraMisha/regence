@@ -6,8 +6,8 @@ the size a model reads whole without losing a line (owner decision 07.12.2026).
 
 Run from the project root:
     python make_snapshot.py                          # the core of the project (the default): the rules, the
-                                                     # architecture and the live-game core, at most MAX_CORE_LINES
-                                                     # (19k) in all -> _project_snapshot/regence_core_<i>_of_<n>.txt
+                                                     # architecture and the live-game core, whole, in parts
+                                                     # -> _project_snapshot/regence_core_<i>_of_<n>.txt
     python make_snapshot.py --status                 # project status summary only, no snapshot
     python make_snapshot.py --parts                  # the whole repository (hundreds of parts with the tests)
     python make_snapshot.py --parts --no-tests       # the same without the tests
@@ -402,7 +402,8 @@ def write_parts(output: Path, name: str, title: str, parts: list[tuple[list[str]
 
 # --- The core of the project for an external review (the default) ---------------------------------------------------
 # The rules and architecture, the full code of the live-game core, infrastructure and the client side of a live game -
-# at most MAX_CORE_LINES in all, in parts of at most MAX_PART_LINES (regence_core_<i>_of_<n>.txt). A new core module is
+# whole, in parts of at most MAX_PART_LINES (regence_core_<i>_of_<n>.txt). The core has no length limit (owner decision
+# 08.12.2026): the limit is on a part, so that no line is lost when a part is read. A new core module is
 # added to its section here; everything else stays reachable through the map of source files at the start of part 1.
 CORE_PART_NAME = "regence_core_{}_of_{}.txt"
 # The single core file of the runs before the parts (07.12.2026): cleared like the other outputs.
@@ -442,10 +443,6 @@ CORE_SECTIONS: list[tuple[str, list[str]]] = [
 ]
 # The width of the rows of the file map.
 CORE_MAP_WIDTH = 118
-# The core's line limit (the project's lines; the part headers do not count): about 15k lines (the owner's note of
-# 02.12.2026), 17k on 03.12, 17.5k on 05.12, and 19k by the owner's decision of 08.12.2026 - the core is now read in
-# parts of MAX_PART_LINES, so one model window no longer bounds it, and the sprint 42 fixes grew the live-game core.
-MAX_CORE_LINES = 19_000
 # The files a run writes into the output folder, cleared before every run.
 SNAPSHOT_OUTPUTS = ("snapshot_[0-9][0-9][0-9].txt", "snapshot_*_of_*.txt", "regence_core_*_of_*.txt", "README.txt",
                     "STATUS.md", "unreadable_files.txt")
@@ -601,10 +598,7 @@ def main() -> int:
 
     if not args.parts:
         written = build_core(root, output)
-        total_lines = report(written)
-        if total_lines > MAX_CORE_LINES:
-            print(f"Warning: the core is over {MAX_CORE_LINES} lines - trim CORE_SECTIONS or ask the owner to raise "
-                  "MAX_CORE_LINES.")
+        report(written)
         return 0
 
     files = collect_files(root, no_tests=args.no_tests, include_all_i18n=args.all_i18n, scope=args.scope)
