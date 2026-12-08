@@ -1459,7 +1459,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-3 | No tracing (OpenTelemetry) and no SLO burn-rate alerts. The metrics and runbooks part is closed by 35.17 | audit | not planned (tracing later, owner's order) |
 | TD-4 | ~~The eval cache key has no engine version; the "no engine in a live game" guard lets requests through when Redis fails~~ — closed: key `engine:eval:{engine}:{depth}:{fen}`, the guard fails closed; mate was already its own field (`PositionEval.mate`) | audit | closed, #477 |
 | TD-5 | No correspondence vacation or reminders (the PGN, round-key and Swiss parts are closed by 35.19; Swiss - ADR-010) | audit | 35.19 |
-| TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
+| TD-6 | The first-move abort waits 30 s, or the mover's clock when shorter (`first_move_abort_ms`, task 42.4 - under 30 s base a no-show used to become a rated flag) | audit | the 30 s itself is not configurable per control; not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |

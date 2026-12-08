@@ -484,3 +484,59 @@ def test_recorded_pgn_refuses_a_line_that_does_not_replay():
     assert gs.recorded_pgn({"Result": "*"}, None, ["e2e4", "e2e4"], []) is None
     assert gs.recorded_pgn({"Result": "*"}, None, ["zzzz"], []) is None
     assert "1. e4" in gs.recorded_pgn({"Result": "*"}, None, ["e2e4"], [])
+
+
+# --- Task 42.4: a no-show on the first move is an abort, never a rated flag - also in controls under 30 s ----------------
+
+async def _short_game(db_session, game_id: int, base_ms: int = 15_000):
+    white, black = await _db_users(db_session) if not hasattr(_short_game, "users") else _short_game.users
+    game = Game(id=game_id, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=base_ms, increment_ms=0, is_rated=True)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(game_id, white.id, black.id, base_ms, 0)
+    return game, white, black
+
+
+async def test_a_15_second_game_without_a_first_move_is_aborted_not_lost(db_session):
+    # External review 07.12: the first-move window was a literal 30 s while the clock was 15 s, so at 15.3 s the flag
+    # fell first - a rated loss at ply 0.
+    game, white, black = await _short_game(db_session, 8101)
+    now = int(time.time() * 1000)
+    await state_manager.update_game_state(8101, {"last_move_at": str(now - 15_400)})
+    await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"8101": 1})
+
+    manager = Recorder()
+    await state_manager.check_timeouts_once(manager, now_ms=now)
+
+    await db_session.refresh(game)
+    assert game.status == GameStatus.ABORTED and game.result in (None, "*")
+    assert manager.sent and manager.sent[0][1]["reason"] == "aborted"
+
+
+async def test_the_first_move_deadline_is_never_later_than_the_clock():
+    state = {"turn": "white", "state_version": 0, "last_move_at": 1_000, "white_time_ms": 15_000,
+             "black_time_ms": 15_000, "white_id": 1, "black_id": 2}
+    flag_at = 15_000 + gs.lag_allowance_ms(state, "white")
+    assert gs.first_move_abort_ms(state) == flag_at                         # the abort falls when the flag would
+    assert gs.next_timeout_deadline_ms(state) == 1_000 + flag_at
+    assert gs.first_move_abort_ms({**state, "white_time_ms": 180_000}) == gs.FIRST_MOVE_ABORT_MS
+    berserked = {**state, "white_time_ms": 15_000, "base_time_ms": 30_000}  # a berserk 30+0 before the first move
+    assert gs.first_move_abort_ms(berserked) == flag_at
+
+
+async def test_a_first_move_after_its_window_is_refused_and_the_game_aborted(db_session):
+    game, white, black = await _short_game(db_session, 8102)
+    now = int(time.time() * 1000)
+    await state_manager.update_game_state(8102, {"last_move_at": str(now - 15_400)})
+
+    late = await state_manager.process_atomic_move(8102, white.id, "c-late", "e2e4")
+    assert late["status"] == "error" and late["reason"] == "game_inactive"
+    assert late["fen"] and "state_version" in late                            # the client takes its shown move back
+    state = await state_manager.get_game_state(8102)
+    assert state["status"] == "in_progress" and not state.get("result")      # no flag result written
+
+    await state_manager.redis.zadd(GAME_DEADLINES_KEY, {"8102": 1})
+    await state_manager.check_timeouts_once(Recorder(), now_ms=int(time.time() * 1000))
+    await db_session.refresh(game)
+    assert game.status == GameStatus.ABORTED

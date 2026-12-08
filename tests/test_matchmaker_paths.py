@@ -233,3 +233,44 @@ async def test_blocks_among_candidates_are_found_in_one_query(db_session):
     assert found == {blocked_by_me.id, blocking_me.id}
     assert len(statements) == 1
     assert await contact_rules.blocked_among(db_session, me.id, []) == set()
+
+
+# --- Task 42.5: the set of active queues holds only queues with someone waiting -------------------------------------------
+
+async def test_queues_leave_the_active_set_when_their_last_challenge_goes(db_session):
+    # External review 07.12: every join added queue:{base}:{inc} to active_queues and nothing removed it; with any base and
+    # increment allowed, a few accounts could grow the set without bound, and every leave_queue and every lobby read
+    # walked all of it.
+    from src.services.game_state import state_manager
+
+    (user,) = await _users(db_session, 1500)
+    for base_ms in range(60_001, 60_051):                   # fifty different controls, one after another
+        await matchmaker.join_queue(user.id, user.username, 1500, base_ms, 0, db=db_session)
+    active = await state_manager.redis.smembers("active_queues")
+    assert len(active) == 1                                  # only the queue of the current challenge
+    await matchmaker.leave_queue(user.id)
+    assert await state_manager.redis.smembers("active_queues") == set()
+
+
+async def test_reading_the_lobby_drops_empty_queues_left_from_before():
+    # Queues left by the old code (empty but still listed) are pruned as the lobby is read.
+    from src.services.game_state import state_manager
+
+    for n in range(20):
+        await state_manager.redis.sadd("active_queues", f"queue:{60_000 + n}:0")
+    assert await matchmaker.get_queue_players() == []
+    assert await state_manager.redis.smembers("active_queues") == set()
+
+
+def test_the_http_lobby_join_is_rate_limited(client, monkeypatch):
+    # Task 42.5: POST /profile/matchmaking/join had no limit - with any control allowed it fed the queue set at will.
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_MATCHMAKING_JOIN", 3)
+    client.post("/api/v1/auth/register", json={"username": "lobbyjoin", "password": "secret-test-123"})
+    token = client.post("/api/v1/auth/login", data={"username": "lobbyjoin", "password": "secret-test-123"}).json()[
+        "access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    codes = [client.post("/api/v1/profile/matchmaking/join", headers=headers,
+                         json={"base_time_ms": 60_000 + n, "increment_ms": 0}).status_code for n in range(4)]
+    assert codes[:3] == [200, 200, 200] and codes[3] == 429

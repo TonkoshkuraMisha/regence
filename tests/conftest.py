@@ -82,6 +82,12 @@ class MockPipeline:
     async def hget(self, name, key):
         return await self.redis.hget(name, key)
 
+    async def zcard(self, name):
+        return await self.redis.zcard(name)
+
+    def srem(self, name, *values):
+        self.commands.append(("srem", name, values))
+
     def set(self, name, value, ex=None):
         self.commands.append(("set", name, value, ex))
 
@@ -124,6 +130,8 @@ class MockPipeline:
                 await self.redis.hset(cmd[1], mapping=mapping)
             elif cmd[0] == "sadd":
                 await self.redis.sadd(cmd[1], *cmd[2])
+            elif cmd[0] == "srem":
+                await self.redis.srem(cmd[1], *cmd[2])
             elif cmd[0] == "zadd":
                 await self.redis.zadd(cmd[1], cmd[2])
             elif cmd[0] == "zrem":
@@ -228,7 +236,7 @@ class MockAsyncRedis:
         return removed
 
     async def smembers(self, name):
-        return self.sets.get(name, set())
+        return set(self.sets.get(name, set()))      # a copy, as real Redis returns: a caller may change the set meanwhile
 
     async def sismember(self, name, value):
         return str(value) in self.sets.get(name, set())
