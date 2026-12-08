@@ -387,23 +387,27 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     white, black = (user.id, opponent_id)
     if await _whites(db, arena.id, user.id) > await _whites(db, arena.id, opponent_id):
         white, black = black, white
-    opponent_since = await redis_module.redis_client.hget(_wait_key(arena.id), str(opponent_id))
-    await leave_waiting(arena.id, user.id)
-    await leave_waiting(arena.id, opponent_id)
+    # Plain values from here on: a refused start (players_busy from the live-slot key) rolls the session back, which
+    # expires every loaded row - reading arena.id or user.id after it would be a lazy load, MissingGreenlet in async code
+    # (review of 42.7).
+    arena_id, user_id, wait_key = arena.id, user.id, _wait_key(arena.id)
+    opponent_since = await redis_module.redis_client.hget(wait_key, str(opponent_id))
+    await leave_waiting(arena_id, user_id)
+    await leave_waiting(arena_id, opponent_id)
     try:
         started = await matchmaker.start_pvp_game(white, black, arena.base_time_ms, arena.increment_ms,
-                                                  connection_manager=manager, db=db, initiator_id=user.id, is_rated=True,
+                                                  connection_manager=manager, db=db, initiator_id=user_id, is_rated=True,
                                                   arena=_game_marker(arena))
     except MatchmakingError as exc:
         # The pair did not start (task 42.7): the opponent goes back to the list with their own time, unless they are
         # the one in another game; on a refusal about the moment the presser keeps waiting instead of seeing an error.
         if exc.code != OPPONENT_BUSY and opponent_since is not None:
-            await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(opponent_id): opponent_since})
+            await redis_module.redis_client.hset(wait_key, mapping={str(opponent_id): opponent_since})
         if exc.code not in RETRY_PAIRING_CODES:
             raise
-        await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
+        await redis_module.redis_client.hset(wait_key, mapping={str(user_id): str(_now().timestamp())})
         return {"waiting": True}
-    db.add(ArenaGame(arena_id=arena.id, game_id=started["game_id"], white_id=white, black_id=black))
+    db.add(ArenaGame(arena_id=arena_id, game_id=started["game_id"], white_id=white, black_id=black))
     await db.commit()
     return {"game_id": started["game_id"]}
 
