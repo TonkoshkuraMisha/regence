@@ -50,7 +50,13 @@ from src.models.arena import ArenaReminder
 from src.models.beta import Feedback
 from src.models.bot_memory import BotRival, BotRivalStat
 from src.models.club import Club, ClubMember
-from src.models.correspondence import CorrespondenceChallenge, CorrespondenceVacation, Simul, SimulEntry
+from src.models.correspondence import (
+    CorrespondenceChallenge,
+    CorrespondenceGame,
+    CorrespondenceVacation,
+    Simul,
+    SimulEntry,
+)
 from src.models.email_token import EmailToken
 from src.models.game import Game, GameStatus
 from src.models.imported_game import ImportedGame, ImportSubscription
@@ -379,13 +385,23 @@ KEPT_TABLES: dict[str, str] = {
 
 
 async def _ensure_not_in_game(db: AsyncSession, user: User) -> None:
-    """409 account_in_game while the player has a game in progress or awaiting start: it must be finished first."""
+    """
+    409 account_in_game while the player has a live game in progress or awaiting start, 409 account_in_correspondence
+    while a correspondence or simul game (a simul board is a correspondence game) is active: it must be finished or
+    resigned first, so no opponent is left with a game against deleted_<id> that can never move again (task 42.11).
+    """
     active = await db.scalar(select(Game.id).where(
         or_(Game.white_player_id == user.id, Game.black_player_id == user.id),
         Game.status.in_((GameStatus.PENDING, GameStatus.IN_PROGRESS)),
     ).limit(1))
     if active is not None:
         raise ApiError(409, "account_in_game")
+    correspondence = await db.scalar(select(CorrespondenceGame.id).where(
+        or_(CorrespondenceGame.white_id == user.id, CorrespondenceGame.black_id == user.id),
+        CorrespondenceGame.status == "active",
+    ).limit(1))
+    if correspondence is not None:
+        raise ApiError(409, "account_in_correspondence")
 
 
 def deletion_date(user: User) -> datetime | None:
@@ -410,9 +426,13 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     # Fair-play sessions (ladder, tournament) and open WebSockets.
     from src.services import ladder
     from src.services.connection_manager import manager
+    from src.services.matchmaker import matchmaker
 
     for scope in ladder.SCOPES:
         await ladder.clear_session(user.id, scope)
+    # The open lobby challenge goes too (task 42.11); a private invite link dies with the account
+    # (matchmaker.start_game_from_invite refuses a closed author).
+    await matchmaker.leave_queue(user.id)
     await manager.revoke_sessions(user.id)
     # The long-login sessions too, like "log out everywhere": the version bump already refuses them; this erases them.
     await auth_sessions.forget_all(user.id)
@@ -487,6 +507,10 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     user.country_season = None
     user.kid_mode = False
     user.kid_guardian_hash = None
+    # Roles and marks go with the person (task 42.11): deleted_<id> moderates nothing and coaches nobody.
+    user.is_moderator = False
+    user.coach_verified_at = None
+    user.translation_helper = False
     two_factor.clear(user)  # the authenticator secret and recovery codes (task 35.13)
     # The sponsor badge and the player's own sponsor claims (task 25.4): the claims hold payment references.
     user.sponsor_since = None

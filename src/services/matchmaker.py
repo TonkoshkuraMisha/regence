@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 import chess
 from redis.exceptions import WatchError
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,7 +55,7 @@ from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import contact_rules, drain, lag_probe, player_marks
+from src.services import account_state, contact_rules, drain, lag_probe, player_marks
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
@@ -928,7 +929,12 @@ class Matchmaker:
         if not accepted:
             raise MatchmakingError("invite_invalid")
         async with self._session(db) as session:
+            # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
+            author_open = await session.scalar(select(User.id).where(
+                User.id == accepted["creator_id"], *account_state.open_account()))
             blocked = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
+        if author_open is None:
+            raise MatchmakingError("invite_invalid")
         if blocked:
             # The link stays for others: a block closes it only between these two players (task 35.14).
             await self.redis.set(f"invite:{code}", accepted["_raw"], ex=INVITE_TTL_S)
