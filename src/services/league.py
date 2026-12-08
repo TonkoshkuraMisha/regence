@@ -117,9 +117,20 @@ async def leave_team(db: AsyncSession, user: User) -> None:
     the others becomes
     the owner. A player without a team -- refusal team_not_member.
     """
-    member = (await db.execute(select(TeamMember).where(TeamMember.user_id == user.id))).scalar_one_or_none()
-    if member is None:
+    if not await remove_member(db, user.id):
         raise DomainError("team_not_member")
+    await db.commit()
+
+
+async def remove_member(db: AsyncSession, user_id: int) -> bool:
+    """
+    Takes the player out of their team without committing - leave_team, and the account erasure (task 45.14, which used
+    to delete the membership row and leave the team with an erased owner and its name taken forever). The last member
+    takes the team with them; an owner hands it to the member who joined earliest. False - the player has no team.
+    """
+    member = (await db.execute(select(TeamMember).where(TeamMember.user_id == user_id))).scalar_one_or_none()
+    if member is None:
+        return False
     team = await db.get(Team, member.team_id)
     await db.delete(member)
     await db.flush()
@@ -129,9 +140,9 @@ async def leave_team(db: AsyncSession, user: User) -> None:
     if team is not None:
         if rest is None:
             await db.delete(team)
-        elif team.owner_id == user.id:
+        elif team.owner_id == user_id:
             team.owner_id = rest.user_id
-    await db.commit()
+    return True
 
 
 async def season_points(db: AsyncSession, season: str | None = None) -> tuple[str, dict[int, int], dict[int, int]]:
