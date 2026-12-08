@@ -14,6 +14,10 @@ a board opens on the correspondence game page.
 Openness (CLAUDE.md, invariant 7): anyone signed in may host or join; only a block between the host and the player
 closes joining (challenge_closed). A host keeps one simul open or running at a time. Tables simuls and simul_entries
 (src/models/correspondence.py); routes src/api/simuls.py.
+
+Concurrency (task 45.5): every change of one simul - join, leave, start, cancel - reads it with its row locked
+(_simul(lock=True), PostgreSQL FOR UPDATE), so a double click on Start, a join racing the start or two joins for the last
+place see each other's result; opening a simul locks the host's users row, so two at once open one.
 """
 
 from __future__ import annotations
@@ -41,8 +45,17 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def _simul(db: AsyncSession, simul_id: int) -> Simul:
-    simul = await db.get(Simul, simul_id)
+async def _simul(db: AsyncSession, simul_id: int, *, lock: bool = False) -> Simul:
+    """
+    The simul by id, or simul_not_found. lock: read it fresh with its row locked until the transaction ends - every
+    change of a simul takes this lock first (module docstring).
+    """
+    if lock:
+        simul: Simul | None = (await db.execute(
+            select(Simul).where(Simul.id == simul_id).with_for_update(),
+            execution_options={"populate_existing": True})).scalar_one_or_none()
+    else:
+        simul = await db.get(Simul, simul_id)
     if simul is None:
         raise DomainError("simul_not_found")
     return simul
@@ -53,12 +66,20 @@ async def _entries(db: AsyncSession, simul_id: int) -> list[SimulEntry]:
                                   .order_by(SimulEntry.id))).scalars().all())
 
 
+async def _open_simul_of(db: AsyncSession, host_id: int) -> int | None:
+    """The id of the host's open or running simul, if any (a host keeps one at a time)."""
+    found: int | None = await db.scalar(select(Simul.id).where(Simul.host_id == host_id,
+                                                                Simul.status.in_(("open", "running"))))
+    return found
+
+
 async def create(db: AsyncSession, host: User, *, boards: int, host_color: str) -> JsonObject:
     """Open a simul; the host may have only one that is open or running."""
     if not MIN_BOARDS <= boards <= MAX_BOARDS:
         raise DomainError("simul_boards_invalid", min=MIN_BOARDS, max=MAX_BOARDS)
-    busy = await db.scalar(select(Simul.id).where(Simul.host_id == host.id, Simul.status.in_(("open", "running"))))
-    if busy is not None:
+    # The host's row lock makes "has none open, then opens one" atomic for one host.
+    await db.execute(select(User.id).where(User.id == host.id).with_for_update())
+    if await _open_simul_of(db, host.id) is not None:
         raise DomainError("simul_limit")
     simul = Simul(host_id=host.id, host_color=host_color, max_boards=boards, status="open")
     db.add(simul)
@@ -127,7 +148,7 @@ async def get(db: AsyncSession, simul_id: int, viewer: User) -> JsonObject:
 
 async def join(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
     """Join an open simul (a repeated join changes nothing)."""
-    simul = await _simul(db, simul_id)
+    simul = await _simul(db, simul_id, lock=True)
     if simul.status != "open":
         raise DomainError("simul_not_open")
     if simul.host_id == user.id:
@@ -146,7 +167,7 @@ async def join(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
 
 async def leave(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
     """Leave a simul that has not started yet."""
-    simul = await _simul(db, simul_id)
+    simul = await _simul(db, simul_id, lock=True)
     if simul.status != "open":
         raise DomainError("simul_not_open")
     entry = await db.scalar(select(SimulEntry).where(SimulEntry.simul_id == simul.id, SimulEntry.user_id == user.id))
@@ -157,7 +178,8 @@ async def leave(db: AsyncSession, user: User, simul_id: int) -> JsonObject:
 
 
 async def _host_simul(db: AsyncSession, host: User, simul_id: int) -> Simul:
-    simul = await _simul(db, simul_id)
+    """The host's own open simul, locked for the change (start, cancel)."""
+    simul = await _simul(db, simul_id, lock=True)
     if simul.host_id != host.id:
         raise DomainError("simul_host_only")
     if simul.status != "open":

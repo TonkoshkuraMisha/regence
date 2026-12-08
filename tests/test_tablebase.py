@@ -93,7 +93,7 @@ def test_engine_answers_when_tables_are_down(client, tables_down, monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"category": "win", "dtm": None, "dtz": None, "source": "engine",
                                "best": {"uci": "b1b5", "san": "Qb5+", "category": None, "dtm": None, "dtz": None}}
-    assert engine.limits == [chess.engine.Limit(depth=tablebase.FALLBACK_DEPTH)]
+    assert engine.limits == [chess.engine.Limit(depth=tablebase.FALLBACK_DEPTH, time=tablebase.FALLBACK_TIME_S)]
 
 
 def test_engine_answer_is_not_cached(client, tables_down, monkeypatch, lichess):

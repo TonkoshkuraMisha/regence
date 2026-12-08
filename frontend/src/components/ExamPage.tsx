@@ -15,6 +15,7 @@ import type {MessageKey, UiMessage} from '../i18n';
 import {getToken} from '../services/authToken';
 import {errorMessage} from '../services/apiErrors';
 import {examCall} from '../services/exam';
+import {useReleaseHold} from '../services/releaseCheck';
 import {PuzzleBoard} from './puzzles/PuzzleBoard';
 
 /** Levels by rank that the server assigns to a strength estimate (src/services/exam.py, LEVELS). */
@@ -125,6 +126,8 @@ export function ExamPage() {
     const [flash, setFlash] = useState<{ kind: 'right' | 'solved' | 'wrong'; gain: number } | null>(null);
     const [waiting, setWaiting] = useState(false);
     const timers = useRef<number[]>([]);
+    // An exam in progress is not lost to a new release's reload (task 45.9).
+    useReleaseHold(section !== null);
     const later = (fn: () => void, ms: number) => {
         timers.current.push(window.setTimeout(fn, ms));
     };
