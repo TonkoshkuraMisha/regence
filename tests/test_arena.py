@@ -125,3 +125,45 @@ def test_list_and_current(client):
     assert arenas and {a["status"] for a in arenas} <= {"running", "closing", "scheduled", "finished"}
     current = client.get(f"{API}/current").json()["arena"]
     assert current is not None and current["status"] in ("running", "closing", "scheduled")
+
+
+async def test_arena_never_pairs_two_players_one_of_whom_blocked_the_other(client, db_session, running, test_user_1,
+                                                                           test_user_2, token_user_1, token_user_2):
+    """
+    Task 42.7 (external review of 07.12): arena.ready paired whoever was waiting, so a player who had blocked another met
+    them on the board (accepting a challenge checks the block). A block is not a ban from the arena - both keep playing,
+    each with somebody else.
+    """
+    from src.models.social import Block
+
+    db_session.add(Block(blocker_id=test_user_1.id, blocked_id=test_user_2.id))
+    await db_session.commit()
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+    assert await arena.waiting_ids(running.id) == {test_user_1.id, test_user_2.id}
+
+
+@pytest.mark.parametrize(("code", "opponent_waits"), [("players_busy", True), ("opponent_in_game", False)])
+async def test_a_pair_that_cannot_start_keeps_the_players_waiting(client, db_session, running, test_user_1, test_user_2,
+                                                                  token_user_1, token_user_2, monkeypatch, code,
+                                                                  opponent_waits):
+    """
+    Task 42.7: both players left the waiting list before the game started, so a refusal (a reservation clash, the
+    opponent already in another game) dropped the opponent from it and stopped the presser's search with an error. Now the
+    presser keeps waiting, and the opponent too unless they are the busy one.
+    """
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+
+    async def refused(*args, **kwargs):
+        raise MatchmakingError(code)
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", refused)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+    expected = {test_user_1.id, test_user_2.id} if opponent_waits else {test_user_2.id}
+    assert await arena.waiting_ids(running.id) == expected
