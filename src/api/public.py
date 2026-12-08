@@ -39,6 +39,7 @@ from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.services import club_table as club_table_service
+from src.services import kid_mode
 from src.services.bots import calibration
 from src.services.rating import classify_time_control
 
@@ -72,7 +73,7 @@ _openapi_cache: dict[str, object] = {}
 
 
 async def _player(db: AsyncSession, username: str) -> User:
-    user = await profile._resolve_user(db, username)
+    user = await profile._resolve_user(db, username, None)   # a guest: a child is not found
     if user is None or user.kid_mode:
         raise ApiError(404, "user_not_found", username=username)
     return user
@@ -83,11 +84,9 @@ def _public_name(username: str | None, kid: bool) -> str | None:
     return None if kid else username
 
 
-def _hide_in_pgn(pgn: str, hidden: list[str]) -> str:
-    """The PGN with the names of hidden players replaced by "?" in the White and Black headers."""
-    for name in hidden:
-        pgn = pgn.replace(f'[White "{name}"]', '[White "?"]').replace(f'[Black "{name}"]', '[Black "?"]')
-    return pgn
+def _kid_sides(white_kid: bool, black_kid: bool) -> set[str]:
+    """The sides whose name and rating the open API hides in a PGN (kid_mode.hide_in_pgn): the children."""
+    return {side for side, kid in (("white", white_kid), ("black", black_kid)) if kid}
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -196,7 +195,8 @@ async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PG
     user = await _player(db, username)
     total, rows = await _games(db, user, limit, offset, rated)
     text = "\n\n".join(
-        _hide_in_pgn((game.pgn or "").strip(), [name for name, kid in ((white, white_kid), (black, black_kid)) if kid])
+        kid_mode.hide_in_pgn((game.pgn or "").strip(), _kid_sides(white_kid, black_kid),
+                             [name for name, kid in ((white, white_kid), (black, black_kid)) if kid and name])
         for game, white, white_kid, black, black_kid in rows)
     return PlainTextResponse(text + ("\n" if text else ""), media_type="application/x-chess-pgn",
                              headers={"X-Total-Count": str(total)})
@@ -206,7 +206,7 @@ async def player_games_pgn(username: str, limit: int = Query(50, ge=1, le=MAX_PG
 async def player_rating_history(username: str, category: RatingCategory = Query("blitz"),
                                 limit: int = Query(200, ge=1, le=1000), db: AsyncSession = Depends(get_db)) -> JsonObject:
     await _player(db, username)
-    history: JsonObject = await profile.get_rating_history(username, category, limit, db)
+    history: JsonObject = await profile.get_rating_history(username, category, limit, db, None)
     return history
 
 
@@ -220,9 +220,10 @@ async def _finished_game(db: AsyncSession, game_id: int) -> Game:
 @router.get("/games/{game_id}.pgn", response_model=None, response_class=PlainTextResponse)
 async def game_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
     game = await _finished_game(db, game_id)
-    players = [await db.get(User, game.white_player_id), await db.get(User, game.black_player_id)]
-    hidden = [user.username for user in players if user is not None and user.kid_mode]
-    return PlainTextResponse(_hide_in_pgn(game.pgn or "", hidden), media_type="application/x-chess-pgn")
+    white, black = await db.get(User, game.white_player_id), await db.get(User, game.black_player_id)
+    sides = _kid_sides(bool(white and white.kid_mode), bool(black and black.kid_mode))
+    names = [user.username for user in (white, black) if user is not None and user.kid_mode]
+    return PlainTextResponse(kid_mode.hide_in_pgn(game.pgn or "", sides, names), media_type="application/x-chess-pgn")
 
 
 @router.get("/games/{game_id}", response_model=None)
@@ -238,7 +239,7 @@ async def game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
 @router.get("/leaderboard", response_model=None)
 async def leaderboard(category: RatingCategory = Query("blitz"), limit: int = Query(50, ge=1, le=100),
                       db: AsyncSession = Depends(get_db)) -> JsonObject:
-    rows = await profile.get_leaderboard(category, limit, db)
+    rows = await profile.get_leaderboard(category, limit, db, None)   # a guest: no child (task 44.5)
     kids = set((await db.execute(select(User.username).where(
         User.username.in_([r["username"] for r in rows]), User.kid_mode.is_(True)))).scalars().all())
     return {"category": category, "players": [{"rank": r["rank"], "username": r["username"], "rating": r["rating"]}

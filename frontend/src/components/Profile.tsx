@@ -30,6 +30,7 @@ import type {PlayerStats, ProfileGame, RatingCategory, RatingPoint, UserProfile}
 import {getDateLocale, renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
+import {PlayerNameLink} from './PlayerNameLink';
 import {ProfileSocial} from './social/ProfileSocial';
 import {ProfilePosts} from './social/FeedPage';
 import {PlayerMarks} from './PlayerMarks';
@@ -468,30 +469,26 @@ export default function Profile() {
                                             <div className="flex items-center gap-2">
                                                 <span
                                                     className="w-3 h-3 rounded-sm border border-gray-400 bg-white inline-block"></span>
-                                                <Link
-                                                    to={`/profile/${encodeURIComponent(game.white_username)}`}
+                                                <PlayerNameLink
+                                                    name={game.white_username}
                                                     onClick={(e) => e.stopPropagation()}
                                                     className={`font-bold hover:underline ${isWhite ? 'text-amber-300' : ''}`}
-                                                >
-                                                    {displayPlayerName(game.white_username, t)}
-                                                </Link>
-                                                <span
-                                                    className="text-xs font-mono text-boxwood/50">({game.white_rating})</span>
+                                                />
+                                                {game.white_rating !== null && <span
+                                                    className="text-xs font-mono text-boxwood/50">({game.white_rating})</span>}
                                             </div>
                                         </td>
                                         <td className="px-4 py-4">
                                             <div className="flex items-center gap-2">
                                                 <span
                                                     className="w-3 h-3 rounded-sm border border-gray-600 bg-black inline-block"></span>
-                                                <Link
-                                                    to={`/profile/${encodeURIComponent(game.black_username)}`}
+                                                <PlayerNameLink
+                                                    name={game.black_username}
                                                     onClick={(e) => e.stopPropagation()}
                                                     className={`font-bold hover:underline ${!isWhite ? 'text-amber-300' : ''}`}
-                                                >
-                                                    {displayPlayerName(game.black_username, t)}
-                                                </Link>
-                                                <span
-                                                    className="text-xs font-mono text-boxwood/50">({game.black_rating})</span>
+                                                />
+                                                {game.black_rating !== null && <span
+                                                    className="text-xs font-mono text-boxwood/50">({game.black_rating})</span>}
                                             </div>
                                         </td>
                                         <td className="px-4 py-4 text-center">

@@ -103,19 +103,25 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
 
 # A PGN tag pair of a side's name or rating, e.g. [White "kid_k"] or [BlackElo "1500"].
 _SIDE_TAG = re.compile(r'^\[(White|Black)(Elo)? "[^"\n]*"\]', re.MULTILINE)
+# A PGN tag pair of a side's name only, with the name captured.
+_NAME_TAG = re.compile(r'^\[(White|Black) "([^"\n]*)"\]', re.MULTILINE)
 
 
-def hide_in_pgn(pgn: str, sides: set[str]) -> str:
+def hide_in_pgn(pgn: str, sides: set[str], names: Iterable[str] = ()) -> str:
     """
     The PGN with the name and rating of the given sides ("white", "black") replaced by "?" - the PGN standard's
-    "unknown" - so a stranger downloading a game against a child learns neither who the child is nor their rating.
+    "unknown" - so a stranger downloading a game against a child learns neither who the child is nor their rating. A
+    side whose name header is one of `names` is hidden too: a stored PGN whose headers do not follow the colours of the
+    games table (an old or imported record) still does not show the child.
     """
-    if not sides:
+    named = set(names)
+    hide = set(sides) | {match.group(1).lower() for match in _NAME_TAG.finditer(pgn) if match.group(2) in named}
+    if not hide:
         return pgn
 
     def replace(match: re.Match[str]) -> str:
         color, elo = match.group(1), match.group(2) or ""
-        return f'[{color}{elo} "?"]' if color.lower() in sides else match.group(0)
+        return f'[{color}{elo} "?"]' if color.lower() in hide else match.group(0)
 
     return _SIDE_TAG.sub(replace, pgn)
 

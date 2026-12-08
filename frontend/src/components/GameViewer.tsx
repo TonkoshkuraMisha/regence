@@ -52,6 +52,7 @@ import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
+import {PlayerNameLink} from './PlayerNameLink';
 import {coachArrows, coachHighlights, coachText} from '../services/coach';
 import type {CoachArrowKind} from '../services/coach';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
@@ -525,9 +526,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 {TopIcon}
                             </div>
                             <div className="font-bold text-base flex items-center gap-2 truncate">
-                                <Link to={`/profile/${encodeURIComponent(topName)}`} className="hover:underline text-amber-200 truncate">
-                                    {topName}
-                                </Link>
+                                <PlayerNameLink name={topName} className="hover:underline text-amber-200 truncate"/>
                                 <span
                                     className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
                                     {topRating}
@@ -708,9 +707,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 {BottomIcon}
                             </div>
                             <div className="font-bold text-base flex items-center gap-2 truncate">
-                                <Link to={`/profile/${encodeURIComponent(bottomName)}`} className="hover:underline text-amber-200 truncate">
-                                    {bottomName}
-                                </Link>
+                                <PlayerNameLink name={bottomName} className="hover:underline text-amber-200 truncate"/>
                                 <span
                                     className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
                                     {bottomRating}
