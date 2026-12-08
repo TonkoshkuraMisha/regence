@@ -85,7 +85,7 @@ export function SimulPage() {
                 <Link to={`/correspondence/${board.game_id}`} data-testid={`simul-board-${board.game_id}`}
                       className="flex flex-col items-center gap-1 p-2 rounded-md bg-black/25 hover:bg-black/40 border border-amber-900/40 transition">
                     <MiniDiagram fen={board.fen} size={128}/>
-                    <span className="text-sm font-semibold text-amber-200 truncate max-w-full">{board.opponent ?? '?'}</span>
+                    <span className="text-sm font-semibold text-amber-200 wrap-anywhere max-w-full">{board.opponent ?? '?'}</span>
                     {board.status === 'finished'
                         ? <Badge>{board.result}</Badge>
                         : <Badge tone={hostToMove ? 'accent' : 'neutral'}>

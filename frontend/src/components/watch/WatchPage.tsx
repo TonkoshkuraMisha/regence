@@ -24,7 +24,7 @@ type Tab = 'live' | 'archive' | 'collections';
 function GameLine({game, extra}: { game: ArchiveGame; extra?: string }) {
     return (
         <Link to={`/game/${game.id}`} className="flex justify-between gap-3 px-2 py-1.5 rounded hover:bg-black/30 text-sm">
-            <span className="truncate">{game.white} — {game.black}</span>
+            <span className="min-w-0 wrap-anywhere">{game.white} — {game.black}</span>
             <span className="shrink-0 font-mono text-boxwood/75">
                 {[game.result, game.eco, game.year, extra].filter(Boolean).join(' · ')}
             </span>

@@ -525,8 +525,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 className={`w-9 h-9 rounded-md flex items-center justify-center border border-amber-600/30 font-bold text-lg shrink-0 ${topIconBg}`}>
                                 {TopIcon}
                             </div>
-                            <div className="font-bold text-base flex items-center gap-2 truncate">
-                                <PlayerNameLink name={topName} className="hover:underline text-amber-200 truncate"/>
+                            <div className="font-bold text-base flex items-center gap-2 min-w-0">
+                                <PlayerNameLink name={topName} className="hover:underline text-amber-200"/>
                                 <span
                                     className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
                                     {topRating}
@@ -706,8 +706,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 className={`w-9 h-9 rounded-md flex items-center justify-center border border-amber-600/30 font-bold text-lg shrink-0 ${bottomIconBg}`}>
                                 {BottomIcon}
                             </div>
-                            <div className="font-bold text-base flex items-center gap-2 truncate">
-                                <PlayerNameLink name={bottomName} className="hover:underline text-amber-200 truncate"/>
+                            <div className="font-bold text-base flex items-center gap-2 min-w-0">
+                                <PlayerNameLink name={bottomName} className="hover:underline text-amber-200"/>
                                 <span
                                     className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
                                     {bottomRating}

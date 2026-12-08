@@ -43,7 +43,7 @@ export function SideStatsCard({symbol, name, stats, side}: {
     return (
         <div className="p-2 rounded bg-black/40 border border-amber-900/40 flex flex-col gap-1">
             <div className="flex justify-between items-center">
-                <span className="font-bold text-amber-200 truncate">{symbol} {name}</span>
+                <span className="font-bold text-amber-200 min-w-0 wrap-anywhere">{symbol} {name}</span>
                 <span className="font-mono font-extrabold text-sm text-emerald-400">{stats.accuracy}%</span>
             </div>
             <div className="flex items-center justify-between text-[12px] font-mono text-boxwood/80">

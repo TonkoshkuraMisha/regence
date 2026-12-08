@@ -4,11 +4,17 @@
 // src/api/profile.py <side>_hidden), "Unknown player" for "?" - the PGN standard's "unknown", which a library game may
 // carry as well as a hidden child's game (src/services/kid_mode.hide_in_pgn), so it does not claim anyone was hidden.
 // Bots and archive names keep their own translated text (config/players.ts).
+// A player's name is never cut with "..." (owner request of 08.12.2026): where it does not fit, it wraps onto the next line
+// (NAME_WRAP). Names are at most 30 characters (src/schemas/user.py, USERNAME_MAX_LENGTH), so two lines always hold one.
+// A guard test (tests/test_player_names_not_truncated.py) fails on a truncated name anywhere in the client.
 
 import type {MouseEvent} from 'react';
 import {Link} from 'react-router-dom';
 import {useI18n} from '../i18n';
 import {displayPlayerName} from '../config/players';
+
+/** How a player's name breaks when the line is too narrow: anywhere, onto the next line - never an ellipsis. */
+export const NAME_WRAP = 'wrap-anywhere';
 
 /** "Unknown" in a PGN header (the PGN standard), also what the server writes for a hidden player. */
 export const UNKNOWN_PGN_NAME = '?';
@@ -24,13 +30,13 @@ export function PlayerNameLink({name, className = '', onClick}: {
     const {t} = useI18n();
     if (isHiddenPlayer(name)) {
         return (
-            <span className={`italic ${className}`} data-testid="hidden-player">
+            <span className={`italic ${NAME_WRAP} ${className}`} data-testid="hidden-player">
                 {t(name === UNKNOWN_PGN_NAME ? 'common.unknownPlayer' : 'common.hiddenPlayer')}
             </span>
         );
     }
     return (
-        <Link to={`/profile/${encodeURIComponent(name!)}`} onClick={onClick} className={className}>
+        <Link to={`/profile/${encodeURIComponent(name!)}`} onClick={onClick} className={`${NAME_WRAP} ${className}`}>
             {displayPlayerName(name, t)}
         </Link>
     );

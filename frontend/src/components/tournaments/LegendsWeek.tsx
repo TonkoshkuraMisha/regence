@@ -34,7 +34,7 @@ export function LegendsWeek({busy, onStart}: { busy: boolean; onStart: (eventKey
         <li key={`${r.place}-${r.username}`} data-testid="legends-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
-            <span className="flex-1 truncate">{r.username}</span>
+            <span className="flex-1 min-w-0 wrap-anywhere">{r.username}</span>
             <span className="text-sm">{t('timeMachine.legendsWeek.place', {place: r.tournament_place})}</span>
         </li>
     );
@@ -82,7 +82,7 @@ export function LegendsSeason() {
         <li key={`${r.place}-${r.username}`} data-testid="legends-season-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
-            <span className="flex-1 truncate">{r.username}</span>
+            <span className="flex-1 min-w-0 wrap-anywhere">{r.username}</span>
             <span className="text-xs text-boxwood/70">{tp('timeMachine.legendsSeason.weeks', r.weeks)}</span>
             <span className="text-sm font-semibold">{tp('timeMachine.legendsSeason.points', r.points)}</span>
         </li>

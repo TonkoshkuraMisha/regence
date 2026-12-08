@@ -101,7 +101,7 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
             <header className="flex items-center justify-between gap-2 text-sm">
                 {post.author ? (
                     <span className="flex items-center gap-1 min-w-0">
-                        <Link to={`/profile/${encodeURIComponent(post.author)}`} className="font-bold hover:underline truncate">{post.author}</Link>
+                        <Link to={`/profile/${encodeURIComponent(post.author)}`} className="font-bold hover:underline min-w-0 wrap-anywhere">{post.author}</Link>
                         <PlayerMarks sponsor={post.sponsor} podium={post.podium}/>
                     </span>
                 ) : <span/>}
