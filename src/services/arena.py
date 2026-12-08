@@ -400,10 +400,17 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     opponent_since = await redis_module.redis_client.hget(wait_key, str(opponent_id))
     await leave_waiting(arena_id, user_id)
     await leave_waiting(arena_id, opponent_id)
+
+    def arena_row(session: AsyncSession, game_id: int) -> None:
+        # In the game's own commit (task 42.6): before, the row followed in a second transaction, after the game was
+        # live and announced - berserk was refused and an abort passed in that window, and a failed second commit left a
+        # game played for no points.
+        session.add(ArenaGame(arena_id=arena_id, game_id=game_id, white_id=white, black_id=black))
+
     try:
         started = await matchmaker.start_pvp_game(white, black, arena.base_time_ms, arena.increment_ms,
                                                   connection_manager=manager, db=db, initiator_id=user_id, is_rated=True,
-                                                  arena=_game_marker(arena))
+                                                  arena=_game_marker(arena), record=arena_row)
     except MatchmakingError as exc:
         # The pair did not start (task 42.7): the opponent goes back to the list with their own time, unless they are
         # the one in another game; on a refusal about the moment the presser keeps waiting instead of seeing an error.
@@ -413,8 +420,6 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
             raise
         await redis_module.redis_client.hset(wait_key, mapping={str(user_id): str(_now().timestamp())})
         return {"waiting": True}
-    db.add(ArenaGame(arena_id=arena_id, game_id=started["game_id"], white_id=white, black_id=black))
-    await db.commit()
     return {"game_id": started["game_id"]}
 
 
