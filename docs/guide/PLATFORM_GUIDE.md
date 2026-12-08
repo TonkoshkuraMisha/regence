@@ -301,7 +301,8 @@ and the feed are off (quick chat phrases remain), and personal invitations to or
 follow the other player first. The child's online status dot is shown only to the players the child follows, and only
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
-the games of others the child appears as "Hidden player". Only the guardian code turns kid mode off. A child joins only the club of a coach the
+the games of others - and in the game cards of messages and posts - the child appears as "Hidden player"; a
+stranger cannot attach the child's game in progress. Only the guardian code turns kid mode off. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it

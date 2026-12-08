@@ -3,7 +3,8 @@
 // a small diagram on the player's board and pieces, the rest is a line with a link.
 // Data: an Attachment from services/messages.ts (the feed uses it too); the link is given by attachmentLink, the diagram's
 // look is the board theme and piece set from the player's settings (config/boardAppearance.ts, localStorage). Used by
-// MessagesPage.tsx and FeedPage.tsx; labels are the dm.* catalog.
+// MessagesPage.tsx and FeedPage.tsx; labels are the dm.* catalog. A game side the server hid (a child the reader may not see,
+// task 45.1: the name is null with <side>_hidden) is shown as "Hidden player" (common.hiddenPlayer).
 
 import {useMemo} from 'react';
 import {Link} from 'react-router-dom';
@@ -57,8 +58,10 @@ export function AttachmentCard({attachment}: { attachment: Attachment }) {
     const Icon = ICONS[attachment.kind];
     const link = attachmentLink(attachment);
     let line = t(`dm.kinds.${attachment.kind}`);
-    if (attachment.kind === 'game' && attachment.white && attachment.black) {
-        line = `${t('dm.card.game', {white: attachment.white, black: attachment.black})}${attachment.result ? ` · ${attachment.result}` : ''}`;
+    const white = attachment.white ?? (attachment.white_hidden ? t('common.hiddenPlayer') : null);
+    const black = attachment.black ?? (attachment.black_hidden ? t('common.hiddenPlayer') : null);
+    if (attachment.kind === 'game' && white && black) {
+        line = `${t('dm.card.game', {white, black})}${attachment.result ? ` · ${attachment.result}` : ''}`;
     } else if (attachment.kind === 'puzzle' && attachment.rating) {
         line = t('dm.card.puzzle', {rating: attachment.rating});
     } else if (attachment.kind === 'tournament' && attachment.size) {
