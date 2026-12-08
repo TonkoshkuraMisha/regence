@@ -13,12 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user, refuse_kid_mode
 from src.api.rate_limit import rate_limit
 from src.api.social import _player
-from src.core.errors import DomainError
+from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import direct_messages as dm
-from src.services import player_marks
+from src.services import kid_mode, player_marks
 
 router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES")),
                                  Depends(refuse_kid_mode("dm_kid_mode"))])
@@ -128,6 +128,10 @@ async def block(username: str, db: AsyncSession = Depends(get_db), user: User = 
 
 @router.delete("/block/{username}", response_model=None)
 async def unblock(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    other = await _player(db, username, user, undo=True)   # undoing one's own block tells nothing new
+    other = await _player(db, username, user, undo=True)
+    if (other.kid_mode and await kid_mode.hidden_kids(db, user.id, [other.id])
+            and not await dm.is_blocked(db, user.id, other.id)):
+        # Undoing a block one never made would confirm the child exists (task 44.5): unknown, like any other name.
+        raise ApiError(404, "user_not_found", username=username)
     await dm.unblock(db, user, other)
     return await get_settings(db, user)

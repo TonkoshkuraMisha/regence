@@ -56,10 +56,13 @@ class MoveRequest(BaseModel):
 async def overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Games in progress (own move first), finished ones, challenges to me, mine and open ones; the days choices. A child
-    the viewer may not see is anonymous in others' open challenges (task 44.5, kid_mode.mask_hidden_players).
+    the viewer may not see is anonymous in others' open challenges (task 44.5, kid_mode.mask_hidden_players); the
+    viewer's own games and challenges keep their opponents' names - the viewer plays them.
     """
-    return await kid_mode.mask_hidden_players(db, user.id, await service.overview(db, user),
-                                              name_keys=(kid_mode.NAME_KEY, "from", "to"))
+    page = await service.overview(db, user)
+    # Only others' open challenges: the viewer's own games and the challenges to or from them name their opponents.
+    page["open"] = await kid_mode.mask_hidden_players(db, user.id, page["open"], name_keys=("from", "to"))
+    return page
 
 
 @router.post("/vacation", response_model=None)

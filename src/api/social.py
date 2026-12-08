@@ -117,12 +117,17 @@ async def follow(username: str, db: AsyncSession = Depends(get_db), user: User =
 
 @router.delete("/follow/{username}", response_model=None)
 async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    target = await _player(db, username, user, undo=True)     # undoing one's own follow tells nothing new
+    target = await _player(db, username, user, undo=True)
+    hidden = target.kid_mode and bool(await kid_mode.hidden_kids(db, user.id, [target.id]))
+    if hidden and await db.scalar(select(Follow.id).where(Follow.follower_id == user.id,
+                                                          Follow.followee_id == target.id)) is None:
+        # Undoing a follow one never made would confirm the child exists (task 44.5): unknown, like any other name.
+        raise ApiError(404, "user_not_found", username=username)
     await db.execute(delete(Follow).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     await db.commit()
     # A child who stops following a player who is watching the child's live game takes that view away (task 44.4).
     await kid_watchers.drop_hidden_spectators(db, user, only=[target.id])
-    if target.kid_mode and await kid_mode.hidden_kids(db, user.id, [target.id]):
+    if hidden:
         return {"following": False}      # a child the viewer may not see: no relation card (task 44.5)
     return await relation(username, db, user)
 

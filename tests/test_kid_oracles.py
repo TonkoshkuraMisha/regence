@@ -93,3 +93,30 @@ async def test_a_simul_names_a_hidden_child_nowhere(db_session, people):
                                {"game_id": 2, "opponent": "friend_o"}]}
     shown = await kid_mode.mask_hidden_players(db_session, friend.id, {"entrants": ["kid_o"]}, name_keys=SIMUL_NAME_KEYS)
     assert shown == {"entrants": ["kid_o"]}
+
+
+async def test_undoing_what_was_never_done_does_not_confirm_a_child(client, people):
+    _kid, _adult, stranger, _friend = people
+    for method, path in (("delete", "/api/v1/social/follow/kid_o"), ("delete", "/api/v1/messages/block/kid_o")):
+        for name in ("kid_o", "no_such_player"):
+            answer = getattr(client, method)(path.replace("kid_o", name), headers=auth(stranger))
+            assert answer.status_code == 404 and answer.json()["detail"]["code"] == "user_not_found", (path, name)
+
+
+async def test_a_correspondence_challenge_to_a_hidden_child_is_player_not_found(client, people):
+    _kid, _adult, stranger, friend = people
+    for name in ("kid_o", "no_such_player"):
+        refused = client.post("/api/v1/correspondence/challenges", headers=auth(stranger),
+                              json={"opponent": name, "days": 3, "color": "random"})
+        assert refused.json()["detail"]["code"] == "player_not_found", name
+    allowed = client.post("/api/v1/correspondence/challenges", headers=auth(friend),
+                          json={"opponent": "kid_o", "days": 3, "color": "random"})
+    assert allowed.status_code == 200, allowed.text
+
+
+async def test_the_overview_keeps_the_viewers_own_games_named(client, db_session, people):
+    kid, adult, _stranger, _friend = people
+    db_session.add(CorrespondenceGame(white_id=kid.id, black_id=adult.id, days_per_move=3, fen=chess.STARTING_FEN))
+    await db_session.commit()
+    active = client.get("/api/v1/correspondence", headers=auth(adult)).json()["active"]
+    assert "kid_o" in str(active)        # the adult plays this game: the opponent is named

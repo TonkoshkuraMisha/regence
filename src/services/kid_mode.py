@@ -111,7 +111,8 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
 
 # The fields of a table row about the player that a hidden child's row loses besides the name.
 # A rating, a stable id, a region or anything a rating can be worked out from (an arena performance, a lobby
-# challenge's rating bounds) would let a stranger recognise the child across tables.
+# challenge's rating bounds) would let a stranger recognise the child across tables. "id" is the player's id in a
+# row named by "username" (a correspondence game's white or black); a game's or team's own id sits in a row without it.
 _MASKED_FIELDS = ("rating", "user_id", "id", "conference", "performance", "min_rating", "max_rating")
 
 

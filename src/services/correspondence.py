@@ -44,7 +44,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
-from src.services import account_state, contact_rules, notifications, openings, player_kinds
+from src.services import account_state, contact_rules, kid_mode, notifications, openings, player_kinds
 from src.services import correspondence_rules as rules
 from src.services.pgn_export import build_pgn
 
@@ -126,6 +126,9 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
         target = await _real_player(db, opponent)
         if target.id == author.id:
             raise DomainError("self_play")
+        if target.kid_mode and await kid_mode.hidden_kids(db, author.id, [target.id]):
+            # A child who does not follow the author is unknown to them (task 44.5), not "closed": no existence oracle.
+            raise DomainError("player_not_found")
         # A challenge addressed to one player is a personal invitation: blocks and kid mode (contact_rules.may_invite).
         if not await contact_rules.may_invite(db, author, target):
             raise DomainError("challenge_closed")
