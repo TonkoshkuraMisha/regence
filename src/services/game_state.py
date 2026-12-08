@@ -1820,8 +1820,9 @@ class GameStateManager:
 
     async def _check_game_timeout(self, game_id: int, game_id_str: str, manager: GameNotifier, now_ms: int) -> None:
         """
-        Check of one game whose deadline has come: a first-move no-show (first_move_abort_ms) -- abort, otherwise a flag or an abandoned
-        game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and spectators.
+        Check of one game whose deadline has come: a first-move no-show (first_move_abort_ms) -- abort, otherwise a flag or
+        an abandoned game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and
+        spectators.
         """
         state = await self.get_game_state(game_id)
         if not state or state["status"] != "in_progress":
