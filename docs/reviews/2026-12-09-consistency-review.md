@@ -87,7 +87,7 @@ mechanically, so the next feature cannot drift again.
 | S-5 | How a block is explained | DM: "you blocked them" or a neutral refusal; challenges, correspondence, clubs and simuls: one code for both directions that says the other "does not accept challenges" - false when the asker is the blocker, and the wrong word for joining a club. | defect - one `contact_rules.refusal` |
 | S-6 | Held texts | A dismissed held text stays "waiting" forever; release and dismiss are not told to the author; the overturn of a chat ban clears a later, separate ban (`moderation._overturn`). | defect (the last one is a bug) |
 | S-7 | Withdrawing one's own text | Posts and comments can be deleted; a direct message cannot; no text can be edited. | **question** Q-5 |
-| S-8 | Reporting | Not reportable: study chat and questions, club texts, team names. Reporting by name finds any account, so 404 versus 201 tells a stranger whether a child's or a closed account exists. | defect (the lookup is a privacy leak - P1) |
+| S-8 | Reporting | Not reportable: study chat and questions, club texts, team names. Reporting by name finds any account, so 404 versus 201 tells whether a child's account exists. | the unreportable channels: defect; the lookup: **decided** (owner, 08.12.2026: a report about a child stays possible - safety matters more than hiding that the account exists) |
 | S-9 | Writing limits | Hourly quotas apply only to restricted players; game chat has a hard limit for everyone; challenges have per-target limits, messages none. | defect - one limits registry, stricter for restricted players |
 | S-10 | A deleted account | Shown as a raw `deleted_17` link that leads to "user not found". | defect - one display rule ("Deleted player") |
 | S-11 | Notifications | No per-kind control; old notifications from a player one later blocked stay; kid and block checks only at the sender's side. | defect (a final guard in `notifications.record`); per-kind settings later |
@@ -140,8 +140,8 @@ mechanically, so the next feature cannot drift again.
 
 Sprint 46 of `ToDo.md`, after the open P1s:
 
-1. **Fairness first** (what a player can lose): R-1 one ranking filter with a guard; S-8 the report lookup leak; S-6 the
-   overturn bug; K-4 and I-1/I-2 one confirm for every irreversible action; K-2 the no-show wording.
+1. **Fairness first** (what a player can lose): R-1 one ranking filter with a guard; S-6 the overturn bug; K-4 and
+   I-1/I-2 one confirm for every irreversible action; K-2 the no-show wording.
 2. **Silent rules made visible**: R-3, R-5, R-8, K-5 (the arena early-draw warning), R-11 ties, R-6 provisional "?".
 3. **One rule per channel**: S-1/S-2 the text guard, S-3/S-4/S-5 blocks, S-9 limits, S-10 deleted accounts, S-11.
 4. **One word, one look**: the glossary with its guard (I-3, I-8), I-4 promotion, I-5 time, I-6 names, I-7 errors.
