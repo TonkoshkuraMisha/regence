@@ -6,9 +6,10 @@ Two checks over the files tracked by git:
 
 * Russian-only letters (yo, hard sign, yery, e-reversed) must not occur in any tracked text file - the letters are
   not used in Ukrainian, so their presence means Russian text;
-* code files (``*.py``, ``*.ts``, ``*.tsx``) contain no Cyrillic at all, except the files that legitimately hold
-  Ukrainian text (CODE_FILES_WITH_UKRAINIAN): the Ukrainian catalog, the mail templates, test fixtures that check Ukrainian
-  behaviour.
+* code files (``*.py``, ``*.ts``, ``*.tsx``) and SVG markup contain no Cyrillic at all, except the files that
+  legitimately hold Ukrainian text (CODE_FILES_WITH_UKRAINIAN): the Ukrainian catalog, the mail templates, test fixtures
+  that check Ukrainian behaviour. SVG files are served to every visitor as they are; their comments were written in
+  Russian, which the letter check alone could not see in words without those four letters (task 45.15).
 
 The test source itself is written with ``\\u`` escapes, so it contains no Cyrillic.
 """
@@ -25,9 +26,9 @@ CYRILLIC = re.compile("[\u0400-\u04ff]")
 
 TEXT_SUFFIXES = {
     ".py", ".ts", ".tsx", ".js", ".json", ".md", ".txt", ".yml", ".yaml", ".toml", ".html", ".css", ".conf",
-    ".inc", ".ini", ".cfg", ".sh", ".example", ".mako",
+    ".inc", ".ini", ".cfg", ".sh", ".example", ".mako", ".svg", ".xml", ".csv", ".log", ".pgn",
 }
-CODE_SUFFIXES = {".py", ".ts", ".tsx"}
+CODE_SUFFIXES = {".py", ".ts", ".tsx", ".svg"}
 
 # Code files that hold Ukrainian text on purpose (an exact path or a path prefix).
 CODE_FILES_WITH_UKRAINIAN = (

@@ -4,7 +4,7 @@
 // (GET /profile/me in App.tsx). The translation-mode flag is a small shared store: App sets it from the profile and
 // the settings page toggles it.
 
-import {apiResponse} from './http';
+import {apiRequest} from './http';
 import type {Language} from '../i18n';
 import {getToken} from './authToken';
 
@@ -21,18 +21,18 @@ export interface ProfileSettings {
 }
 
 /**
- * Save part of the settings: the server changes only the fields sent and returns all four. null — the player is not signed in or
- * the server refused (the reason for refusal is not parsed).
+ * Save part of the settings: the server changes only the fields sent and returns them all. null — the player is not signed
+ * in. A refusal (4xx/5xx) or no connection throws a UiError by its code, so the caller's catch shows it and can put the
+ * switch back (task 45.2: a refused "show my status" used to look saved while the dot stayed visible to everyone).
  */
 export async function saveProfileSettings(body: Partial<ProfileSettings>): Promise<ProfileSettings | null> {
     const token = getToken();
     if (!token) return null;
-    const res = await apiResponse(`/profile/me/settings`, {
+    return apiRequest<ProfileSettings>(`/profile/me/settings`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json', Authorization: `Bearer ${token}`},
         body: JSON.stringify(body),
     });
-    return res.ok ? res.json() as Promise<ProfileSettings> : null;
 }
 
 let helperOn = false;

@@ -113,6 +113,10 @@ class EngineUnavailableError(RuntimeError):
     """The Stockfish binary is missing or does not start."""
 
 
+# How many seconds a client is advised to wait before retrying after EngineBusyError (the Retry-After of the 503).
+ENGINE_BUSY_RETRY_AFTER_S = 5
+
+
 class EngineBusyError(RuntimeError):
     """All the pool's engines have been busy longer than the allowed wait time."""
 
@@ -140,7 +144,13 @@ class EnginePool:
         except Exception as exc:
             raise EngineUnavailableError(f"Cannot start Stockfish ({self.engine_path}): {exc}") from exc
         # Memory and threads once per process (task 41.13): setting Hash again on every hand-out would reallocate it.
-        self._configure(engine, {"Hash": settings.ENGINE_HASH_MB, "Threads": settings.ENGINE_THREADS})
+        try:
+            self._configure(engine, {"Hash": settings.ENGINE_HASH_MB, "Threads": settings.ENGINE_THREADS})
+        except Exception as exc:
+            # The process is running but unusable: close it here, nobody else holds it (task 45.8: it used to leak, with
+            # its reader thread, because acquire() had not received it yet).
+            self._kill(engine)
+            raise EngineUnavailableError(f"Cannot configure Stockfish ({self.engine_path}): {exc}") from exc
         return engine
 
     @staticmethod

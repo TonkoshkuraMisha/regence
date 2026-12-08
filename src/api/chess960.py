@@ -21,7 +21,7 @@ from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.services import chess960 as c960
-from src.services.engine_pool import EngineBusyError, EngineUnavailableError, engine_work
+from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, EngineUnavailableError, engine_work
 
 router = APIRouter()
 BOT_DEPENDENCIES = [Depends(rate_limit("bot_move", "RATE_LIMIT_BOT_MOVE")), Depends(forbid_engine_help_during_game)]
@@ -56,7 +56,8 @@ async def _bot_reply(game: c960.Game, level: int) -> JsonObject:
         with engine_work("bot_move"):
             move = await asyncio.to_thread(c960.bot_move, game.board, level)
     except (EngineBusyError, EngineUnavailableError):
-        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_busy", headers={"Retry-After": "5"}) from None
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_busy",
+                       headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)}) from None
     game.sans.append(game.board.san(move))
     game.board.push(move)
     return _state(game, move.uci())
@@ -121,5 +122,6 @@ async def archive_analysis(game_id: int, db: AsyncSession = Depends(get_db)) -> 
         with engine_work("bot_move"):
             scores = await asyncio.to_thread(c960.evaluate_positions, record.fens)
     except (EngineBusyError, EngineUnavailableError):
-        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_busy", headers={"Retry-After": "5"}) from None
+        raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_busy",
+                       headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)}) from None
     return {"game_id": game_id, "scores": scores, "complete": len(scores) == len(record.fens)}

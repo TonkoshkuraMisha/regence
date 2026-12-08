@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
-  <!-- Старинная карта: горизонтали и сетка: тиснёный тайл фона, собственная работа проекта regence, CC0. -->
+  <!-- Old map: contour lines and a grid: an embossed background tile, the regence project's own work, CC0. -->
   <defs><g id="p" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M0 40 C30 20 60 60 90 38 S140 20 160 40"/><path d="M0 52 C30 34 62 74 92 50 S140 34 160 52"/>
     <path d="M10 120 C40 100 70 140 110 116 S150 104 160 118"/><path d="M0 130 C40 112 72 150 112 128 S150 116 160 130"/>

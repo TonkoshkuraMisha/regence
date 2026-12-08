@@ -30,6 +30,9 @@ What the mode changes (each check sits where the action is; the codes are in src
   a spectator who was watching before is removed when the player turns kid mode on or the child stops following them
   (src/services/kid_watchers.py); the status dot of task 44.1 (src/services/presence.py) follows the same rule. The
   one rule for "may this viewer see that child" is hidden_kids below.
+- attachment cards (task 45.1, src/services/attachments.py): a game or tournament card in a message or a feed post never
+  stores a child's name, a child's game in progress cannot be attached by a stranger (live_game_hidden), and a card
+  stored earlier hides the child from every reader hidden_kids hides the child from.
 - a child's profile (task 44.5, owner decision of 08.12.2026: closed to strangers): the profile and everything under
   /profile/<name> (stats, rating history, games, activity, achievements) answer user_not_found to a viewer the child
   does not follow, exactly as for an unknown name; the site's leaderboard leaves the child out (visible_clause); in the
@@ -46,6 +49,7 @@ from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
+from src.models.game import Game, GameStatus
 from src.models.social import Follow
 from src.models.user import User
 
@@ -88,6 +92,21 @@ async def hidden_kids(db: AsyncSession, viewer_id: int | None, user_ids: Iterabl
     following = await db.scalars(select(Follow.follower_id).where(Follow.follower_id.in_(kids),
                                                                   Follow.followee_id == viewer_id))
     return kids - set(following.all())
+
+
+async def live_game_hidden(db: AsyncSession, viewer_id: int | None, game: Game) -> bool:
+    """
+    Whether a child's game in progress is unknown to this viewer (task 44.4): the child is hidden from the viewer
+    (hidden_kids) and the viewer is not one of the players. A finished game is not affected here - its child's name is
+    hidden where it is shown (hide_in_pgn, the game lists). Used by the game link, summary and PGN (src/api/profile.py)
+    and by attachment cards (src/services/attachments.py).
+    """
+    if game.status != GameStatus.IN_PROGRESS:
+        return False
+    players = (game.white_player_id, game.black_player_id)
+    if viewer_id is not None and viewer_id in players:
+        return False
+    return bool(await hidden_kids(db, viewer_id, players))
 
 
 def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:

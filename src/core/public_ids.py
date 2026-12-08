@@ -15,6 +15,9 @@ _LETTERS = "abcdefghjkmnpqrstuvwxyz"
 _ALPHABET = _LETTERS + "23456789"
 # What a public id looks like (a letter, then letters and digits): used to tell it from a numeric game id.
 PUBLIC_ID_RE = re.compile(rf"^[{_LETTERS}][{_ALPHABET}]{{{PUBLIC_ID_LENGTH - 1}}}$")
+# The largest id of an INTEGER primary key in PostgreSQL: a longer number in a link or an attachment is no record, and
+# looking it up would be a database error (cold audit, task 39.18; attachments, task 45.1).
+MAX_NUMERIC_ID = 2**31 - 1
 
 
 def new_public_id() -> str:

@@ -6,10 +6,13 @@
 // The page knows its own build by the script it was started from (/assets/index-<hash>.js in index.html). The check
 // fetches index.html again (nginx serves it with Cache-Control: no-cache, the service worker goes to the network for
 // it) and compares the entry script. It runs when the tab becomes visible again (at most once per MIN_GAP_MS) and
-// every CHECK_EVERY_MS. A newer release is taken by a quiet reload - only outside a live game; during one nothing
-// happens (no banner either, owner's decision of 06.12.2026: a phone has pull-to-refresh), and the first check after
-// the game reloads.
+// every CHECK_EVERY_MS. A newer release is taken by a quiet reload - only while nothing on the page would be lost: a
+// live game, and (task 45.9) any unsaved work a page declares with useReleaseHold - a typed message, post or comment, a
+// timed puzzle or drill run, an exam. While one holds, nothing happens (no banner either, owner's decision of 06.12.2026:
+// a phone has pull-to-refresh), and the first check after the last hold ends reloads.
 // In development (Vite, no hashed entry script) the check is off.
+
+import {useEffect, useId} from 'react';
 
 /** How often an open page checks for a new release, ms. */
 export const CHECK_EVERY_MS = 10 * 60_000;
@@ -17,7 +20,8 @@ export const CHECK_EVERY_MS = 10 * 60_000;
 export const MIN_GAP_MS = 60_000;
 const ENTRY = /\/assets\/index-[\w-]+\.js/;
 
-let gameInProgress = false;
+// What holds the release back now: "game" for a live game, a component's own id for its unsaved work.
+const holds = new Set<string>();
 let lastCheckAt = 0;
 
 /** The entry script this page was started from, or null (development, tests). */
@@ -46,10 +50,29 @@ export function isNewer(current: string | null, served: string | null): boolean 
  * or the timer) takes the release.
  */
 export function setGameInProgress(on: boolean): void {
-    gameInProgress = on;
+    holdRelease('game', on);
 }
 
-/** Asks the server which release is current and reloads onto a newer one, outside a live game only. */
+/** Holds the release back (on) or lets it go (off) for one reason; the page reloads only when no reason is left. */
+export function holdRelease(key: string, on: boolean): void {
+    if (on) holds.add(key);
+    else holds.delete(key);
+}
+
+/**
+ * A component with work a reload would lose holds the release back while `active` is true (task 45.9) - a typed
+ * message, a running timed puzzle run, an exam in progress. The hold ends when `active` turns false or the component
+ * unmounts.
+ */
+export function useReleaseHold(active: boolean): void {
+    const key = useId();
+    useEffect(() => {
+        holdRelease(key, active);
+        return () => holdRelease(key, false);
+    }, [key, active]);
+}
+
+/** Asks the server which release is current and reloads onto a newer one, only while nothing holds it back. */
 export async function checkForNewRelease(
     fetchIndex: () => Promise<string> = async () => (await fetch('/', {cache: 'no-store'})).text(),
     reload: () => void = () => window.location.reload(),
@@ -65,7 +88,7 @@ export async function checkForNewRelease(
         return;  // no network or the site is restarting: try again next time
     }
     if (!isNewer(current, served)) return;
-    if (!gameInProgress) reload();
+    if (holds.size === 0) reload();
 }
 
 /** Starts the checks (main.tsx): when the tab is shown again and on a timer. */
@@ -79,6 +102,6 @@ export function installReleaseCheck(): void {
 
 /** Test hook: back to the start. */
 export function resetReleaseCheckForTests(): void {
-    gameInProgress = false;
+    holds.clear();
     lastCheckAt = 0;
 }

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-  <!-- Кельтский узел: тиснёный тайл фона, собственная работа проекта regence, CC0. -->
+  <!-- Celtic knot: an embossed background tile, the regence project's own work, CC0. -->
   <defs><g id="p" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="0" cy="0" r="30"/><circle cx="96" cy="0" r="30"/><circle cx="0" cy="96" r="30"/><circle cx="96" cy="96" r="30"/>
     <circle cx="48" cy="48" r="30"/><circle cx="48" cy="48" r="18"/>
