@@ -56,7 +56,8 @@ def test_declared_rating_is_the_engine_strength_target():
 
 
 def test_bot_plays_moves_as_strong_as_the_reference_not_the_best(engine):
-    engine({BEST: 300, REF: 0, NEAR: -20, BLUNDER: -400}, reference=REF)
+    # The reference concedes 150 cp - within philidor's loss cap (task 41.42), so the bot plays at its level.
+    engine({BEST: 150, REF: 0, NEAR: -20, BLUNDER: -400}, reference=REF)
     bot = BOT_INSTANCES["philidor"].__class__(stockfish_path="stockfish")
     played = {bot.choose_move(FEN)["uci"] for _ in range(30)}
     assert played <= {REF.uci(), NEAR.uci()}  # neither the best move (stronger than rated) nor a blunder
@@ -70,11 +71,28 @@ def test_style_may_not_upgrade_the_reference_move(engine):
 
 
 def test_reference_outside_multipv_is_scored_separately(engine):
-    calls = engine({BEST: 50, NEAR: 40}, reference=BLUNDER, reference_score=-200)
+    # A weaker reference move within the strength's loss cap (task 41.42): the bot plays at that level.
+    calls = engine({BEST: 50, NEAR: 40}, reference=BLUNDER, reference_score=-60)
     bot = BOT_INSTANCES["morphy"].__class__(stockfish_path="stockfish")
-    assert bot.choose_move(FEN)["uci"] == BLUNDER.uci()  # the reference move is weak, and the bot plays at that level
+    assert bot.choose_move(FEN)["uci"] == BLUNDER.uci()
     assert calls["score"] == [BLUNDER]
     assert calls["reference"] == [bot.uci_elo]
+
+
+def test_a_reference_move_that_drops_material_is_not_followed(engine):
+    # Task 41.42: a 2300 bot followed its strength limit's slip and hung a rook. Losing more than reference_loss_cap to the
+    # best candidate, the reference move is not played; the window stands at best - cap.
+    engine({BEST: 50, NEAR: 40, REF: -60}, reference=BLUNDER, reference_score=-450)
+    bot = BOT_INSTANCES["morphy"].__class__(stockfish_path="stockfish")
+    assert bots_base.reference_loss_cap(bot.uci_elo) < 450 + 50
+    played = {bot.choose_move(FEN)["uci"] for _ in range(20)}
+    assert BLUNDER.uci() not in played and played <= {NEAR.uci(), REF.uci()}
+
+
+def test_the_loss_cap_narrows_with_strength():
+    caps = [bots_base.reference_loss_cap(elo) for elo in (1000, 1320, 1800, 2050, 2300, 2800, 3200)]
+    assert caps == sorted(caps, reverse=True) and caps[0] == caps[1] and caps[-1] == caps[-2]
+    assert bots_base.reference_loss_cap(2050) == pytest.approx((220 + 120) / 2)
 
 
 def test_without_reference_the_window_counts_from_the_best_move(engine):
@@ -122,7 +140,7 @@ def test_bot_move_takes_the_engine_from_the_pool_once(monkeypatch):
 
         def analyse(self, board, limit, multipv=None, root_moves=None):
             if root_moves:
-                return {"score": pov(-200)}
+                return {"score": pov(-60)}      # within the loss cap (task 41.42): the reference move is played
             return [{"pv": [BEST], "score": pov(50)}, {"pv": [NEAR], "score": pov(40)}]
 
         def play(self, board, limit):
