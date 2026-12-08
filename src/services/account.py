@@ -36,7 +36,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -129,7 +129,11 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "rating_history": (RatingHistory, _owned(RatingHistory.user_id)),
     "follows": (Follow, _owned(Follow.follower_id, Follow.followee_id)),
     "notifications": (Notification, _owned(Notification.user_id)),
-    "direct_messages": (DirectMessage, _owned(DirectMessage.sender_id, DirectMessage.recipient_id)),
+    # A message the filter held back is the sender's alone until a moderator releases it - the recipient never saw it,
+    # so their export does not carry it either (task 45.16, finding C-4; the same rule as direct_messages._seen_by).
+    "direct_messages": (DirectMessage, lambda user_id: or_(
+        DirectMessage.sender_id == user_id,
+        and_(DirectMessage.recipient_id == user_id, DirectMessage.held.is_(False)))),
     "blocks": (Block, _owned(Block.blocker_id, Block.blocked_id)),
     "hidden_conversations": (HiddenConversation, _owned(HiddenConversation.user_id)),
     "posts": (Post, _owned(Post.author_id)),
