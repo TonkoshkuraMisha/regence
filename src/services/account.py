@@ -38,7 +38,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -116,7 +116,8 @@ def _owned(*columns: Any) -> Callable[[int], Any]:
 
 # Sections exported row by row with all their columns (_row): section -> (model, which rows are the player's).
 # Together with the sections built by hand in export_data they cover every table that anonymise erases; the test
-# tests/test_account.py checks it, so a new personal table cannot be left out of the export.
+# tests/test_account.py checks it, so a new personal table cannot be left out of the export (and
+# tests/test_account_erasure_coverage.py that no table referring to the player is in no list).
 GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
     "timed_puzzle_scores": (PuzzleTimedScore, _owned(PuzzleTimedScore.user_id)),
     "activity_days": (ProductEvent, _owned(ProductEvent.user_id)),
@@ -146,6 +147,10 @@ GENERIC_SECTIONS: dict[str, tuple[Any, Callable[[int], Any]]] = {
                                                                   CorrespondenceChallenge.to_id)),
     "feedback": (Feedback, _owned(Feedback.user_id)),
     "ladder_rungs_passed": (LadderBeaten, _owned(LadderBeaten.user_id)),
+    # What _leave_shared cancels or hands over (independent review of 45.14): the export shows it first.
+    "simuls_hosted": (Simul, _owned(Simul.host_id)),
+    "simul_entries": (SimulEntry, _owned(SimulEntry.user_id)),
+    "teams_owned": (Team, _owned(Team.owner_id)),
 }
 # Personal tables exported by sections built by hand in export_data (or by the service that owns them).
 HAND_EXPORTED = frozenset({BotPersonality, LessonProgress, ThemeProgress, PuzzleAttempt, PersonalPuzzle, ImportedGame,
@@ -345,8 +350,8 @@ SOCIAL_TABLES = (
     (CorrespondenceChallenge, (CorrespondenceChallenge.from_id, CorrespondenceChallenge.to_id)),
 )
 # Tables that refer to the player and stay after the erasure, with the reason (task 45.14). A guard test
-# (tests/test_account.py) fails when a table referring to users is in none of PERSONAL_TABLES, SOCIAL_TABLES and this map,
-# so a new personal table cannot be forgotten again.
+# (tests/test_account_erasure_coverage.py) fails when a table referring to users is in none of PERSONAL_TABLES,
+# SOCIAL_TABLES and this map, so a new personal table cannot be forgotten again.
 KEPT_TABLES: dict[str, str] = {
     "games": "shared with the opponent: the game stays in their history and rating under deleted_<id>",
     "moves": "the moves of those shared games",
@@ -357,9 +362,10 @@ KEPT_TABLES: dict[str, str] = {
     "arena_games": "the pairings of those standings",
     "arena_awards": "the podium of a finished arena belongs to its other players too",
     "tournament_players": "only the player's own tournaments with bots hold them; those go (ON DELETE CASCADE)",
-    "reports": "moderation records concern other players too (the module docstring)",
-    "moderation_actions": "the moderation audit log",
-    "invites": "the invite audit: who brought whom in invite mode",
+    "reports": "moderation records concern other players too; the reported words stay as evidence (moderation and legal "
+               "claims), while the player's own comments as a reporter are emptied (_leave_shared)",
+    "moderation_actions": "the moderation audit log, the moderator's note included (the record of a decision)",
+    "invites": "the invite audit: who brought whom in invite mode, and the moderator's note on whom a code was given",
     "library_annotations": "site content written for every reader of the library",
     "library_collections": "site content: collections are kept by the library's curators",
     "simuls": "an open one is cancelled (_leave_shared); a running or finished one is the record of its boards",
@@ -442,6 +448,8 @@ async def _leave_shared(db: AsyncSession, user: User) -> None:
                                                   (SimulEntry.user_id == user.id) & SimulEntry.simul_id.in_(open_simuls))))
     await db.execute(delete(Simul).where(Simul.host_id == user.id, Simul.status == "open"))
     await league.remove_member(db, user.id)
+    # The player's own words in reports they filed (the comment) go; the report itself stays (KEPT_TABLES).
+    await db.execute(update(Report).where(Report.reporter_id == user.id).values(comment=None))
     # A team still owned by the player (one they did not belong to - the data allows it): it passes to its earliest
     # member, or goes when nobody is left in it.
     for team in (await db.execute(select(Team).where(Team.owner_id == user.id))).scalars().all():

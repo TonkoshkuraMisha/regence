@@ -83,3 +83,22 @@ async def test_the_erasure_leaves_no_personal_row_behind(db_session):
     shared = await db.get(Team, shared_id)
     assert shared is not None and shared.owner_id == member.id            # the earliest other member owns it now
     assert await db.get(Team, solo_id) is None                            # the name "erase solo" is free again
+
+
+async def test_the_players_own_report_comments_go_while_the_reports_stay(db_session):
+    """Independent review of 45.14: the player's words in the reports they filed are personal text; the reports stay."""
+    from src.models.moderation import Report
+
+    reporter, target = [User(username=name, hashed_password="pw") for name in ("erase_reporter", "erase_target")]
+    db_session.add_all([reporter, target])
+    await db_session.commit()
+    report = Report(kind="player", reporter_id=reporter.id, target_id=target.id, reason="abuse",
+                    comment="what they said to me in my own words")
+    db_session.add(report)
+    await db_session.commit()
+    report_id = report.id
+
+    await account.anonymise(db_session, reporter)
+
+    kept = await db_session.get(Report, report_id, populate_existing=True)
+    assert kept is not None and kept.comment is None
