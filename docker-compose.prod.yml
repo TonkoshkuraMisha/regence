@@ -273,6 +273,9 @@ services:
     image: regence-web:latest
     ports:
       - "${HTTP_PORT:-80}:80"
+    volumes:
+      # Lazily loaded files of earlier releases (task 44.9): a page opened before a deploy keeps working.
+      - web_previous_assets:/usr/share/nginx/previous/assets
     depends_on:
       api:
         condition: service_healthy
@@ -287,3 +290,4 @@ secrets:
 volumes:
   postgres_data:
   redis_data:
+  web_previous_assets:

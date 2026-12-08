@@ -30,7 +30,7 @@ import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {withTimeLimit} from '../../../services/timeLimit';
 import {GAME_ACTION_ERROR_CODES} from '../types';
-import {appendChat, chatItemFrom, sendChatPreset, sendChatText} from '../gameChat';
+import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
@@ -335,6 +335,8 @@ export function useGameSocket({
 
         gameIdRef.current = incomingGid;
         setGameId(incomingGid);
+        // The chat so far (task 44.8): after a reload or a reconnect the dialogue comes back from the server.
+        requestChatHistory(incomingGid);
         setIsRatedGame(data.is_rated !== false);
         // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
@@ -613,6 +615,12 @@ export function useGameSocket({
             playAudio('start');
         };
 
+        // The chat so far, asked for when a game opens (task 44.8): merged with what arrived live, each message once.
+        const handleChatHistory = (data: any) => {
+            if (!isCurrentGameEvent(data)) return;
+            setChatMessages(prev => mergeChat(prev, chatHistoryFrom(data)));
+        };
+
         // Chat message (one's own also comes back as an echo from the server). The last 50 are kept in memory; a quick phrase is stored as a code.
         const handleChatMessage = (data: any) => {
             if (!isCurrentGameEvent(data)) return;
@@ -680,6 +688,7 @@ export function useGameSocket({
         gameSocket.on('spectate_started', handleSpectateStarted);
         gameSocket.on('queue_joined', handleQueueJoined);
         gameSocket.on('chat_message', handleChatMessage);
+        gameSocket.on('chat_history', handleChatHistory);
         gameSocket.on('opponent_disconnected', handleOpponentDisconnected);
         gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
@@ -698,6 +707,7 @@ export function useGameSocket({
             gameSocket.off('spectate_started', handleSpectateStarted);
             gameSocket.off('queue_joined', handleQueueJoined);
             gameSocket.off('chat_message', handleChatMessage);
+            gameSocket.off('chat_history', handleChatHistory);
             gameSocket.off('opponent_disconnected', handleOpponentDisconnected);
             gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);
