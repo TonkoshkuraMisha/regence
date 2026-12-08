@@ -1559,6 +1559,8 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 08.12.2026 | Second cold pass, by hand (the scheduled audit of 08.12 did not run): six independent area reviewers over `dev` at `275aa4f8` - the code since the morning review and the areas it read least - plus every check (pytest, vitest, build) | no P0; P1: 16 (9 verified by the lead); about 60 P2 | sprint 45: 45.1-45.22 (`docs/reviews/2026-12-08-cold-review-second-pass.md`) |
+| 08.12.2026 | Full cold review (morning), six independent area reviewers over `dev` at `1d53e9c8` | P0: 1 (branch protection), P1: 13, P2: 31, design: 10 | sprint 43: 43.1-43.17 (`docs/reviews/2026-12-08-full-cold-review.md`) |
 | 07.12.2026 | External review of the core snapshot (9 parts), every claim checked by four independent passes, the P0 by hand, reproduced where possible | 41 confirmed or partly (P0: 5, P1: 11), 9 not confirmed, 2 already recorded (39.41, 39.46) | sprint 42 (top priority, owner decision 07.12): 42.1-42.22 |
 | 07.12.2026 | By hand (no scheduled audit pull request), Monday (live game core) + `dev` since 06.12 01:59 UTC (#622-#657) | 14 / 24 (no P0; P1: 2) | sprint 39: 39.39-39.52, TD-26; three comments fixed (`ws_protocol.MAX_BASE_TIME_MS`, two in `game_state.py`) |
 | 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |
