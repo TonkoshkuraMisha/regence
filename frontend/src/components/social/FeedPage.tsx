@@ -17,6 +17,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {feedApi} from '../../services/feed';
+import {useReleaseHold} from '../../services/releaseCheck';
 import type {Post, PostComment} from '../../services/feed';
 import {AttachmentCard} from './AttachmentCard';
 import {AttachmentPicker} from './AttachmentPicker';
@@ -38,6 +39,8 @@ export function Composer({initial, onPosted}: { initial: AttachmentDraft | null;
     const [attachOpen, setAttachOpen] = useState(Boolean(initial));
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
+    // A typed post is not lost to a new release's reload (task 45.9).
+    useReleaseHold(body.trim() !== '' || draft !== null);
     const [flagged, setFlagged] = useState(false);
 
     const submit = (e?: FormEvent, sendAnyway = false) => {
@@ -221,6 +224,8 @@ export function PostPage() {
     const [body, setBody] = useState('');
     const [flagged, setFlagged] = useState(false);
     const id = Number(postId);
+    // A typed comment is not lost to a new release's reload (task 45.9).
+    useReleaseHold(body.trim() !== '');
 
     useEffect(() => {
         feedApi.get(id).then((r) => {

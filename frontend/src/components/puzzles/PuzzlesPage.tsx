@@ -26,6 +26,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {DEFENSE_DRILL_THEMES, puzzlesApi} from '../../services/puzzles';
 import type {DrillKind} from '../../services/puzzles';
+import {useReleaseHold} from '../../services/releaseCheck';
 import type {
     DefenseKind, HintResponse, PersonalAnswer, PersonalSummary, PersonalView, PuzzleProfile, PuzzleResult, PuzzleView,
     TimedResult, TimedRun, TrainingTarget,
@@ -139,6 +140,8 @@ export default function PuzzlesPage() {
     const [timedResult, setTimedResult] = useState<TimedResult | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [target, setTarget] = useState<TrainingTarget | null>(null);
+    // A timed run in progress is not lost to a new release's reload (task 45.9).
+    useReleaseHold(run !== null && timedResult === null);
     const [personal, setPersonal] = useState<PersonalView | null>(null);
     // Review of a personal mistake on the board: the move from the game and the strong move (task B.3).
     const [personalReplay, setPersonalReplay] = useState<ReplayView | null>(null);

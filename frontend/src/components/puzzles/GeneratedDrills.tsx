@@ -15,6 +15,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {DRILL_KINDS, DRILL_PIECES, drillSupported, puzzlesApi} from '../../services/puzzles';
 import type {DrillKind, DrillPiece, DrillRun, DrillRunResult, DrillView} from '../../services/puzzles';
+import {useReleaseHold} from '../../services/releaseCheck';
 import {PuzzleBoard} from './PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {solutionSan, toMove} from './puzzleNotation';
@@ -61,6 +62,8 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     const [secondsLeft, setSecondsLeft] = useState(0);
     const [runResult, setRunResult] = useState<DrillRunResult | null>(null);
     const [records, setRecords] = useState<Record<string, number>>({});
+    // A one-minute run in progress is not lost to a new release's reload (task 45.9).
+    useReleaseHold(run !== null && runResult === null);
     const [error, setError] = useState<UiMessage | null>(null);
     const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
     const supported = drillSupported(kind, piece);
