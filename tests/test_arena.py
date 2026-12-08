@@ -194,3 +194,27 @@ async def test_the_arena_game_row_exists_before_the_game_goes_live(client, db_se
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     assert "game_id" in client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()
     assert seen == [True]
+
+
+async def test_a_real_live_slot_clash_keeps_both_waiting_without_an_error(client, db_session, running, test_user_1,
+                                                                          test_user_2, token_user_1, token_user_2):
+    """
+    Review of 42.7: players_busy from the live-slot key comes after a session rollback, which expires every loaded row;
+    reading arena.id or user.id after it in async code raised MissingGreenlet - a 500 instead of "waiting". A real clash:
+    the opponent still holds a live slot of a game in progress that Redis no longer knows.
+    """
+    from src.models.active_game import ActiveGamePlayer
+    from src.models.game import Game, GameStatus
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    stale = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.IN_PROGRESS,
+                 base_time_ms=180_000, increment_ms=0)
+    db_session.add(stale)
+    await db_session.commit()
+    db_session.add(ActiveGamePlayer(user_id=test_user_1.id, game_id=stale.id))
+    await db_session.commit()
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    response = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2))
+    assert response.status_code == 200 and response.json() == {"waiting": True}
+    assert await arena.waiting_ids(running.id) == {test_user_1.id, test_user_2.id}
