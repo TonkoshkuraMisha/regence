@@ -1463,6 +1463,20 @@ class GameStateManager:
         # We do not wait for the broker: publishing runs in a thread.
         schedule_game_analysis_in_background(game_id)
 
+    @staticmethod
+    async def _after_abort(game_id: int) -> None:
+        """
+        The next Swiss or match round after an aborted game (task 42.14): a first-move no-show in the round's last game
+        used to leave the round standing until somebody opened the arena page. Called after game_over is broadcast and
+        the players are free, in its own session, like _after_finish; a failure is logged - the abort is recorded.
+        """
+        from src.services import arena as arena_service
+        try:
+            async with AsyncSessionLocal() as db:
+                await arena_service.advance_after_game(db, game_id)
+        except Exception as arena_err:
+            logger.error("Arena round advance failed after aborted game %s: %s", game_id, arena_err)
+
     async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
                              final_pgn: str | None = None) -> JsonObject:
         """
@@ -2100,11 +2114,14 @@ class GameStateManager:
             async with AsyncSessionLocal() as db:
                 w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id)
             await self.clear_game_state(game_id)
-            await self._notify_reconciled(manager, raw, {
-                "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
-                "white_delta": 0, "black_delta": 0,
-                "white_new_rating": w_rating, "black_new_rating": b_rating,
-            })
+            try:
+                await self._notify_reconciled(manager, raw, {
+                    "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
+                    "white_delta": 0, "black_delta": 0,
+                    "white_new_rating": w_rating, "black_new_rating": b_rating,
+                })
+            finally:
+                await self._after_abort(game_id)  # after game_over, even if a send failed
             return "aborted"
 
         # No state (Redis lost) or the game is in_progress again -- nothing to complete:
@@ -2128,8 +2145,9 @@ class GameStateManager:
                                              timeout_ms: int | None = None) -> bool:
         """
         Checks whether timeout_ms (by default first_move_abort_ms: 30 s, or the mover's clock when shorter - task 42.4)
-        has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game) and broadcasts game_over.
-        Returns True if the game was aborted.
+        has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game), broadcasts game_over and
+        then advances a Swiss or match round the game closed (_after_abort, task 42.14). Returns True if the game was
+        aborted.
         """
         state = await self.get_game_state(game_id)
         if not state or state.get("status") != "in_progress":
@@ -2159,10 +2177,15 @@ class GameStateManager:
                 "white_new_rating": res["white_new_rating"],
                 "black_new_rating": res["black_new_rating"],
             }
-            await manager.send_personal_message(payload, res["white_id"])
-            await manager.send_personal_message(payload, res["black_id"])
-            if hasattr(manager, "broadcast_to_spectators"):
-                await manager.broadcast_to_spectators(game_id, payload)
+            try:
+                await manager.send_personal_message(payload, res["white_id"])
+                await manager.send_personal_message(payload, res["black_id"])
+                if hasattr(manager, "broadcast_to_spectators"):
+                    await manager.broadcast_to_spectators(game_id, payload)
+            finally:
+                await self._after_abort(game_id)  # after game_over, even if a send failed
+        elif res.get("status") == "aborted":
+            await self._after_abort(game_id)
         return res.get("status") == "aborted"
 
 
