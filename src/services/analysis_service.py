@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError, DomainValueError
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.game import Game, GameStatus
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
@@ -475,7 +476,11 @@ class AnalysisService:
             # The cache does not match the final PGN (for example, saved for an unfinished game
             # before the ban on analysing games in progress) — recompute.
 
-        report = await evaluate_pgn(game.pgn)
+        pgn = game.pgn
+        # The review takes seconds to minutes of engine time: the read transaction ends first, so no pool connection is
+        # held meanwhile (task 45.11); the game object stays usable for the save below.
+        await end_reads(db)
+        report = await evaluate_pgn(pgn)
         report["game_id"] = game_id
 
         if hasattr(game, "analysis_json"):

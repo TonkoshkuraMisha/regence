@@ -651,6 +651,7 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     score = None
     if board.fullmove_number >= DRAW_OFFER_MIN_MOVE:
+        await db_session.end_reads(db)  # no pool connection held while the engine evaluates (task 45.11)
         evaluation = await move_check.evaluate_cached(board)
         if evaluation is None:
             raise ApiError(503, "engine_busy", headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
@@ -711,6 +712,8 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
     # The memory of the opponent (task 32.2) is needed only in the opening - while the bot plays by the book.
     in_opening = (board.fullmove_number - 1) * 2 + (board.turn == chess.BLACK) < bot_memory.BOOK_PLIES
     bot_memory.use_rival(await bot_memory.load_rival(db, payload.bot_id, user_id) if in_opening else None)
+    # The engine may wait for a slot and think for a second: not with a pool connection held (task 45.11).
+    await db_session.end_reads(db)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     thinking_time_ms = calculate_authentic_thinking_time_ms(
@@ -759,6 +762,7 @@ async def get_custom_bot_move(
         await optional_user_id(request, db), board,
         ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config),
     )
+    await db_session.end_reads(db)  # no pool connection held while the engine works (task 45.11)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     return BotMoveResponse(
