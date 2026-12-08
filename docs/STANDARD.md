@@ -1034,7 +1034,7 @@ in `ToDo.md`.
 | Cheater mark | the automatic step only files a report; a moderator marks the account |
 | Public game ids | random short ids for new links; old numeric links keep working |
 | Copyleft piece sets | removed from the picker until a lawyer decides; CC0/MIT sets stay |
-| Branch protection | on `dev` and `master`: the three CI jobs are required (enabled 01.12.2026) |
+| Branch protection | on `dev` and `master`: the three CI jobs are required (enabled 01.12.2026; **found missing on 08.12.2026** by the full cold review, R-01 - the owner re-enables it, task 43.1) |
 | Clock source | wall-clock ms through the injected `Clock` (`game_state.SystemClock`): deadlines are shared by processes through Redis, so they read one time line; processes of one host share its clock (skew 0), a multi-host setup needs NTP with skew < 50 ms; a forward jump or outage of ≥ 5 s is compensated (task 35.2) |
 | Openness | no strength segregation (`CLAUDE.md` rule 7); the only restriction is fair play |
 | `LICENSE` holder | Tonkoshkura Mykhailo (owner, 02.12.2026): all rights reserved |
