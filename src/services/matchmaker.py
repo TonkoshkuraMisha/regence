@@ -441,6 +441,7 @@ class Matchmaker:
             is_rated: bool = True,
             odds: JsonObject | None = None,
             commit: bool = True,
+            record: Callable[[AsyncSession, int], None] | None = None,
     ) -> JsonObject | None:
         """
         Creates the game record in ``games`` (status IN_PROGRESS) and returns the data for the Redis state and the
@@ -450,7 +451,9 @@ class Matchmaker:
         (``white_initial_rating``,
         ``black_initial_rating``) are taken fresh from ``users`` by time control category. The category is computed
         from the game's base_time and inc_time, not from the time reduced by odds. odds (``_odds_start``) sets the starting
-        position, the sides' starting time and the "hourglass" clock (the hourglass flag).
+        position, the sides' starting time and the "hourglass" clock (the hourglass flag). record(session, game_id) adds the
+        caller's own row (an arena game, task 42.6) to the game's transaction: it is committed with the game, before the
+        Redis state and match_found, or not at all.
         """
         white_user = await self._fresh_user(session, white_id)
         black_user = await self._fresh_user(session, black_id)
@@ -484,6 +487,11 @@ class Matchmaker:
         )
         session.add(new_game)
         await session.flush()
+        if record is not None:
+            # Flushed on its own, outside the busy-player handling below: a broken constraint of the caller's row is a
+            # defect, not "players_busy".
+            record(session, new_game.id)
+            await session.flush()
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
         if not commit:
@@ -691,15 +699,17 @@ class Matchmaker:
             is_rated: bool = True,
             odds: JsonObject | None = None,
             arena: JsonObject | None = None,
+            record: Callable[[AsyncSession, int], None] | None = None,
     ) -> JsonObject:
         """
         Starts a game with given colours (invitation, rematch, arena pairing). odds -- the starting position and time
         of a game with odds or a Fischer game (``_odds_start``); such a game is always unrated, whatever
         is passed in is_rated. arena -- the arena game marker (``arena._game_marker``): the arena number and whether
-        berserk is available. initiator_id -- who initiated the start: the refusal code depends on it if someone is already
-        playing (self_in_game -- about the initiator himself, opponent_in_game -- about his opponent; without initiator_id
-        both players
-        count as initiators). Both players are reserved for the start; the reservation is released in any case.
+        berserk is available. record(session, game_id) -- the caller's own row, committed together with the game
+        (_create_game_record; the arena game, task 42.6). initiator_id -- who initiated the start: the refusal code
+        depends on it if someone is already playing (self_in_game -- about the initiator himself, opponent_in_game --
+        about his opponent; without initiator_id both players count as initiators). Both players are reserved for the
+        start; the reservation is released in any case.
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         white_id, black_id = int(white_id), int(black_id)
@@ -717,7 +727,7 @@ class Matchmaker:
                 started = await self._start_reserved_game(
                     session,
                     lambda s, now_ms: self._create_game_record(
-                        s, white_id, black_id, base_ms, inc_ms, now_ms, is_rated and not odds, odds=odds,
+                        s, white_id, black_id, base_ms, inc_ms, now_ms, is_rated and not odds, odds=odds, record=record,
                     ),
                     base_ms, inc_ms, connection_manager, (white_id, black_id), arena=arena,
                 )

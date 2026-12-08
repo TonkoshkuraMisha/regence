@@ -167,3 +167,30 @@ async def test_a_pair_that_cannot_start_keeps_the_players_waiting(client, db_ses
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
     expected = {test_user_1.id, test_user_2.id} if opponent_waits else {test_user_2.id}
     assert await arena.waiting_ids(running.id) == expected
+
+
+async def test_the_arena_game_row_exists_before_the_game_goes_live(client, db_session, running, test_user_1,
+                                                                    token_user_1, token_user_2, monkeypatch):
+    """
+    Task 42.6 (external review of 07.12): the game was committed, made live in Redis and announced (match_found) before
+    its ArenaGame row was written in a second transaction. In that window berserk answered berserk_unavailable and an
+    abort passed (is_arena_game reads the row); had the second commit failed, the game would have been played for no
+    points. Now the row is in the game's own commit: it is there when the Redis state is made.
+    """
+    from src.services import game_state
+    from src.services.matchmaker import matchmaker
+
+    seen: list[bool] = []
+    real_launch = matchmaker._launch
+
+    async def launch(created, *args, **kwargs):
+        async with game_state.AsyncSessionLocal() as other:   # another session: sees only what is committed
+            seen.append(await arena.is_arena_game(other, int(created["game_id"])))
+        return await real_launch(created, *args, **kwargs)
+
+    monkeypatch.setattr(matchmaker, "_launch", launch)
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert "game_id" in client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()
+    assert seen == [True]
