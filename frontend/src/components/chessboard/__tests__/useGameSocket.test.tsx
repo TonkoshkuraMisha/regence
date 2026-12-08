@@ -100,7 +100,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(16);
+        expect(socket.handlers.size).toBe(17);   // chat_history joined in task 44.8
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);

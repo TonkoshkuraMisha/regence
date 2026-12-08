@@ -3,6 +3,8 @@
 // (src/api/websockets.py, the chat_message action) truncates the text to CHAT_TEXT_MAX characters and lets only the game's players
 // write. A quick phrase is sent as a code (preset), and everyone sees it in their own language. Shared by the main board
 // (hooks/useGameSocket.ts) and the Fischer Random game against a human (chess960/Chess960LiveGame.tsx, the useGameChat hook).
+// The feed survives a reload (task 44.8): a player who opens a game asks the server for the chat so far (chat_history;
+// src/api/websockets.py, game_chat_log) and merges it with what arrived live (mergeChat).
 
 import {useEffect, useState} from 'react';
 import {gameSocket} from '../../services/gameSocket';
@@ -19,6 +21,28 @@ export function chatItemFrom(data: { sender?: string; text?: string; preset?: un
     const preset = isChatPreset(data.preset) ? data.preset : undefined;
     if (!data.sender || (!data.text && !preset)) return null;
     return {sender: data.sender, text: preset ? '' : data.text ?? '', ...(preset ? {preset} : {}), timestamp: data.timestamp || Date.now()};
+}
+
+/** Ask the server for the game's chat so far (a player who opened the game again: a reload, a lost connection). */
+export function requestChatHistory(gameId: number): void {
+    gameSocket.send('chat_history', {game_id: gameId});
+}
+
+/** The messages of a chat_history event; unreadable ones are skipped. */
+export function chatHistoryFrom(data: { messages?: unknown }): ChatMessageItem[] {
+    const list = Array.isArray(data.messages) ? data.messages : [];
+    return list.map((raw) => chatItemFrom(raw as Parameters<typeof chatItemFrom>[0])).filter((item): item is ChatMessageItem => item !== null);
+}
+
+/**
+ * The server's history merged with the feed already on the page: each message once (the same sender, time, text and
+ * phrase), in time order, the last CHAT_HISTORY. A live message that came while the history was on its way is kept.
+ */
+export function mergeChat(current: ChatMessageItem[], history: ChatMessageItem[]): ChatMessageItem[] {
+    const key = (item: ChatMessageItem) => `${item.sender}|${item.timestamp}|${item.text}|${item.preset ?? ''}`;
+    const byKey = new Map<string, ChatMessageItem>();
+    for (const item of [...history, ...current]) byKey.set(key(item), item);
+    return [...byKey.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-CHAT_HISTORY);
 }
 
 /** Append a message to the feed, keeping the last CHAT_HISTORY. */
@@ -52,8 +76,16 @@ export function useGameChat(gameId: number | null) {
             const item = chatItemFrom(data);
             if (item) setMessages((list) => appendChat(list, item));
         };
+        const onHistory = (data: { game_id?: number | string; messages?: unknown }) => {
+            if (Number(data.game_id) === gameId) setMessages((list) => mergeChat(list, chatHistoryFrom(data)));
+        };
         gameSocket.on('chat_message', onChat);
-        return () => gameSocket.off('chat_message', onChat);
+        gameSocket.on('chat_history', onHistory);
+        requestChatHistory(gameId);
+        return () => {
+            gameSocket.off('chat_message', onChat);
+            gameSocket.off('chat_history', onHistory);
+        };
     }, [gameId]);
     return {
         messages, input, setInput,

@@ -720,3 +720,26 @@ async def test_release_db_rolls_back_a_failed_transaction_instead_of_raising():
     ctx = ws_module.ActionContext(user=None, db=FailedSession())  # type: ignore[arg-type]
     await ctx.release_db()
     assert calls == ["commit", "rollback"]
+
+
+async def test_a_player_who_reopens_the_game_gets_the_chat_so_far(duo):
+    """
+    Task 44.8 (owner report of 08.12.2026: in a rated game the page reloaded after move 20-30 and the whole dialogue
+    was gone - the chat lived only in the page's memory). A player who opens the game again asks for chat_history and
+    gets the messages so far - free text and quick phrases, with the sender and the time, oldest first; a spectator
+    (or anyone else) is refused like a write: chat_forbidden.
+    """
+    white, black, watcher = duo
+    preset = next(iter(ws_module.CHAT_PRESETS))
+    await _run(white, [{"action": "chat_message", "game_id": GID, "text": "good game so far"}])
+    await _run(black, [{"action": "chat_message", "game_id": GID, "preset": preset}])
+
+    reopened = await _run(white, [{"action": "chat_history", "game_id": GID}])
+    (history,) = reopened.events("chat_history")
+    assert history["game_id"] == GID
+    assert [(m["sender"], m["text"], m.get("preset")) for m in history["messages"]] == [
+        (white.username, "good game so far", None), (black.username, "", preset)]
+    assert all(isinstance(m["timestamp"], int) for m in history["messages"])
+
+    stranger = await _run(watcher, [{"action": "chat_history", "game_id": GID}])
+    assert stranger.codes() == ["chat_forbidden"]

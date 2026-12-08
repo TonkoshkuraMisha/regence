@@ -542,18 +542,40 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     }
     if preset is not None:
         await ctx.broadcast(game, message)
+        # Kept for the players' history after a reload (task 44.8): a quick phrase is a code, never text.
+        await game_chat_log.remember(game.game_id, ctx.user.id, "", sender=ctx.user.username,
+                                     timestamp=message["timestamp"], preset=preset)
         return
     # Free text never reaches a kid (kid_mode.py): the players were checked above, a spectator in kid mode is skipped.
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
-    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
-    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
+    # The server's copy for checking reports (task 39.14) and for the players' history after a reload (task 44.8): the
+    # text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"], sender=ctx.user.username,
+                                 timestamp=message["timestamp"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy. The
     # spectators get it through the game's fan-out (task 39.40), so a chat line never overtakes an earlier move.
     for user_id in (game.white_id, game.black_id):
         await manager.send_personal_message(message, user_id)
     await manager.broadcast_to_spectators(game.game_id, message, spectators - kids - {game.white_id, game.black_id})
+
+
+@action("chat_history")
+async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
+    """
+    The game's chat so far, for a player who opened the game again - a reload, a lost connection, another tab (task
+    44.8, owner report of 08.12.2026: the dialogue lived only in the page's memory and a reload in the middle of a game
+    wiped it). Only the game's two players get it (the same rule as writing: chat_forbidden); a spectator sees the chat
+    from the moment they joined, as before. The source is the server's short-lived copy (game_chat_log).
+    """
+    game = await _load_game(data)
+    if ctx.user.id not in (game.white_id, game.black_id):
+        await ctx.error("chat_forbidden")
+        return
+    await ctx.release_db()
+    await ctx.send({"event": "chat_history", "game_id": game.game_id,
+                    "messages": await game_chat_log.history(game.game_id)})
 
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------
