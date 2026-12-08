@@ -18,9 +18,10 @@ request goes to the moderators' queue (src/services/moderation.py). The is_cheat
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
 is evaluated once (a marker in Redis, key anticheat:evaluated:{game_id}). Engine requests from the player's address during a
-game are only recorded as a signal for review — there is no penalty for them. Called when a game finishes
-(src/services/game_state.py). Also there the per-side rhythm summary is written to games.telemetry_summary (telemetry_summary):
-the raw moves are kept only RETENTION_DAYS (src/services/telemetry_retention.py).
+game are a signal, never a penalty: their count stays in the game's telemetry_summary (engine_requests_same_ip), and from
+review_same_ip_engine_requests on a moderator gets a review request with context same_ip_engine:N (task 42.12).
+Called when a game finishes (src/services/game_state.py). Also there the per-side rhythm summary is written to
+games.telemetry_summary (telemetry_summary): the raw moves are kept only RETENTION_DAYS (src/services/telemetry_retention.py).
 """
 
 import logging
@@ -171,6 +172,10 @@ def compute_telemetry_penalty(moves: list[Move]) -> JsonObject:
     }
 
 
+# The review-request context for engine requests from the player's address (moderation.flag_for_review, task 42.12).
+SAME_IP_ENGINE_CONTEXT = "same_ip_engine"
+
+
 def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, JsonObject]:
     """
     Telemetry summary of a game by side ({"white": ..., "black": ...}) — what remains in games.telemetry_summary
@@ -224,6 +229,7 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
         moves_by_player.setdefault(move.player_id, []).append(move)
 
     report: dict[int, JsonObject] = {}
+    colors = {game.white_player_id: "white", game.black_player_id: "black"}
 
     for player_id, player_moves in moves_by_player.items():
         metrics = compute_telemetry_penalty(player_moves)
@@ -251,13 +257,21 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
                 )
 
         # Engine requests by another account from the player's address during the game: only a signal for
-        # review — different people may share a network, so there is no penalty for it.
+        # review — different people may share a network, so there is no penalty for it. It stays in the game's summary
+        # and, from review_same_ip_engine_requests on, reaches a moderator (task 42.12: it used to be only logged).
         engine_requests = await engine_requests_during_game(game_id, player_id)
+        color = colors.get(player_id)
+        if color is not None and game.telemetry_summary is not None:
+            game.telemetry_summary = {**game.telemetry_summary,
+                                      color: {**game.telemetry_summary[color], "engine_requests_same_ip": engine_requests}}
         if engine_requests and not already_evaluated:
             logger.warning(
                 "Fair Play signal: %s engine request(s) from the address of user %s (id=%s) during game %s",
                 engine_requests, user.username, user.id, game_id,
             )
+            if engine_requests >= _thresholds().review_same_ip_engine_requests and not user.is_cheater:
+                from src.services.moderation import flag_for_review
+                await flag_for_review(db, user, game_id, context=f"{SAME_IP_ENGINE_CONTEXT}:{engine_requests}")
 
         report[player_id] = {
             **metrics,
