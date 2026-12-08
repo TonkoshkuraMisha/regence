@@ -27,7 +27,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.team import Team, TeamMember
 from src.models.user import User
-from src.services import civility
+from src.services import civility, moderation
 
 # A draw against an opponent stronger by this many rating points or more brings 2 points instead of 1.
 DRAW_BONUS_GAP = 200
@@ -80,6 +80,7 @@ async def create_team(db: AsyncSession, user: User, name: str) -> Team:
     Creates a team: a name from NAME_MIN to NAME_MAX characters, unique case-insensitively, without insults (text_flagged);
     the player must not belong to another team. The creator becomes the owner and the first member.
     """
+    moderation.ensure_may_write(user)   # a team name is read by everyone (task 46.9)
     clean = " ".join(name.split())
     if not NAME_MIN <= len(clean) <= NAME_MAX:
         raise DomainError("team_name_invalid", min=NAME_MIN, max=NAME_MAX)

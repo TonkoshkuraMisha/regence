@@ -1545,6 +1545,7 @@ export const uk: Messages = {
         repertoire_bad_pgn: 'У цьому PGN не знайдено ліній від початкової позиції',
         repertoire_move_not_found: 'Цього ходу немає в репертуарі',
         chat_banned: 'Чат для вас поки вимкнено',
+        writing_banned: 'Модератор тимчасово призупинив ваші тексти для інших гравців',
         study_room_not_found: 'Кімнату розбору не знайдено',
         study_host_only: 'Це може лише ведучий',
         study_bad_position: 'Така позиція неможлива',

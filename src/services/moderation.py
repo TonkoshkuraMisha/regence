@@ -97,13 +97,24 @@ def _now() -> datetime:
 def chat_banned(user: User, now: datetime | None = None) -> bool:
     """
     Whether the communication ban is in effect now (users.chat_banned_until; a time without a zone is treated as UTC).
-    Checked by the game chat, direct messages and the feed.
+    Checked by the game chat, direct messages, the feed and the study chat; ensure_may_write applies it to the other
+    texts players read.
     """
     until = user.chat_banned_until
     if until is None:
         return False
     until = until.replace(tzinfo=UTC) if until.tzinfo is None else until
     return until > (now or _now())
+
+
+def ensure_may_write(user: User) -> None:
+    """
+    writing_banned while the communication ban lasts - the one check for a text other players read that is not a chat:
+    a club's name, description and homework, a team's name, a study question (task 46.9; the ban used to stop at the
+    chats, direct messages and the feed).
+    """
+    if chat_banned(user):
+        raise DomainError("writing_banned")
 
 
 async def report(db: AsyncSession, reporter: User, target: User, kind: str, reason: str, comment: str | None,

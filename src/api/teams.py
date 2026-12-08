@@ -20,7 +20,8 @@ from src.services import kid_mode, league
 router = APIRouter(dependencies=[Depends(rate_limit("teams", "RATE_LIMIT_PUZZLES"))])
 
 SEASON = league.SEASON_PATTERN
-_CODES = {"team_not_found": status.HTTP_404_NOT_FOUND, "team_name_invalid": status.HTTP_400_BAD_REQUEST}
+_CODES = {"team_not_found": status.HTTP_404_NOT_FOUND, "team_name_invalid": status.HTTP_400_BAD_REQUEST,
+          "writing_banned": status.HTTP_403_FORBIDDEN}
 
 
 def _http(exc: DomainError) -> HTTPException:
