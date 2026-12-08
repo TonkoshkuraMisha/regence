@@ -65,14 +65,15 @@ function clickSquare(square: string) {
     fireEvent.click(squareEl(square));
 }
 
-async function startBotGame(color: 'white' | 'black', botReply: Partial<typeof BOT_MOVE_DEFAULT> = {}) {
+// saveResult - what the stubbed server answers to the save: the client keeps the server's result when it differs.
+async function startBotGame(color: 'white' | 'black', botReply: Partial<typeof BOT_MOVE_DEFAULT> = {}, saveResult = '1-0') {
     vi.stubGlobal('fetch', mockFetchRouter({
         '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
         '/profile/matchmaking/queue': () => [],
         '/profile/games/live': () => [],
         '/profile/games/my-active': () => ({active: false}),
         '/bots/move': () => ({...BOT_MOVE_DEFAULT, ...botReply}),
-        '/bots/save-game': () => ({game_id: 999, status: 'finished', result: '1-0'}),
+        '/bots/save-game': () => ({game_id: 999, status: 'finished', result: saveResult}),
     }));
 
     renderChessboard();
@@ -81,6 +82,16 @@ async function startBotGame(color: 'white' | 'black', botReply: Partial<typeof B
     const startButton = await screen.findByRole('button', {name: color === 'white' ? /White/ : /Black/});
     await act(async () => {
         fireEvent.click(startButton);
+    });
+}
+
+/** The player's own first move: until it a casual bot game shows "Abort game" where "Resign" stands (task 44.7). */
+async function makeFirstMove(color: 'white' | 'black') {
+    await act(async () => {
+        clickSquare(color === 'white' ? 'e2' : 'e7');
+    });
+    await act(async () => {
+        clickSquare(color === 'white' ? 'e4' : 'e5');
     });
 }
 
@@ -273,7 +284,8 @@ describe('flag', () => {
 describe('resignation', () => {
     it('a confirmed resignation ends the game with the player\'s loss', async () => {
         vi.spyOn(window, 'confirm').mockReturnValue(true);
-        await startBotGame('white');
+        await startBotGame('white', {}, '0-1');
+        await makeFirstMove('white');
 
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Resign/}));
@@ -288,6 +300,7 @@ describe('resignation', () => {
     it('a cancelled confirmation does not end the game', async () => {
         vi.spyOn(window, 'confirm').mockReturnValue(false);
         await startBotGame('white');
+        await makeFirstMove('white');
 
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Resign/}));
@@ -300,10 +313,11 @@ describe('resignation', () => {
 describe('rematch', () => {
     it('a rematch with a bot starts a new game with the opposite colour of the player', async () => {
         vi.spyOn(window, 'confirm').mockReturnValue(true);
-        await startBotGame('white');
+        await startBotGame('white', {}, '0-1');
 
         // a8 is first in the DOM — the board is not flipped (we play White).
         expect(squareEl('a8')).toBeInTheDocument();
+        await makeFirstMove('white');
 
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Resign/}));
@@ -317,7 +331,8 @@ describe('rematch', () => {
         // The rematch changes the player's colour to Black — the board flips, h1 is now first.
         expect(squareEl('h1')).toBeInTheDocument();
         expect(screen.queryByText(/You resigned/)).not.toBeInTheDocument();
-        expect(screen.getByRole('button', {name: /Resign/})).toBeInTheDocument();
+        // A fresh game before the player's first move offers "Abort game" where "Resign" stands (owner, 08.12, task 44.7).
+        expect(screen.getByTestId('bot-abort')).toBeInTheDocument();
     });
 });
 
@@ -622,6 +637,7 @@ describe('opponent workshop', () => {
         expect(screen.getAllByText('Rusher').length).toBeGreaterThan(0);
         // The bot remark came by key and is shown from the catalogue.
         expect(screen.getByText('Developing the pieces — every tempo counts.')).toBeInTheDocument();
+        await makeFirstMove('black');
 
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Resign/}));
@@ -1302,6 +1318,7 @@ describe('continuing a game with a bot after a reload', () => {
         it("a finished game gives the snapshot back: another tab may take it", async () => {
             await startBotGame('white');
             await waitFor(() => expect(locks.held.has('regence-bot-game')).toBe(true));
+            await makeFirstMove('white');
             vi.spyOn(window, 'confirm').mockReturnValue(true);
             await act(async () => {
                 fireEvent.click(screen.getByRole('button', {name: /Resign/}));
