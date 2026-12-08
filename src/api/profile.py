@@ -71,11 +71,18 @@ class QueueJoinRequest(BaseModel):
     rated: bool = True
 
 
-async def _resolve_user(db: AsyncSession, username: str) -> User | None:
-    """The player by the name from the address; a deleted or closed account (tasks 17.5, 23.1) has no public profile or
-    games."""
+async def _resolve_user(db: AsyncSession, username: str, viewer: User | None) -> User | None:
+    """
+    The player by the name from the address; a deleted or closed account (tasks 17.5, 23.1) has no public profile or
+    games, and neither has a child for a viewer the child does not follow (task 44.5, kid_mode.hidden_kids) - the
+    callers answer user_not_found, exactly as for an unknown name.
+    """
     user = await _find_user(db, username)
-    return None if account_state.is_closed(user) else user
+    if user is None or account_state.is_closed(user):
+        return None
+    if user.kid_mode and await kid_mode.hidden_kids(db, viewer.id if viewer else None, [user.id]):
+        return None
+    return user
 
 
 async def _find_user(db: AsyncSession, username: str) -> User | None:
@@ -263,17 +270,20 @@ async def get_leaderboard(
         category: RatingCategory = Query("blitz", description="Time-control category"),
         limit: int = Query(50, ge=1, le=100, description="Number of players in the top"),
         db: AsyncSession = Depends(get_db),
+        viewer: User | None = Depends(optional_user),
 ) -> list[JsonObject]:
     """
     The leaderboard of a category: without bots and archived players, without deleted accounts and players with the unfair-play
-    flag. Open to everyone. The order is by the current rating of the category (users.<category>_rating); players with a
+    flag, and without a child for a viewer the child does not follow (task 44.5). Open to everyone. The order is by the
+    current rating of the category (users.<category>_rating); players with a
     provisional
     rating and those who have not yet played in the category are not excluded from the table.
     """
     rating_column = _LEADERBOARD_RATING_COLUMN[category]
     query = (
         select(User)
-        .where(*player_kinds.ranked_players())  # the partial indexes ix_users_ranked_* (models/user.py)
+        .where(*player_kinds.ranked_players(),  # the partial indexes ix_users_ranked_* (models/user.py)
+               kid_mode.visible_clause(viewer.id if viewer else None))
         .order_by(desc(rating_column))
         .limit(limit)
     )
@@ -489,27 +499,29 @@ async def get_user_activity(username: str, db: AsyncSession = Depends(get_db),
     The activity calendar of the last year (src/services/activity.py): games by day for everyone; the days the player
     was on the site - only to the player themselves.
     """
-    user = await _resolve_user(db, username)
+    user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
     return await activity.calendar(db, user, include_visits=viewer is not None and viewer.id == user.id)
 
 
 @router.get("/{username}/achievements", response_model=None)
-async def get_user_achievements(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_user_achievements(username: str, db: AsyncSession = Depends(get_db),
+                                viewer: User | None = Depends(optional_user)) -> JsonObject:
     """Achievements and the club title (task 17.6): progress for each, newly unlocked ones are recorded."""
     from src.services import achievements
 
-    user = await _resolve_user(db, username)
+    user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
     return await achievements.evaluate(db, user)
 
 
 @router.get("/{username}", response_model=None)
-async def get_user_profile(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_user_profile(username: str, db: AsyncSession = Depends(get_db),
+                           viewer: User | None = Depends(optional_user)) -> JsonObject:
     """The public profile of a player: ratings, avatar, ladder. There is nothing personal (e-mail, settings) in it."""
-    user = await _resolve_user(db, username)
+    user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
 
@@ -549,12 +561,13 @@ def _archive_conditions(user_id: int) -> list[ColumnElement[bool]]:
 
 
 @router.get("/{username}/stats", response_model=None)
-async def get_user_stats(username: str, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_user_stats(username: str, db: AsyncSession = Depends(get_db),
+                         viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     Totals over all of the player's games (the same ones as in the history): total, wins, draws, losses.
     Computed with one DB query - the profile page used to count them over the last 30 games.
     """
-    user = await _resolve_user(db, username)
+    user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
 
@@ -586,13 +599,14 @@ async def get_rating_history(
         category: RatingCategory = Query("blitz", description="Time-control category"),
         limit: int = Query(200, ge=1, le=1000, description="How many latest games to return"),
         db: AsyncSession = Depends(get_db),
+        viewer: User | None = Depends(optional_user),
 ) -> JsonObject:
     """
     The player's rating after each rated game of the category - in chronological order.
     Taken from the values saved when the game finished (rating before the game + change),
     rather than approximately reconstructed on the client.
     """
-    user = await _resolve_user(db, username)
+    user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
 
@@ -647,12 +661,14 @@ async def get_user_games(
         offset: int = Query(0, ge=0),
         sort: str = Query("desc"),
         db: AsyncSession = Depends(get_db),
+        viewer: User | None = Depends(optional_user),
 ) -> JsonObject:
     """
     The player's game history, paginated: finished games with a move record - with humans, with bots and archived, with
-    the opponents' names and the rating change.
+    the opponents' names and the rating change. A child opponent the viewer may not see (task 44.5) comes as
+    username/rating null with <side>_hidden true, unless the viewer played that game.
     """
-    user = await _resolve_user(db, username)
+    user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
 
@@ -711,6 +727,8 @@ async def get_user_games(
             BlackUser.blitz_rating,
             BlackUser.rapid_rating,
             BlackUser.classical_rating,
+            WhiteUser.id,
+            BlackUser.id,
         )
         .join(WhiteUser, Game.white_player_id == WhiteUser.id)
         .join(BlackUser, Game.black_player_id == BlackUser.id)
@@ -721,6 +739,8 @@ async def get_user_games(
     )
 
     rows = (await db.execute(games_query)).all()
+    viewer_id = viewer.id if viewer else None
+    hidden = await kid_mode.hidden_kids(db, viewer_id, {uid for row in rows for uid in (row[-2], row[-1])})
 
     items = []
     for (
@@ -749,6 +769,8 @@ async def get_user_games(
             b_blitz,
             b_rapid,
             b_classical,
+            w_id,
+            b_id,
     ) in rows:
         # The opponent's current rating in the category of exactly this game (bullet/blitz/rapid/classical),
         # not a general one - there are no separate "general" ratings in the system any more.
@@ -767,12 +789,18 @@ async def get_user_games(
             w_name = personality_name if w_name == CUSTOM_BOT_USERNAME else w_name
             b_name = personality_name if b_name == CUSTOM_BOT_USERNAME else b_name
 
+        # A child the viewer may not see is hidden unless the viewer played this game (task 44.5).
+        played = viewer_id in (w_id, b_id)
+        w_hidden = w_id in hidden and not played
+        b_hidden = b_id in hidden and not played
         items.append({
             "game_id": game_id,
-            "white_username": w_name,
-            "white_rating": w_rating,
-            "black_username": b_name,
-            "black_rating": b_rating,
+            "white_username": None if w_hidden else w_name,
+            "white_rating": None if w_hidden else w_rating,
+            "white_hidden": w_hidden,
+            "black_username": None if b_hidden else b_name,
+            "black_rating": None if b_hidden else b_rating,
+            "black_hidden": b_hidden,
             "status": status_val.value if hasattr(status_val, "value") else str(status_val),
             "is_rated": is_rated,
             "assisted": bool(assisted),
@@ -875,14 +903,24 @@ async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
                        viewer: User | None = Depends(optional_user)) -> PlainTextResponse:
     """
     The game record as a PGN file (games.pgn as is). Open to everyone; for a game in progress what is already written to
-    the database is returned - except a child's game in progress to a stranger (_live_game_hidden, task 44.4).
+    the database is returned - except a child's game in progress to a stranger (_live_game_hidden, task 44.4); in a
+    finished game such a child's name and rating are "?" (kid_mode.hide_in_pgn, task 44.5).
     """
     game = await db.get(Game, game_id)
     if not game or not game.pgn or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "pgn_not_found", game_id=game_id)
+    pgn_text = game.pgn
+    viewer_id = viewer.id if viewer else None
+    if viewer_id not in (game.white_player_id, game.black_player_id):
+        # A finished game against a child the viewer may not see: the child's name and rating become "?" (task 44.5).
+        hidden = await kid_mode.hidden_kids(db, viewer_id, (game.white_player_id, game.black_player_id))
+        names = (await db.scalars(select(User.username).where(User.id.in_(hidden)))).all() if hidden else []
+        pgn_text = kid_mode.hide_in_pgn(pgn_text, {side for side, uid in (("white", game.white_player_id),
+                                                                          ("black", game.black_player_id))
+                                                   if uid in hidden}, names)
 
     headers = {"Content-Disposition": f"attachment; filename=regence_game_{game_id}.pgn"}
-    return PlainTextResponse(content=game.pgn, media_type="application/x-chess-pgn", headers=headers)
+    return PlainTextResponse(content=pgn_text, media_type="application/x-chess-pgn", headers=headers)
 
 
 @router.get("/matchmaking/queue", response_model=None)

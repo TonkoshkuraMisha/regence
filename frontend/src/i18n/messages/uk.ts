@@ -6,6 +6,8 @@ import type {Messages} from './en';
 
 export const uk: Messages = {
     common: {
+        unknownPlayer: 'Невідомий гравець',
+        hiddenPlayer: 'Прихований гравець',
         botMark: 'Бот',
         actionFailed: 'Не вдалося — спробуйте ще раз',
         copyFailed: 'Не вдалося скопіювати — виділіть текст і скопіюйте вручну',
