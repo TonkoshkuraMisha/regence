@@ -10,7 +10,7 @@
   the conversation, not the project).
 - **English everywhere in the repository:** code, identifiers, comments, docstrings, commit messages, PR texts,
   test names, technical docs (`docs/ARCHITECTURE.md`, `DEPLOY.md`, `WORKFLOW.md`, `ATTRIBUTION.md`, `docs/RESEARCH.md`, `docs/STANDARD.md`,
-  this file).
+  `docs/TASK_ROUTE.md`, this file).
 - **Everything the outside world sees is English (owner decision 29.11.2026):** `README.md` (the page GitHub shows),
   the repository description, PR and release texts, anything published on external resources. Keep `master` (the
   default branch on GitHub) released from `dev` so it does not show stale content.
@@ -25,6 +25,11 @@
   any Cyrillic in code files (`*.py`, `*.ts`, `*.tsx`, except the Ukrainian catalog and content).
 
 ## 0. Session protocol (save tokens — always follow)
+**Every task follows `docs/TASK_ROUTE.md` (owner decision of 08.12.2026):** the fixed steps and the fixed files to read
+before code, while coding, before the pull request and at merge, by area, plus the lessons learned. Read its sections
+1-4 at the start of each task (it is short). It is a living file: whenever a review, an audit, CI, an incident or the
+owner shows that the route missed something, the same pull request adds the step, the file or the lesson there.
+
 **Session start:**
 1. Read ONLY the first ~40 lines of `ToDo.md` (the "▶ Now" block). Do not read the whole `ToDo.md` unless asked.
 2. For the overall picture use `python project_status.py` and `docs/ARCHITECTURE.md` (sections → files → data →
