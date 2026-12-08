@@ -23,7 +23,7 @@ import type {Analysis960, Archive960} from '../../services/chess960';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
-import {displayFen} from './Chess960LiveGame';
+import {displayFen} from './fen';
 
 /** Evaluation limit of the curve in centipawns: larger values (mates) are drawn flat so that the middle of the game stays readable. */
 const CURVE_CAP_CP = 800;
