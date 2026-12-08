@@ -239,6 +239,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 
 - **Profile** (`/profile/<name>`): ratings, games, trophies and achievements, the activity calendar. Marks after a
   name: a cup for a podium place in the last 24 hours, a wreath for a supporter.
+- **Status dot** next to a player (profile, leaderboard, player search, arena standings): green - on the site, blue -
+  playing (a click opens the game to watch), a hollow ring - offline. Only signed-in players see the dots. Settings ->
+  Avatar -> "Show my online status" hides yours from everyone else.
 - **Follow, challenge, block** from a profile. A block in either direction closes challenges, simuls and clubs
   between you.
 - **Messages** (`/messages`) and **Feed** (`/feed`): private messages and posts with game, puzzle and lesson cards.
@@ -295,7 +298,7 @@ messages and posts are erased; your games stay in your opponents' history under 
 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
-follow the other player first. Only the guardian code turns kid mode off. A child joins only the club of a coach the
+follow the other player first. The child's online status dot is shown only to the players the child follows. Only the guardian code turns kid mode off. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it

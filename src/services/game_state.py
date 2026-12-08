@@ -53,7 +53,7 @@ import datetime
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC
 from typing import Any, Protocol
 
@@ -638,6 +638,30 @@ class GameStateManager:
         if await self.redis.get(key) == raw:
             await self.redis.delete(key)
         return None
+
+    async def active_games_of(self, user_ids: Iterable[int]) -> dict[int, int]:
+        """
+        {player id: the live game they play} for a whole list in two Redis round trips - get_active_game_id for the
+        status dots of a page (task 44.1). Read-only: a stale link is skipped here and cleaned by get_active_game_id. A
+        game whose hash is gone (a Redis restart before recovery) does not count; the next move restores it.
+        """
+        uids = list(dict.fromkeys(int(uid) for uid in user_ids))
+        if not uids:
+            return {}
+        links = self.redis.pipeline(transaction=False)
+        for uid in uids:
+            links.get(f"user:{uid}:current_game")
+        linked = [(uid, int(raw)) for uid, raw in zip(uids, await links.execute(), strict=True) if raw]
+        if not linked:
+            return {}
+        states = self.redis.pipeline(transaction=False)
+        for _, game_id in linked:
+            states.hmget(self._get_key(game_id), "status", "white_id", "black_id")
+        active: dict[int, int] = {}
+        for (uid, game_id), (status, white, black) in zip(linked, await states.execute(), strict=True):
+            if status == "in_progress" and str(uid) in (white, black):
+                active[uid] = game_id
+        return active
 
     async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
         """

@@ -3,7 +3,10 @@
 // settings; until chosen, the avatar is computed from the name. An external avatar service is no longer needed: the player's name does not
 // go to a foreign server. The avatar code is "<piece>-<background number>" (for example wN-3), stored in the profile on the server
 // (the avatar field, saved via services/profileSettings.ts); piece images are public/assets/pieces/lewis/.
-// Used in the leaderboard, profile, settings (AvatarPicker) and the header.
+// Used in the leaderboard, profile, settings (AvatarPicker) and the header. With `presence` the player's status dot
+// (task 44.1, components/PresenceDot.tsx) sits on its corner.
+
+import {PresenceDot} from './PresenceDot';
 
 /** Pieces available as an avatar: the colour and kind code of the piece (the SVG file name without the extension). */
 export const AVATAR_PIECES = ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP'] as const;
@@ -27,16 +30,25 @@ export function avatarCode(username: string, chosen?: string | null): string {
 }
 
 /** Player avatar: the chosen one or computed from the name; alt is empty if a name is already next to it. */
-export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = '', sponsor = false}: {
+export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = '', sponsor = false, presence = false}: {
     username: string; avatar?: string | null; className?: string; alt?: string;
     /** A sponsor (task 25.4) gets a gold ring around the photo, matching the patron's gold wreath next to the name. */
     sponsor?: boolean;
+    /** Show the player's status dot on the corner (task 44.1); off for one's own header avatar and the picker. */
+    presence?: boolean;
 }) {
     const [, piece, background] = AVATAR_RE.exec(avatarCode(username, avatar))!;
-    return (
+    const picture = (
         <span className={`inline-flex items-center justify-center overflow-hidden shrink-0 ${className}${sponsor ? ' ring-2 ring-amber-400' : ''}`}
               style={{backgroundColor: AVATAR_BACKGROUNDS[Number(background)]}} data-testid="player-avatar" data-avatar={`${piece}-${background}`}>
             <img src={`/assets/pieces/lewis/${piece}.svg`} alt={alt} className="w-[86%] h-[86%] object-contain" draggable={false}/>
+        </span>
+    );
+    if (!presence) return picture;
+    return (
+        <span className="relative inline-flex shrink-0">
+            {picture}
+            <PresenceDot username={username} shape="badge"/>
         </span>
     );
 }

@@ -16,6 +16,8 @@ export interface OwnAccount {
     username?: string;
     email: string | null;
     translation_helper?: boolean;
+    /** Whether others see my status dot (task 44.1). */
+    show_presence?: boolean;
     avatar?: string | null;
     /** Kid mode (task 23.1) and whether turning it off needs the guardian code. */
     kid_mode?: boolean;

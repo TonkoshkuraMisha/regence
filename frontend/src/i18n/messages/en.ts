@@ -3051,6 +3051,14 @@ export const en = {
         back: 'All clubs',
         loading: 'Loading the club…',
     },
+    presence: {
+        online: 'online',
+        playing: 'playing',
+        offline: 'offline',
+        watch: 'Watch the game',
+        settingTitle: 'Show my online status',
+        settingHint: 'Others see a dot next to your name: online, playing or offline. Off - nobody sees it.',
+    },
     marks: {
         podium1: 'Today: first place in a tournament',
         podium2: 'Today: second place in a tournament',

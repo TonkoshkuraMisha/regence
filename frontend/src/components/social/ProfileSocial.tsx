@@ -1,5 +1,5 @@
 // --- FILE: frontend/src/components/social/ProfileSocial.tsx ---
-// Another player's profile (task 17.1): whether they are online, follow (mutual - "friends"), direct challenge and direct message (30.1).
+// Another player's profile (task 17.1): whether they are online (the status dot, PresenceDot.tsx, task 44.1), follow (mutual - "friends"), direct challenge and direct message (30.1).
 // The challenge is created on the main board (the socket is open there and the time control is chosen): the page passes the name via
 // location.state.challenge. Data: socialApi.relation, follow and unfollow (services/social.ts, /api/v1/social); the block is
 // hidden for a guest and on one's own profile. Rendered in Profile.tsx. Any player can be challenged - no strength thresholds.
@@ -13,6 +13,7 @@ import {getToken} from '../../services/authToken';
 import {socialApi} from '../../services/social';
 import type {Relation} from '../../services/social';
 import {ReportButton} from './ModerationPage';
+import {PresenceDot} from '../PresenceDot';
 import {useKidMode} from '../../services/kidMode';
 import {showFailure} from '../../services/failures';
 
@@ -35,10 +36,7 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
 
     return (
         <div className="flex flex-wrap items-center justify-center gap-2 mt-3 z-10 text-sm" data-testid="profile-social">
-            <span className="flex items-center gap-1.5">
-                <span className={`w-2.5 h-2.5 rounded-full ${relation.online ? 'bg-emerald-400' : 'bg-stone-600'}`}/>
-                {t(relation.online ? 'social.online' : 'social.offline')}
-            </span>
+            <PresenceDot username={username}/>
             {relation.friends && <span className="text-emerald-300" data-testid="profile-friends">{t('social.friends')}</span>}
             <button type="button" onClick={() => void toggle()} data-testid="profile-follow"
                     className="px-2.5 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 hover:border-amber-500">

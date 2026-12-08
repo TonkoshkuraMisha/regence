@@ -202,6 +202,8 @@ async def get_my_profile(current_user: User = Depends(get_current_user), db: Asy
         # Appearance (task 18.3): the theme set.
         "theme_preset": current_user.theme_preset,
         "avatar": current_user.avatar,
+        # Whether others see my status dot (task 44.1).
+        "show_presence": current_user.show_presence,
         # The sponsor badge (task 25.4) and since when.
         "sponsor": sponsors.badge(current_user),
         # Today's best tournament place (player_marks.py): a cup next to the name.
@@ -221,16 +223,16 @@ class SettingsIn(BaseModel):
     translation_helper: bool | None = None
     theme_preset: str | None = Field(None, min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")
     avatar: str | None = Field(None, pattern=r"^[wb][KQRBNP]-[0-7]$")
+    show_presence: bool | None = None
 
 
 @router.patch("/me/settings", response_model=None)
 async def update_my_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
                              current_user: User = Depends(get_current_user)) -> JsonObject:
     """
-    Settings of one's own profile: the interface language and the "translation helper" mode (task 17.7), the theme set (18.3)
-    and
-    the avatar (18.4). Only the sent fields are changed; the response has all four values. The country is changed separately -
-    PUT /conferences/me.
+    Settings of one's own profile: the interface language and the "translation helper" mode (task 17.7), the theme set
+    (18.3), the avatar (18.4) and whether others see my status dot (44.1, src/services/presence.py). Only the sent fields
+    are changed; the response has all five values. The country is changed separately - PUT /conferences/me.
     """
     if payload.language is not None:
         current_user.language = payload.language
@@ -240,9 +242,12 @@ async def update_my_settings(payload: SettingsIn, db: AsyncSession = Depends(get
         current_user.theme_preset = payload.theme_preset
     if payload.avatar is not None:
         current_user.avatar = payload.avatar
+    if payload.show_presence is not None:
+        current_user.show_presence = payload.show_presence
     await db.commit()
     return {"language": current_user.language, "translation_helper": current_user.translation_helper,
-            "theme_preset": current_user.theme_preset, "avatar": current_user.avatar}
+            "theme_preset": current_user.theme_preset, "avatar": current_user.avatar,
+            "show_presence": current_user.show_presence}
 
 
 _LEADERBOARD_RATING_COLUMN: dict[RatingCategory, Any] = {

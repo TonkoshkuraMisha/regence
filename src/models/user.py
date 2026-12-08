@@ -157,6 +157,9 @@ class User(Base):
     avatar: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Who can write direct messages (task 30.1): all | following (only those I follow) | nobody.
     dm_policy: Mapped[str] = mapped_column(String(16), default="all", server_default="all", nullable=False)
+    # Whether others see my online status dot (task 44.1, src/services/presence.py): off - nobody sees it, the player
+    # themselves still do. A child in kid mode is shown only to the players the child follows, whatever this says.
+    show_presence: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     # Conference (task 33.6, src/services/conferences.py): the country the player themselves set in the profile (an ISO code
     # 3166-1 alpha-2), and the season "YYYY-MM" in which they last changed the conference (one change per season).
     country: Mapped[str | None] = mapped_column(String(2), nullable=True)

@@ -4,6 +4,7 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
+import {resetPresence} from '../../../services/presence';
 import {NotificationBell, PlayerSearch} from '../SocialHeader';
 import {ProfileSocial} from '../ProfileSocial';
 
@@ -37,6 +38,7 @@ beforeEach(() => {
     vi.useFakeTimers({shouldAdvanceTime: true});
 });
 afterEach(() => {
+    resetPresence();   // a batch timer made under fake timers must not outlive the test
     setToken(null);
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -99,10 +101,12 @@ describe('player search', () => {
 describe('another player\'s profile', () => {
     it('following toggles, "Challenge" sends to the main board with the name', async () => {
         const relation = {username: 'magnus', self: false, following: false, followed_by: true, friends: false, online: true};
-        vi.stubGlobal('fetch', vi.fn(async (_u: string, init?: RequestInit) => ({ok: true, status: 200,
-            json: async () => (init?.method === 'POST' ? {...relation, following: true, friends: true} : relation)} as Response)));
+        const presence = {players: {magnus: {status: 'online', game_id: null}}};   // the status dot (task 44.1)
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => ({ok: true, status: 200,
+            json: async () => (String(url).includes('/social/presence') ? presence
+                : init?.method === 'POST' ? {...relation, following: true, friends: true} : relation)} as Response)));
         render(routes(<ProfileSocial username="magnus"/>));
-        expect(await screen.findByTestId('profile-social')).toHaveTextContent('online');
+        expect(await screen.findByText('online')).toBeInTheDocument();
         await act(async () => fireEvent.click(screen.getByTestId('profile-follow')));
         expect(screen.getByTestId('profile-friends')).toHaveTextContent('You are friends');
         fireEvent.click(screen.getByTestId('profile-challenge'));
