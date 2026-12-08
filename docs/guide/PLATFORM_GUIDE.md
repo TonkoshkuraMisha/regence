@@ -130,6 +130,8 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
 - **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language.
+  On a wide screen the Chat tab fills the whole side column, and a new message scrolls into view unless you are reading
+  older ones.
 - **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
   up to 0.3 s per move and 2 s per game of network delay is given back.
 - **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect for
