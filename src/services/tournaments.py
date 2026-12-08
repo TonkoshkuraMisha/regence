@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -543,6 +543,26 @@ async def start_player_game(
         tournament_game_id=played.game.id,
     )
     return StartResult(played, already_started=False, forfeited=False)
+
+
+async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id: int) -> bool:
+    """
+    The player cancels their tournament game before making a move (owner decision of 08.12.2026, task 44.7): the
+    fair-play session goes (ladder.abort_unstarted, abort_too_late once the player has moved) and the game becomes
+    unstarted again - no result, no rating, it can be started later like a fresh one. False - no such open game of this
+    player.
+    """
+    from src.services import ladder
+
+    session = await ladder.get_session(user.id, "tournament")
+    if session is None or session.tournament_game_id != tournament_game_id:
+        return False
+    if await ladder.abort_unstarted(user.id, "tournament") is None:
+        return False
+    await db.execute(update(TournamentGame).where(TournamentGame.id == tournament_game_id,
+                                                  TournamentGame.result.is_(None)).values(started_at=None))
+    await db.commit()
+    return True
 
 
 async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None:

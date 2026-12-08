@@ -33,9 +33,11 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.errors import DomainError
 from src.db import redis as redis_module
 from src.models.ladder import LadderBeaten
 from src.models.user import User
@@ -178,6 +180,42 @@ async def take_session(user_id: int, scope: Scope = "ladder") -> LadderSession |
     if not raw:
         return None
     return LadderSession(**json.loads(raw))
+
+
+# The highest ply a bot is asked about while the player has made no move of their own (task 44.7): White's first bot
+# request comes only after White's first move (ply 1), Black's opponent moves first (ply 0). Ladder and tournament games
+# start from the standard position, so a session with max_ply <= NO_PLAYER_MOVE_MAX_PLY holds no move of the player.
+NO_PLAYER_MOVE_MAX_PLY = 0
+# How many times a cancel re-reads the session when a bot move request changed it between the read and the delete.
+ABORT_ATTEMPTS = 3
+
+
+async def abort_unstarted(user_id: int, scope: Scope = "ladder") -> LadderSession | None:
+    """
+    Cancels the player's game in this scope while they have made no move of their own (owner decision of 08.12.2026,
+    task 44.7: if no move has been made, a game can always be cancelled): the session is removed under WATCH, so a bot
+    move request racing the cancel either lands first (then the player may have moved: refused) or finds no session.
+    Returns the removed session, None when there was none. abort_too_late when the player has already moved - then the
+    session stays and the usual rules apply (a restart is a forfeit).
+    """
+    key = _key(user_id, scope)
+    for _ in range(ABORT_ATTEMPTS):
+        async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+            await pipe.watch(key)
+            raw = await pipe.get(key)
+            if not raw:
+                return None
+            session = LadderSession(**json.loads(raw))
+            if session.max_ply > NO_PLAYER_MOVE_MAX_PLY:
+                raise DomainError("abort_too_late")
+            pipe.multi()
+            pipe.delete(key)
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                  # a bot move request changed it: decide on the fresh session
+            return session
+    raise DomainError("abort_too_late")
 
 
 async def clear_session(user_id: int, scope: Scope = "ladder") -> None:
