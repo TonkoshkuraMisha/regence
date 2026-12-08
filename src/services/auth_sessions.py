@@ -19,8 +19,9 @@ Rotation (task 36.12): every refresh gives a new token; the replaced one is stil
 cookie, so a second tab refreshing at the same moment is not logged out (tabs share the cookie). A replaced token used
 after its grace means someone copied the cookie: that device's session is closed. The swap is one WATCH/MULTI
 transaction (task 42.10: a sign-out racing a refresh can no longer bring the token back), and an unreachable Redis is
-SessionStoreUnavailable - the refresh route answers 503 and keeps the cookie (task 42.3), never "no session". The player sees the signed-in devices
-(browser and system names only, never the User-Agent itself) and can sign any of them out (devices, revoke_session).
+SessionStoreUnavailable - the refresh route answers 503 and keeps the cookie (task 42.3), never "no session". The
+player sees the signed-in devices (browser and system names only, never the User-Agent itself) and can sign any of them
+out (devices, revoke_session - also one WATCH/MULTI transaction, so a refresh racing it cannot keep a token alive).
 """
 
 import hashlib
@@ -229,7 +230,12 @@ async def _rotate(redis: Any, token: str, user_agent: str | None, now: int) -> t
                 continue                                      # changed meanwhile: decide on the fresh record
             return user_id, version, fresh
     record = _parse(await redis.get(key))
-    return await _replaced(record, now) if record is not None and "g" in record else None
+    if record is None:
+        return None                                       # deleted meanwhile: signed out
+    if "g" in record:
+        return await _replaced(record, now)
+    # Still current after every attempt - nothing known for sure: 503, the cookie stays and the client retries.
+    raise SessionStoreUnavailable("the token kept changing during the refresh")
 
 
 def _created_at(entry: str | None) -> int | None:
@@ -272,13 +278,32 @@ async def revoke(token: str | None) -> None:
 
 
 async def revoke_session(user_id: int, sid: str) -> bool:
-    """Sign a device out: its current token stops working and it leaves the list; False when there is no such session."""
-    entry = await _device_entry(user_id, sid)
-    if entry is None:
-        return False
-    await redis_module.redis_client.delete(entry["k"])
-    await redis_module.redis_client.hdel(_sessions_key(user_id), sid)
-    return True
+    """
+    Sign a device out: its current token stops working and it leaves the list; False when there is no such session.
+    Read and delete are one WATCH/MULTI transaction on the device list (review of 42.10): a refresh that rotates the token
+    in between points the entry at a new key, so the delete is retried on the new one - it never deletes the old key and
+    leaves the new token alive.
+    """
+    redis = redis_module.redis_client
+    for _ in range(ROTATE_ATTEMPTS):
+        async with redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(_sessions_key(user_id))
+            raw = await pipe.hget(_sessions_key(user_id), sid)
+            try:
+                entry = json.loads(raw) if raw else None
+            except ValueError:
+                entry = None
+            if entry is None:
+                return False
+            pipe.multi()
+            pipe.delete(entry["k"])
+            pipe.hdel(_sessions_key(user_id), sid)
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                  # the entry moved to a new token meanwhile: delete that one
+            return True
+    raise SessionStoreUnavailable("the device kept changing while being signed out")
 
 
 async def forget_all(user_id: int) -> None:
