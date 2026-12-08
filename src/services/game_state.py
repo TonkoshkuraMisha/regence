@@ -1475,13 +1475,19 @@ class GameStateManager:
         which captures completion in its own transaction). Additionally, in case of a race between
         processes or loss of the Redis state, the game and player rows are locked
         (SELECT ... FOR UPDATE) and re-read from the DB bypassing the session's identity map, so
-        a repeated call will not credit the rating a second time.
+        a repeated call will not credit the rating a second time. The locks hold no network I/O and no heavy CPU work
+        on the event loop (task 42.15): the Redis state and the telemetry are read before the first lock, and the replay
+        of the game for its PGN runs in a worker thread.
 
         The (result, termination) pair is checked against the outcome registry first (task 35.3): a pair it does not
         allow is a programming error and raises InvalidOutcome before anything is written (the database CHECK is the
         second line). A legacy code such as "agreement" left in a Redis state is written as its registry code.
         """
         reason = validate_outcome(result, termination)
+        # Redis first, before any row lock (task 42.15): the state and the telemetry are final once the end is claimed,
+        # and network I/O must not run while the game and both players are locked (bug class 3).
+        state = await self.redis.hgetall(self._get_key(game_id))
+        moves_telemetry = await self.read_all_moves(game_id)
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         if not db_game:
             return {}
@@ -1556,7 +1562,6 @@ class GameStateManager:
         db_game.white_rating_delta = delta_w
         db_game.black_rating_delta = delta_b
 
-        state = await self.redis.hgetall(self._get_key(game_id))
         if state:
             if state.get("state_version"):
                 db_game.state_version = int(state["state_version"])
@@ -1575,7 +1580,6 @@ class GameStateManager:
         db_game.pgn_date = today_str
         db_game.site = "Regence"
 
-        moves_telemetry = await self.read_all_moves(game_id)
         if moves_telemetry:
             db.add_all(self.move_rows(game_id, moves_telemetry))
 
@@ -1585,26 +1589,28 @@ class GameStateManager:
         line = str((state or {}).get("moves_uci") or "").split() or [
             str(m.get("notation")) for m in moves_telemetry if m.get("notation")]
         recorded = None
+        eco = openings.eco_code(line) if line else None
         if line:
             headers = {
                 "Event": "Regence Rated Game" if db_game.is_rated else "Regence Casual Game",
                 "Site": "Regence", "Date": today_str, "Round": "-",
                 "White": white_user.username, "Black": black_user.username,
                 "WhiteElo": str(white_initial), "BlackElo": str(black_initial), "Result": result,
-                "ECO": openings.eco_code(line),
+                "ECO": eco or "",
                 "TimeControl": f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}",
                 "Termination": PGN_TERMINATION[reason],
             }
-            recorded = recorded_pgn(headers, db_game.initial_fen, line, moves_telemetry)
+            # The replay of the whole game is CPU work: in a worker thread, not on the event loop (task 42.15, class 1).
+            recorded = await asyncio.to_thread(recorded_pgn, headers, db_game.initial_fen, line, moves_telemetry)
             if recorded is None:
                 logger.error("Game %s: the move line does not replay from the start; keeping the stored record", game_id)
         if recorded is not None:
             db_game.pgn = recorded
-            db_game.eco = openings.eco_code(line)
+            db_game.eco = eco
         elif final_pgn:
             db_game.pgn = final_pgn  # no replayable line: the record the game kept itself is never truncated
             from src.db.seed import extract_pgn_metadata
-            meta = extract_pgn_metadata(final_pgn, fallback_result=result)
+            meta = await asyncio.to_thread(extract_pgn_metadata, final_pgn, fallback_result=result)
             if meta["pgn_date"]:
                 db_game.pgn_date = meta["pgn_date"]
             if meta["site"]:
