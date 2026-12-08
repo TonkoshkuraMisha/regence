@@ -10,6 +10,8 @@ The general order in which a bot chooses a move (HistoricalBot) and what it uses
 3. Strength: the reference move is the one the engine would play with the bot's UCI_Elo strength limit
 (strength_reference_move). The selection window
    is built around it: the bot does not play noticeably stronger or noticeably weaker than the reference move (_window).
+   A reference move that loses more than reference_loss_cap(strength) to the best line is a slip of the limit, not the
+   bot's level: the window then stands at best - cap (task 41.42).
 4. Style: inside the window each move gets bonuses by the style rules (src/services/bots/style.py) and a small
    random spread; the move with the best sum is chosen. Style does not change the position evaluation.
 
@@ -298,6 +300,22 @@ class Candidates:
 # personas with a wide window +300…+400 over the declared strength: style "corrected" a weak reference move.
 STRENGTH_BAND_SHARE = 0.5
 STRENGTH_UPSIDE_CP = 20.0
+# How much the reference move may lose to the best candidate (cp) at a strength, (UCI_Elo, cp) anchors, linear between them
+# (task 41.42). Stockfish's strength limit now and then plays a move that drops a piece; a 2300 bot followed it and hung a
+# rook (a tester's game, 07.12). A reference move losing more is taken as that slip, not as the bot's level: the window
+# is then built at best - cap instead. Measured before the cap (Alekhine, 71 positions): 3 reference moves lost 200+ cp.
+REFERENCE_LOSS_CAP: tuple[tuple[int, float], ...] = ((1320, 350.0), (1800, 220.0), (2300, 120.0), (2800, 60.0))
+
+
+def reference_loss_cap(uci_elo: int) -> float:
+    """The largest loss to the best candidate a reference move of this strength is followed in: REFERENCE_LOSS_CAP."""
+    points = REFERENCE_LOSS_CAP
+    if uci_elo <= points[0][0]:
+        return points[0][1]
+    for (lo_elo, lo_cap), (hi_elo, hi_cap) in zip(points, points[1:], strict=False):
+        if uci_elo <= hi_elo:
+            return lo_cap + (hi_cap - lo_cap) * (uci_elo - lo_elo) / (hi_elo - lo_elo)
+    return points[-1][1]
 
 
 class HistoricalBot:
@@ -424,6 +442,15 @@ class HistoricalBot:
         if reference is not None and reference in scores:
             ref = scores[reference]
             band = self.blunder_guard_cp * STRENGTH_BAND_SHARE
+            floor = max(scores.values()) - reference_loss_cap(self.uci_elo or REFERENCE_LOSS_CAP[0][0])
+            if ref < floor:
+                # The reference move is a slip of the strength limit, not the bot's level (task 41.42): the window is built
+                # at the cap, and when no candidate falls in it, the weakest one not below it is played.
+                window = {mv: cp for mv, cp in scores.items() if floor - band <= cp <= floor + STRENGTH_UPSIDE_CP}
+                if window:
+                    return window
+                nearest = min((mv for mv, cp in scores.items() if cp >= floor - band), key=lambda mv: scores[mv])
+                return {nearest: scores[nearest]}
             window = {mv: cp for mv, cp in scores.items() if ref - band <= cp <= ref + STRENGTH_UPSIDE_CP}
             window[reference] = ref
             return window
