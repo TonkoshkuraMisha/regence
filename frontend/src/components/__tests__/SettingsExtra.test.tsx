@@ -86,6 +86,19 @@ describe('Settings: profile and page background', () => {
             expect.arrayContaining([{show_presence: false}])));
         expect(toggle).not.toBeChecked();
     });
+
+    it('a refused status setting goes back on: the dot is still shown, so the switch must not say "off" (task 45.2)', async () => {
+        const fetchMock = stubFetch((url, init) => (url.endsWith('/profile/me/settings') && init?.method === 'PATCH'
+            ? response(429, {detail: {code: 'rate_limited'}})
+            : response(200, {email: null, avatar: null, show_presence: true})));
+        renderSettings();
+        const toggle = await screen.findByTestId('show-presence-toggle');
+        await waitFor(() => expect(toggle).toBeChecked());
+        fireEvent.click(toggle);
+        await waitFor(() => expect(bodiesFor(fetchMock, '/profile/me/settings')).toEqual(
+            expect.arrayContaining([{show_presence: false}])));
+        await waitFor(() => expect(toggle).toBeChecked());
+    });
 });
 
 describe('Settings: server refusals', () => {
