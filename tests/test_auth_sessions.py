@@ -164,3 +164,54 @@ def test_the_device_list_and_signing_one_out(client):
     assert _use(client, this_device).status_code == 200
     missing = client.delete("/api/v1/auth/sessions/nope", headers=headers)
     assert missing.status_code == 404 and missing.json()["detail"]["code"] == "session_not_found"
+
+
+# --- Task 42.3: an unreachable session store is not a missing session ----------------------------------------------------
+
+def test_a_redis_blip_on_refresh_answers_503_and_keeps_the_cookie(client, monkeypatch):
+    # The access token ran out during a 2-3 s Redis restart: the refresh answered 401 and erased the cookie, signing the
+    # player out for good in the middle of a game. Now 503 and the cookie stays; once Redis is back the refresh works.
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from src.db import redis as redis_module
+
+    _login(client)
+    cookie = client.cookies.get(auth_sessions.REFRESH_COOKIE)
+    real_pipeline = redis_module.redis_client.pipeline
+
+    def unreachable(*args, **kwargs):
+        raise RedisConnectionError("Redis is restarting")
+
+    monkeypatch.setattr(redis_module.redis_client, "pipeline", unreachable)
+    res = client.post(REFRESH)
+    assert res.status_code == 503 and res.json()["detail"]["code"] == "session_store_unavailable"
+    assert "set-cookie" not in res.headers and client.cookies.get(auth_sessions.REFRESH_COOKIE) == cookie
+
+    monkeypatch.setattr(redis_module.redis_client, "pipeline", real_pipeline)
+    assert client.post(REFRESH).status_code == 200
+
+
+def test_a_swap_that_fails_midway_leaves_the_old_token_current(client, monkeypatch):
+    # The grace mark, the new token and the device are one transaction: a failure in it marks nothing, so the client's
+    # retry with the old cookie is a normal refresh, not a replay taken for theft.
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from src.db import redis as redis_module
+
+    _login(client)
+    pipeline_class = type(redis_module.redis_client.pipeline())       # the in-memory test double's pipeline
+    real_execute = pipeline_class.execute
+    calls = {"n": 0}
+
+    async def failing_once(self):
+        swap = any(cmd[0] == "set" and str(cmd[1]).startswith(auth_sessions.REFRESH_PREFIX) for cmd in self.commands)
+        if swap:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RedisConnectionError("Redis dropped the connection")
+        return await real_execute(self)
+
+    monkeypatch.setattr(pipeline_class, "execute", failing_once)
+    assert client.post(REFRESH).status_code == 503
+    first = client.post(REFRESH)
+    assert first.status_code == 200 and first.json()["access_token"]

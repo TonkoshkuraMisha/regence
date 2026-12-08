@@ -6,7 +6,11 @@
 // /bots/custom-move (a workshop opponent: the id of a saved one or the sliders themselves), POST /bots/draw-offer (a draw
 // offer), POST /bots/save-game (saving; only for a signed-in player, a guest's game is not saved). The bot's remark
 // arrives as a botComments.* catalog key; the server sends no text. Saving responds with the game id in the archive,
-// a corrected result (if the server counts differently), and for the ladder and tournament, their result.
+// a corrected result (if the server counts differently), and for the ladder and tournament, their result. A save carries its own
+// save_id and is put aside first (services/pendingBotSave.ts); a save lost on the way or met by a busy server is repeated
+// (SAVE_RETRY_DELAYS_MS), one that never got an answer is sent again when the board next opens - the server answers a
+// repeat with the game already written (task 41.44); a refusal is said on the board (task 41.41: a tournament mate was
+// refused and nothing was shown).
 
 import {giverColor, oddsFen, oddsTimes} from '../odds';
 import type {OddsChoice} from '../odds';
@@ -22,7 +26,9 @@ import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../.
 import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen} from '../boardUtils';
+import {positionsSinceIrreversible} from '../seenPositions';
 import {clocksAfterGap} from '../../../services/botGameSnapshot';
+import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
 import type {GamePlayer, PendingPromotion} from '../types';
 import {readApiError} from '../../../services/apiErrors';
@@ -219,6 +225,50 @@ export interface UseBotGameResult {
  * /bots/custom-move (with a retry on network failure, 5xx, 408 and 429), a loss on time,
  * a draw by offer, saving the finished game to the archive via /bots/save-game.
  */
+/** Pauses before the repeats of a game save that did not reach the server or met a busy one (ms); then the player is told. */
+export const SAVE_RETRY_DELAYS_MS = [2_000, 5_000, 15_000];
+
+/** A save answer worth repeating: no answer yet from a server that is down or busy, a rate limit, an expired session. */
+export function isRetriableSaveStatus(code: number): boolean {
+    return code >= 500 || code === 401 || code === 408 || code === 429;
+}
+
+/** The server's last word on a save: taken, or refused for good - a lost request or a busy server is not one. */
+export function isFinalSaveAnswer(response: Response | null): response is Response {
+    return response !== null && (response.ok || !isRetriableSaveStatus(response.status));
+}
+
+/** One POST /bots/save-game with the session token as it is now (a refreshed one if the session was renewed meanwhile). */
+function postGameSave(body: string, token: string): Promise<Response> {
+    return apiResponse(`/bots/save-game`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${getToken() ?? token}`},
+        body,
+    });
+}
+
+/**
+ * Sends a game save, repeating it after each of delays while the request is lost or meets a busy server (task 41.41);
+ * returns the last answer (null - none arrived) and how many requests were made. Empty delays - one request.
+ */
+export async function sendGameSave(
+    send: () => Promise<Response>, delays: readonly number[],
+): Promise<{ response: Response | null; attempts: number }> {
+    let response: Response | null = null;
+    for (let attempt = 0; ; attempt++) {
+        try {
+            response = await send();
+        } catch (err) {
+            console.error('Failed to save the bot game:', err);
+            response = null;
+        }
+        if ((response !== null && !isRetriableSaveStatus(response.status)) || attempt >= delays.length) {
+            return {response, attempts: attempt + 1};
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, delays[attempt]));
+    }
+}
+
 export function useBotGame({
     game, myColor, gameOverResult, whiteTimeMs, blackTimeMs, isSearching, setIsSearching,
     activeBot, setActiveBot,
@@ -236,6 +286,8 @@ export function useBotGame({
     const [savedBotGameId, setSavedBotGameId] = useState<number | null>(null);
     // The game has already been sent for saving: two places can notice the end of the game at once (a move and a flag).
     const botGameSavedRef = useRef<boolean>(false);
+    // Bumped whenever a bot game is entered or left: a save answer of an earlier game is then dropped (task 41.41).
+    const saveGenerationRef = useRef(0);
     // Workshop opponent of the current (or last) game is a ref, so that a move, saving and
     // a rematch read it without extra effect dependencies.
     const customOpponentRef = useRef<CustomOpponent | null>(null);
@@ -280,67 +332,103 @@ export function useBotGame({
         if (verboseMoves.length === 0 && !ladderRef.current && !tournamentGameRef.current) return;
         botGameSavedRef.current = true;
         const movesUci = verboseMoves.map((m: any) => `${m.from}${m.to}${m.promotion || ''}`);
-        try {
-            const response = await apiResponse(`/bots/save-game`, {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`},
-                body: JSON.stringify({
-                    bot_id: botId, player_color: playerColor, result,
-                    ladder: ladderRef.current,
-                    ...(tournamentGameRef.current ? {tournament_game_id: tournamentGameRef.current} : {}),
-                    assisted: Boolean(isAssisted?.()),
-                    // Blindfold play (task 19.5): the level and the peeks go to the archive.
-                    ...(getBlindfold().level > 0 ? {blindfold: getBlindfold().level, peeks: getBlindfold().peeks} : {}),
-                    // Workshop opponent: a saved one by id, an unsaved one by name.
-                    ...(botId === 'custom' && customOpponentRef.current
-                        ? (customOpponentRef.current.personalityId
-                            ? {personality_id: customOpponentRef.current.personalityId}
-                            // An unchanged archetype by key: in the archive its name will be in the player's language.
-                            : {personality_name: customOpponentRef.current.archetypeId
-                                ? archetypeKey(customOpponentRef.current.archetypeId)
-                                : customOpponentRef.current.savedName ?? customOpponentRef.current.name})
-                        : {}),
-                    termination: termination ?? null, moves_uci: movesUci,
-                    // A game from a custom position: the server checks the moves from the same position.
-                    start_fen: customStartFen(completedGame),
-                    base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
-                    increment_ms: Math.round(effectiveIncSeconds * 1000)
-                })
-            });
-            if (response.ok) {
-                const data = await response.json();
-                if (data.game_id) setSavedBotGameId(data.game_id);
-                // The server judged otherwise (for example, the flag fell while the opponent lacked material, a draw):
-                // its result stays on screen.
-                if (data.result && data.result !== result) {
-                    setGameOverResult(data.result);
-                    setDrawOfferStatus(status('status.fideResult', {result: data.result}));
-                }
-                if (data.tournament_id) {
-                    setSavedTournamentId(data.tournament_id);
-                    // A hint, analysis, take-back or coach during a tournament game is a loss (task A.2).
-                    const reasonKey = `tournaments.forfeitReasons.${data.tournament_forfeit ?? ''}`;
-                    setDrawOfferStatus(data.tournament_forfeit
-                        ? status('tournaments.forfeited', {
-                            reason: hasMessage(reasonKey) ? messageParam(reasonKey as MessageKey) : String(data.tournament_forfeit),
-                        })
-                        : typeof data.rating_delta === 'number'
-                            // All tournaments are rated (15.4): show the rating change.
-                            ? status('tournaments.gameSavedRated', {
-                                before: data.rating_before, after: data.rating_after,
-                                delta: `${data.rating_delta >= 0 ? '+' : ''}${data.rating_delta}`,
-                            })
-                            : status('tournaments.gameSaved'));
-                }
-                if (data.ladder) {
-                    setLadderOutcome(data.ladder);
-                    setDrawOfferStatus(ladderOutcomeMessage(data.ladder));
-                }
-            }
-        } catch (err) {
-            console.error('Failed to save the bot game:', err);
+        const saveId = newSaveId();
+        const body = JSON.stringify({
+            bot_id: botId, player_color: playerColor, result,
+            ladder: ladderRef.current,
+            ...(tournamentGameRef.current ? {tournament_game_id: tournamentGameRef.current} : {}),
+            assisted: Boolean(isAssisted?.()),
+            // Blindfold play (task 19.5): the level and the peeks go to the archive.
+            ...(getBlindfold().level > 0 ? {blindfold: getBlindfold().level, peeks: getBlindfold().peeks} : {}),
+            // Workshop opponent: a saved one by id, an unsaved one by name.
+            ...(botId === 'custom' && customOpponentRef.current
+                ? (customOpponentRef.current.personalityId
+                    ? {personality_id: customOpponentRef.current.personalityId}
+                    // An unchanged archetype by key: in the archive its name will be in the player's language.
+                    : {personality_name: customOpponentRef.current.archetypeId
+                        ? archetypeKey(customOpponentRef.current.archetypeId)
+                        : customOpponentRef.current.savedName ?? customOpponentRef.current.name})
+                : {}),
+            termination: termination ?? null, moves_uci: movesUci,
+            // A game from a custom position: the server checks the moves from the same position.
+            start_fen: customStartFen(completedGame),
+            base_time_ms: Math.round(effectiveWhiteBaseMinutes * 60 * 1000),
+            increment_ms: Math.round(effectiveIncSeconds * 1000),
+            // The save's own id (task 41.44): a repeat of it gets the game already written, never a second one.
+            save_id: saveId,
+        });
+        // Tasks 41.41 and 41.44: the save is put aside first and repeated while the request is lost or the server busy; a
+        // refusal is said on the board, never swallowed - in a tournament or the ladder the save is the result itself. One
+        // that never got an answer stays aside and is sent again when the board next opens.
+        rememberPendingSave({username: currentUsername, saveId, body, tournamentGameId: tournamentGameRef.current});
+        const generation = saveGenerationRef.current;
+        const sent = await sendGameSave(() => postGameSave(body, token), SAVE_RETRY_DELAYS_MS);
+        const response = sent.response;
+        if (isFinalSaveAnswer(response)) clearPendingSave(saveId);    // taken or refused for good: nothing left to send
+        // A new game began while this one was being saved: its answer must not touch the new game's state.
+        if (generation !== saveGenerationRef.current) return;
+        if (response === null || !response.ok) {
+            const refusal = response !== null && !isRetriableSaveStatus(response.status) ? await readApiError(response) : null;
+            setDrawOfferStatus(refusal
+                ? status('status.gameNotSavedRefused', {reason: refusal})
+                : status('status.gameNotSaved'));
+            return;
         }
-    }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted]);
+        const data = await response.json();
+        if (data.game_id) setSavedBotGameId(data.game_id);
+        // The server judged otherwise (for example, the flag fell while the opponent lacked material, a draw):
+        // its result stays on screen.
+        if (data.result && data.result !== result) {
+            setGameOverResult(data.result);
+            setDrawOfferStatus(status('status.fideResult', {result: data.result}));
+        }
+        if (data.tournament_id) {
+            setSavedTournamentId(data.tournament_id);
+            // A hint, analysis, take-back or coach during a tournament game is a loss (task A.2).
+            const reasonKey = `tournaments.forfeitReasons.${data.tournament_forfeit ?? ''}`;
+            setDrawOfferStatus(data.tournament_forfeit
+                ? status('tournaments.forfeited', {
+                    reason: hasMessage(reasonKey) ? messageParam(reasonKey as MessageKey) : String(data.tournament_forfeit),
+                })
+                : typeof data.rating_delta === 'number'
+                    // All tournaments are rated (15.4): show the rating change.
+                    ? status('tournaments.gameSavedRated', {
+                        before: data.rating_before, after: data.rating_after,
+                        delta: `${data.rating_delta >= 0 ? '+' : ''}${data.rating_delta}`,
+                    })
+                    : status('tournaments.gameSaved'));
+        }
+        if (data.ladder) {
+            setLadderOutcome(data.ladder);
+            setDrawOfferStatus(ladderOutcomeMessage(data.ladder));
+        }
+    }, [effectiveWhiteBaseMinutes, effectiveIncSeconds, setGameOverResult, setDrawOfferStatus, isAssisted, currentUsername]);
+
+    // A save put aside by an earlier visit (task 41.44): sent again once the player is known, with its own save_id - the
+    // server answers a repeat with the game already written.
+    const deliveringRef = useRef(false);
+    useEffect(() => {
+        if (!currentUsername || deliveringRef.current) return;
+        const pending = loadPendingSaves(currentUsername);
+        const token = getToken();
+        if (pending.length === 0 || !token) return;
+        deliveringRef.current = true;
+        const generation = saveGenerationRef.current;
+        void (async () => {
+            for (const save of pending) {
+                const {response} = await sendGameSave(() => postGameSave(save.body, token), SAVE_RETRY_DELAYS_MS);
+                if (!isFinalSaveAnswer(response)) continue;     // still no server: it waits for the next visit
+                clearPendingSave(save.saveId);
+                // Said only while the board has no newer game of its own to report on.
+                if (generation !== saveGenerationRef.current) continue;
+                const refusal = response.ok ? null : await readApiError(response);
+                setDrawOfferStatus(refusal
+                    ? status('status.gameNotSavedRefused', {reason: refusal})
+                    : status('status.pendingSaveDelivered'));
+            }
+            deliveringRef.current = false;
+        })();
+    }, [currentUsername, setDrawOfferStatus]);
 
     // Common start of a bot game, new or resumed from a snapshot: resets the board state and sets the position, clocks,
     // player colour and side labels. The ladder, tournament and handicap flags are set by the caller.
@@ -350,6 +438,7 @@ export function useBotGame({
         const botInfo = botProfileFor(botId);
 
         botGameSavedRef.current = false;
+        saveGenerationRef.current += 1;
         onNewGame?.();
         resetLowTimeWarning();
         setSavedBotGameId(null);
@@ -477,9 +566,13 @@ export function useBotGame({
         const requestStartedAt = Date.now();
         const custom = activeBot === 'custom' ? customOpponentRef.current : null;
         const movePath = custom ? '/bots/custom-move' : '/bots/move';
+        // The game's positions since its last irreversible move: a winning bot does not repeat one into a draw (task 41.45).
+        const seen = positionsSinceIrreversible(game);
         const moveBody = (fen: string) => (custom
-            ? (custom.personalityId ? {fen, personality_id: custom.personalityId} : {fen, config: custom.config})
-            : {bot_id: activeBot, fen});
+            ? (custom.personalityId
+                ? {fen, personality_id: custom.personalityId, seen_positions: seen}
+                : {fen, config: custom.config, seen_positions: seen})
+            : {bot_id: activeBot, fen, seen_positions: seen});
 
         (async () => {
             try {
@@ -607,6 +700,7 @@ export function useBotGame({
         setIsBotThinking(false);
         setSavedBotGameId(null);
         botGameSavedRef.current = false;
+        saveGenerationRef.current += 1;
     }, [setActiveBot]);
 
     const customArchetypeId = useCallback(() => customOpponentRef.current?.archetypeId ?? null, []);

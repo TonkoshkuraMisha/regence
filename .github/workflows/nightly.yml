@@ -5,7 +5,9 @@
 # regression: run the failing position with "divide" (perft per first move) against the reference. The chaos job plays
 # live games through a Redis crash, a PostgreSQL restart and dropped connections on the production stack (gate G-4); the
 # soak job plays for an hour through token refreshes, reconnects and an API restart (gate G-3); the rollback job runs the
-# previous release (master) on the schema and data the new one (dev) left behind (task 40.10).
+# previous release (master) on the schema and data the new one (dev) left behind (task 40.10). The branch protection job
+# checks that dev and master still carry the merge-gate ruleset (task 43.1): it lives in the GitHub settings, where no
+# pull request can see it disappear.
 name: Nightly
 
 on:
@@ -17,6 +19,19 @@ permissions:
   contents: read
 
 jobs:
+  branch-protection:
+    name: Branch protection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+      - name: dev and master keep the merge-gate ruleset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/dev/check_branch_protection.py --repo "${{ github.repository }}"
+
   perft-full:
     name: Full perft
     runs-on: ubuntu-latest
@@ -25,7 +40,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: dev
-      - uses: astral-sh/setup-uv@v10.4.1
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.8"
           python-version: "3.14"
@@ -172,7 +187,7 @@ jobs:
         with:
           ref: master
           path: previous
-      - uses: astral-sh/setup-uv@v10.4.1
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.8"
           python-version: "3.14"

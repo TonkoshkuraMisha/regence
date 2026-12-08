@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.7.0"
+    VERSION: str = "0.8.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -206,6 +206,9 @@ class Settings(BaseSettings):
     # separate counters) bounds the tiered hint (/analysis/hint) and "disagree" (/analysis/dispute).
     RATE_LIMIT_ADVICE: int = 20
     RATE_LIMIT_ADVICE_GUEST: int = 6
+    # Publishing a challenge to the lobby over HTTP (POST /profile/matchmaking/join, the fallback of the WebSocket
+    # join_queue, which has its own lobby limit): per player per window (task 42.5 - it had none).
+    RATE_LIMIT_MATCHMAKING_JOIN: int = 20
     # Move check in a game with the mentor (POST /analysis/check-move): each player move is one request
     RATE_LIMIT_MOVE_CHECK: int = 60
     RATE_LIMIT_MOVE_CHECK_GUEST: int = 20

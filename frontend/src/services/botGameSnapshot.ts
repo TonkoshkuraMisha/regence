@@ -7,7 +7,8 @@
 // Rules: there is one snapshot (one bot game on the board), it is resumed, written and cleared by
 // the one tab that owns it (services/botGameTabs.ts, task 41.8), it belongs to the player (another account does not see it), it lives
 // SNAPSHOT_TTL_MS; the clock of the side to move is reduced on resume by the time elapsed since the write (a reload does not
-// stop the clock). The only storage is localStorage under the key regence_bot_game.
+// stop the clock). A repeated "Play" of a tournament game asks hasTournamentGameSnapshot: a game this browser holds is
+// resumed, not given up as a loss (task 41.41). The only storage is localStorage under the key regence_bot_game.
 
 import type {CustomOpponent} from '../config/archetypes';
 
@@ -82,11 +83,8 @@ function isSnapshot(value: unknown): value is BotGameSnapshot {
         && (s.tournamentId === null || typeof s.tournamentId === 'number');
 }
 
-/**
- * Snapshot for this player if it exists, is fresh and intact; otherwise null (and a corrupted or expired one is erased).
- * username — the current player: another account's snapshot is neither returned nor erased (its owner still needs it).
- */
-export function loadBotGameSnapshot(username: string, now: number = Date.now()): BotGameSnapshot | null {
+/** The stored snapshot if it is fresh and intact, of any account; a corrupted or expired one is erased. */
+function readSnapshot(now: number): BotGameSnapshot | null {
     let raw: string | null;
     try {
         raw = localStorage.getItem(STORAGE_KEY);
@@ -104,7 +102,24 @@ export function loadBotGameSnapshot(username: string, now: number = Date.now()):
         clearBotGameSnapshot();
         return null;
     }
-    return parsed.username === username ? parsed : null;
+    return parsed;
+}
+
+/**
+ * Snapshot for this player if it exists, is fresh and intact; otherwise null (and a corrupted or expired one is erased).
+ * username — the current player: another account's snapshot is neither returned nor erased (its owner still needs it).
+ */
+export function loadBotGameSnapshot(username: string, now: number = Date.now()): BotGameSnapshot | null {
+    const snapshot = readSnapshot(now);
+    return snapshot !== null && snapshot.username === username ? snapshot : null;
+}
+
+/**
+ * Whether this browser holds a live snapshot of this tournament game (task 41.41): a repeated "Play" then resumes it instead
+ * of asking the player to give it up as a loss. A tournament game id belongs to one player, so no username is needed.
+ */
+export function hasTournamentGameSnapshot(tournamentGameId: number, now: number = Date.now()): boolean {
+    return readSnapshot(now)?.tournamentGameId === tournamentGameId;
 }
 
 /**

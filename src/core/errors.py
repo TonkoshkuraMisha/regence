@@ -301,6 +301,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "club_due_past": "The due date must be in the future",
     # --- actions in a game (WebSocket) ----------------------------------------------------------------
     "spectate_unavailable": "The game is already over or was not found",
+    "session_store_unavailable": "Sign-in is briefly unavailable, please try again in a moment",
+    "spectators_full": "This game has as many spectators as it can take - try again a little later",
     "chat_forbidden": "Only the players of the game can write in its chat",
     "draw_offer_too_soon": "A draw can be offered once per move",
     "game_not_in_progress": "The game is not in progress",
@@ -326,6 +328,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "tournament_game_closed": "This tournament game is already finished",
     "tournament_game_mismatch": "The game does not match your tournament game",
     "tournament_game_not_started": "Start your tournament game from the tournament page",
+    "save_id_taken": "This game save belongs to another account",
     # --- game import from other sites (task 24.1) ----------------------------------------------------
     "import_rate_limited": "Too many imports, please try again in {retry_after} s",
     "import_source_unknown": "Unknown site",

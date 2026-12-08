@@ -75,6 +75,17 @@ describe('Settings: profile and page background', () => {
         expect(bodiesFor(fetchMock, '/profile/me/settings').some((b) => 'avatar' in (b as object))).toBe(true);
         expect(screen.getByTestId('translation-helper-toggle')).toBeChecked();
     });
+
+    it('the status dot setting starts from the profile and turning it off goes to the profile (task 44.1)', async () => {
+        const fetchMock = stubFetch(() => response(200, {email: null, avatar: null, show_presence: true}));
+        renderSettings();
+        const toggle = await screen.findByTestId('show-presence-toggle');
+        await waitFor(() => expect(toggle).toBeChecked());
+        fireEvent.click(toggle);
+        await waitFor(() => expect(bodiesFor(fetchMock, '/profile/me/settings')).toEqual(
+            expect.arrayContaining([{show_presence: false}])));
+        expect(toggle).not.toBeChecked();
+    });
 });
 
 describe('Settings: server refusals', () => {

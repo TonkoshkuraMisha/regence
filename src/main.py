@@ -109,6 +109,8 @@ init_sentry("api")
 
 # How long /health waits for PostgreSQL and Redis (each separately) before considering the service unavailable.
 HEALTH_CHECK_TIMEOUT_S = 2.0
+# How long a shutdown waits for the events still queued for spectators (task 39.40), s.
+SPECTATOR_SETTLE_S = 2.0
 
 
 @asynccontextmanager
@@ -117,7 +119,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     Start and stop of the API process. At start the common-password list is loaded (task 41.30) and the background game
     clock loop runs (flags, no-shows, abandoned
     games - state_manager.check_timeouts_loop; the loop exists in every uvicorn process, but the work is done by one leader -
-    the Redis key timeouts:leader); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled,
+    the Redis key timeouts:leader) and, after the start-up outage check, the heartbeat (state_manager.heartbeat_loop, every
+    process, task 39.39); with HOUSE_BOTS - the house bots' loop (task 41.36). At stop the loops are cancelled,
     the Stockfish processes and the Redis connection are closed.
     """
     logger.info("Starting up %s (%s)...", settings.PROJECT_NAME, settings.ENVIRONMENT)
@@ -129,16 +132,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         await state_manager.compensate_outage()
     except Exception:
-        logger.exception("Outage compensation at startup failed; the timeout loop will retry")
-    timeout_task = asyncio.create_task(state_manager.check_timeouts_loop(manager))
-    loop_lag_task = asyncio.create_task(watch_event_loop_lag())  # the event-loop lag metric (task 35.17)
-    background = [timeout_task, loop_lag_task]
+        logger.exception("Outage compensation at startup failed; the heartbeat loop will retry")
+    # The heartbeat and the timeout pass start only now: a beat before the start-up check would hide the downtime it has
+    # to compensate.
+    background = [asyncio.create_task(loop) for loop in state_manager.clock_loops(manager)]
+    background.append(asyncio.create_task(watch_event_loop_lag()))  # the event-loop lag metric (task 35.17)
     if settings.HOUSE_BOTS:
         # Bots in the conference arenas (task 41.36): every process runs the loop, one leader plays the bots.
         background.append(asyncio.create_task(HouseBotRunner().run()))
 
     yield
 
+    # The events still queued for spectators go out first, for a moment at most (task 39.40).
+    try:
+        await asyncio.wait_for(manager.settle_spectators(), timeout=SPECTATOR_SETTLE_S)
+    except TimeoutError:
+        logger.warning("Spectator events still queued at shutdown were dropped")
     # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
     for task in background:

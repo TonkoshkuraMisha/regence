@@ -37,6 +37,7 @@ from sqlalchemy.orm import aliased
 
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
+from src.api.rate_limit import rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.public_ids import PUBLIC_ID_RE
@@ -47,7 +48,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
-from src.services import account_state, activity, arena_awards, legal, player_kinds, player_marks, sponsors
+from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
@@ -201,6 +202,8 @@ async def get_my_profile(current_user: User = Depends(get_current_user), db: Asy
         # Appearance (task 18.3): the theme set.
         "theme_preset": current_user.theme_preset,
         "avatar": current_user.avatar,
+        # Whether others see my status dot (task 44.1).
+        "show_presence": current_user.show_presence,
         # The sponsor badge (task 25.4) and since when.
         "sponsor": sponsors.badge(current_user),
         # Today's best tournament place (player_marks.py): a cup next to the name.
@@ -220,16 +223,16 @@ class SettingsIn(BaseModel):
     translation_helper: bool | None = None
     theme_preset: str | None = Field(None, min_length=1, max_length=32, pattern=r"^[a-z0-9_]+$")
     avatar: str | None = Field(None, pattern=r"^[wb][KQRBNP]-[0-7]$")
+    show_presence: bool | None = None
 
 
 @router.patch("/me/settings", response_model=None)
 async def update_my_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
                              current_user: User = Depends(get_current_user)) -> JsonObject:
     """
-    Settings of one's own profile: the interface language and the "translation helper" mode (task 17.7), the theme set (18.3)
-    and
-    the avatar (18.4). Only the sent fields are changed; the response has all four values. The country is changed separately -
-    PUT /conferences/me.
+    Settings of one's own profile: the interface language and the "translation helper" mode (task 17.7), the theme set
+    (18.3), the avatar (18.4) and whether others see my status dot (44.1, src/services/presence.py). Only the sent fields
+    are changed; the response has all five values. The country is changed separately - PUT /conferences/me.
     """
     if payload.language is not None:
         current_user.language = payload.language
@@ -239,9 +242,12 @@ async def update_my_settings(payload: SettingsIn, db: AsyncSession = Depends(get
         current_user.theme_preset = payload.theme_preset
     if payload.avatar is not None:
         current_user.avatar = payload.avatar
+    if payload.show_presence is not None:
+        current_user.show_presence = payload.show_presence
     await db.commit()
     return {"language": current_user.language, "translation_helper": current_user.translation_helper,
-            "theme_preset": current_user.theme_preset, "avatar": current_user.avatar}
+            "theme_preset": current_user.theme_preset, "avatar": current_user.avatar,
+            "show_presence": current_user.show_presence}
 
 
 _LEADERBOARD_RATING_COLUMN: dict[RatingCategory, Any] = {
@@ -313,7 +319,10 @@ async def _active_game_payload_or_none(db: AsyncSession, user_id: int) -> JsonOb
     return await _build_active_game_payload(db, game_id, user_id)
 
 
-@router.post("/matchmaking/join", response_model=None)
+@router.post(
+    "/matchmaking/join", response_model=None,
+    dependencies=[Depends(rate_limit("matchmaking_join", "RATE_LIMIT_MATCHMAKING_JOIN", code="rate_limited"))],
+)
 async def join_matchmaking_http(
         req: QueueJoinRequest,
         current_user: User = Depends(get_current_user),
@@ -398,9 +407,12 @@ async def accept_challenge_http(
 
 
 @router.get("/games/live", response_model=None)
-async def get_live_games(db: AsyncSession = Depends(get_db)) -> list[JsonObject]:
+async def get_live_games(db: AsyncSession = Depends(get_db),
+                         viewer: User | None = Depends(optional_user)) -> list[JsonObject]:
     """
-    Returns the list of active games in progress right now (for the Live tab and spectator mode). Open to everyone.
+    Returns the list of active games in progress right now (for the Live tab and spectator mode). Open to everyone, but a
+    child's game is listed only for the players the child follows (kid_mode.hidden_kids, task 44.4): a guest or a
+    stranger does not learn that the child is playing.
     The source is the Redis set active_games and the state of each game; names and ratings - from users, the number of
     spectators - from connection_manager; ``category`` (bullet/blitz/rapid/classical) feeds the lobby filter. New games first.
     """
@@ -434,6 +446,9 @@ async def get_live_games(db: AsyncSession = Depends(get_db)) -> list[JsonObject]
 
     users_res = await db.execute(select(User).where(User.id.in_(user_ids)))
     users_map = {u.id: u for u in users_res.scalars().all()}
+    hidden = await kid_mode.hidden_kids(db, viewer.id if viewer else None, user_ids)
+    active_states = [(gid, state) for gid, state in active_states
+                     if int(state["white_id"]) not in hidden and int(state["black_id"]) not in hidden]
 
     live_list: list[dict[str, Any]] = []
     for gid, state in active_states:
@@ -800,9 +815,24 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
 # The largest games.id (a PostgreSQL integer): a numeric game link above it is answered 404, never a 500.
 MAX_GAME_ID = 2**31 - 1
 
+async def _live_game_hidden(db: AsyncSession, viewer: User | None, game: Game) -> bool:
+    """
+    A child's game in progress is not shown to a viewer the child has not let see it (kid_mode.hidden_kids, task 44.4):
+    the link, the summary and the PGN answer as for an unknown game. The players see their own game; a finished game
+    is not affected here.
+    """
+    if game.status != GameStatus.IN_PROGRESS:
+        return False
+    viewer_id = viewer.id if viewer else None
+    if viewer_id is not None and viewer_id in (game.white_player_id, game.black_player_id):
+        return False
+    return bool(await kid_mode.hidden_kids(db, viewer_id, (game.white_player_id, game.black_player_id)))
+
+
 @router.get("/games/ref/{ref}", response_model=None)
 async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-9]+$"),
-                           db: AsyncSession = Depends(get_db)) -> JsonObject:
+                           db: AsyncSession = Depends(get_db),
+                           viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     A game link's id (task 35.14b): an old numeric one or a new random public one -> {"id", "public_id"}. The game page
     loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
@@ -814,19 +844,21 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
         game = await db.scalar(select(Game).where(Game.public_id == ref))
     else:
         game = None
-    if game is None:
+    if game is None or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "game_not_found", game_id=ref)
     return {"id": game.id, "public_id": game.public_id}
 
 
 @router.get("/games/{game_id}/summary", response_model=None)
-async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db),
+                           viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     The status and result of a game. Needed by a client that missed game_over (a WebSocket drop at the moment
-    of finishing): by this response it finishes the game on its side instead of staying in an "eternal" game.
+    of finishing): by this response it finishes the game on its side instead of staying in an "eternal" game. A child's
+    game in progress is unknown to a stranger (_live_game_hidden).
     """
     game = await db.get(Game, game_id)
-    if not game:
+    if not game or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "game_not_found", game_id=game_id)
     return {
         "game_id": game.id,
@@ -839,13 +871,14 @@ async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)) -> 
 
 
 @router.get("/games/{game_id}/pgn", response_model=None)
-async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
+async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
+                       viewer: User | None = Depends(optional_user)) -> PlainTextResponse:
     """
-    The game record as a PGN file (games.pgn as is). Open to everyone; the game status is not checked - for a game in progress
-    what is already written to the database is returned.
+    The game record as a PGN file (games.pgn as is). Open to everyone; for a game in progress what is already written to
+    the database is returned - except a child's game in progress to a stranger (_live_game_hidden, task 44.4).
     """
     game = await db.get(Game, game_id)
-    if not game or not game.pgn:
+    if not game or not game.pgn or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "pgn_not_found", game_id=game_id)
 
     headers = {"Content-Disposition": f"attachment; filename=regence_game_{game_id}.pgn"}

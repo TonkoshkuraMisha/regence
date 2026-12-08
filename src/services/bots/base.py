@@ -6,10 +6,13 @@ The general order in which a bot chooses a move (HistoricalBot) and what it uses
    scripts/build_opening_books.py, plus a few "signature" lines in the bot's module), a move is taken from it at random,
    weighted by frequency in the prototype's games and by the bot's own experience (src/services/bots/memory.py).
 2. Candidates: the engine from the pool (src/services/engine_pool.py) evaluates several best moves at full strength;
-   without an engine — the static analyser (fallback_scores).
+   without an engine — the static analyser (fallback_scores). A bot that is clearly ahead drops the candidates that bring
+   back a position the game has already had (repetition.py, task 41.45), as long as another one keeps it ahead.
 3. Strength: the reference move is the one the engine would play with the bot's UCI_Elo strength limit
 (strength_reference_move). The selection window
    is built around it: the bot does not play noticeably stronger or noticeably weaker than the reference move (_window).
+   A reference move that loses more than reference_loss_cap(strength) to the best line is a slip of the limit, not the
+   bot's level: the window then stands at best - cap (task 41.42).
 4. Style: inside the window each move gets bonuses by the style rules (src/services/bots/style.py) and a small
    random spread; the move with the best sum is chosen. Style does not change the position evaluation.
 
@@ -27,6 +30,7 @@ import logging
 import os
 import random
 import shutil
+from collections.abc import Collection
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +40,7 @@ import chess.engine
 
 from src.core.types import JsonObject
 from src.services.bots import memory
+from src.services.bots.repetition import avoid_repetition
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
 from src.services.engine_pool import EngineLease, get_engine_pool
 
@@ -298,6 +303,22 @@ class Candidates:
 # personas with a wide window +300…+400 over the declared strength: style "corrected" a weak reference move.
 STRENGTH_BAND_SHARE = 0.5
 STRENGTH_UPSIDE_CP = 20.0
+# How much the reference move may lose to the best candidate (cp) at a strength, (UCI_Elo, cp) anchors, linear between them
+# (task 41.42). Stockfish's strength limit now and then plays a move that drops a piece; a 2300 bot followed it and hung a
+# rook (a tester's game, 07.12). A reference move losing more is taken as that slip, not as the bot's level: the window
+# is then built at best - cap instead. Measured before the cap (Alekhine, 71 positions): 3 reference moves lost 200+ cp.
+REFERENCE_LOSS_CAP: tuple[tuple[int, float], ...] = ((1320, 350.0), (1800, 220.0), (2300, 120.0), (2800, 60.0))
+
+
+def reference_loss_cap(uci_elo: int) -> float:
+    """The largest loss to the best candidate a reference move of this strength is followed in: REFERENCE_LOSS_CAP."""
+    points = REFERENCE_LOSS_CAP
+    if uci_elo <= points[0][0]:
+        return points[0][1]
+    for (lo_elo, lo_cap), (hi_elo, hi_cap) in zip(points, points[1:], strict=False):
+        if uci_elo <= hi_elo:
+            return lo_cap + (hi_cap - lo_cap) * (uci_elo - lo_elo) / (hi_elo - lo_elo)
+    return points[-1][1]
 
 
 class HistoricalBot:
@@ -424,6 +445,15 @@ class HistoricalBot:
         if reference is not None and reference in scores:
             ref = scores[reference]
             band = self.blunder_guard_cp * STRENGTH_BAND_SHARE
+            floor = max(scores.values()) - reference_loss_cap(self.uci_elo or REFERENCE_LOSS_CAP[0][0])
+            if ref < floor:
+                # The reference move is a slip of the strength limit, not the bot's level (task 41.42): the window is built
+                # at the cap, and when no candidate falls in it, the weakest one not below it is played.
+                window = {mv: cp for mv, cp in scores.items() if floor - band <= cp <= floor + STRENGTH_UPSIDE_CP}
+                if window:
+                    return window
+                nearest = min((mv for mv, cp in scores.items() if cp >= floor - band), key=lambda mv: scores[mv])
+                return {nearest: scores[nearest]}
             window = {mv: cp for mv, cp in scores.items() if ref - band <= cp <= ref + STRENGTH_UPSIDE_CP}
             window[reference] = ref
             return window
@@ -457,13 +487,14 @@ class HistoricalBot:
         overrides)."""
         return bot_comment(note or self.default_comment)
 
-    def choose_move(self, fen: str) -> JsonObject:
+    def choose_move(self, fen: str, seen_positions: Collection[str] = ()) -> JsonObject:
         """
         The bot's move in a position: from the opening book, and when the book runs out — a style choice among engine
         candidates (the order
         is in the module description). Returns a dict: the move in UCI and SAN, the position after it, the move source and the
         bot's
-        remark. ValueError — the game in the position is already over.
+        remark. seen_positions - the FENs of the game since its last irreversible move (task 41.45): a winning bot does not
+        bring one of them back. ValueError — the game in the position is already over.
         """
         board = chess.Board(fen)
         if board.is_game_over():
@@ -483,10 +514,13 @@ class HistoricalBot:
                 "comment": comment,
             }
 
-        # 2. Engine (or static analyser) candidates, 3. choice by style
+        # 2. Engine (or static analyser) candidates; a winning bot does not bring a seen position back (task 41.45,
+        # repetition.py); 3. choice by style
         candidates = self._candidate_scores(board)
         used_stockfish, engine_path = candidates.used_engine, candidates.engine_path
-        best_move, note = self._select_move(board, candidates.scores, candidates.reference)
+        scores = avoid_repetition(board, candidates.scores, seen_positions)
+        reference = candidates.reference if candidates.reference in scores else None
+        best_move, note = self._select_move(board, scores, reference)
         comment = self._comment_for(board, best_move, note)
 
         san = board.san(best_move)

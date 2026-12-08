@@ -1,11 +1,12 @@
 # --- FILE: src/api/social.py ---
 """
-Players and notifications (task 17.1): player search, follows (mutual ones are "friends"), who is online, a direct challenge
-and the
-notification centre. Challenge: on the main board the player creates a private invitation (WebSocket create_invite), and here
-it
-turns into a notification for the opponent - who accepts it by the link /challenge/<code>.
+Players and notifications (task 17.1): player search, follows (mutual ones are "friends"), who is online (the status dot
+of task 44.1, src/services/presence.py: the same kid and "hide my status" rules on every card), a direct challenge and
+the notification centre. Challenge: on the main board the player creates a private invitation (WebSocket
+create_invite), and here it turns into a notification for the opponent - who accepts it by the link /challenge/<code>.
 """
+
+from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -19,8 +20,8 @@ from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
-from src.services import direct_challenge, notifications, player_kinds, player_marks
-from src.services.connection_manager import manager
+from src.schemas.user import USERNAME_MAX_LENGTH
+from src.services import direct_challenge, kid_watchers, notifications, player_kinds, player_marks, presence, presence_rules
 
 router = APIRouter(dependencies=[Depends(rate_limit("social", "RATE_LIMIT_PUZZLES"))])
 
@@ -40,9 +41,30 @@ async def _player(db: AsyncSession, username: str) -> User:
     return user
 
 
-async def _card(user: User, marks: JsonObject) -> JsonObject:
-    return {"username": user.username, "online": await manager.is_user_online(user.id),
-            "blitz_rating": user.blitz_rating, "rapid_rating": user.rapid_rating, "avatar": user.avatar, **marks}
+async def _cards(db: AsyncSession, viewer: User, users: Sequence[User]) -> list[JsonObject]:
+    """Player cards with the marks and "online" as the viewer may see it (a hidden status reads as not online)."""
+    marks = await player_marks.of_users(db, users)
+    seen = await presence.visible_to(db, viewer.id, users)
+    return [{"username": u.username, "online": (p := seen[u.id]) is not None and p.status != "offline",
+             "blitz_rating": u.blitz_rating, "rapid_rating": u.rapid_rating, "avatar": u.avatar, **marks[u.id]}
+            for u in users]
+
+
+@router.get("/presence", response_model=None)
+async def presence_of(u: list[str] = Query(..., min_length=1, max_length=presence_rules.MAX_PRESENCE_BATCH),
+                      db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
+    """
+    The status dots of a page (task 44.1): {lower-case name: {"status", "game_id"}} for the asked live players the
+    viewer may see (?u=name&u=name, up to MAX_PRESENCE_BATCH). A hidden player is left out exactly like an unknown
+    name, a bot or the masters archive, so the answer does not tell a stranger that a child's account exists. The client
+    asks again every PRESENCE_POLL_MS (frontend/src/services/presence.ts) and draws no dot for a missing name.
+    """
+    names = sorted({name.strip().lower() for name in u if 0 < len(name.strip()) <= USERNAME_MAX_LENGTH})
+    rows = (await db.execute(
+        select(User).where(func.lower(User.username).in_(names), *_real_players())
+    )).scalars().all() if names else []
+    seen = await presence.visible_to(db, user.id, rows)
+    return {"players": {row.username.lower(): p.as_json() for row in rows if (p := seen[row.id]) is not None}}
 
 
 @router.get("/search", response_model=None)
@@ -59,8 +81,7 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
                            or_(User.kid_mode.is_(False), User.id.in_(chosen_by_kid)))
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()
-    marks = await player_marks.of_users(db, rows)
-    return {"players": [await _card(u, marks[u.id]) for u in rows]}
+    return {"players": await _cards(db, user, rows)}
 
 
 @router.post("/follow/{username}", response_model=None)
@@ -84,6 +105,8 @@ async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User
     target = await _player(db, username)
     await db.execute(delete(Follow).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     await db.commit()
+    # A child who stops following a player who is watching the child's live game takes that view away (task 44.4).
+    await kid_watchers.drop_hidden_spectators(db, user, only=[target.id])
     return await relation(username, db, user)
 
 
@@ -96,7 +119,7 @@ async def relation(username: str, db: AsyncSession = Depends(get_db), user: User
     return {"username": target.username, "self": target.id == user.id,
             "following": following is not None, "followed_by": followed_by is not None,
             "friends": following is not None and followed_by is not None,
-            "online": await manager.is_user_online(target.id)}
+            "online": await presence.is_visible_online(db, user.id, target)}
 
 
 @router.get("/following", response_model=None)
@@ -108,8 +131,7 @@ async def following_list(db: AsyncSession = Depends(get_db), user: User = Depend
     mutual = set((await db.execute(
         select(Follow.follower_id).where(Follow.followee_id == user.id)
     )).scalars().all())
-    marks = await player_marks.of_users(db, rows)
-    players = [{**await _card(u, marks[u.id]), "friend": u.id in mutual} for u in rows]
+    players = [{**card, "friend": u.id in mutual} for u, card in zip(rows, await _cards(db, user, rows), strict=True)]
     players.sort(key=lambda p: (not p["online"], p["username"].lower()))
     return {"players": players}
 
@@ -131,7 +153,7 @@ async def challenge(username: str, payload: ChallengeIn, db: AsyncSession = Depe
     await enforce_rate_limit("challenge_to", f"user:{user.id}:{target.id}", direct_challenge.CHALLENGES_PER_TARGET,
                              direct_challenge.TARGET_WINDOW_S, "too_many_challenges")
     await direct_challenge.send(db, user, target, payload.code)
-    return {"sent": True, "online": await manager.is_user_online(target.id)}
+    return {"sent": True, "online": await presence.is_visible_online(db, user.id, target)}
 
 
 @router.get("/notifications", response_model=None)

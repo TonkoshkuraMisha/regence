@@ -1034,7 +1034,7 @@ in `ToDo.md`.
 | Cheater mark | the automatic step only files a report; a moderator marks the account |
 | Public game ids | random short ids for new links; old numeric links keep working |
 | Copyleft piece sets | removed from the picker until a lawyer decides; CC0/MIT sets stay |
-| Branch protection | on `dev` and `master`: the three CI jobs are required (enabled 01.12.2026) |
+| Branch protection | the ruleset "protect dev and master": no deletion, no force-push, a pull request for every change, the three CI jobs required on a branch up to date with its base, no bypass (enabled 01.12.2026; found missing on 08.12.2026 by the full cold review, R-01; re-enabled the same day as a ruleset, task 43.1). The nightly job "Branch protection" (`scripts/dev/check_branch_protection.py`) fails if any rule disappears |
 | Clock source | wall-clock ms through the injected `Clock` (`game_state.SystemClock`): deadlines are shared by processes through Redis, so they read one time line; processes of one host share its clock (skew 0), a multi-host setup needs NTP with skew < 50 ms; a forward jump or outage of ≥ 5 s is compensated (task 35.2) |
 | Openness | no strength segregation (`CLAUDE.md` rule 7); the only restriction is fair play |
 | `LICENSE` holder | Tonkoshkura Mykhailo (owner, 02.12.2026): all rights reserved |
@@ -1279,8 +1279,9 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
 - **Context:** deadlines are shared by several processes through Redis, so they need one time line; a server outage
   must not burn a player's time.
 - **Alternatives:** a monotonic clock (correct within one process only, meaningless across processes).
-- **Decision:** wall-clock milliseconds through `Clock` / `SystemClock`; the timeout-loop leader writes a heartbeat,
-  and a gap of `OUTAGE_MIN_MS` (5 s) or more shifts every running game's clock forward (`compensate_outage`).
+- **Decision:** wall-clock milliseconds through `Clock` / `SystemClock`; every API process beats a heartbeat on its own
+  task (`heartbeat_loop`, not a step of the timeout pass - task 39.39), and a gap of `OUTAGE_MIN_MS` (5 s) or more shifts
+  every running game's clock forward (`compensate_outage`).
 - **Trade-offs:** a host clock jump under 5 s is charged to the mover; several hosts need NTP with skew < 50 ms.
 - **Review triggers:** a second host; a measured clock complaint traced to time skew.
 
@@ -1458,7 +1459,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-3 | No tracing (OpenTelemetry) and no SLO burn-rate alerts. The metrics and runbooks part is closed by 35.17 | audit | not planned (tracing later, owner's order) |
 | TD-4 | ~~The eval cache key has no engine version; the "no engine in a live game" guard lets requests through when Redis fails~~ — closed: key `engine:eval:{engine}:{depth}:{fen}`, the guard fails closed; mate was already its own field (`PositionEval.mate`) | audit | closed, #477 |
 | TD-5 | No correspondence vacation or reminders (the PGN, round-key and Swiss parts are closed by 35.19; Swiss - ADR-010) | audit | 35.19 |
-| TD-6 | The first-move abort waits a literal 30 s (`check_first_move_abort_timeout`) | audit | not planned |
+| TD-6 | The first-move abort waits 30 s, or the mover's clock when shorter (`first_move_abort_ms`, task 42.4 - under 30 s base a no-show used to become a rated flag) | audit | the 30 s itself is not configurable per control; not planned |
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
@@ -1558,6 +1559,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 07.12.2026 | External review of the core snapshot (9 parts), every claim checked by four independent passes, the P0 by hand, reproduced where possible | 41 confirmed or partly (P0: 5, P1: 11), 9 not confirmed, 2 already recorded (39.41, 39.46) | sprint 42 (top priority, owner decision 07.12): 42.1-42.22 |
 | 07.12.2026 | By hand (no scheduled audit pull request), Monday (live game core) + `dev` since 06.12 01:59 UTC (#622-#657) | 14 / 24 (no P0; P1: 2) | sprint 39: 39.39-39.52, TD-26; three comments fixed (`ws_protocol.MAX_BASE_TIME_MS`, two in `game_state.py`) |
 | 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |
 | 05.12.2026 | By hand (no scheduled audit pull request today), Saturday (client live game) + `dev` since 04.12 11:15 UTC (#545-#593) | 5 / 14 (no P0) | sprint 39: 39.28-39.32, TD-22, TD-23; one comment fixed |

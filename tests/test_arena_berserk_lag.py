@@ -120,7 +120,8 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
     for game_id, client_ms, outcome in ((3302, 900, "success"), (3303, None, "game_over")):
         await state_manager.initialize_game(game_id=game_id, white_id=11, black_id=12, base_time_ms=60_000,
                                             increment_ms=0)
-        await state_manager.update_game_state(game_id, {"white_time_ms": 1000, **SLOW_LINK})
+        # Past the first two plies: a flag before the first move is an abort since task 42.4, not a loss on time.
+        await state_manager.update_game_state(game_id, {"white_time_ms": 1000, "state_version": 2, **SLOW_LINK})
         await _rewind(game_id, frozen_clock, 1150)                              # the move arrived 150 ms after the flag
         res = await state_manager.process_atomic_move(game_id, 11, "c1", "e2e4", client_elapsed_ms=client_ms)
         assert res["status"] == outcome
@@ -129,6 +130,26 @@ async def test_late_move_is_saved_by_lag_but_not_without_it(frozen_clock):
         else:
             assert (res["result"], res["termination"]) == ("0-1", "timeout")
 
+
+
+async def test_a_late_first_move_on_a_short_clock_is_refused_over_the_socket(frozen_clock):
+    # Review of 42.4: the refusal must reach the client as a move rejection with the position (reason, fen, version) -
+    # without "reason" the WebSocket handler failed and the client kept its shown move.
+    await state_manager.initialize_game(game_id=3310, white_id=931, black_id=932, base_time_ms=15_000, increment_ms=0)
+    await _rewind(3310, frozen_clock, 16_000)
+    socket = await _run(_user(931), [{"action": "make_move", "game_id": 3310, "move": "e2e4", "state_version": 0}])
+    error = socket.events("error")[0]
+    assert error["reason"] == "game_inactive" and error["fen"] and error["state_version"] == 0
+    assert not socket.events("move_made")
+
+
+async def test_a_first_move_within_the_lag_quota_on_a_short_clock_is_accepted(frozen_clock):
+    # A first move sent in time but arriving just after a 15 s clock keeps its lag credit, as before 42.4.
+    await state_manager.initialize_game(game_id=3311, white_id=11, black_id=12, base_time_ms=15_000, increment_ms=0)
+    await state_manager.update_game_state(3311, SLOW_LINK)
+    await _rewind(3311, frozen_clock, 15_150)
+    res = await state_manager.process_atomic_move(3311, 11, "c-lag", "e2e4", client_elapsed_ms=14_900)
+    assert res["status"] == "success"
 
 @pytest.mark.parametrize(("time_taken", "refunded"), [(700, True), (None, False)])
 async def test_client_move_message_carries_the_thinking_time(frozen_clock, time_taken, refunded):

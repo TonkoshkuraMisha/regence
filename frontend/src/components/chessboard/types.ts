@@ -78,6 +78,7 @@ export const GAME_ACTION_ERROR_CODES: ReadonlySet<string> = new Set([
     'chat_closed',
     'challenge_closed',
     'spectate_unavailable',
+    'spectators_full',
     'game_not_in_progress',
     'abort_too_late',
     'berserk_unavailable',

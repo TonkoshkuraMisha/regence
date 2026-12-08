@@ -2,33 +2,50 @@
 # Automatic dependency updates (task 35.7): Dependabot opens pull requests into dev for the locked Python packages
 # (uv.lock), the client's npm packages, the GitHub Actions used by the workflows and the Docker base images. Each update
 # is an ordinary pull request: it merges only when CI is green (branch protection), like any other change.
+# Major versions are not proposed until the launch (owner decision 08.12.2026): only minor and patch updates and
+# security fixes come in; a major upgrade is a planned task of its own after the launch gate is green (ToDo.md).
 version: 2
 updates:
   - package-ecosystem: "uv"
     directory: "/"
     target-branch: "dev"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
   - package-ecosystem: "npm"
     directory: "/frontend"
     target-branch: "dev"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "dev"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "monthly"
   - package-ecosystem: "docker"
     directories: ["/", "/frontend"]
     target-branch: "dev"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "monthly"
   # The images of docker-compose.prod.yml (PostgreSQL, Redis, rclone) are pinned by digest too.
   - package-ecosystem: "docker-compose"
     directory: "/"
     target-branch: "dev"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "monthly"

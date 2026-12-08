@@ -24,17 +24,19 @@ A move (process_atomic_move) is one Redis transaction (WATCH/MULTI): move order,
 (src/services/game_engine.py), time deduction, the new position. A repeat of the same command (command_id) is not applied.
 
 Clocks: time runs for the side to move, from the moment of the last move by the server clock; a connection break does not
-stop it. A server outage does (task 35.2): the heartbeat server:heartbeat_ms is written by the timeout-loop leader, and a
-gap of OUTAGE_MIN_MS or more moves every running game's clock timestamps forward by the gap (compensate_outage, also run
-at process start before any move is served); a game recovered from the database after a Redis loss restarts the mover's
-clock at the recovery moment. All time reads go through the injected clock (Clock, SystemClock).
+stop it. A server outage does (task 35.2): every API process beats the heartbeat server:heartbeat_ms on a task of its own
+(heartbeat_loop - not a step of the timeout pass, so a slow pass is no outage, task 39.39), and a gap of OUTAGE_MIN_MS or
+more moves every running game's clock timestamps forward by the gap (compensate_outage: at process start before any move
+is served, then on every beat); a game recovered from the database after a Redis loss restarts the mover's clock at the
+recovery moment. All time reads go through the injected clock (Clock, SystemClock).
 The lag quota is LAG_PER_MOVE_MS and LAG_PER_GAME_MS: network delay (server time minus the
 thinking time stated by the client) is returned to the player within the quota, and the flag falls with a delay by its
 remainder.
 
 Completion: mate and draws -- on a move (the flag also falls there if the player managed to move after the deadline); a flag
 without a move,
-a no-show for the first move (30 s) and an abandoned game (abandon_timeout_ms: 3 min in bullet and blitz, 5 in rapid,
+a no-show for the first move (30 s, or the mover's clock when shorter - first_move_abort_ms, task 42.4: always an
+unrated abort, never a flag) and an abandoned game (abandon_timeout_ms: 3 min in bullet and blitz, 5 in rapid,
 10 in classical) are handled by the
 loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
 the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
@@ -51,7 +53,7 @@ import datetime
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC
 from typing import Any, Protocol
 
@@ -94,6 +96,7 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     fen_ply,
     flag_outcome,
     side_has_mating_material,
+    starting_side,
 )
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control, elo_calculator
@@ -166,15 +169,26 @@ RECONCILE_GRACE_MS = 30_000
 # How often the timeout loop leader runs the Redis/DB reconciliation.
 RECONCILE_INTERVAL_MS = 30_000
 
-# Task 35.2: a server outage must not cost players time. The timeout-loop leader writes a heartbeat every tick; a
-# process that starts (or a leader that ticks) after a gap of OUTAGE_MIN_MS or more shifts the clock fields of every
-# running game by the gap, as if the clocks had been frozen (compensate_outage). Shorter gaps are a leader hand-over
-# (TIMEOUTS_LEADER_TTL_MS + a tick) and are covered by the lag quota.
+# Task 35.2: a server outage must not cost players time. Every API process beats a heartbeat every HEARTBEAT_EVERY_S
+# (heartbeat_loop); a process that starts (or beats) after a gap of OUTAGE_MIN_MS or more shifts the clock fields of every
+# running game by the gap, as if the clocks had been frozen (compensate_outage). So a gap means no process could reach
+# Redis - every process down, or Redis gone - and shorter gaps are covered by the lag quota.
 HEARTBEAT_KEY = "server:heartbeat_ms"
+# How often each process beats, s: well under OUTAGE_MIN_MS. The beat has its own task (task 39.39): when it was the first
+# step of the timeout leader's pass, a pass slower than OUTAGE_MIN_MS (a lock wait, a follow-up, slow spectators) looked
+# like an outage, and every running game was given the pass's time.
+HEARTBEAT_EVERY_S = 0.5
+# While beats keep failing (Redis gone), one warning per this many beats (~10 s).
+HEARTBEAT_LOG_EVERY = 20
 OUTAGE_LOCK_KEY = "server:outage_compensation"
 OUTAGE_MIN_MS = 5000
+# How often the timeout leader looks for games whose deadline has come, s.
+TIMEOUT_TICK_S = 0.5
 # The lock lives at most this long if its holder dies; a waiting process gives up after the same time.
 OUTAGE_LOCK_TTL_MS = 30_000
+# The first-move window (a no-show before the first two plies aborts the game unrated); first_move_abort_ms caps it by the
+# mover's clock (task 42.4).
+FIRST_MOVE_ABORT_MS = 30_000
 OUTAGE_LOCK_POLL_S = 0.05
 # Absolute moments in the game hash that run with the clock and move with it on compensation.
 CLOCK_TIMESTAMP_FIELDS = ("last_move_at", "white_disconnect_started_at", "black_disconnect_started_at")
@@ -262,6 +276,13 @@ def _move_rejection(reason: str, raw_state: GameState) -> JsonObject:
         "fen": raw_state.get("board_fen") or STARTING_FEN,
         "pgn": raw_state.get("pgn", ""),
     }
+
+
+def moves_made_by(state: GameState, color: str) -> int:
+    """How many moves this side has made: the side to move started when the number of plies is even (task 42.1)."""
+    plies = int(state.get("state_version", 0) or 0)
+    starter = side_to_move(state) if plies % 2 == 0 else ("black" if side_to_move(state) == "white" else "white")
+    return (plies + 1) // 2 if color == starter else plies // 2
 
 
 def side_to_move(state: GameState) -> str:
@@ -491,6 +512,20 @@ def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[st
 GAME_DEADLINES_KEY = "game_deadlines"
 
 
+def first_move_abort_ms(state: GameState) -> int:
+    """
+    How long the side to move may wait before its first move (the first two plies) before the game is aborted without a
+    rating: FIRST_MOVE_ABORT_MS, or its own clock when that is shorter (task 42.4) - so the abort always comes before the
+    flag, and a no-show on the first move is never a rated loss on time (15+0, a berserk 30+0 at 15 s).
+    """
+    mover = side_to_move(state)
+    stored = state.get(f"{mover}_time_ms")
+    clock = FIRST_MOVE_ABORT_MS if stored is None or stored == "" else int(stored)
+    # The clock plus its lag allowance - the moment the flag would fall: a first move sent in time but delayed in the
+    # network is still accepted, exactly as it was before (review of 42.4).
+    return max(0, min(FIRST_MOVE_ABORT_MS, clock + lag_allowance_ms(state, mover)))
+
+
 def next_timeout_deadline_ms(state: GameState) -> int:
     """
     The next moment (absolute ms) when a game may see a flag, abandonment or
@@ -505,7 +540,7 @@ def next_timeout_deadline_ms(state: GameState) -> int:
     deadlines = [last_move_at + int(state.get(f"{mover}_time_ms", 0) or 0) + lag_allowance_ms(state, mover)]
 
     if int(state.get("state_version", 0) or 0) < 2:
-        deadlines.append(last_move_at + 30000)
+        deadlines.append(last_move_at + first_move_abort_ms(state))
 
     for color in ("white", "black"):
         if state.get(f"{color}_disconnected") == "true":
@@ -565,7 +600,7 @@ class GameStateManager:
             "base_time_ms": str(base_time_ms),
             "increment_ms": str(increment_ms),
             "last_move_at": str(now_ms),
-            "turn": "white",
+            "turn": starting_side(start_fen),      # Black when the start position says so (task 42.1)
             "status": "in_progress",
             "white_disconnected": "false",
             "black_disconnected": "false",
@@ -603,6 +638,31 @@ class GameStateManager:
         if await self.redis.get(key) == raw:
             await self.redis.delete(key)
         return None
+
+    async def active_games_of(self, user_ids: Iterable[int]) -> dict[int, tuple[int, int]]:
+        """
+        {player id: (the live game they play, their opponent's id)} for a whole list in two Redis round trips -
+        get_active_game_id for the status dots of a page (task 44.1); the opponent decides who may get the game id.
+        Read-only: a stale link is skipped here and cleaned by get_active_game_id. A game whose hash is gone (a Redis
+        restart before recovery) does not count; the next move restores it.
+        """
+        uids = list(dict.fromkeys(int(uid) for uid in user_ids))
+        if not uids:
+            return {}
+        links = self.redis.pipeline(transaction=False)
+        for uid in uids:
+            links.get(f"user:{uid}:current_game")
+        linked = [(uid, int(raw)) for uid, raw in zip(uids, await links.execute(), strict=True) if raw]
+        if not linked:
+            return {}
+        states = self.redis.pipeline(transaction=False)
+        for _, game_id in linked:
+            states.hmget(self._get_key(game_id), "status", "white_id", "black_id")
+        active: dict[int, tuple[int, int]] = {}
+        for (uid, game_id), (status, white, black) in zip(linked, await states.execute(), strict=True):
+            if status == "in_progress" and str(uid) in (white, black):
+                active[uid] = (game_id, int(black if str(uid) == white else white))
+        return active
 
     async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
         """
@@ -708,7 +768,10 @@ class GameStateManager:
                     return None
 
                 now_ms = self.clock.now_ms()
-                turn_str = "white" if db_game.turn in ("w", "white") else "black"
+                # The side to move of the stored position, not the turn column: a game created before task 42.1 with
+                # Black to move from its start position has turn "w" there.
+                turn_str = starting_side(db_game.board_fen) if db_game.board_fen else (
+                    "white" if db_game.turn in ("w", "white") else "black")
                 white_time = db_game.white_time_ms if db_game.white_time_ms is not None else db_game.base_time_ms
                 black_time = db_game.black_time_ms if db_game.black_time_ms is not None else db_game.base_time_ms
                 # A running game is recovered only after Redis lost it - an outage on our side. The mover's clock
@@ -956,6 +1019,12 @@ class GameStateManager:
                     lag_credit = lag_credit_ms(state, mover, elapsed_ms, client_elapsed_ms)
                     lag_used = int(state.get(f"{mover}_lag_ms") or 0) + lag_credit
                     remaining_after_move = (white_time if is_white_turn else black_time) - elapsed_ms + lag_credit
+                    if remaining_after_move <= 0 and int(state.get("state_version", 0)) < 2:
+                        # The first moves (task 42.4): a side whose clock ran out before its first move did not show up -
+                        # the game is aborted by the timeout loop (its deadline has come), never finished as a rated flag.
+                        await pipe.unwatch()
+                        # With the position (review of 42.4): the client takes its shown move back, then gets the abort.
+                        return _move_rejection("game_inactive", state)
                     if remaining_after_move <= 0:
                         # The flag fell before the move: finish the game in the same transaction so that
                         # check_timeouts_loop or another handler does not finish it again.
@@ -1126,8 +1195,10 @@ class GameStateManager:
                     half = int(state["base_time_ms"]) // 2
                     updates = {f"{color}_time_ms": str(half), f"{color}_berserk": "1"}
                     fresh = {**state, f"{color}_time_ms": half, f"{color}_berserk": "1"}
-                    # White has not moved yet at version 0, Black at version no more than 1.
-                    moved = int(state.get("state_version", 0)) > (0 if color == "white" else 1)
+                    # Before one's own first move: the side that moved first has made none at version 0, the other
+                    # none up to version 1 - whichever side started (task 42.1: a game from a position may start
+                    # with Black).
+                    moved = moves_made_by(state, color) > 0
                     if moved or live_clock_ms(fresh, color, now_ms) <= 0:
                         await pipe.unwatch()
                         return {"status": "error", "code": "berserk_too_late"}
@@ -1250,23 +1321,34 @@ class GameStateManager:
             except WatchError:
                 return False
 
-    async def compensate_outage(self) -> int:
+    async def compensate_outage(self, wait: bool = True) -> int:
         """
         Task 35.2: if the heartbeat is OUTAGE_MIN_MS or more behind now, the server was down (or the clock jumped forward):
         every running game's clock fields move forward by the gap, so nobody loses time to it. Then the heartbeat is
-        written. One process at a time (OUTAGE_LOCK_KEY); a process that finds the lock taken waits until it is released,
-        so it never serves moves before the clocks are fixed. Returns the compensated gap in ms (0 - none).
+        written. One process at a time (OUTAGE_LOCK_KEY), and the lock is taken in one transaction with the heartbeat's
+        read, so no other write can slip between them and hide a gap. A process that finds the lock taken:
+        - wait (the start-up check) - waits until it is released, so it never serves moves before the clocks are fixed;
+        - otherwise (a beat of heartbeat_loop) - only writes the heartbeat and goes on: the holder has already read the gap,
+          and a lock left behind by a Redis drop inside the critical section (it lives OUTAGE_LOCK_TTL_MS) must not stop
+          every beat and turn its own lifetime into a false outage (task 39.39).
+        Returns the compensated gap in ms (0 - none).
         """
-        token = f"{WORKER_ID}:{self.clock.now_ms()}"
-        if not await self.redis.set(OUTAGE_LOCK_KEY, token, nx=True, px=OUTAGE_LOCK_TTL_MS):
+        now_ms = self.clock.now_ms()
+        token = f"{WORKER_ID}:{now_ms}"
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.set(OUTAGE_LOCK_KEY, token, nx=True, px=OUTAGE_LOCK_TTL_MS)
+            pipe.get(HEARTBEAT_KEY)
+            acquired, last = await pipe.execute()
+        if not acquired:
+            if not wait:
+                await self.redis.set(HEARTBEAT_KEY, now_ms)
+                return 0
             for _ in range(int(OUTAGE_LOCK_TTL_MS / 1000 / OUTAGE_LOCK_POLL_S)):
                 if not await self.redis.exists(OUTAGE_LOCK_KEY):
                     break
                 await asyncio.sleep(OUTAGE_LOCK_POLL_S)
             return 0
         try:
-            now_ms = self.clock.now_ms()
-            last = await self.redis.get(HEARTBEAT_KEY)
             gap = now_ms - int(last) if last is not None else 0
             compensated = 0
             if gap >= OUTAGE_MIN_MS:
@@ -1669,15 +1751,42 @@ class GameStateManager:
             logger.warning("Timeouts leadership check failed, running loop anyway: %s", exc)
             return True
 
+    def clock_loops(self, manager: GameNotifier) -> list[Coroutine[Any, Any, None]]:
+        """
+        The loops every API process runs once the start-up outage check is done (src/main.py lifespan): the heartbeat and
+        the timeout pass - two tasks, so a slow pass never delays a beat (task 39.39).
+        """
+        return [self.heartbeat_loop(), self.check_timeouts_loop(manager)]
+
+    async def heartbeat_loop(self) -> None:
+        """
+        An endless loop of every API process, every HEARTBEAT_EVERY_S: the heartbeat, with the outage check
+        (compensate_outage). It is not a step of the timeout pass, so a slow pass is never taken for an outage (task 39.39);
+        while Redis is unreachable the beats fail, and the first beat after it returns compensates the gap. A failing run is
+        logged on its first beat and then every HEARTBEAT_LOG_EVERY beats, not twice a second.
+        """
+        failures = 0
+        while True:
+            try:
+                await self.compensate_outage(wait=False)
+                if failures:
+                    logger.info("Heartbeat restored after %s failed beats", failures)
+                failures = 0
+            except Exception as exc:
+                if failures % HEARTBEAT_LOG_EVERY == 0:
+                    logger.warning("Heartbeat failed (%s in a row), the next beat retries: %s", failures + 1, exc)
+                failures += 1
+            await asyncio.sleep(HEARTBEAT_EVERY_S)
+
     async def check_timeouts_loop(self, manager: GameNotifier) -> None:
         """
-        An endless loop, twice a second: if this process is the leader, it checks games whose deadline has come (flag,
-        no-show, abandoned game) and periodically reconciles Redis with the database.
+        An endless loop, every TIMEOUT_TICK_S: if this process is the leader, it checks games whose deadline has come (flag,
+        no-show, abandoned game) and periodically reconciles Redis with the database. The heartbeat is not its job
+        (heartbeat_loop).
         """
         while True:
             try:
                 if await self._hold_timeouts_leadership():
-                    await self.compensate_outage()
                     await self.check_timeouts_once(manager)
                     await self.sync_pending_games()
                     await self._maybe_reconcile(manager)
@@ -1686,7 +1795,7 @@ class GameStateManager:
                 # errors of individual games are isolated in check_timeouts_once.
                 logger.exception("Error in check_timeouts_loop")
 
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(TIMEOUT_TICK_S)
 
     async def check_timeouts_once(self, manager: GameNotifier, now_ms: int | None = None) -> None:
         """
@@ -1754,8 +1863,9 @@ class GameStateManager:
 
     async def _check_game_timeout(self, game_id: int, game_id_str: str, manager: GameNotifier, now_ms: int) -> None:
         """
-        Check of one game whose deadline has come: a first-move no-show (30 s) -- abort, otherwise a flag or an abandoned
-        game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and spectators.
+        Check of one game whose deadline has come: a first-move no-show (first_move_abort_ms) -- abort, otherwise a flag or
+        an abandoned game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and
+        spectators.
         """
         state = await self.get_game_state(game_id)
         if not state or state["status"] != "in_progress":
@@ -1763,9 +1873,10 @@ class GameStateManager:
             await self.redis.zrem(GAME_DEADLINES_KEY, game_id_str)
             return
 
-        if int(state.get("state_version", 0)) < 2 and now_ms - int(state.get("last_move_at", now_ms)) >= 30000:
+        if (int(state.get("state_version", 0)) < 2
+                and now_ms - int(state.get("last_move_at", now_ms)) >= first_move_abort_ms(state)):
             async with AsyncSessionLocal() as db:
-                await self.check_first_move_abort_timeout(db, game_id, manager=manager, timeout_ms=30000)
+                await self.check_first_move_abort_timeout(db, game_id, manager=manager)
             return
 
         white_id, black_id = int(state["white_id"]), int(state["black_id"])
@@ -1843,9 +1954,9 @@ class GameStateManager:
         await self.redis.delete(f"user:{black_id}:current_game")
 
         # An arena game (33.1): an abort before the first moves is a no-show by the one whose turn it was (voluntary abort in
-        # an arena
-        # is forbidden at entry, only the first-move timeout comes here).
-        no_show = "white" if state_version == 0 else "black"
+        # an arena is forbidden at entry, only the first-move timeout comes here). The side to move, not "White first":
+        # a game from a position may start with Black (task 42.1).
+        no_show = side_to_move(state)
         w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id, no_show=no_show)
 
         return {
@@ -2014,10 +2125,11 @@ class GameStateManager:
             await manager.broadcast_to_spectators(payload["game_id"], payload)
 
     async def check_first_move_abort_timeout(self, db: AsyncSession, game_id: int, manager: GameNotifier | None = None,
-                                             timeout_ms: int = 30000) -> bool:
+                                             timeout_ms: int | None = None) -> bool:
         """
-        Checks whether timeout_ms (30 s by default) has expired for the first 2 plies of a game; if it has --
-        aborts the game (abort_game) and broadcasts game_over. Returns True if the game was aborted.
+        Checks whether timeout_ms (by default first_move_abort_ms: 30 s, or the mover's clock when shorter - task 42.4)
+        has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game) and broadcasts game_over.
+        Returns True if the game was aborted.
         """
         state = await self.get_game_state(game_id)
         if not state or state.get("status") != "in_progress":
@@ -2028,11 +2140,12 @@ class GameStateManager:
 
         now_ms = self.clock.now_ms()
         last_move_at = int(state.get("last_move_at", now_ms))
-        if now_ms - last_move_at < timeout_ms:
+        if now_ms - last_move_at < (timeout_ms if timeout_ms is not None else first_move_abort_ms(state)):
             return False
 
         def _still_idle(fresh: GameState) -> bool:
-            return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= timeout_ms
+            window = timeout_ms if timeout_ms is not None else first_move_abort_ms(fresh)
+            return self.clock.now_ms() - int(fresh.get("last_move_at", 0)) >= window
 
         res = await self.abort_game(db, game_id, guard=_still_idle)
         if res.get("status") == "aborted" and manager is not None:

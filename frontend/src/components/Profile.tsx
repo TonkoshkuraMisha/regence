@@ -271,7 +271,7 @@ export default function Profile() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div
                     className="bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy flex flex-col items-center justify-center text-center relative overflow-hidden">
-                    <PlayerAvatar username={profile.username} avatar={profile.avatar} sponsor={profile.sponsor}
+                    <PlayerAvatar username={profile.username} avatar={profile.avatar} sponsor={profile.sponsor} presence
                                   className="w-24 h-24 rounded-lg shadow-inner border-2 border-amber-600/40 mb-3 z-10"/>
                     {/* A long name (up to 30 characters, without spaces) wraps inside the card: on a tablet the column is narrow,
                         and the name on one line stuck out past its edges. */}

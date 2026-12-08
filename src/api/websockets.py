@@ -424,8 +424,8 @@ async def _accept_invite(ctx: ActionContext, data: JsonObject) -> None:
 async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     """
     Become a spectator of a game in progress: the player is added to the spectator list and gets spectate_started with the
-    current
-    position and clocks; afterwards moves, chat and the game result come to them. A finished game - refusal.
+    current position and clocks; afterwards moves, chat and the game result come to them. A finished game, or a child's
+    game the child has not let this player see (kid_mode.hidden_kids, task 44.4) - the same refusal.
     """
     game = await _load_game(data)
     if game.state.get("status") != "in_progress":
@@ -434,8 +434,16 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if ctx.user.id in (game.white_id, game.black_id):
         # A player gets every event of their own game already; as a spectator too they would get each twice (N-08).
         raise _Ignore
+    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        # A child's game is watched only by the players the child follows (task 44.4); the answer is the one of a finished
+        # game, so the refusal does not tell a stranger that a child plays here.
+        await ctx.error("spectate_unavailable")
+        return
+    await ctx.release_db()      # the check read the database; the Redis round trips below must not hold the connection
 
-    await manager.add_spectator(game.game_id, ctx.user.id)
+    if not await manager.add_spectator(game.game_id, ctx.user.id):
+        await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
+        return
     white_user = await ctx.db.get(User, game.white_id)
     black_user = await ctx.db.get(User, game.black_id)
     white_time, black_time = _compute_live_clocks(game.state)
@@ -541,9 +549,11 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     await ctx.release_db()
     # The server's copy for checking reports (task 39.14): the text exactly as relayed.
     await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
-    # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy.
-    for user_id in dict.fromkeys((game.white_id, game.black_id, *sorted(spectators - kids))):
+    # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy. The
+    # spectators get it through the game's fan-out (task 39.40), so a chat line never overtakes an earlier move.
+    for user_id in (game.white_id, game.black_id):
         await manager.send_personal_message(message, user_id)
+    await manager.broadcast_to_spectators(game.game_id, message, spectators - kids - {game.white_id, game.black_id})
 
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------

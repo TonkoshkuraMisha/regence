@@ -505,34 +505,44 @@ def loss_for(color: str) -> str:
 
 @dataclass(frozen=True)
 class StartResult:
-    """Outcome of a player starting a tournament game: the game and a flag that a repeated start recorded a loss."""
+    """Outcome of a player starting a tournament game: the game, whether it had been started before, and whether that
+    repeated start recorded a loss."""
 
     played: PlayerGame
-    # The game was already started and abandoned: a repeated start is a loss (task A.2).
+    # The game was started before (by this or another tab or device): without the player's confirmation nothing changes.
+    already_started: bool
+    # The player confirmed restarting an abandoned game: it is a loss (task A.2).
     forfeited: bool
 
 
-async def start_player_game(db: AsyncSession, user: User, tournament_game_id: int) -> StartResult:
+async def start_player_game(
+        db: AsyncSession, user: User, tournament_game_id: int, forfeit: bool = False,
+) -> StartResult:
     """
-    The player starts their tournament game. The first start - taking the game and a fair-play session; a repeated start of
-    an already started game is a loss: otherwise a game being lost could be abandoned and started anew.
+    The player starts their tournament game. The first start - taking the game and a fair-play session. A repeated start of
+    an already started game changes nothing (already_started) unless the player confirms it (forfeit): then it is a loss,
+    otherwise a game being lost could be abandoned and started anew (task A.2). Without the confirmation a second tab or a
+    "Play" pressed while the game is still on the board never turns a game in progress into a loss (task 41.41: a player's
+    mate was refused because such a start had already recorded the loss).
     """
     from src.services import ladder
 
     played = await player_game(db, user, tournament_game_id)
     if played.game.started_at is not None:
+        if not forfeit:
+            return StartResult(played, already_started=True, forfeited=False)
         await ladder.clear_session(user.id, "tournament")
         # An abandoned game is a rated loss (the user comes from this same session, otherwise the change will not be written).
         apply_rating(await db.get(User, user.id) or user, played, loss_for(played.color))
         await record_result(db, played.tournament, played.game, loss_for(played.color))
-        return StartResult(played, forfeited=True)
+        return StartResult(played, already_started=True, forfeited=True)
     played.game.started_at = datetime.now(UTC)
     await db.commit()
     await ladder.open_session(
         user.id, opponent_session_key(played.opponent), played.color, scope="tournament",
         tournament_game_id=played.game.id,
     )
-    return StartResult(played, forfeited=False)
+    return StartResult(played, already_started=False, forfeited=False)
 
 
 async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None:

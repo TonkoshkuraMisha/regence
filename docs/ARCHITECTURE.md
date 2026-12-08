@@ -527,6 +527,11 @@ For each section: what it does → files → where the data comes from → how i
 
 - **Players and notifications** (`src/api/social.py`, `notifications.py`): search, follows, a challenge to a game, the
   notification centre (a database record and delivery to open tabs over the WebSocket).
+- **Status dot** (44.1, `presence.py` + pure `presence_rules.py`; `GET /social/presence`): online / playing / offline
+  for up to 100 names in two Redis round trips (`connection_manager.online_among`, `game_state.active_games_of`); a child
+  is seen only by the players the child follows, `users.show_presence` off hides the dot from everyone else. Client -
+  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
+  every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending).
 - **Nicknames** (`username_policy.py`, 30.11): a name is split into words (`_`, `-`, camelCase) and refused
@@ -690,7 +695,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `App.tsx` answers by opening the sign-in window). A game with a bot survives a reload: a snapshot in
   `localStorage` (`services/botGameSnapshot.ts`, key `regence_bot_game`, valid for a day, only for the same player) is
   written after every move and when the page is closed, and when the board is opened the game continues with the clocks
-  reduced by the reload time. In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
+  reduced by the reload time. A finished game's save carries its own `save_id` and waits in `localStorage`
+  (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
+  while the network is down and sent again when the board next opens, and the server answers a repeat with the game
+  already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
   position is hidden; stored in the snapshot as `paused`); in a ladder or tournament game there is no pause, and there
   is no cancelling of a game with a bot at all. On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the

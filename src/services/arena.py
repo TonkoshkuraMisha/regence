@@ -538,9 +538,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     the end. Fewer than two participants at the start (for a match — no boards) — the tournament ends without games.
 
     Atomicity: when a round ends simultaneously on many boards, all who finished games and
-    open pages try to advance it. The decision is taken under a lock on the arena row (SELECT ... FOR UPDATE, until the
-    caller's
-    commit): the first opens the round, the others wait and see the new current_round with unfinished games.
+    open pages try to advance it. The decision is taken under a lock on the arena row (SELECT ... FOR UPDATE), and the whole
+    round - its number, the bye, every game and arena row - is committed at once before any game goes live (task 42.2,
+    _launch_round): the first opens the round, the others wait and see the new current_round with unfinished games.
     A cheap check without a lock cuts off the usual case "the round is still going".
     """
     from src.services import tournament_rules as rules
@@ -586,8 +586,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     records = [rules.GameRecord(seat_of[g.white_id], seat_of[g.black_id], g.result)  # type: ignore[arg-type]
                for g in games if g.result and g.white_id in seat_of and g.black_id in seat_of
                and seat_of[g.white_id] in seats and seat_of[g.black_id] in seats]
-    for white_seat, black_seat in rules.swiss_pairings(seats, records):
-        await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
+    prepared = [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
+                for white_seat, black_seat in rules.swiss_pairings(seats, records)]
+    await _launch_round(db, arena, prepared)
 
 
 async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlayer], now: datetime) -> None:
@@ -607,10 +608,12 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
         arena.finished_at = now
         return
     arena.current_round += 1
+    prepared: list[JsonObject | None] = []
     for home, guest in zip(seated[::2], seated[1::2], strict=True):
         home_white = match_rules.board_colors(home.board or 0, arena.current_round)
         white, black = (home, guest) if home_white else (guest, home)
-        await _start_swiss_game(db, arena, white.user_id, black.user_id)
+        prepared.append(await _start_swiss_game(db, arena, white.user_id, black.user_id))
+    await _launch_round(db, arena, prepared)
 
 
 async def match_view(db: AsyncSession, arena: Arena) -> JsonObject:
@@ -652,19 +655,43 @@ async def _round_in_progress(db: AsyncSession, arena: Arena) -> bool:
         ArenaGame.arena_id == arena.id, ArenaGame.round == arena.current_round, ArenaGame.result.is_(None))))
 
 
-async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: int) -> None:
-    """A round game; if it could not start (a player is busy with another game) — a draw without play, so the round goes on."""
-    from src.models.game import Game, GameStatus
+async def _launch_round(db: AsyncSession, arena: Arena, prepared: list[JsonObject | None]) -> None:
+    """
+    The round is decided (task 42.2): its number, the bye, every game and arena row and every draw without play are
+    committed at once - only now is the arena lock released, and a parallel advance sees the round in progress. Then the
+    games go live (Redis state, match_found), which is network work outside the transaction.
+    """
     from src.services.connection_manager import manager
+    from src.services.matchmaker import matchmaker
+
+    await db.commit()
+    for created in prepared:
+        if created is None:
+            continue
+        try:
+            await matchmaker.launch_prepared_game(created, manager, _game_marker(arena))
+        except Exception:
+            # The game is recorded and its players hold live slots; the reconciliation of unfinished games settles a game
+            # that never got its Redis state.
+            logger.exception("Arena %s: game %s of round %s could not go live", arena.id, created["game_id"],
+                             arena.current_round)
+
+
+async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: int) -> JsonObject | None:
+    """
+    A round game, prepared in the round's transaction (matchmaker.prepare_round_game: the game and its arena row in one
+    savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start (a player is busy with
+    another game): a draw without play, so the round goes on.
+    """
+    from src.models.game import Game, GameStatus
     from src.services.matchmaker import MatchmakingError, matchmaker
 
+    def arena_row(session: AsyncSession, game_id: int) -> None:
+        session.add(ArenaGame(arena_id=arena.id, game_id=game_id, white_id=white, black_id=black,
+                              round=arena.current_round))
+
     try:
-        started = await matchmaker.start_pvp_game(white, black, arena.base_time_ms, arena.increment_ms,
-                                                  connection_manager=manager, db=db, is_rated=True,
-                                                  arena=_game_marker(arena))
-        db.add(ArenaGame(arena_id=arena.id, game_id=started["game_id"], white_id=white, black_id=black,
-                         round=arena.current_round))
-        await db.flush()
+        return await matchmaker.prepare_round_game(db, white, black, arena.base_time_ms, arena.increment_ms, arena_row)
     except MatchmakingError:
         game = Game(white_player_id=white, black_player_id=black, status=GameStatus.ABORTED, is_rated=False)
         db.add(game)
@@ -679,6 +706,7 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
                 player.games += 1
                 player.score += points(0.5, 0)
         record.white_points = record.black_points = points(0.5, 0)
+        return None
 
 
 def performance(results: list[tuple[int, float]]) -> int | None:

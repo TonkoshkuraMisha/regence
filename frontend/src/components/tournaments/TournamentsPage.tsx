@@ -4,7 +4,7 @@
 // refreshes the state while they are in progress.
 // List layout (owner plan 18.11, shared components): header, "Arenas" and "Time Machine" cards, "My
 // tournaments" with a place or status label, career and tournament creation.
-// Data: services/tournaments.ts (listTournaments, createTournament, getTournament, startMyGame, withdrawTournament),
+// Data: services/tournaments.ts (listTournaments, createTournament, getTournament, playMyGame, withdrawTournament),
 // bot catalogue services/botCatalog.ts and player personalities services/personalities.ts; player name - GET /api/v1/profile/me.
 // Routes - App.tsx. Any player picks opponents for their own tournament - no strength thresholds.
 
@@ -24,8 +24,9 @@ import type {Personality} from '../../services/personalities';
 import {
     botGamesRunning, createTournament, gameStart, getFormatSizes, getTournament, listTournaments, myLastGame, myPendingGame, opponentPage,
     participantName,
-    startMyGame, totalRounds as roundsTotal, withdrawTournament,
+    playMyGame, totalRounds as roundsTotal, withdrawTournament,
 } from '../../services/tournaments';
+import {tournamentGameHeldHere} from '../../services/pendingBotSave';
 import {eventTitle} from '../../services/timeMachine';
 import {LegendsAnnouncement} from './LegendsWeek';
 import {RealResult} from './TimeMachine';
@@ -308,9 +309,16 @@ export function TournamentView() {
     const play = async () => {
         if (!pending) return;
         try {
-            // The server starts the game (task A.2): an abandoned and restarted game counts as a loss.
-            const started = await startMyGame(tournament.id, pending.id);
-            if (started.forfeited) {
+            // The server starts the game (task A.2): an abandoned game restarted with the player's consent is a loss, and one
+            // this browser holds is resumed (task 41.41).
+            const outcome = await playMyGame(tournament.id, pending.id, tournamentGameHeldHere,
+                () => window.confirm(t('tournaments.abandonedConfirm')));
+            if (outcome === 'cancelled') return;
+            if (outcome === 'resume') {
+                navigate('/');
+                return;
+            }
+            if (outcome === 'forfeited') {
                 setNotice({key: 'tournaments.forfeitedAbandoned'});
                 setReloadKey((k) => k + 1);
                 return;

@@ -213,7 +213,7 @@ async def export_data(db: AsyncSession, user: User) -> JsonObject:
         },
         "settings": {
             "language": user.language, "translation_helper": user.translation_helper,
-            "theme_preset": user.theme_preset, "dm_policy": user.dm_policy,
+            "theme_preset": user.theme_preset, "dm_policy": user.dm_policy, "show_presence": user.show_presence,
         },
         # The consent the player gave at registration (task 23.1): which edition of the terms and when.
         "consent": {"terms_version": user.terms_version, "terms_accepted_at": _iso(user.terms_accepted_at)},

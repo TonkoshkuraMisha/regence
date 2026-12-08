@@ -10,6 +10,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {Bell, MessageSquare, Search} from 'lucide-react';
 import {PlayerMarks} from '../PlayerMarks';
+import {PresenceDot} from '../PresenceDot';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {controlLabel} from '../../services/arenas';
@@ -106,8 +107,7 @@ export function PlayerSearch() {
                                 <Link to={`/profile/${encodeURIComponent(p.username)}`} onClick={() => setOpen(false)}
                                       className="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-black/40 text-sm">
                                     <span className="flex items-center gap-1.5">
-                                        <span className={`w-2 h-2 rounded-full ${p.online ? 'bg-emerald-400' : 'bg-stone-600'}`}
-                                              aria-label={t(p.online ? 'social.online' : 'social.offline')}/>
+                                        <PresenceDot username={p.username} shape="dot"/>
                                         {p.username}
                                         <PlayerMarks sponsor={p.sponsor} podium={p.podium} link={false}/>
                                     </span>

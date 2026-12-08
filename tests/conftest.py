@@ -79,6 +79,15 @@ class MockPipeline:
     async def get(self, name):
         return await self.redis.get(name)
 
+    async def hget(self, name, key):
+        return await self.redis.hget(name, key)
+
+    async def zcard(self, name):
+        return await self.redis.zcard(name)
+
+    def srem(self, name, *values):
+        self.commands.append(("srem", name, values))
+
     def set(self, name, value, ex=None):
         self.commands.append(("set", name, value, ex))
 
@@ -100,6 +109,12 @@ class MockPipeline:
     def zrem(self, name, *values):
         self.commands.append(("zrem", name, values))
 
+    def delete(self, *names):
+        self.commands.append(("delete", names))
+
+    def hdel(self, name, *keys):
+        self.commands.append(("hdel", name, keys))
+
     def rpush(self, name, *values):
         self.commands.append(("rpush", name, values))
 
@@ -115,6 +130,8 @@ class MockPipeline:
                 await self.redis.hset(cmd[1], mapping=mapping)
             elif cmd[0] == "sadd":
                 await self.redis.sadd(cmd[1], *cmd[2])
+            elif cmd[0] == "srem":
+                await self.redis.srem(cmd[1], *cmd[2])
             elif cmd[0] == "zadd":
                 await self.redis.zadd(cmd[1], cmd[2])
             elif cmd[0] == "zrem":
@@ -127,6 +144,10 @@ class MockPipeline:
                 await self.redis.ltrim(cmd[1], cmd[2], cmd[3])
             elif cmd[0] == "expire":
                 await self.redis.expire(cmd[1], cmd[2])
+            elif cmd[0] == "delete":
+                await self.redis.delete(*cmd[1])
+            elif cmd[0] == "hdel":
+                await self.redis.hdel(cmd[1], *cmd[2])
         self.commands = []
 
     async def sismember(self, name, value):
@@ -134,6 +155,27 @@ class MockPipeline:
 
     async def hgetall(self, name):
         return await self.redis.hgetall(name)
+
+
+class MockBatchPipeline:
+    """
+    A non-transactional pipeline (redis.pipeline(transaction=False)): every command is queued as is and execute() runs
+    them in order on the mock, returning their replies - the batch reads of the status dots (task 44.1).
+    """
+
+    def __init__(self, redis):
+        self.redis = redis
+        self.commands = []
+
+    def __getattr__(self, name):
+        def queue(*args, **kwargs):
+            self.commands.append((name, args, kwargs))
+            return self
+        return queue
+
+    async def execute(self):
+        commands, self.commands = self.commands, []
+        return [await getattr(self.redis, name)(*args, **kwargs) for name, args, kwargs in commands]
 
 
 class MockAsyncRedis:
@@ -150,7 +192,11 @@ class MockAsyncRedis:
         return MockPubSub()
 
     def pipeline(self, transaction=True):
-        return MockPipeline(self)
+        return MockPipeline(self) if transaction else MockBatchPipeline(self)
+
+    async def hmget(self, name, *keys):
+        bucket = self.store.get(name, {})
+        return [bucket.get(str(key)) for key in keys]
 
     async def hset(self, name, mapping=None, **kwargs):
         if name not in self.store:
@@ -160,6 +206,9 @@ class MockAsyncRedis:
         if kwargs:
             self.store[name].update({str(k): str(v) for k, v in kwargs.items()})
         return len(mapping or {}) + len(kwargs)
+
+    async def hget(self, name, key):
+        return (await self.hgetall(name)).get(key)
 
     async def hgetall(self, name):
         return self.store.get(name, {})
@@ -212,7 +261,7 @@ class MockAsyncRedis:
         return removed
 
     async def smembers(self, name):
-        return self.sets.get(name, set())
+        return set(self.sets.get(name, set()))      # a copy, as real Redis returns: a caller may change the set meanwhile
 
     async def sismember(self, name, value):
         return str(value) in self.sets.get(name, set())

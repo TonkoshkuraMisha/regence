@@ -296,6 +296,10 @@ export default function App() {
             gameSocket.disconnect();
             return;
         }
+        // Every signed-in tab holds the one WebSocket from the first page, not only after a visit to the board (task
+        // 44.1): the connection is what makes the player "online" for the status dots, and it brings notifications
+        // everywhere. A repeated call for the same player (a refreshed token, a profile retry) keeps the open socket.
+        gameSocket.connect(token);
 
         let cancelled = false;
         let retryTimer: ReturnType<typeof setTimeout> | null = null;
