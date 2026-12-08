@@ -743,3 +743,21 @@ async def test_a_player_who_reopens_the_game_gets_the_chat_so_far(duo):
 
     stranger = await _run(watcher, [{"action": "chat_history", "game_id": GID}])
     assert stranger.codes() == ["chat_forbidden"]
+
+
+async def test_a_kid_reopening_the_game_gets_no_free_text_written_before_kid_mode(duo, db_session):
+    """
+    Task 44.8 (independent review of #715): free text written while both players were adults stays in the server's
+    copy; if one of them turns kid mode on in the middle of the game, the history after a reload carries only the quick
+    phrases - the same rule as the live chat (kid_mode.free_chat_refusal).
+    """
+    white, black, _ = duo
+    preset = next(iter(ws_module.CHAT_PRESETS))
+    await _run(white, [{"action": "chat_message", "game_id": GID, "text": "a grown-up remark"},
+                       {"action": "chat_message", "game_id": GID, "preset": preset}])
+    kid = await db_session.get(User, black.id)
+    kid.kid_mode = True
+    await db_session.commit()
+    for player in (black, white):
+        (history,) = (await _run(player, [{"action": "chat_history", "game_id": GID}])).events("chat_history")
+        assert [(m["text"], m.get("preset")) for m in history["messages"]] == [("", preset)]

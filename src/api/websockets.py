@@ -10,7 +10,7 @@ schema (src/api/ws_protocol.py, task 35.9): an unknown action gets unknown_actio
 both counted as rejected. The handler (registered in ACTION_HANDLERS) receives only the schema's fields:
 
 * lobby - join_queue, leave_queue, accept_challenge, create_invite, accept_invite;
-* spectators and chat - spectate_game, leave_spectate, chat_message;
+* spectators and chat - spectate_game, leave_spectate, chat_message, chat_history;
 * game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk, claim_abandoned (the
   opponent left: a win or a draw after game_state.claim_after_ms, task 41.4);
 * rematch - offer_rematch, accept_rematch, decline_rematch.
@@ -567,15 +567,22 @@ async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
     The game's chat so far, for a player who opened the game again - a reload, a lost connection, another tab (task
     44.8, owner report of 08.12.2026: the dialogue lived only in the page's memory and a reload in the middle of a game
     wiped it). Only the game's two players get it (the same rule as writing: chat_forbidden); a spectator sees the chat
-    from the moment they joined, as before. The source is the server's short-lived copy (game_chat_log).
+    from the moment they joined, as before. The source is the server's short-lived copy (game_chat_log). The live rules
+    hold for the history too: once either player is in kid mode, only quick phrases come back (free text written before
+    kid mode was turned on stays out - independent review of #715). After a block nothing new is written (chat_closed);
+    what both already saw live stays readable to them.
     """
     game = await _load_game(data)
     if ctx.user.id not in (game.white_id, game.black_id):
         await ctx.error("chat_forbidden")
         return
+    players = [await ctx.db.get(User, player_id) for player_id in (game.white_id, game.black_id)]
+    phrases_only = kid_mode.free_chat_refusal(players) is not None
     await ctx.release_db()
-    await ctx.send({"event": "chat_history", "game_id": game.game_id,
-                    "messages": await game_chat_log.history(game.game_id)})
+    messages = await game_chat_log.history(game.game_id)
+    if phrases_only:
+        messages = [message for message in messages if message.get("preset")]
+    await ctx.send({"event": "chat_history", "game_id": game.game_id, "messages": messages})
 
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------

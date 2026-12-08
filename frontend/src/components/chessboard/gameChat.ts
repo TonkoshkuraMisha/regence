@@ -79,12 +79,16 @@ export function useGameChat(gameId: number | null) {
         const onHistory = (data: { game_id?: number | string; messages?: unknown }) => {
             if (Number(data.game_id) === gameId) setMessages((list) => mergeChat(list, chatHistoryFrom(data)));
         };
+        // A reconnect without a reload asks again: what was said during the gap comes back (independent review of #715).
+        const onConnected = () => requestChatHistory(gameId);
         gameSocket.on('chat_message', onChat);
         gameSocket.on('chat_history', onHistory);
+        gameSocket.on('connected', onConnected);
         requestChatHistory(gameId);
         return () => {
             gameSocket.off('chat_message', onChat);
             gameSocket.off('chat_history', onHistory);
+            gameSocket.off('connected', onConnected);
         };
     }, [gameId]);
     return {
