@@ -17,7 +17,9 @@ Previously the JWT lived a day in localStorage — any script injected into the 
 
 Rotation (task 36.12): every refresh gives a new token; the replaced one is still accepted for GRACE_S without a new
 cookie, so a second tab refreshing at the same moment is not logged out (tabs share the cookie). A replaced token used
-after its grace means someone copied the cookie: that device's session is closed. The player sees the signed-in devices
+after its grace means someone copied the cookie: that device's session is closed. The swap is one WATCH/MULTI
+transaction (task 42.10: a sign-out racing a refresh can no longer bring the token back), and an unreachable Redis is
+SessionStoreUnavailable - the refresh route answers 503 and keeps the cookie (task 42.3), never "no session". The player sees the signed-in devices
 (browser and system names only, never the User-Agent itself) and can sign any of them out (devices, revoke_session).
 """
 
