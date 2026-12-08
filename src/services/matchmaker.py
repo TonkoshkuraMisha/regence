@@ -22,7 +22,8 @@ Where the data lives. Redis:
 - ``queue:{base_ms}:{inc_ms}`` and ``queue:{base_ms}:{inc_ms}:casual`` -- challenge queues of one time control
   (ZSET: player -> rating at the moment of publication); rated and friendly ones are separate;
 - ``queue:prefs:{user_id}`` -- the player's challenge parameters (HASH); a player has at most one challenge;
-- ``active_queues`` -- names of the queues that ever had challenges (SET): the lobby list is built from it;
+- ``active_queues`` -- names of the queues that have challenges (SET): the lobby list is built from it; an empty queue is
+  pruned under WATCH on leave and on a lobby read (task 42.5 - it used to grow without bound);
 - ``matchmaking:reserve:{user_id}`` -- the player's reservation while a game starts (lives RESERVATION_TTL_MS);
 - ``invite:{code}`` -- an invitation by link (JSON, lives INVITE_TTL_S).
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
@@ -42,6 +43,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -322,8 +324,10 @@ class Matchmaker:
                 return matched_game_id
 
         await self.leave_queue(uid)
-        await self.redis.sadd("active_queues", queue_name)
+        # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
+        # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
         await self.redis.zadd(queue_name, {str(uid): rating})
+        await self.redis.sadd("active_queues", queue_name)
         await self.redis.hset(f"queue:prefs:{uid}", mapping={
             "user_id": str(uid),
             "username": str(username),
@@ -356,10 +360,32 @@ class Matchmaker:
             )
             await self.redis.zrem(queue_name, str(uid))
             await self.redis.delete(f"queue:prefs:{uid}")
+            await self._prune_queue(queue_name)
 
+        # A player is in at most one queue; the set holds only queues with someone waiting (task 42.5), so this walk is
+        # bounded by the challenges in the lobby.
         active_queues = await self.redis.smembers("active_queues")
         for qn in active_queues:
-            await self.redis.zrem(qn, str(uid))
+            if await self.redis.zrem(qn, str(uid)):
+                await self._prune_queue(qn)
+
+    async def _prune_queue(self, queue_name: str) -> None:
+        """
+        Drops a queue with no challenge left from active_queues (task 42.5: nothing ever removed one, and with any base and
+        increment allowed the set grew without bound - every leave and every lobby read walked all of it). Under WATCH on
+        the queue: a challenge published into it meanwhile aborts the removal, so a waiting player is never unlisted.
+        """
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(queue_name)
+            if int(await pipe.zcard(queue_name) or 0) > 0:
+                await pipe.unwatch()
+                return
+            pipe.multi()
+            pipe.srem("active_queues", queue_name)
+            try:
+                await pipe.execute()
+            except WatchError:
+                logger.debug("Queue %s got a challenge while being pruned; it stays listed", queue_name)
 
     async def get_queue_players(self) -> list[JsonObject]:
         """
@@ -372,6 +398,9 @@ class Matchmaker:
         active_queues = await self.redis.smembers("active_queues")
         for queue_name in active_queues:
             user_ids = await self.redis.zrange(queue_name, 0, -1)
+            if not user_ids:
+                await self._prune_queue(queue_name)      # an empty queue left listed (by the code before task 42.5)
+                continue
             for u_id in user_ids:
                 uid = int(u_id)
                 if uid in seen:

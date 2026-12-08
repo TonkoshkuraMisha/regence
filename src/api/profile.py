@@ -37,6 +37,7 @@ from sqlalchemy.orm import aliased
 
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
+from src.api.rate_limit import rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.public_ids import PUBLIC_ID_RE
@@ -313,7 +314,10 @@ async def _active_game_payload_or_none(db: AsyncSession, user_id: int) -> JsonOb
     return await _build_active_game_payload(db, game_id, user_id)
 
 
-@router.post("/matchmaking/join", response_model=None)
+@router.post(
+    "/matchmaking/join", response_model=None,
+    dependencies=[Depends(rate_limit("matchmaking_join", "RATE_LIMIT_MATCHMAKING_JOIN", code="rate_limited"))],
+)
 async def join_matchmaking_http(
         req: QueueJoinRequest,
         current_user: User = Depends(get_current_user),
