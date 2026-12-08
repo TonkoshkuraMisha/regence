@@ -254,9 +254,16 @@ def _aware(value: datetime) -> datetime:
 
 
 async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> None:
-    """Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned."""
+    """
+    Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned. Only this decision's
+    ban goes (task 46.3): the player stays banned until the end of the latest other chat ban that still stands - one
+    successful appeal used to clear every ban.
+    """
     if target is not None and decision.action == "chat_ban":
-        target.chat_banned_until = None
+        latest = await db.scalar(select(func.max(Report.resolved_at)).where(
+            Report.target_id == target.id, Report.action == "chat_ban", Report.id != decision.id))
+        until = _aware(latest) + timedelta(hours=CHAT_BAN_HOURS) if latest is not None else None
+        target.chat_banned_until = until if until is not None and until > _now() else None
     if decision.subject and decision.kind in TEXT_KINDS:
         try:
             text = await load_text(db, decision.subject)
