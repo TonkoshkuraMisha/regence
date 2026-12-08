@@ -42,7 +42,7 @@ from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
 from src.services import account_state
 from src.services.arena_schedule import CONFERENCE_ZONES
-from src.services.league import season_bounds
+from src.services.league import season_bounds, within_season
 
 # How many of a conference's best participants count towards its standing in one arena.
 TOP_PLAYERS = 10
@@ -205,7 +205,7 @@ async def cup(db: AsyncSession, season: str | None = None, now: datetime | None 
     rows = (await db.execute(
         _counted(select(ArenaPlayer.arena_id, ArenaPlayer.conference, ArenaPlayer.score))
         .join(Arena, Arena.id == ArenaPlayer.arena_id)
-        .where(Arena.starts_at >= start, Arena.starts_at < end, ArenaPlayer.conference.is_not(None),
+        .where(within_season(Arena.starts_at, start, end), ArenaPlayer.conference.is_not(None),
                ArenaPlayer.score > 0)
     )).all()
     by_arena: dict[int, list[tuple[str | None, int]]] = defaultdict(list)
@@ -236,7 +236,7 @@ async def matches(db: AsyncSession, season: str | None = None, now: datetime | N
     now = now or datetime.now(UTC)
     _, start, end = season_bounds(season, now)
     rows = list((await db.execute(select(Arena).where(
-        Arena.format == "match", or_(Arena.starts_at.between(start, end), Arena.starts_at > now))
+        Arena.format == "match", or_(within_season(Arena.starts_at, start, end), Arena.starts_at > now))
         .order_by(Arena.starts_at, Arena.id))).scalars())
     if not rows:
         return []
