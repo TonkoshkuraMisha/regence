@@ -151,6 +151,7 @@ ACTION_SCHEMAS: dict[str, type[_Message]] = {
     "spectate_game": _GameAction,
     "leave_spectate": LeaveSpectate,
     "chat_message": ChatMessage,
+    "chat_history": _GameAction,
     "make_move": MakeMove,
     "pong": Pong,
     "claim_abandoned": ClaimAbandoned,

@@ -28,4 +28,7 @@ COPY api_proxy.inc /etc/nginx/conf.d/api_proxy.inc
 # The server on 443 sits in the image under a name nginx does not load; docker-compose.tls.yml enables it (a certificate and key are needed).
 COPY nginx-tls.conf /etc/nginx/nginx-tls.conf.example
 COPY --from=build /app/dist /usr/share/nginx/html
+# Files of earlier releases stay reachable after a deploy (task 44.9): the script fills the volume mounted here.
+COPY --chmod=755 docker-entrypoint.d/40-keep-previous-assets.sh /docker-entrypoint.d/40-keep-previous-assets.sh
+RUN mkdir -p /usr/share/nginx/previous/assets
 EXPOSE 80
