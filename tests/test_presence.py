@@ -105,10 +105,13 @@ async def test_a_child_is_hidden_from_strangers(client, token_user_1, test_user_
     await db_session.commit()
     await connect(test_user_2.id)
     assert statuses(client, token_user_1, "player2") == {}      # left out, as if no such player
-    # The same rule on every older card: search does not find the child, relation and following say not online.
-    assert client.get(f"{API}/relation/player2", headers=auth(token_user_1)).json()["online"] is False
-    client.post(f"{API}/follow/player2", headers=auth(token_user_1))
-    assert client.get(f"{API}/following", headers=auth(token_user_1)).json()["players"][0]["online"] is False
+    # The same rule on every older card: search does not find the child; relation and follow do not know the child
+    # (task 44.5, owner decision 08.12.2026), and an earlier follow keeps the child out of "following".
+    assert client.get(f"{API}/relation/player2", headers=auth(token_user_1)).status_code == 404
+    assert client.post(f"{API}/follow/player2", headers=auth(token_user_1)).status_code == 404
+    db_session.add(Follow(follower_id=test_user_1.id, followee_id=test_user_2.id))   # a follow from before kid mode
+    await db_session.commit()
+    assert client.get(f"{API}/following", headers=auth(token_user_1)).json()["players"] == []
 
     db_session.add(Follow(follower_id=test_user_2.id, followee_id=test_user_1.id))   # the child chose this player
     await db_session.commit()

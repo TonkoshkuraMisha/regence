@@ -36,7 +36,11 @@ What the mode changes (each check sits where the action is; the codes are in src
   finished games of others the child's name and rating are hidden (null in lists, "?" in the PGN headers - hide_in_pgn);
   in the site's tables - arena standings, match boards and podium, the arena league, the legends week, the timed puzzle
   leaders, team rosters and the league, the lobby's open challenges - the child's row stays in its place but anonymous
-  (mask_hidden_players: no name or rating, "hidden": true).
+  (mask_hidden_players: no name or rating, "hidden": true);
+- the account itself (task 44.5, step 3): follow, relation, challenge, the messages routes and the player's feed answer
+  user_not_found for such a child (src/api/social.py _player), "following" leaves out a child followed before kid mode,
+  a correspondence game of the child is unknown while it runs and anonymous after (src/api/correspondence.py), and
+  correspondence challenges and simuls name the child nowhere (mask_hidden_players with their name keys).
 Playing, puzzles, lessons, tournaments and arenas are unchanged: the openness rule (CLAUDE.md, invariant 7) holds.
 """
 
@@ -108,7 +112,7 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
 # The fields of a table row about the player that a hidden child's row loses besides the name.
 # A rating, a stable id, a region or anything a rating can be worked out from (an arena performance, a lobby
 # challenge's rating bounds) would let a stranger recognise the child across tables.
-_MASKED_FIELDS = ("rating", "user_id", "conference", "performance", "min_rating", "max_rating")
+_MASKED_FIELDS = ("rating", "user_id", "id", "conference", "performance", "min_rating", "max_rating")
 
 
 # The key a player's name usually has in a payload; its row's hidden mark is "hidden", other keys get "<key>_hidden".
