@@ -1606,6 +1606,7 @@ export const en = {
         email_link_invalid: 'The link is invalid, expired or already used',
         too_many_emails: 'Too many letters requested, try again later',
         account_in_game: 'Finish your current game before deleting the account',
+        account_in_correspondence: 'Finish or resign your correspondence and simul games before deleting the account',
         account_deletion_pending: 'This account is scheduled for deletion on {delete_after}. You can restore it until then',
         lesson_progress_limit: 'Too many lessons in progress (limit {max})',
         tournament_not_found: 'Tournament not found',

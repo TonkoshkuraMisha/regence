@@ -287,7 +287,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   says when it waits for that).
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
   sign out any one of them. A copied sign-in is closed automatically.
-- **My data:** download everything the site holds about you; delete your account.
+- **My data:** download everything the site holds about you; delete your account. A live, correspondence or simul game
+  still running is finished or resigned first, so no opponent is left with a game that can never move again.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
 messages and posts are erased; your games stay in your opponents' history under an anonymous name.
