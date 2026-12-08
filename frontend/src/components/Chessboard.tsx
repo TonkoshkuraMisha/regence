@@ -1289,9 +1289,11 @@ export default function Chessboard() {
     const topIsWhite = isBoardFlipped;
     // Berserk marks belong to a game between humans (one's own or watched), not to a bot or the free board.
     const isLivePvp = Boolean(gameId || spectatingGameId);
-    // Berserk is possible before one's own first move: White has no moves at all, Black no more than one (White's move).
+    // Berserk is possible before one's own first move: the side that moved first has no moves at all, the other no more
+    // than one - whichever side started (a game from a position may start with Black, task 42.1).
+    const firstMover = (history.length % 2 === 0) === (game.turn() === 'w') ? 'white' : 'black';
     const canBerserk = Boolean(gameId) && berserk.allowed && !gameOverResult && !berserk[myColor]
-        && history.length <= (myColor === 'white' ? 0 : 1);
+        && history.length <= (myColor === firstMover ? 0 : 1);
     const topPlayerInfo = topIsWhite ? shownWhitePlayer : shownBlackPlayer;
     const bottomPlayerInfo = topIsWhite ? shownBlackPlayer : shownWhitePlayer;
     const topPlayerTime = topIsWhite ? whiteTimeMs : blackTimeMs;

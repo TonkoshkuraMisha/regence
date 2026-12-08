@@ -53,7 +53,7 @@ from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
 from src.services import contact_rules, drain, lag_probe, player_marks
-from src.services.game_engine import game_variant
+from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
 from src.services.rating import classify_time_control
@@ -443,7 +443,7 @@ class Matchmaker:
             status=GameStatus.IN_PROGRESS,
             is_rated=is_rated,
             state_version=0,
-            turn="w",
+            turn=starting_side(start_fen)[0],     # "b" when the start position has Black to move (task 42.1)
             board_fen=start_fen or chess.STARTING_FEN,
             initial_fen=start_fen,
             hourglass=bool(odds.get("hourglass")),
