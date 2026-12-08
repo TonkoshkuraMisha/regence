@@ -27,6 +27,8 @@ from dataclasses import dataclass
 
 import chess
 
+from src.services.game_engine import captured_piece
+
 KINDS = ("capture", "fork", "check", "pin", "safe", "escape", "mate1", "mate2")
 PIECES = ("q", "r", "b", "n", "x")  # x -- a random piece
 LEVELS = (1, 2, 3)
@@ -111,11 +113,11 @@ def _targets(board: chess.Board, square: chess.Square, us: chess.Color) -> int:
 
 
 def _capture_moves(board: chess.Board) -> list[chess.Move]:
-    """Captures of opponent pieces that nobody defends."""
+    """Captures of opponent pieces that nobody defends (en passant included, task 45.18)."""
     us = board.turn
     result = []
     for move in board.legal_moves:
-        victim = board.piece_at(move.to_square)
+        victim = captured_piece(board, move)
         if victim is None or victim.color == us or victim.piece_type == chess.KING:
             continue
         if not board.is_attacked_by(not us, move.to_square):  # the opponent's piece is undefended
