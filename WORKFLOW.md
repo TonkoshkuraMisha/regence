@@ -135,8 +135,11 @@ When the task is verified and the local checks pass:
     gh pr checks <number> --watch
 
 The PR triggers the `Regence CI` pipeline of three checks: server (linter, types, tests, migrations), client
-(linter, tests, build) and a build of the production images with browser scenarios (Playwright). Branch protection on
-`dev` and `master` requires all three (owner decision 01.12.2026): merge only when they are green:
+(linter, tests, build) and a build of the production images with browser scenarios (Playwright). The ruleset "protect
+dev and master" (owner decision 01.12.2026, re-enabled 08.12.2026) requires all three on a branch that is up to date
+with `dev`, and forbids direct pushes, force-pushes and deleting either branch - for everyone, the owner included. If
+`dev` moved since the last run, update the branch (`gh pr update-branch <number>`) and wait for the new run. The nightly
+job "Branch protection" fails if the ruleset disappears. Merge only when the checks are green:
 
     gh pr merge <number> --merge
 
