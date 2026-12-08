@@ -111,6 +111,10 @@ async def test_an_old_card_in_a_message_thread_hides_the_child(client, family, d
     # The adult played that game: their own view keeps the opponent's name.
     to_adult = client.get(f"{MESSAGES}/with/stranger_c", headers=auth(adult)).json()["messages"]
     assert to_adult[-1]["attachment"]["black"] == "kid_c"
+    # The conversation list carries the last message with its card: the same rule (independent review of #700).
+    listed = client.get(MESSAGES, headers=auth(stranger)).json()["conversations"]
+    last = next(item["last"] for item in listed if item["username"] == "adult_c")
+    assert last["attachment"]["black"] is None and last["attachment"]["black_hidden"] is True
 
 
 async def test_a_game_number_beyond_the_integer_range_is_invalid_not_a_server_error(client, family):
