@@ -30,6 +30,16 @@ def test_odds_positions_and_times():
     assert odds.odds_times("knight", chess.WHITE, 180000) == (180000, 180000)
 
 
+def test_time_odds_never_give_the_giver_more_time_in_short_controls():
+    """Task 42.9: with a 30 s or 45 s base the floor of a minute gave the giver more time than the opponent."""
+    for base in (30_000, 45_000, 60_000, 90_000, 120_000, 180_000, 300_000, 600_000):
+        white, black = odds.odds_times("time", chess.WHITE, base)
+        assert black == base and 0 < white <= base / 2, base
+    assert odds.odds_times("time", chess.BLACK, 30_000) == (30_000, 15_000)
+    assert odds.odds_times("time", chess.WHITE, 90_000) == (45_000, 90_000)
+    assert odds.odds_times("time", chess.WHITE, 300_000) == (100_000, 300_000)   # unchanged where it was right
+
+
 def test_tempo_odds_position():
     """\"Two moves in a row\": the receiver has already played two pawn moves, the giver is to move, the position is legal."""
     for giver, receiver_pawns in ((chess.WHITE, (chess.E5, chess.D5)), (chess.BLACK, (chess.E4, chess.D4))):
