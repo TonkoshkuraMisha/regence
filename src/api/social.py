@@ -54,16 +54,17 @@ async def _cards(db: AsyncSession, viewer: User, users: Sequence[User]) -> list[
 async def presence_of(u: list[str] = Query(..., min_length=1, max_length=presence_rules.MAX_PRESENCE_BATCH),
                       db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
-    The status dots of a page (task 44.1): {lower-case name: {"status", "game_id"} or null when hidden from the viewer}
-    for the asked live players (?u=name&u=name, up to MAX_PRESENCE_BATCH). Unknown names, bots and the masters archive
-    are left out. The client asks again every PRESENCE_POLL_MS (frontend/src/services/presence.ts).
+    The status dots of a page (task 44.1): {lower-case name: {"status", "game_id"}} for the asked live players the
+    viewer may see (?u=name&u=name, up to MAX_PRESENCE_BATCH). A hidden player is left out exactly like an unknown
+    name, a bot or the masters archive, so the answer does not tell a stranger that a child's account exists. The client
+    asks again every PRESENCE_POLL_MS (frontend/src/services/presence.ts) and draws no dot for a missing name.
     """
     names = sorted({name.strip().lower() for name in u if 0 < len(name.strip()) <= USERNAME_MAX_LENGTH})
     rows = (await db.execute(
         select(User).where(func.lower(User.username).in_(names), *_real_players())
     )).scalars().all() if names else []
     seen = await presence.visible_to(db, user.id, rows)
-    return {"players": {row.username.lower(): (p.as_json() if (p := seen[row.id]) else None) for row in rows}}
+    return {"players": {row.username.lower(): p.as_json() for row in rows if (p := seen[row.id]) is not None}}
 
 
 @router.get("/search", response_model=None)

@@ -15,6 +15,10 @@ Who sees it (the same rule as the player search and personal invitations, src/ap
   about a child, the presence of a child included);
 - anyone else - every signed-in player. Guests see no dots: the presence endpoint needs a login.
 A hidden status is None, and the client draws no dot - never "offline", which would be a false fact.
+
+The id of the live game (the "watch" link of a playing player's dot) is given only when the viewer may see the opponent
+too: a game against a child the viewer may not see is shown as "playing" without the link, so the dot does not lead a
+stranger to the child's board.
 """
 
 from __future__ import annotations

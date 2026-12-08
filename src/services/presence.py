@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.types import JsonObject
 from src.models.social import Follow
 from src.models.user import User
-from src.services import presence_rules
+from src.services import kid_mode, presence_rules
 from src.services.connection_manager import manager
 from src.services.game_state import state_manager
 
@@ -52,10 +52,17 @@ async def _kids_following(db: AsyncSession, viewer_id: int, kid_ids: Sequence[in
     return set(rows.all())
 
 
+async def _hidden_opponents(db: AsyncSession, viewer_id: int, opponent_ids: set[int]) -> set[int]:
+    """The opponents the viewer may not see: children who do not follow the viewer (presence_rules, the game link)."""
+    kids = await kid_mode.kid_ids(db, opponent_ids - {viewer_id})
+    return kids - await _kids_following(db, viewer_id, sorted(kids))
+
+
 async def visible_to(db: AsyncSession, viewer_id: int, users: Sequence[User]) -> dict[int, Presence | None]:
     """
     {player id: their status, or None when the viewer may not see it} - for every given player. Redis is read only
-    for the visible ones, so a hidden player's presence is never even looked up.
+    for the visible ones, so a hidden player's presence is never even looked up. A playing player's game id is left out
+    when the opponent is a child the viewer may not see.
     """
     kids = [user.id for user in users if user.kid_mode and user.id != viewer_id]
     followed_by_kid = await _kids_following(db, viewer_id, kids)
@@ -68,10 +75,12 @@ async def visible_to(db: AsyncSession, viewer_id: int, users: Sequence[User]) ->
     except RedisError as exc:
         logger.warning("Live games of %d players unreadable, shown as not playing: %s", len(visible), exc)
         games = {}
+    hidden = await _hidden_opponents(db, viewer_id, {opponent for _, opponent in games.values()})
     result: dict[int, Presence | None] = {user.id: None for user in users}
     for uid in visible:
         status = presence_rules.status_of(online=uid in online, playing=uid in games)
-        result[uid] = Presence(status, games.get(uid))
+        game = games.get(uid)
+        result[uid] = Presence(status, game[0] if game and game[1] not in hidden else None)
     return result
 
 

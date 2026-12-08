@@ -39,5 +39,5 @@ async def test_active_games_of_matches_only_live_games_of_the_player(real_redis)
     links = {"1": "10", "2": "10", "3": "11", "5": "12", "6": "99"}   # 5 points at a game of others, 6 at a gone hash
     for uid, gid in links.items():
         await real_redis.set(f"user:{uid}:current_game", gid)
-    assert await state_manager.active_games_of([1, 2, 3, 5, 6, 9]) == {1: 10, 2: 10}
+    assert await state_manager.active_games_of([1, 2, 3, 5, 6, 9]) == {1: (10, 2), 2: (10, 1)}
     assert await state_manager.active_games_of([]) == {}

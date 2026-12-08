@@ -7,11 +7,14 @@
 // How it asks: components call usePresence(name); the names a page shows are gathered for PRESENCE_BATCH_DELAY_MS and
 // asked in one request (up to MAX_PRESENCE_BATCH names each), then every name still on screen is asked again every
 // PRESENCE_POLL_MS while the tab is visible - and at once when the tab becomes visible again. A name no longer on screen
-// is not asked. Guests ask nothing (the endpoint needs a login); a new sign-in forgets the old answers. A reply that comes
-// after a newer one is ignored, so a slow request cannot paint an old status over a fresh one.
+// is not asked; a name that comes back on screen is asked again at once. Guests ask nothing (the endpoint needs a login).
+// Another player signing in (or a sign-out) forgets the old answers and drops replies still in flight - they were made
+// with the other player's view of who may see whom; the silent refresh of the same player's token changes nothing, so
+// the dots do not blink. A reply that comes after a newer one is ignored, so a slow request cannot paint an old status
+// over a fresh one.
 
 import {useEffect, useSyncExternalStore} from 'react';
-import {getToken, onTokenChange} from './authToken';
+import {getToken, onTokenChange, tokenSubject} from './authToken';
 import {apiRequest} from './http';
 import {quietFailure} from './failures';
 
@@ -39,6 +42,10 @@ let batchTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let requestSeq = 0;
 let started = false;
+// The signed-in player the answers belong to, and a counter bumped when that player changes (replies of an older one
+// are dropped).
+let viewer = tokenSubject(getToken());
+let epoch = 0;
 
 const key = (name: string) => name.trim().toLowerCase();
 const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
@@ -48,10 +55,11 @@ async function ask(names: string[]): Promise<void> {
     for (let i = 0; i < names.length; i += MAX_PRESENCE_BATCH) {
         const chunk = names.slice(i, i + MAX_PRESENCE_BATCH);
         const seq = ++requestSeq;
+        const askedIn = epoch;
         const query = chunk.map((name) => `u=${encodeURIComponent(name)}`).join('&');
         const reply = await apiRequest<{players: Record<string, Presence | null>}>(`/social/presence?${query}`)
             .catch(quietFailure('presence'));
-        if (!reply || !getToken()) continue;
+        if (!reply || !getToken() || askedIn !== epoch) continue;
         for (const name of chunk) {
             if ((answeredBy.get(name) ?? 0) > seq) continue;     // a newer reply already answered this name
             answeredBy.set(name, seq);
@@ -96,7 +104,11 @@ function stop(): void {
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
 }
 
-onTokenChange(() => {
+onTokenChange((token) => {
+    const subject = tokenSubject(token);
+    if (token && subject !== null && subject === viewer) return;   // the same player's refreshed token
+    viewer = subject;
+    epoch += 1;
     known.clear();
     answeredBy.clear();
     emit();
@@ -107,9 +119,10 @@ onTokenChange(() => {
 export function watchPresence(name: string): () => void {
     const k = key(name);
     if (!k) return () => {};
-    watchers.set(k, (watchers.get(k) ?? 0) + 1);
+    const before = watchers.get(k) ?? 0;
+    watchers.set(k, before + 1);
     start();
-    if (!known.has(k)) queue([k]);
+    if (before === 0) queue([k]);                       // new on screen, or back after a while: ask now
     return () => {
         const left = (watchers.get(k) ?? 1) - 1;
         if (left > 0) watchers.set(k, left);
@@ -144,5 +157,7 @@ export function resetPresence(): void {
     answeredBy.clear();
     pending = new Set();
     requestSeq = 0;
+    viewer = tokenSubject(getToken());
+    epoch += 1;
     emit();
 }

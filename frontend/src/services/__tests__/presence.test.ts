@@ -8,10 +8,10 @@ import {
     MAX_PRESENCE_BATCH, PRESENCE_BATCH_DELAY_MS, PRESENCE_POLL_MS, presenceOf, resetPresence, watchPresence,
 } from '../presence';
 
-/** A JWT valid for an hour: its refresh timer stays far beyond the test (the client reads only exp). */
-function jwt(): string {
+/** A JWT valid for an hour: its refresh timer stays far beyond the test (the client reads only sub and exp). */
+function jwt(sub = '1', salt = 0): string {
     const b64 = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, '');
-    return `${b64({alg: 'HS256'})}.${b64({sub: '1', exp: Math.floor(Date.now() / 1000) + 3600})}.signature`;
+    return `${b64({alg: 'HS256'})}.${b64({sub, exp: Math.floor(Date.now() / 1000) + 3600 + salt})}.signature`;
 }
 
 type Players = Record<string, {status: string; game_id: number | null} | null>;
@@ -122,6 +122,46 @@ describe('presence store', () => {
         expect(presenceOf('anna')).toEqual(online);
         clearToken();
         expect(presenceOf('anna')).toBeNull();
+    });
+
+    it('a refreshed token of the same player keeps the dots (no blink)', async () => {
+        const {asked} = presenceServer({anna: online});
+        watchPresence('anna');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        setToken(jwt('1', 900));
+        expect(presenceOf('anna')).toEqual(online);
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        expect(asked).toHaveLength(1);
+    });
+
+    it('another player signing in drops a reply still in flight for the previous one', async () => {
+        const replies: Array<(players: Players) => void> = [];
+        vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+            replies.push((players) => resolve({ok: true, status: 200, json: async () => ({players})} as Response));
+        })));
+        watchPresence('kid');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);     // asked as player 1, who may see the child
+        setToken(jwt('2'));
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);     // asked again as player 2
+        replies[0]({kid: online});                                      // player 1's answer arrives late
+        await vi.advanceTimersByTimeAsync(0);
+        expect(presenceOf('kid')).toBeNull();
+        replies[1]({});                                                 // player 2 may not see the child
+        await vi.advanceTimersByTimeAsync(0);
+        expect(presenceOf('kid')).toBeNull();
+    });
+
+    it('a name back on screen is asked at once, not after the next poll', async () => {
+        const table: Players = {anna: online};
+        const {asked} = presenceServer(table);
+        const unwatch = watchPresence('anna');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        unwatch();
+        table.anna = playing;
+        watchPresence('anna');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        expect(asked).toHaveLength(2);
+        expect(presenceOf('anna')).toEqual(playing);
     });
 
     it('a failed request keeps the last answer and is logged, not thrown', async () => {

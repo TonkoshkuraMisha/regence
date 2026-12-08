@@ -104,7 +104,7 @@ async def test_a_child_is_hidden_from_strangers(client, token_user_1, test_user_
     test_user_2.kid_mode = True
     await db_session.commit()
     await connect(test_user_2.id)
-    assert statuses(client, token_user_1, "player2") == {"player2": None}
+    assert statuses(client, token_user_1, "player2") == {}      # left out, as if no such player
     # The same rule on every older card: search does not find the child, relation and following say not online.
     assert client.get(f"{API}/relation/player2", headers=auth(token_user_1)).json()["online"] is False
     client.post(f"{API}/follow/player2", headers=auth(token_user_1))
@@ -122,7 +122,7 @@ async def test_a_hidden_status_is_seen_only_by_its_owner(client, token_user_1, t
     assert answer.status_code == 200 and answer.json()["show_presence"] is False
     assert client.get("/api/v1/profile/me", headers=auth(token_user_2)).json()["show_presence"] is False
     await connect(test_user_2.id)
-    assert statuses(client, token_user_1, "player2") == {"player2": None}
+    assert statuses(client, token_user_1, "player2") == {}
     assert statuses(client, token_user_2, "player2")["player2"]["status"] == "online"
     stored = await db_session.scalar(select(User.show_presence).where(User.id == test_user_2.id))
     assert stored is False
@@ -135,6 +135,19 @@ async def test_unknown_names_bots_and_limits(client, token_user_1, db_session):
     too_many = [("u", f"name{i}") for i in range(presence_rules.MAX_PRESENCE_BATCH + 1)]
     assert client.get(f"{API}/presence", params=too_many, headers=auth(token_user_1)).status_code == 422
     assert client.get(f"{API}/presence", headers=auth(token_user_1)).status_code == 422
+
+
+async def test_a_game_against_a_hidden_child_has_no_watch_link(client, token_user_1, test_user_1, test_user_2,
+                                                               db_session, frozen_now):
+    adult = User(username="adult3", hashed_password="x")
+    db_session.add(adult)
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    await start_game(90, adult.id, test_user_2.id)
+    assert statuses(client, token_user_1, "adult3")["adult3"] == {"status": "playing", "game_id": None}
+    db_session.add(Follow(follower_id=test_user_2.id, followee_id=test_user_1.id))   # the child chose this viewer
+    await db_session.commit()
+    assert statuses(client, token_user_1, "adult3")["adult3"] == {"status": "playing", "game_id": 90}
 
 
 def test_guests_see_no_dots(client):
