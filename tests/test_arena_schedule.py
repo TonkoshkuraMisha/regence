@@ -232,6 +232,9 @@ async def test_reminder_through_the_real_client_path(client, db_session, test_us
     delivered = []
 
     async def fake_deliver(user_id, notification):
+        # Delivered only after the reminder is committed as sent (task 42.8): a failed commit must not leave a message
+        # out that the next run sends again.
+        assert not db_session.in_transaction()
         delivered.append((user_id, notification["kind"], notification["payload"]))
 
     monkeypatch.setattr(notifications, "deliver", fake_deliver)

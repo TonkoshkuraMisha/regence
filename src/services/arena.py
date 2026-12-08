@@ -59,6 +59,7 @@ from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.game_outcome import GameResult, Termination
@@ -240,6 +241,10 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
         raise DomainError("arena_pairing_closed")
     from src.services import conferences
 
+    # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full division or a new
+    # one" choice and the "already a participant" check, so two joins on a full division open two numbered divisions and
+    # a double click gives one entry instead of a unique-key error. Held until the commit below.
+    await db.execute(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update())
     if arena.format == "match":
         existing_player = await _player(db, arena.id, user.id)
         if existing_player:
@@ -846,13 +851,17 @@ async def has_reminder(db: AsyncSession, arena_id: int, user_id: int) -> bool:
 
 
 async def set_reminder(db: AsyncSession, arena: Arena, user_id: int, on: bool) -> bool:
-    """'Remind me' / 'do not remind'. Can be enabled only before the arena starts. Returns whether the reminder is on."""
+    """
+    'Remind me' / 'do not remind'. Can be enabled only before the arena starts. Returns whether the reminder is on.
+    Written without "check, then write" (task 42.8): an INSERT that keeps an existing row, so a double click gives one
+    reminder instead of a unique-key error; turning it off deletes whatever is there.
+    """
     if on and status(arena) != "scheduled":
         raise DomainError("arena_reminder_too_late")
-    exists = await has_reminder(db, arena.id, user_id)
-    if on and not exists:
-        db.add(ArenaReminder(arena_id=arena.id, user_id=user_id))
-    elif not on and exists:
+    if on:
+        await db.execute(dialect_insert(db, ArenaReminder).values(arena_id=arena.id, user_id=user_id)
+                         .on_conflict_do_nothing(index_elements=["arena_id", "user_id"]))
+    else:
         await db.execute(delete(ArenaReminder).where(
             ArenaReminder.arena_id == arena.id, ArenaReminder.user_id == user_id))
     await db.commit()
@@ -863,7 +872,9 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
     """
     Notifications to those who asked for a reminder: the arena starts within REMIND_BEFORE (or is already running — if
     the scheduled task was late) and has not ended yet. Each one — once (marker arena_reminders.sent_at). Returns
-    the number sent. Without commit: the calling task does it (src/worker/tasks.py).
+    the number sent. The reminders are claimed under a row lock (SKIP LOCKED: a second run takes others), marked and
+    stored as notifications in one commit, and only then delivered live (task 42.8): delivering before the commit meant
+    a failed commit rolled sent_at back after the messages had gone, and the next run sent them again.
     """
     from src.services import notifications
 
@@ -872,14 +883,16 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
         select(ArenaReminder, Arena).join(Arena, Arena.id == ArenaReminder.arena_id)
         .where(ArenaReminder.sent_at.is_(None), Arena.starts_at <= now + REMIND_BEFORE, Arena.ends_at > now)
         .order_by(ArenaReminder.id)
+        .with_for_update(of=ArenaReminder, skip_locked=True)
     )).all()
-    sent = 0
+    outgoing: list[tuple[int, JsonObject]] = []
     for reminder, arena in rows:
         reminder.sent_at = now
-        notification = await notifications.record(db, reminder.user_id, "arena_reminder", {
+        outgoing.append((reminder.user_id, await notifications.record(db, reminder.user_id, "arena_reminder", {
             "arena_id": arena.id, "base_time_ms": arena.base_time_ms, "increment_ms": arena.increment_ms,
             "starts_at": as_utc(arena.starts_at).isoformat(),
-        })
-        await notifications.deliver(reminder.user_id, notification)
-        sent += 1
-    return sent
+        })))
+    await db.commit()
+    for user_id, notification in outgoing:
+        await notifications.deliver(user_id, notification)
+    return len(outgoing)
