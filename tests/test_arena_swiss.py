@@ -89,3 +89,32 @@ async def test_schedule_has_a_swiss_slot(db_session):
     swiss = (await db_session.execute(select(Arena).where(Arena.format == "swiss"))).scalars().all()
     # Sunday: the daily Swiss 10+5 and the weekly 15+10, both of 5 rounds.
     assert {(s.rounds, s.base_time_ms, s.increment_ms) for s in swiss} == {(5, 600_000, 5_000), (5, 900_000, 10_000)}
+
+
+async def test_a_first_move_no_show_in_the_last_game_of_a_round_starts_the_next_round(db_session, swiss):
+    """
+    Task 42.14 (external review of 07.12): the first-move timeout aborted the round's last game and gave the no-show's
+    opponent the win, but the next round waited until somebody opened the arena page (GET /arenas/{id} advances it).
+    Now the abort advances the round itself, as a normal finish does. No page is opened in this test.
+    """
+    item, _third = swiss
+    await arena.advance_swiss(db_session, item)   # the first round (here a page view would start it)
+    await db_session.commit()
+    first = await _games(db_session, item.id, 1)
+    assert await state_manager.check_first_move_abort_timeout(db_session, first[0].game_id, timeout_ms=0)
+    await db_session.refresh(item)
+    assert item.current_round == 2
+    assert len(await _games(db_session, item.id, 2)) == 1
+
+
+async def test_a_reconciled_abort_also_starts_the_next_round(db_session, swiss, monkeypatch):
+    """The same for an abort finished by the reconciliation after a crash (the side is unknown: no points)."""
+    item, _third = swiss
+    await arena.advance_swiss(db_session, item)   # the first round (here a page view would start it)
+    await db_session.commit()
+    first = await _games(db_session, item.id, 1)
+    game_id = first[0].game_id
+    assert await state_manager.claim_game_end(game_id, "*", "aborted", status="aborted")
+    assert await state_manager._finish_pending_game(game_id) == "aborted"
+    await db_session.refresh(item)
+    assert item.current_round == 2
