@@ -42,7 +42,7 @@ from src.core.types import JsonObject
 from src.services.bots import memory
 from src.services.bots.repetition import avoid_repetition
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
-from src.services.engine_pool import EngineLease, get_engine_pool
+from src.services.engine_pool import EngineBusyError, EngineLease, get_engine_pool
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +217,9 @@ def analyse_with_stockfish(
     """
     Evaluations of up to multipv best moves at full strength: move → cp from the mover's point of view (mate +-100000). An
     empty dict —
-    no engine or it returned an error. lease is the engine leased for the whole bot move.
+    no engine or it returned an error. lease is the engine leased for the whole bot move. A pool that stays busy is not "no
+    engine": EngineBusyError goes to the caller (503 at the API, a retry in the worker), never a silently weaker move
+    from fallback_scores (task 45.8).
     """
     if not engine_path or not os.path.exists(engine_path):
         return {}
@@ -244,6 +246,8 @@ def analyse_with_stockfish(
                     cp = info["score"].pov(board.turn).score(mate_score=100000)
                     if cp is not None:
                         scores[mv] = float(cp)
+    except EngineBusyError:
+        raise
     except Exception as exc:
         logger.warning("Stockfish start error (%s): %s", engine_path, exc)
         return {}
@@ -266,6 +270,8 @@ def strength_reference_move(
         with _engine(engine_path, lease, {"UCI_LimitStrength": True, "UCI_Elo": uci_elo}) as engine:
             move: chess.Move | None = engine.play(board, chess.engine.Limit(time=time_limit)).move
             return move
+    except EngineBusyError:
+        raise                                             # busy is a refusal, not "no strength limit" (task 45.8)
     except Exception as exc:
         logger.warning("Stockfish reference move failed (%s): %s", engine_path, exc)
         return None
@@ -281,6 +287,8 @@ def score_move(
             info = engine.analyse(board, chess.engine.Limit(depth=depth, time=time_limit), root_moves=[move])
             cp = info["score"].pov(board.turn).score(mate_score=100000)
             return float(cp) if cp is not None else None
+    except EngineBusyError:
+        raise                                             # busy is a refusal, not a failed evaluation (task 45.8)
     except Exception as exc:
         logger.warning("Stockfish move scoring failed (%s): %s", engine_path, exc)
         return None

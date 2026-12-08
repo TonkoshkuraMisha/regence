@@ -26,6 +26,8 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {DEFENSE_DRILL_THEMES, puzzlesApi} from '../../services/puzzles';
 import type {DrillKind} from '../../services/puzzles';
+import {useReleaseHold} from '../../services/releaseCheck';
+import {isStale, useRequestEpoch} from '../../services/staleGuard';
 import type {
     DefenseKind, HintResponse, PersonalAnswer, PersonalSummary, PersonalView, PuzzleProfile, PuzzleResult, PuzzleView,
     TimedResult, TimedRun, TrainingTarget,
@@ -139,6 +141,8 @@ export default function PuzzlesPage() {
     const [timedResult, setTimedResult] = useState<TimedResult | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [target, setTarget] = useState<TrainingTarget | null>(null);
+    // A timed run in progress is not lost to a new release's reload (task 45.9).
+    useReleaseHold(run !== null && timedResult === null);
     const [personal, setPersonal] = useState<PersonalView | null>(null);
     // Review of a personal mistake on the board: the move from the game and the strong move (task B.3).
     const [personalReplay, setPersonalReplay] = useState<ReplayView | null>(null);
@@ -149,6 +153,8 @@ export default function PuzzlesPage() {
     const [drillKind, setDrillKind] = useState<DrillKind>('capture');
     const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
     const gameRef = useRef(new Chess());
+    // Which puzzle the answers belong to (task 45.10): load() advances it, a late answer for the previous one is dropped.
+    const epoch = useRequestEpoch();
 
     const later = (fn: () => void, ms: number) => {
         timers.current.push(setTimeout(fn, ms));
@@ -204,6 +210,10 @@ export default function PuzzlesPage() {
     }, []);
 
     const load = useCallback(async (nextMode: Mode = mode, nextTarget: TrainingTarget | null = target) => {
+        // A new subject: answers still in flight for the previous puzzle are dropped, its replay timers stop (task 45.10).
+        const mine = epoch.advance();
+        timers.current.forEach(clearTimeout);
+        timers.current = [];
         setError(null);
         setPhase('loading');
         try {
@@ -212,14 +222,14 @@ export default function PuzzlesPage() {
                 setPersonalAnswer(null);
                 setPersonalReplay(null);
                 setMark(null);
-                setPersonalSummary(await puzzlesApi.personalSummary());
+                setPersonalSummary(epoch.keep(mine, await puzzlesApi.personalSummary()));
                 let view: PersonalView | null = null;
                 try {
                     view = await puzzlesApi.personalNext();
                 } catch {
                     view = null;  // nothing to repeat now: the summary will say when the next one is
                 }
-                setPersonal(view);
+                setPersonal(epoch.keep(mine, view));
                 if (view) {
                     gameRef.current = new Chess(view.fen);
                     setFen(view.fen);
@@ -231,22 +241,23 @@ export default function PuzzlesPage() {
                     setPhase('idle');
                 }
             } else if (nextMode === 'themes') {
-                if (nextTarget) present(await puzzlesApi.train(nextTarget));
+                if (nextTarget) present(epoch.keep(mine, await puzzlesApi.train(nextTarget)));
                 else setPhase('idle');
             } else if (nextMode === 'save') {
-                present(await puzzlesApi.train(SAVE_TARGET));
+                present(epoch.keep(mine, await puzzlesApi.train(SAVE_TARGET)));
             } else if (nextMode === 'timed') {
-                const view = await puzzlesApi.timedNext();
+                const view = epoch.keep(mine, await puzzlesApi.timedNext());
                 setRun(view.run);
                 present(view);
             } else {
-                present(nextMode === 'daily' ? await puzzlesApi.daily() : await puzzlesApi.next(theme));
+                present(epoch.keep(mine, nextMode === 'daily' ? await puzzlesApi.daily() : await puzzlesApi.next(theme)));
             }
         } catch (err) {
+            if (isStale(err)) return;                     // a newer load owns the page now
             setError(errorMessage(err, 'common.networkError'));
             setPhase('idle');
         }
-    }, [mode, theme, target, present]);
+    }, [mode, theme, target, present, epoch]);
 
     const finishTimed = useCallback(async () => {
         try {
@@ -297,10 +308,11 @@ export default function PuzzlesPage() {
     const onPersonalMove = async (uci: string) => {
         if (!personal) return;
         const fenBefore = gameRef.current.fen();
+        const mine = epoch.current();
         apply(uci);
         setPhase('waiting');
         try {
-            const answer = await puzzlesApi.personalAnswer(personal.id, uci);
+            const answer = epoch.keep(mine, await puzzlesApi.personalAnswer(personal.id, uci));
             setMark({square: uci.slice(2, 4), ok: answer.correct});
             setPersonalAnswer(answer);
             setSolution(`${solutionSan(fenBefore, [answer.solution])}`);
@@ -313,6 +325,7 @@ export default function PuzzlesPage() {
                 }, SOLUTION_STEP_MS);
             }
         } catch (err) {
+            if (isStale(err)) return;                     // the player went on to the next puzzle
             gameRef.current.undo();
             setFen(gameRef.current.fen());
             setError(errorMessage(err, 'common.networkError'));
@@ -334,11 +347,12 @@ export default function PuzzlesPage() {
         if (!puzzle || phase !== 'solving') return;
         const fenBefore = gameRef.current.fen();
         const firstMove = fenBefore === startFen;
+        const mine = epoch.current();
         apply(uci);
         setPhase('waiting');
         setHint(null);
         try {
-            const answer = await puzzlesApi.move(puzzle.id, uci);
+            const answer = epoch.keep(mine, await puzzlesApi.move(puzzle.id, uci));
             setMark({square: uci.slice(2, 4), ok: answer.correct});
             if (firstMove && answer.correct) setBestFirst(uci);
             if (answer.done && answer.result) {
@@ -352,6 +366,7 @@ export default function PuzzlesPage() {
                 }, REPLY_DELAY_MS);
             }
         } catch (err) {
+            if (isStale(err)) return;                     // the player went on to the next puzzle
             gameRef.current.undo();
             setFen(gameRef.current.fen());
             setError(errorMessage(err, 'common.networkError'));
@@ -361,17 +376,19 @@ export default function PuzzlesPage() {
 
     const askHint = async () => {
         if (!puzzle) return;
+        const mine = epoch.current();
         try {
-            setHint(await puzzlesApi.hint(puzzle.id));
+            setHint(epoch.keep(mine, await puzzlesApi.hint(puzzle.id)));
         } catch (err) {
-            setError(errorMessage(err, 'common.networkError'));
+            if (!isStale(err)) setError(errorMessage(err, 'common.networkError'));
         }
     };
 
     const giveUp = async () => {
         if (!puzzle) return;
+        const mine = epoch.current();
         try {
-            const body = await puzzlesApi.giveUp(puzzle.id);
+            const body = epoch.keep(mine, await puzzlesApi.giveUp(puzzle.id));
             if (gameRef.current.fen() === startFen && body.solution.length) setBestFirst((first) => first ?? body.solution[0]);
             setResult(body.result);
             setSolution(solutionSan(gameRef.current.fen(), body.solution));
@@ -379,7 +396,7 @@ export default function PuzzlesPage() {
             body.solution.forEach((uci, i) => later(() => apply(uci), SOLUTION_STEP_MS * (i + 1)));
             refreshProfile();
         } catch (err) {
-            setError(errorMessage(err, 'common.networkError'));
+            if (!isStale(err)) setError(errorMessage(err, 'common.networkError'));
         }
     };
 

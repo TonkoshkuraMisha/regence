@@ -279,7 +279,9 @@ For each section: what it does → files → where the data comes from → how i
 
 - **The rule.** The engine is called only through `get_engine_pool(path).acquire()` (`src/services/engine_pool.py`): no
   more than `ENGINE_POOL_SIZE` processes; a request over the limit waits and gets a "pool busy" refusal, not a new
-  process. Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
+  process. The refusal reaches the caller - 503 `engine_busy` with `Retry-After` at the API (one handler in `src/main.py`),
+  a retry in the worker (a simulated tournament game is released for it) - and never a silently weaker answer; every
+  search carries a time limit (a guard test, task 45.8). Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
   hash, and the background review runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait (task 41.13).
 - **Who uses it.** A bot's move, game review, the mentor, "find the mate", tournament simulation, puzzle checking.
   Working time by kind — the metric `regence_engine_seconds_total{kind}`.

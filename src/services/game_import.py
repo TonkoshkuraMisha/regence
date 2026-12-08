@@ -67,6 +67,10 @@ SOURCE_COOLDOWN_S = 60
 CHESSCOM_MAX_ARCHIVES = 3
 # Limit on the size of a pasted PGN, characters.
 MAX_PGN_CHARS = 500_000
+# Limit on the length of one game, plies (task 45.12): the longest game ever played had 538. MAX_PGN_CHARS alone allowed
+# about 100,000 plies of legal shuffling, whose engine review held a pool engine for over an hour; a longer game is
+# skipped like a broken one.
+MAX_PLIES = 600
 # Limit on the length of the player name in the record.
 NAME_MAX = 60
 # A valid username on a third-party site: checked before substitution into the request address.
@@ -155,8 +159,9 @@ def _moves_digest(game: chess.pgn.Game) -> str:
 
 def read_games(pgn_text: str, limit: int) -> list[chess.pgn.Game]:
     """
-    Games from a PGN document (no more than limit): ordinary and Fischer chess, without parse errors and with at
-    least one move. The Variant header of a Fischer game is rewritten as CHESS960_VARIANT.
+    Games from a PGN document (no more than limit): ordinary and Fischer chess, without parse errors, with at least one
+    move and at most MAX_PLIES. The Variant header of a Fischer game is rewritten as CHESS960_VARIANT. CPU work on up to
+    MAX_PGN_CHARS: async callers run it in a worker thread (task 45.12).
     """
     # Several games in a row: blank lines between them are significant, so not normalize_pgn_text (it is for one
     # game); only Windows line breaks ("\r\r\n" -> one line) and the BOM.
@@ -175,6 +180,8 @@ def read_games(pgn_text: str, limit: int) -> list[chess.pgn.Game]:
         variant = game.headers.get("Variant", "").strip().lower()
         chess960 = game.headers.is_chess960()
         if not (chess960 or variant in _STANDARD_VARIANTS) or game.errors or game.next() is None:
+            continue
+        if game.end().ply() - game.ply() > MAX_PLIES:
             continue
         if chess960:
             game.headers["Variant"] = CHESS960_VARIANT
@@ -262,7 +269,7 @@ async def _fetch_lichess(client: httpx.AsyncClient, username: str, limit: int) -
         "finished": "true", "ongoing": "false", "clocks": "false", "evals": "false", "opening": "true",
     }, headers={"Accept": "application/x-chess-pgn"})
     result = []
-    for game in read_games(response.text, limit):
+    for game in await asyncio.to_thread(read_games, response.text, limit):
         site = game.headers.get("Site", "")
         external_id = site.rstrip("/").rsplit("/", 1)[-1] if site.startswith("http") else _moves_digest(game)
         event = game.headers.get("Event", "").lower()
@@ -384,7 +391,7 @@ async def import_pgn(db: AsyncSession, user: User, pgn_text: str, player: str, l
     """A pasted PGN: the player's side -- by name in the White/Black headers (by default the site username)."""
     if len(pgn_text) > MAX_PGN_CHARS:
         raise GameImportError("import_pgn_too_large", max_kb=MAX_PGN_CHARS // 1000)
-    games = read_games(pgn_text, limit)
+    games = await asyncio.to_thread(read_games, pgn_text, limit)   # CPU work, off the event loop (task 45.12)
     if not games:
         raise GameImportError("import_pgn_empty")
     name = player.strip() or user.username

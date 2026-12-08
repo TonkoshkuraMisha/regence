@@ -19,8 +19,10 @@ import json
 import pathlib
 import random
 import time
+from typing import Any
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +41,11 @@ RUN_SECONDS = 60
 RUN_MISTAKES = 3
 # A margin for network delay: an answer that arrives within these seconds after the run ends still counts.
 RUN_GRACE_S = 2
+# How many times an answer re-reads the run when another request changed it between the read and the write (WATCH); a
+# double click needs one more read, after which the exercise is already scored.
+RUN_SCORE_ATTEMPTS = 3
+# How long the run's record outlives the run, so that finish_run can still collect the result.
+RUN_KEEP_S = 600
 # The link with the motif path (13.4): theme -> exercise kind (a button in the theme card).
 THEME_DRILLS = {"hanging_piece": "capture", "fork": "fork", "pin": "pin", "basic_mates": "mate1"}
 
@@ -166,8 +173,9 @@ def _run_key(user_id: int) -> str:
     return f"drills:run:{user_id}"
 
 
-async def _load_run(user_id: int) -> JsonObject | None:
-    raw = await redis_module.redis_client.get(_run_key(user_id))
+async def _load_run(user_id: int, reader: Any = None) -> JsonObject | None:
+    """The player's run, or None. reader: a WATCHing pipeline to read through (answer); the shared client by default."""
+    raw = await (reader or redis_module.redis_client).get(_run_key(user_id))
     return json.loads(raw) if raw else None
 
 
@@ -175,7 +183,7 @@ async def _save_run(user_id: int, run: JsonObject) -> None:
     """
     Saves the run in Redis; the record lives 10 minutes longer than the run so that the result can be collected (finish_run).
     """
-    await redis_module.redis_client.set(_run_key(user_id), json.dumps(run), ex=RUN_SECONDS + 600)
+    await redis_module.redis_client.set(_run_key(user_id), json.dumps(run), ex=RUN_SECONDS + RUN_KEEP_S)
 
 
 def _run_over(run: JsonObject) -> bool:
@@ -219,15 +227,37 @@ async def answer(user: User, key: str, moves: list[str], *, in_run: bool) -> Jso
     result = check(key, moves)
     result["run"] = None
     if in_run:
-        run = await _load_run(user.id)
-        if run is None or run.get("current") != key:
-            raise PuzzleError("timed_run_not_active", 409)
-        if result["done"] and not _run_over(run):
+        result["run"] = run_view(await _score(user.id, key, result))
+    return result
+
+
+async def _score(user_id: int, key: str, result: JsonObject) -> JsonObject:
+    """
+    Scores the run's current exercise once (task 45.7): the run is read under WATCH and written in one MULTI, so of two
+    answers at once (a double click, two tabs) one scores it and the other re-reads and finds it already scored - the
+    refusal timed_run_not_active, as for any exercise the run did not issue. A finished answer after the run's end changes
+    nothing. Returns the run as it is now.
+    """
+    name = _run_key(user_id)
+    for _ in range(RUN_SCORE_ATTEMPTS):
+        async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+            await pipe.watch(name)
+            run = await _load_run(user_id, pipe)
+            if run is None or run.get("current") != key:
+                raise PuzzleError("timed_run_not_active", 409)
+            if not result["done"] or _run_over(run):
+                return run
             run["solved" if result["correct"] else "mistakes"] += 1
             run["current"] = None
-            await _save_run(user.id, run)
-        result["run"] = run_view(run)
-    return result
+            pipe.multi()
+            pipe.set(name, json.dumps(run), ex=RUN_SECONDS + RUN_KEEP_S)
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                  # changed meanwhile: decide on the fresh run
+            return run
+    # The run kept changing under every attempt (another tab answering and asking for exercises): not scored here.
+    raise PuzzleError("timed_run_not_active", 409)
 
 
 async def finish_run(db: AsyncSession, user: User) -> JsonObject:

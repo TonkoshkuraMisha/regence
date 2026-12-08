@@ -2,9 +2,10 @@
 // compares its own entry script with the one a fresh index.html names and reloads outside a game - never mid-game (no
 // banner either: owner's decision, a phone has pull-to-refresh).
 
+import {renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
-    checkForNewRelease, currentEntry, entryOf, isNewer, resetReleaseCheckForTests, setGameInProgress,
+    checkForNewRelease, currentEntry, entryOf, isNewer, resetReleaseCheckForTests, setGameInProgress, useReleaseHold,
 } from '../releaseCheck';
 
 const OLD = '/assets/index-BglcL_q0.js';
@@ -56,6 +57,20 @@ describe('releaseCheck', () => {
         // The game ends: still no reload at that moment (the player reads the result) - the next check takes it.
         setGameInProgress(false);
         expect(reload).not.toHaveBeenCalled();
+        await checkForNewRelease(async () => html(NEW), reload);
+        expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('unsaved work outside a game holds the release back too - a draft, a timed run, an exam (task 45.9)', async () => {
+        const reload = vi.fn();
+        const draft = renderHook(({on}) => useReleaseHold(on), {initialProps: {on: true}});
+        const timedRun = renderHook(() => useReleaseHold(true));
+        await checkForNewRelease(async () => html(NEW), reload);
+        expect(reload).not.toHaveBeenCalled();
+        draft.rerender({on: false});                      // the message was sent: its hold is gone
+        await checkForNewRelease(async () => html(NEW), reload);
+        expect(reload).not.toHaveBeenCalled();            // the timed run still holds it
+        timedRun.unmount();                               // the run's page is left
         await checkForNewRelease(async () => html(NEW), reload);
         expect(reload).toHaveBeenCalledTimes(1);
     });

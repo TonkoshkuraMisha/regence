@@ -19,6 +19,7 @@ import {readApiError} from '../../../services/apiErrors';
 import type {CoachComment} from '../../../services/coach';
 import type {UiMessage} from '../../../i18n';
 import {quietFailure} from '../../../services/failures';
+import {useRequestEpoch} from '../../../services/staleGuard';
 
 export type CoachLevel = 'novice' | 'amateur' | 'strong';
 export const COACH_LEVELS: readonly CoachLevel[] = ['novice', 'amateur', 'strong'];
@@ -202,14 +203,19 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         store(COACH_LEVEL_KEY, value);
     }, []);
 
+    // Which position a hint belongs to (task 45.10, E-7): a move or a reset advances it, so a late hint for the previous
+    // position paints no arrows and counts no hint.
+    const epoch = useRequestEpoch();
+
     const clearOverlay = useCallback(() => {
+        epoch.advance();
         setExplanation(null);
         setAdvice(null);
         setHintStep(0);
         setHintFinal(false);
         setDisputeSent(false);
         hintRef.current = null;
-    }, []);
+    }, [epoch]);
 
     // Move check runs in the background: the game does not wait (the bot replies, the clocks run). A bad move produces advice next to the board, not
     // a stop; "Switch" is at the player's discretion. A move is sent for checking only if a warning is allowed
@@ -287,12 +293,15 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         setAdviceLoading(true);
         setError(null);
         setExplanation(null);
+        const mine = epoch.current();
         try {
             const res = await apiResponse(`/analysis/hint`, {
                 method: 'POST', body: JSON.stringify({fen, step}),
             });
+            if (epoch.current() !== mine) return;         // the player has moved: this hint is about the old position
             if (res.ok) {
                 const body = await res.json();
+                if (epoch.current() !== mine) return;
                 hintRef.current = {fen, step: body.step};
                 setAdvice(body);
                 setHintStep(body.step);
@@ -307,9 +316,10 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         } finally {
             setAdviceLoading(false);
         }
-    }, []);
+    }, [epoch]);
 
     const reset = useCallback(() => {
+        epoch.advance();
         updatePending(null);
         setExplanation(null);
         setAdvice(null);
@@ -321,7 +331,7 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
         setAssisted(false);
         setError(null);
         warnRef.current = {shown: 0, lastMove: null, moves: 0};
-    }, [updatePending]);
+    }, [updatePending, epoch]);
 
     return {
         enabled, setEnabled, level, setLevel, pending,

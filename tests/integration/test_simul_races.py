@@ -1,0 +1,123 @@
+"""
+Simuls on a real PostgreSQL (task 45.5, finding B-2 of the second cold pass of 08.12.2026). Every change of one simul -
+join, leave, start, cancel - takes the simul's row lock, and opening one takes the host's row lock, so:
+- a double click on Start creates every board once (it used to create them twice and double the host's score);
+- a join racing the start either gets a board or is refused - never an entry without a board;
+- two joins for the last place: one gets it;
+- two "open a simul" at once: one simul, the other answer simul_limit.
+SQLite does not enforce FOR UPDATE, so only these tests prove it. A gate holds each caller after its read until the other
+has read too (up to GATE_S): without the lock both act on the same stale read; with it the second never reaches the gate
+in time and then reads the first one's result.
+"""
+
+import asyncio
+import os
+
+import pytest
+from sqlalchemy import func, select
+
+from src.core.errors import DomainError
+from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
+from src.models.user import User
+from src.services import simuls
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL not set (real PostgreSQL required)"),
+]
+
+# How long a caller waits at the gate for the other: long enough for both to arrive without the lock, short enough that
+# the locked run stays quick.
+GATE_S = 1.0
+
+
+def _gate(monkeypatch, name: str) -> None:
+    """Hold each caller of simuls.<name> after it returns until two callers have arrived (or GATE_S passed)."""
+    arrived: list[int] = []
+    both = asyncio.Event()
+    original = getattr(simuls, name)
+
+    async def gated(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return result
+
+    monkeypatch.setattr(simuls, name, gated)
+
+
+async def _users(pg, *names: str) -> list[int]:
+    async with pg() as db:
+        users = [User(username=name, hashed_password="pw") for name in names]
+        db.add_all(users)
+        await db.commit()
+        return [u.id for u in users]
+
+
+async def _open(pg, host_id: int, boards: int, entrants: list[int]) -> int:
+    async with pg() as db:
+        simul = Simul(host_id=host_id, host_color="white", max_boards=boards, status="open")
+        db.add(simul)
+        await db.commit()
+        db.add_all([SimulEntry(simul_id=simul.id, user_id=uid) for uid in entrants])
+        await db.commit()
+        return simul.id
+
+
+async def _call(pg, action, user_id: int, *args, **kwargs) -> str:
+    async with pg() as db:
+        try:
+            await action(db, await db.get(User, user_id), *args, **kwargs)
+            return "ok"
+        except DomainError as refused:
+            return refused.code
+
+
+async def _count(pg, column) -> int:
+    async with pg() as db:
+        return int(await db.scalar(select(func.count(column))) or 0)
+
+
+async def test_a_double_click_on_start_creates_every_board_once(pg, monkeypatch):
+    _gate(monkeypatch, "_entries")
+    host, a, b = await _users(pg, "simul_host", "simul_a", "simul_b")
+    simul_id = await _open(pg, host, 5, [a, b])
+    outcomes = await asyncio.gather(_call(pg, simuls.start, host, simul_id), _call(pg, simuls.start, host, simul_id))
+    assert sorted(outcomes) == ["ok", "simul_not_open"]
+    assert await _count(pg, CorrespondenceGame.id) == 2
+
+
+async def test_a_join_racing_the_start_gets_a_board_or_is_refused(pg, monkeypatch):
+    _gate(monkeypatch, "_entries")
+    host, a, late = await _users(pg, "simul_host", "simul_a", "simul_late")
+    simul_id = await _open(pg, host, 5, [a])
+    started, joined = await asyncio.gather(_call(pg, simuls.start, host, simul_id),
+                                           _call(pg, simuls.join, late, simul_id))
+    assert started == "ok" and joined in ("ok", "simul_not_open")
+    async with pg() as db:
+        entries = await db.scalar(select(func.count(SimulEntry.id)).where(SimulEntry.simul_id == simul_id))
+        boards = await db.scalar(select(func.count(CorrespondenceGame.id)).where(CorrespondenceGame.simul_id == simul_id))
+    assert entries == boards == (2 if joined == "ok" else 1)
+
+
+async def test_two_joins_for_the_last_place_one_gets_it(pg, monkeypatch):
+    _gate(monkeypatch, "_entries")
+    host, a, b, c = await _users(pg, "simul_host", "simul_a", "simul_b", "simul_c")
+    simul_id = await _open(pg, host, 2, [a])
+    outcomes = await asyncio.gather(_call(pg, simuls.join, b, simul_id), _call(pg, simuls.join, c, simul_id))
+    assert sorted(outcomes) == ["ok", "simul_full"]
+    assert await _count(pg, SimulEntry.id) == 2
+
+
+async def test_opening_two_simuls_at_once_opens_one(pg, monkeypatch):
+    _gate(monkeypatch, "_open_simul_of")
+    (host,) = await _users(pg, "simul_host")
+    outcomes = await asyncio.gather(_call(pg, simuls.create, host, boards=4, host_color="white"),
+                                    _call(pg, simuls.create, host, boards=4, host_color="black"))
+    assert sorted(outcomes) == ["ok", "simul_limit"]
+    assert await _count(pg, Simul.id) == 1
