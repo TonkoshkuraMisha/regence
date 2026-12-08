@@ -201,3 +201,34 @@ async def test_only_conferences_with_eight_players_show_in_the_cup(client, db_se
     listed = {c["key"]: c for c in page["conferences"]}
     assert listed[full]["open"] and not listed[gathering]["open"] and listed[gathering]["players"] == 1
     assert page["min_players"] == service.MIN_CONFERENCE_PLAYERS
+
+
+async def test_a_cheater_adds_nothing_to_the_cup_or_a_conference_match(client, db_session, monkeypatch):
+    """
+    Task 45.3 (finding B-3 of the second cold pass): the arena's conference table left a player marked for unfair play
+    out (task 41.5), but the season Cup and the conference matches still counted their points. One rule now, on the
+    client's real path: the cheater's points reach neither the Cup, nor the match score, nor the match's player count.
+    """
+    monkeypatch.setattr(conferences, "MIN_CONFERENCE_PLAYERS", 0)  # the Cup table itself is checked, not the 8-player rule
+    item = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=NOVEMBER, ends_at=NOVEMBER + timedelta(hours=1))
+    match = Arena(base_time_ms=300_000, increment_ms=3_000, format="match", rounds=2, conference="central",
+                  opponent_conference="eastern", starts_at=NOVEMBER + timedelta(days=1),
+                  ends_at=NOVEMBER + timedelta(days=1, hours=2))
+    db_session.add_all([item, match])
+    honest, cheater = await _players(db_session, 1, "UA", "fair"), await _players(db_session, 1, "UA", "cheat")
+    rival = await _players(db_session, 1, "IN", "rival")
+    cheater[0].is_cheater = True
+    db_session.add_all([ArenaPlayer(arena_id=arena_id, user_id=user.id, rating=1500, score=score,
+                                    conference=conferences.conference_of(user.country))
+                        for arena_id, user, score in ((item.id, honest[0], 2), (item.id, cheater[0], 40),
+                                                      (match.id, honest[0], 2), (match.id, cheater[0], 40),
+                                                      (match.id, rival[0], 4))])
+    await db_session.commit()
+
+    cup = {row["conference"]: row["score"] for row in (await conferences.cup(db_session, None, NOVEMBER))["table"]}
+    assert cup["central"] == 2 + 2 and cup["eastern"] == 4
+    played = next(m for m in await conferences.matches(db_session, None, NOVEMBER) if m["arena_id"] == match.id)
+    assert (played["home_score"], played["guest_score"], played["players"]) == (1, 2, 2)
+    assert {row["conference"]: row["score"] for row in await conferences.arena_table(db_session, item.id)} == {"central": 2}
+    page = client.get(f"{API}?season=2026-11").json()
+    assert {row["conference"]: row["score"] for row in page["table"]}["central"] == 4
