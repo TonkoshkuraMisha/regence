@@ -12,6 +12,10 @@ os.environ["SECRET_KEY"] = "test-only-signing-key-0123456789abcdef0123456789"
 # Tests check the anti-cheat with its default thresholds, not with the private ones a developer's .env may hold
 # (task 41.17): an empty JSON object keeps every default of src/core/anticheat_thresholds.py.
 os.environ["AC_THRESHOLDS"] = "{}"
+# Tests never send real mail, even if the developer's .env sets SMTP: without SMTP_HOST the mailer writes the letter to
+# the log (src/services/mailer.py), which the mail tests read. With it, the suite took the real path - the queue or a
+# direct SMTP send - and test_mail_goes_to_the_log_without_smtp failed on any host with a filled .env (task 45.15).
+os.environ["SMTP_HOST"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient
