@@ -95,6 +95,7 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     engine,
     fen_ply,
     flag_outcome,
+    restore_board,
     side_has_mating_material,
     starting_side,
 )
@@ -477,6 +478,19 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     return None
 
 
+def recovered_moves_uci(board_fen: str, pgn: str, initial_fen: str | None, plies: int) -> str | None:
+    """
+    The game's UCI move list (the state's moves_uci) rebuilt from its stored PGN when Redis lost the game (task 42.13):
+    without it a game that ends with no new move is recorded with an empty line - an arena draw by agreement counted as
+    an early draw with 0 points, and the PGN lost its headers, clocks and ECO. "" for a game with no moves yet; None when
+    the stored PGN does not lead to the stored position (the state then keeps replaying its PGN, as before the list).
+    """
+    board = restore_board(board_fen, pgn, start_fen=initial_fen)
+    if board.move_stack:
+        return " ".join(move.uci() for move in board.move_stack)
+    return "" if plies == 0 else None
+
+
 def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[str],
                  telemetry: list[JsonObject]) -> str | None:
     """
@@ -758,8 +772,9 @@ class GameStateManager:
     async def _recover_state_from_db(self, game_id: int) -> GameState | None:
         """
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
-        saved). For a running game it sets active_games, the check deadline and the players' links anew; for
-        a finished one -- the hash lifetime. Returns the state or None if the game is not in the DB or a failure occurred.
+        saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
+        running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
+        hash lifetime. Returns the state or None if the game is not in the DB or a failure occurred.
         """
         try:
             async with AsyncSessionLocal() as db:
@@ -807,6 +822,10 @@ class GameStateManager:
                     "black_disconnect_started_at": "0",
                     "hourglass": "1" if db_game.hourglass else "0",
                 }
+                moves_uci = recovered_moves_uci(state["board_fen"], state["pgn"], db_game.initial_fen,
+                                                db_game.state_version or 0)
+                if moves_uci is not None:
+                    state["moves_uci"] = moves_uci
                 if status_str == "in_progress":
                     # An arena game: without these fields berserk would get the increment again after restoration.
                     from src.services import arena as arena_service
