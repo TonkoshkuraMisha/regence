@@ -164,16 +164,18 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
     return created
 
 
-async def flag_for_review(db: AsyncSession, user: User, game_id: int | None) -> None:
+async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
     """
     The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto (if
-    there is no open one yet). The flag itself is not set: only a moderator's mark_cheater sets it (task 35.5). Without
-    commit: the calling code saves the request together with the trust penalty.
+    there is no open one yet). context says why for the moderator (a code: "same_ip_engine:N" - engine requests from the
+    player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a moderator's
+    mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the trust penalty.
     """
     exists = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "cheat_review", Report.status == "open"))
     if exists is None:
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id))
+        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id,
+                      context=context))
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,
