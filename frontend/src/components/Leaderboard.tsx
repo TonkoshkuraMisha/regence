@@ -172,7 +172,7 @@ export default function Leaderboard() {
                                         <td className="px-5 py-3.5">
                                             <div className="flex items-center gap-3">
                                                 <PlayerAvatar username={player.username} avatar={player.avatar} alt={player.username}
-                                                              sponsor={player.sponsor}
+                                                              sponsor={player.sponsor} presence
                                                               className="w-9 h-9 rounded border border-amber-900/50 shadow"/>
                                                 <span
                                                     className="font-bold text-base text-amber-200 group-hover:text-white transition">

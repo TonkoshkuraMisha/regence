@@ -142,6 +142,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
     const [helper, setHelper] = useState(false);
     // Avatar from the own set (task 18.4) is stored in the profile.
     const [avatar, setAvatar] = useState<string | null>(null);
+    // Whether others see my status dot (task 44.1) is stored in the profile.
+    const [showPresence, setShowPresence] = useState(true);
     // Kid mode (task 23.1) and whether turning it off needs the guardian code.
     const [kidMode, setKidMode] = useState(false);
     const [guardianCodeSet, setGuardianCodeSet] = useState(false);
@@ -154,6 +156,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 setEmail(me?.email ?? null);
                 setHelper(!!me?.translation_helper);
                 setAvatar(me?.avatar ?? null);
+                setShowPresence(me?.show_presence ?? true);
                 setKidMode(!!me?.kid_mode);
                 setGuardianCodeSet(!!me?.kid_guardian_code);
             } catch {
@@ -303,6 +306,18 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         setAvatar(code);
                         saveProfileSettings({avatar: code}).catch(showFailure());
                     }}/>
+                    <label className="flex items-start gap-2 text-sm mt-1 cursor-pointer">
+                        <input type="checkbox" checked={showPresence} data-testid="show-presence-toggle" className="mt-1"
+                               onChange={(e) => {
+                                   const value = e.target.checked;
+                                   setShowPresence(value);
+                                   saveProfileSettings({show_presence: value}).catch(showFailure());
+                               }}/>
+                        <span>
+                            <span className="font-bold">{t('presence.settingTitle')}</span>
+                            <span className="block text-xs text-boxwood/70">{t('presence.settingHint')}</span>
+                        </span>
+                    </label>
                 </section>
             )}
 

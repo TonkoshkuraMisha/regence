@@ -16,6 +16,8 @@ export interface ProfileSettings {
     theme_preset: string | null;
     /** Avatar — piece code and background number of the form "wN-3" (the server validates the format). */
     avatar: string | null;
+    /** Whether others see my status dot (task 44.1, components/PresenceDot.tsx). */
+    show_presence: boolean;
 }
 
 /**

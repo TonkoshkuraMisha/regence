@@ -157,6 +157,27 @@ class MockPipeline:
         return await self.redis.hgetall(name)
 
 
+class MockBatchPipeline:
+    """
+    A non-transactional pipeline (redis.pipeline(transaction=False)): every command is queued as is and execute() runs
+    them in order on the mock, returning their replies - the batch reads of the status dots (task 44.1).
+    """
+
+    def __init__(self, redis):
+        self.redis = redis
+        self.commands = []
+
+    def __getattr__(self, name):
+        def queue(*args, **kwargs):
+            self.commands.append((name, args, kwargs))
+            return self
+        return queue
+
+    async def execute(self):
+        commands, self.commands = self.commands, []
+        return [await getattr(self.redis, name)(*args, **kwargs) for name, args, kwargs in commands]
+
+
 class MockAsyncRedis:
     """High-performance asynchronous in-memory Redis mock for tests."""
 
@@ -171,7 +192,11 @@ class MockAsyncRedis:
         return MockPubSub()
 
     def pipeline(self, transaction=True):
-        return MockPipeline(self)
+        return MockPipeline(self) if transaction else MockBatchPipeline(self)
+
+    async def hmget(self, name, *keys):
+        bucket = self.store.get(name, {})
+        return [bucket.get(str(key)) for key in keys]
 
     async def hset(self, name, mapping=None, **kwargs):
         if name not in self.store:
