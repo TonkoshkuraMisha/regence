@@ -62,7 +62,7 @@ from src.services.bots.masters import MASTERS
 from src.services.bots.personality import DRAW_OFFER_MIN_MOVE, BotPersonalityConfig, PersonalityBot, draw_answer
 from src.services.bots.philidor import resolve_stockfish_path
 from src.services.bots.repetition import MAX_SEEN_POSITIONS
-from src.services.engine_pool import engine_work
+from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, engine_work
 from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, legal_move, terminal_outcome
 from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
@@ -653,7 +653,7 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
     if board.fullmove_number >= DRAW_OFFER_MIN_MOVE:
         evaluation = await move_check.evaluate_cached(board)
         if evaluation is None:
-            raise ApiError(503, "engine_busy", headers={"Retry-After": "5"})
+            raise ApiError(503, "engine_busy", headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
         score = evaluation.cp_white if payload.bot_color == "white" else -evaluation.cp_white
     accepted, comment = draw_answer(config, score, board.fullmove_number)
     return {"accepted": accepted, "comment": comment}
