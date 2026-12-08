@@ -72,3 +72,48 @@ describe('aborting a casual bot game before the first move', () => {
         expect(screen.getByRole('button', {name: /Resign/})).toBeInTheDocument();
     });
 });
+
+describe('aborting a ladder game before the first move', () => {
+    it('cancels it on the server too: the session goes, nothing is saved', async () => {
+        const ladderState = {
+            rating: 1000, games: 0, step: 0, total: 2, active_opponent: null,
+            rungs: [
+                {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, measured: true, status: 'current'},
+                {key: 'paulsen', kind: 'historical', id: 'paulsen', rating: 2100, measured: false, status: 'locked'},
+            ],
+        };
+        const fetchMock = mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+            '/bots/ladder/abort': () => ({aborted: true}),
+            '/bots/ladder/start': () => ({
+                opponent: {key: 'morphy', kind: 'historical', id: 'morphy', rating: 2050, bot_id: 'morphy', config: null},
+                color: 'white', step: 0, forfeited: null,
+            }),
+            '/bots/ladder': () => ladderState,
+            '/bots/move': () => new Promise(() => {}),
+            '/bots/save-game': () => {
+                saved.push(1);
+                return {game_id: 1, status: 'finished', result: '0-1'};
+            },
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderBoard();
+        await openBots();
+        fireEvent.click(await screen.findByRole('tab', {name: 'Ladder'}));
+        const white = await screen.findByRole('button', {name: /White/});
+        await act(async () => {
+            fireEvent.click(white);
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('bot-abort'));
+        });
+        expect(await screen.findByText(/cancelled before your first move/)).toBeInTheDocument();
+        const urls = (fetchMock.mock.calls as unknown as [string][]).map(([url]) => String(url));
+        expect(urls.some((url) => url.includes('/bots/ladder/abort'))).toBe(true);
+        expect(saved).toEqual([]);
+    });
+});

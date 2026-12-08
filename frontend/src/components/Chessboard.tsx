@@ -50,6 +50,7 @@ import {ALL_TIME_CONTROLS, DEFAULT_TIME_CONTROL, TIME_CONTROLS, timeControlCateg
 import {clearBotGameSnapshot, loadBotGameSnapshot, saveBotGameSnapshot} from '../services/botGameSnapshot';
 import {claimBotGame, type Release} from '../services/botGameTabs';
 import type {TournamentGameStart} from '../services/tournaments';
+import {abortMyGame} from '../services/tournaments';
 import {ContinueTournaments, TournamentGameBar} from './tournaments/TournamentGameBar';
 import {pickFirstOpponent} from '../services/onboarding';
 import type {FirstGameStart} from '../services/onboarding';
@@ -96,6 +97,7 @@ import {MatchmakingPanel, PvpGameStatus} from './chessboard/MatchmakingPanel';
 import {HistoricalBotsPanel} from './chessboard/HistoricalBotsPanel';
 import {LadderPanel} from './chessboard/LadderPanel';
 import type {LadderStart} from '../services/ladder';
+import {ladderApi} from '../services/ladder';
 import {ladderOutcomeMessage} from './chessboard/hooks/useBotGame';
 import {botGameOverStatus, hasStatusKey, renderStatus, status} from './chessboard/status';
 import type {GameStatus} from './chessboard/status';
@@ -443,10 +445,12 @@ export default function Chessboard() {
     const isRatedBotGame = isLadderGame || isTournamentGame;
     // A pause is given only by a friendly bot game: in a ladder or tournament game it would let one think without a clock.
     const canPauseBot = Boolean(activeBot) && !gameId && !isRatedBotGame && !gameOverResult;
-    // A casual bot game may be cancelled until the player's own first move (owner request 08.12.2026, task 44.7): the
-    // same games that may be paused; a ladder or tournament game never (it would let a player dodge a loss).
+    // Every bot game may be cancelled until the player's own first move (owner decision of 08.12.2026, task 44.7: if no
+    // move has been made, a game can always be cancelled) - casual, ladder and tournament alike; the server ends a ladder
+    // or tournament game's session and refuses once the player has moved.
     const myTurnColor = myColor === 'white' ? 'w' : 'b';
-    const canAbortBotGame = canPauseBot && !history.some((move) => move?.color === myTurnColor);
+    const canAbortBotGame = Boolean(activeBot) && !gameId && !gameOverResult
+        && !history.some((move) => move?.color === myTurnColor);
     useEffect(() => {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);
@@ -889,11 +893,23 @@ export default function Chessboard() {
     const handleAbortGame = () => {
         if (activeBot && !gameId) {
             if (!canAbortBotGame) return;
-            setPendingPromotion(null);
-            setPremove(null);
-            setGameOverResult('*');
-            setDrawOfferStatus(status('status.botAborted'));
-            playAudio('decline');
+            void (async () => {
+                try {
+                    // A ladder or tournament game is cancelled on the server too: its session goes, the game stays unplayed.
+                    if (isLadderGame) await ladderApi.abort();
+                    else if (isTournamentGame && tournamentLinkId && tournamentGameRefId) {
+                        await abortMyGame(tournamentLinkId, tournamentGameRefId);
+                    }
+                } catch (err) {
+                    showFailure()(err);
+                    return;
+                }
+                setPendingPromotion(null);
+                setPremove(null);
+                setGameOverResult('*');
+                setDrawOfferStatus(status('status.botAborted'));
+                playAudio('decline');
+            })();
             return;
         }
         if (!gameId || gameOverResult || history.length >= 2) return;

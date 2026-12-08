@@ -152,6 +152,10 @@ export const startMyGame = (tournamentId: number, gameId: number, forfeit = fals
         'tournaments.loadFailed',
     );
 
+/** Cancel one's own game before one's first move (task 44.7): it becomes unstarted again - no result, no rating. */
+export const abortMyGame = (tournamentId: number, gameId: number) =>
+    call<{ aborted: boolean }>(`${BASE}/${tournamentId}/games/${gameId}/abort`, {method: 'POST'}, 'tournaments.loadFailed');
+
 /** What "Play" leads to: a new game on the board, the game this browser holds, a confirmed loss, or nothing. */
 export type PlayOutcome = 'play' | 'resume' | 'forfeited' | 'cancelled';
 
