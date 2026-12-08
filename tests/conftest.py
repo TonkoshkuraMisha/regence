@@ -79,6 +79,9 @@ class MockPipeline:
     async def get(self, name):
         return await self.redis.get(name)
 
+    async def hget(self, name, key):
+        return await self.redis.hget(name, key)
+
     async def zcard(self, name):
         return await self.redis.zcard(name)
 
@@ -105,6 +108,12 @@ class MockPipeline:
 
     def zrem(self, name, *values):
         self.commands.append(("zrem", name, values))
+
+    def delete(self, *names):
+        self.commands.append(("delete", names))
+
+    def hdel(self, name, *keys):
+        self.commands.append(("hdel", name, keys))
 
     def rpush(self, name, *values):
         self.commands.append(("rpush", name, values))
@@ -135,6 +144,10 @@ class MockPipeline:
                 await self.redis.ltrim(cmd[1], cmd[2], cmd[3])
             elif cmd[0] == "expire":
                 await self.redis.expire(cmd[1], cmd[2])
+            elif cmd[0] == "delete":
+                await self.redis.delete(*cmd[1])
+            elif cmd[0] == "hdel":
+                await self.redis.hdel(cmd[1], *cmd[2])
         self.commands = []
 
     async def sismember(self, name, value):
@@ -168,6 +181,9 @@ class MockAsyncRedis:
         if kwargs:
             self.store[name].update({str(k): str(v) for k, v in kwargs.items()})
         return len(mapping or {}) + len(kwargs)
+
+    async def hget(self, name, key):
+        return (await self.hgetall(name)).get(key)
 
     async def hgetall(self, name):
         return self.store.get(name, {})

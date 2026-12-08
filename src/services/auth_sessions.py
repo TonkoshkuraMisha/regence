@@ -17,8 +17,11 @@ Previously the JWT lived a day in localStorage — any script injected into the 
 
 Rotation (task 36.12): every refresh gives a new token; the replaced one is still accepted for GRACE_S without a new
 cookie, so a second tab refreshing at the same moment is not logged out (tabs share the cookie). A replaced token used
-after its grace means someone copied the cookie: that device's session is closed. The player sees the signed-in devices
-(browser and system names only, never the User-Agent itself) and can sign any of them out (devices, revoke_session).
+after its grace means someone copied the cookie: that device's session is closed. The swap is one WATCH/MULTI
+transaction (task 42.10: a sign-out racing a refresh can no longer bring the token back), and an unreachable Redis is
+SessionStoreUnavailable - the refresh route answers 503 and keeps the cookie (task 42.3), never "no session". The
+player sees the signed-in devices (browser and system names only, never the User-Agent itself) and can sign any of them
+out (devices, revoke_session - also one WATCH/MULTI transaction, so a refresh racing it cannot keep a token alive).
 """
 
 import hashlib
@@ -27,8 +30,10 @@ import logging
 import secrets
 import time
 from collections.abc import Mapping
+from typing import Any
 
 from fastapi import Response
+from redis.exceptions import RedisError, WatchError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -81,6 +86,8 @@ def clear_refresh_cookie(response: Response, name: str = REFRESH_COOKIE) -> None
 # replaced token used after its grace means the cookie was copied - the whole session of that device is closed.
 GRACE_S = 60
 OLD_TOKEN_MEMORY_S = 24 * 60 * 60
+# How many times a refresh re-reads its token when another tab or a sign-out changed it mid-swap (task 42.10).
+ROTATE_ATTEMPTS = 3
 # The player's devices: a Redis hash sessions:<user_id>, field = session id, value = JSON {k: the key of the session's
 # current token, b: browser code, o: system code, c: created, l: last used (Unix seconds)}.
 SESSIONS_PREFIX = "sessions:"
@@ -128,11 +135,16 @@ def _parse(value: object) -> JsonObject | None:
     return {"u": int(user_id), "v": int(version), "s": None}
 
 
+def _device_record(token_key: str, user_agent: str | None, now: int, created: int | None = None) -> JsonObject:
+    """A device's entry in the player's list: its current token key, browser and system codes, first and last use."""
+    browser, system = device_of(user_agent)
+    return {"k": token_key, "b": browser, "o": system, "c": created or now, "l": now}
+
+
 async def _remember_device(user_id: int, sid: str, token_key: str, user_agent: str | None, now: int,
                            created: int | None = None) -> None:
     redis = redis_module.redis_client
-    browser, system = device_of(user_agent)
-    entry = {"k": token_key, "b": browser, "o": system, "c": created or now, "l": now}
+    entry = _device_record(token_key, user_agent, now, created)
     await redis.hset(_sessions_key(user_id), mapping={sid: json.dumps(entry)})
     await redis.expire(_sessions_key(user_id), _ttl_s())
 
@@ -163,35 +175,74 @@ async def lookup(token: str | None) -> tuple[int, int] | None:
     return record["u"], record["v"]
 
 
+class SessionStoreUnavailable(Exception):
+    """The session store (Redis) could not be reached: the session is neither confirmed nor refused (task 42.3)."""
+
+
 async def rotate(token: str | None, user_agent: str | None = None) -> tuple[int, int, str | None] | None:
     """
     A refresh: (user_id, token_version, the new token) - or None for the new token when this one was replaced moments ago
-    (within GRACE_S: the cookie already holds the new one). None - no session; a replaced token used after its grace
-    closes the device's session (theft). An unavailable Redis is None too: the player logs in again.
+    (within GRACE_S: the cookie already holds the new one). None - no session (never issued, signed out, revoked); a
+    replaced token used after its grace closes the device's session (theft).
+    SessionStoreUnavailable - Redis could not be reached: nothing is known about the session, so the caller answers 503
+    and keeps the cookie (task 42.3: a Redis blip at the moment the access token ran out answered 401 and erased the
+    cookie - the player was signed out for good in the middle of a game).
+    The swap is one Redis transaction under WATCH (task 42.10): the old token's grace mark, the new token and the
+    device's entry are written together or not at all, and a token deleted meanwhile (a sign-out, a revoke) is never
+    written back - before, SET ... GET recreated a just-revoked key and handed that device a fresh access token.
     """
     if not token:
         return None
-    redis = redis_module.redis_client
     now = int(time.time())
     try:
-        record = _parse(await redis.get(_key(token)))
-        if record is None:
-            return None
-        if "g" in record:
-            return await _replaced(record, now)
-        sid = record.get("s") or secrets.token_hex(8)
-        # The swap is atomic (SET ... GET): of two tabs refreshing at once only one replaces the token.
-        before = _parse(await redis.set(_key(token), _record(record["u"], record["v"], sid, now + GRACE_S),
-                                        ex=OLD_TOKEN_MEMORY_S, get=True))
-        if before is None or "g" in before:
-            return await _replaced(before or record | {"g": now + GRACE_S}, now)
-        fresh = secrets.token_urlsafe(32)
-        await redis.set(_key(fresh), _record(record["u"], record["v"], sid), ex=_ttl_s())
-        entry = await _device_entry(record["u"], sid)
-        await _remember_device(record["u"], sid, _key(fresh), user_agent, now, entry.get("c") if entry else None)
-        return record["u"], record["v"], fresh
-    except Exception as exc:
-        logger.warning("Refresh session rotation failed: %s", exc)
+        return await _rotate(redis_module.redis_client, token, user_agent, now)
+    except (RedisError, OSError) as exc:
+        logger.warning("Refresh session store unavailable: %s", exc)
+        raise SessionStoreUnavailable from exc
+
+
+async def _rotate(redis: Any, token: str, user_agent: str | None, now: int) -> tuple[int, int, str | None] | None:
+    """The swap of rotate: WATCH the token, read it, then the grace mark, the new token and the device in one MULTI;
+    another tab's rotation or a revoke in between makes it read again."""
+    key = _key(token)
+    for _ in range(ROTATE_ATTEMPTS):
+        async with redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(key)
+            record = _parse(await pipe.get(key))
+            if record is None:
+                return None                                   # never issued, signed out or revoked
+            if "g" in record:
+                return await _replaced(record, now)           # another tab has just rotated it
+            user_id, version = record["u"], record["v"]
+            sid = record.get("s") or secrets.token_hex(8)
+            known = await pipe.hget(_sessions_key(user_id), sid)
+            created = _created_at(known)
+            fresh = secrets.token_urlsafe(32)
+            pipe.multi()
+            pipe.set(key, _record(user_id, version, sid, now + GRACE_S), ex=OLD_TOKEN_MEMORY_S)
+            pipe.set(_key(fresh), _record(user_id, version, sid), ex=_ttl_s())
+            pipe.hset(_sessions_key(user_id), mapping={
+                sid: json.dumps(_device_record(_key(fresh), user_agent, now, created))})
+            pipe.expire(_sessions_key(user_id), _ttl_s())
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                      # changed meanwhile: decide on the fresh record
+            return user_id, version, fresh
+    record = _parse(await redis.get(key))
+    if record is None:
+        return None                                       # deleted meanwhile: signed out
+    if "g" in record:
+        return await _replaced(record, now)
+    # Still current after every attempt - nothing known for sure: 503, the cookie stays and the client retries.
+    raise SessionStoreUnavailable("the token kept changing during the refresh")
+
+
+def _created_at(entry: str | None) -> int | None:
+    """When the device signed in, from its stored entry; None - unknown."""
+    try:
+        return int(json.loads(entry)["c"]) if entry else None
+    except (ValueError, KeyError, TypeError):
         return None
 
 
@@ -227,13 +278,32 @@ async def revoke(token: str | None) -> None:
 
 
 async def revoke_session(user_id: int, sid: str) -> bool:
-    """Sign a device out: its current token stops working and it leaves the list; False when there is no such session."""
-    entry = await _device_entry(user_id, sid)
-    if entry is None:
-        return False
-    await redis_module.redis_client.delete(entry["k"])
-    await redis_module.redis_client.hdel(_sessions_key(user_id), sid)
-    return True
+    """
+    Sign a device out: its current token stops working and it leaves the list; False when there is no such session.
+    Read and delete are one WATCH/MULTI transaction on the device list (review of 42.10): a refresh that rotates the token
+    in between points the entry at a new key, so the delete is retried on the new one - it never deletes the old key and
+    leaves the new token alive.
+    """
+    redis = redis_module.redis_client
+    for _ in range(ROTATE_ATTEMPTS):
+        async with redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(_sessions_key(user_id))
+            raw = await pipe.hget(_sessions_key(user_id), sid)
+            try:
+                entry = json.loads(raw) if raw else None
+            except ValueError:
+                entry = None
+            if entry is None:
+                return False
+            pipe.multi()
+            pipe.delete(entry["k"])
+            pipe.hdel(_sessions_key(user_id), sid)
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                  # the entry moved to a new token meanwhile: delete that one
+            return True
+    raise SessionStoreUnavailable("the device kept changing while being signed out")
 
 
 async def forget_all(user_id: int) -> None:

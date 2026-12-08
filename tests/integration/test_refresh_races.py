@@ -1,0 +1,90 @@
+# --- FILE: tests/integration/test_refresh_races.py ---
+"""
+Task 42.10 on a real Redis: a refresh that runs while the same device is signed out. Before, the rotation's SET ... GET
+recreated the just-deleted token key and handed the revoked device a fresh access token (and 60 s of refreshes); the swap
+is now one WATCH/MULTI transaction, so the revoke wins.
+"""
+
+import os
+
+import pytest
+
+from src.services import auth_sessions
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("TEST_REDIS_URL"), reason="TEST_REDIS_URL not set (real Redis required)"),
+]
+
+
+async def test_a_refresh_racing_a_sign_out_does_not_bring_the_session_back(real_redis, monkeypatch):
+    token = await auth_sessions.issue(7, 0, "Mozilla/5.0 (Windows NT 10.0) Firefox/130.0")
+    sid = next(iter(await real_redis.hgetall(auth_sessions._sessions_key(7))))
+    real_pipeline = real_redis.pipeline
+
+    revoked: list[bool] = []
+
+    def pipeline_that_lets_a_revoke_in(*args, **kwargs):
+        pipe = real_pipeline(*args, **kwargs)
+        real_hget = pipe.hget
+
+        async def hget_then_revoke(*a, **k):
+            value = await real_hget(*a, **k)
+            if not revoked:                                   # once, inside the refresh only
+                monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
+                revoked.append(await auth_sessions.revoke_session(7, sid))   # the player signs this device out now
+            return value
+
+        pipe.hget = hget_then_revoke
+        return pipe
+
+    monkeypatch.setattr(real_redis, "pipeline", pipeline_that_lets_a_revoke_in)
+    assert await auth_sessions.rotate(token, None) is None
+    assert revoked == [True]
+    monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
+    assert await real_redis.exists(auth_sessions._key(token)) == 0        # not recreated
+    assert await auth_sessions.rotate(token, None) is None
+    assert await real_redis.hgetall(auth_sessions._sessions_key(7)) == {}
+
+
+async def test_two_tabs_refreshing_at_once_rotate_once(real_redis):
+    # Invariant of 36.12 on the new transaction: of two tabs sharing the cookie one rotates, the other gets the grace
+    # answer - no theft detection, exactly one new token, the device points to it.
+    import asyncio
+
+    token = await auth_sessions.issue(8, 0, None)
+    first, second = await asyncio.gather(auth_sessions.rotate(token, None), auth_sessions.rotate(token, None))
+    fresh = [r[2] for r in (first, second) if r is not None and r[2] is not None]
+    assert len(fresh) == 1 and None in (first[2], second[2])
+    device = next(iter((await real_redis.hgetall(auth_sessions._sessions_key(8))).values()))
+    assert auth_sessions._key(fresh[0]) in device
+    assert await auth_sessions.rotate(fresh[0], None) is not None              # the new one keeps working
+
+
+async def test_a_sign_out_racing_a_refresh_never_leaves_the_new_token_alive(real_redis, monkeypatch):
+    # Review of 42.10: revoke_session read the device entry (old key), a refresh rotated, then the revoke deleted the old
+    # key - the new token stayed alive for a device no longer listed. Now the revoke retries on the moved entry.
+    token = await auth_sessions.issue(9, 0, None)
+    sid = next(iter(await real_redis.hgetall(auth_sessions._sessions_key(9))))
+    real_pipeline = real_redis.pipeline
+    rotated: list[str] = []
+
+    def pipeline_with_a_refresh_inside(*args, **kwargs):
+        pipe = real_pipeline(*args, **kwargs)
+        real_hget = pipe.hget
+
+        async def hget_then_refresh(name, key):
+            value = await real_hget(name, key)
+            if name == auth_sessions._sessions_key(9) and not rotated:     # only inside the revoke
+                monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
+                rotated.append((await auth_sessions.rotate(token, None))[2])
+            return value
+
+        pipe.hget = hget_then_refresh
+        return pipe
+
+    monkeypatch.setattr(real_redis, "pipeline", pipeline_with_a_refresh_inside)
+    assert await auth_sessions.revoke_session(9, sid) is True
+    assert rotated and rotated[0] is not None
+    assert await real_redis.exists(auth_sessions._key(rotated[0])) == 0          # the new token is gone too
+    assert await auth_sessions.rotate(rotated[0], None) is None
