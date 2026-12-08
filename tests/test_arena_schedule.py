@@ -259,7 +259,19 @@ async def test_reminder_through_the_real_client_path(client, db_session, test_us
 
     # 20 minutes before the start — too early; 5 minutes before — a notification, and only one.
     assert await arena.send_reminders(db_session, now) == 0
+    real_commit = db_session.commit
+    commits: list[int] = []
+
+    async def counted_commit():
+        commits.append(1)
+        await real_commit()
+
+    monkeypatch.setattr(db_session, "commit", counted_commit)
     assert await arena.send_reminders(db_session, soon.starts_at - arena.REMIND_BEFORE) == 1
+    # One commit for the claimed reminders and their notifications together (review of 42.8): a commit per notification
+    # released the other claimed rows to a second run before their sent_at was stored.
+    assert commits == [1]
+    monkeypatch.setattr(db_session, "commit", real_commit)
     assert await arena.send_reminders(db_session, soon.starts_at - timedelta(minutes=1)) == 0
     assert delivered == [(test_user_1.id, "arena_reminder", {
         "arena_id": soon.id, "base_time_ms": 180_000, "increment_ms": 2_000, "starts_at": soon.starts_at.isoformat()})]

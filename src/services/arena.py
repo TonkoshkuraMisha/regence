@@ -243,7 +243,8 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
 
     # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full division or a new
     # one" choice and the "already a participant" check, so two joins on a full division open two numbered divisions and
-    # a double click gives one entry instead of a unique-key error. Held until the commit below.
+    # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
+    # or - for an existing entry or a refusal - the end of the request's session.
     await db.execute(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update())
     if arena.format == "match":
         existing_player = await _player(db, arena.id, user.id)
@@ -888,10 +889,12 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
     outgoing: list[tuple[int, JsonObject]] = []
     for reminder, arena in rows:
         reminder.sent_at = now
+        # commit=False: one commit for every claimed row - a commit per notification would release the other rows'
+        # locks while their sent_at is still empty, and a second run would send them too (review of 42.8).
         outgoing.append((reminder.user_id, await notifications.record(db, reminder.user_id, "arena_reminder", {
             "arena_id": arena.id, "base_time_ms": arena.base_time_ms, "increment_ms": arena.increment_ms,
             "starts_at": as_utc(arena.starts_at).isoformat(),
-        })))
+        }, commit=False)))
     await db.commit()
     for user_id, notification in outgoing:
         await notifications.deliver(user_id, notification)

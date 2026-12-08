@@ -6,7 +6,8 @@ and a reminder is written with INSERT ... ON CONFLICT DO NOTHING, so:
 - a double click on "Join" gives one entry, not a unique-key error (500);
 - a double click on "Remind me" gives one reminder, not a unique-key error.
 SQLite does not enforce FOR UPDATE, so only these tests prove it. A gate holds each caller after its read until the other
-has read too (up to GATE_S): without the protection both act on the same stale read.
+has read too (up to GATE_S): without the protection both act on the same stale read. The reminder has no read left to
+gate - the two inserts simply run at once.
 """
 
 import asyncio
@@ -97,10 +98,9 @@ async def test_a_double_join_gives_one_entry(pg, monkeypatch):
         assert await db.scalar(select(func.count()).select_from(ArenaPlayer).where(ArenaPlayer.user_id == player)) == 1
 
 
-async def test_a_double_remind_me_gives_one_reminder(pg, monkeypatch):
+async def test_a_double_remind_me_gives_one_reminder(pg):
     (player,) = await _users(pg, "aj_remind")
     arena_id = await _arena(pg, timedelta(hours=2))
-    _gate(monkeypatch, "has_reminder")
 
     async def remind() -> str:
         async with pg() as db:
