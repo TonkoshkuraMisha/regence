@@ -71,7 +71,8 @@ async def test_attachments_are_cards(client, token_user_1, test_user_1, test_use
 
     card = send("game", str(game.id), "Look").json()["attachment"]
     assert card == {"kind": "game", "ref": str(game.id), "public_id": game.public_id, "white": "player1",
-                    "black": "player2", "result": "1-0", "status": "COMPLETED"}
+                    "black": "player2", "white_hidden": False, "black_hidden": False, "result": "1-0",
+                    "status": "COMPLETED"}
     assert send("puzzle", str(puzzle.id)).json()["attachment"] == {"kind": "puzzle", "ref": str(puzzle.id),
                                                                    "fen": START, "rating": 1450}
     assert send("position", START).json()["attachment"] == {"kind": "position", "ref": START}

@@ -40,7 +40,7 @@ from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
-from src.core.public_ids import PUBLIC_ID_RE
+from src.core.public_ids import MAX_NUMERIC_ID, PUBLIC_ID_RE
 from src.core.types import JsonObject
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
@@ -840,21 +840,12 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
     return {"blindfold": game.blindfold_level, "peeks": game.blindfold_peeks}
 
 
-# The largest games.id (a PostgreSQL integer): a numeric game link above it is answered 404, never a 500.
-MAX_GAME_ID = 2**31 - 1
-
 async def _live_game_hidden(db: AsyncSession, viewer: User | None, game: Game) -> bool:
     """
-    A child's game in progress is not shown to a viewer the child has not let see it (kid_mode.hidden_kids, task 44.4):
-    the link, the summary and the PGN answer as for an unknown game. The players see their own game; a finished game
-    is not affected here.
+    A child's game in progress is not shown to a viewer the child has not let see it (kid_mode.live_game_hidden, task
+    44.4): the link, the summary and the PGN answer as for an unknown game.
     """
-    if game.status != GameStatus.IN_PROGRESS:
-        return False
-    viewer_id = viewer.id if viewer else None
-    if viewer_id is not None and viewer_id in (game.white_player_id, game.black_player_id):
-        return False
-    return bool(await kid_mode.hidden_kids(db, viewer_id, (game.white_player_id, game.black_player_id)))
+    return await kid_mode.live_game_hidden(db, viewer.id if viewer else None, game)
 
 
 @router.get("/games/ref/{ref}", response_model=None)
@@ -867,7 +858,7 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
     """
     if ref.isdigit():
         # games.id is a 32-bit integer: a longer number is no game, not a database error (cold audit, task 39.18).
-        game = await db.get(Game, int(ref)) if int(ref) <= MAX_GAME_ID else None
+        game = await db.get(Game, int(ref)) if int(ref) <= MAX_NUMERIC_ID else None
     elif PUBLIC_ID_RE.match(ref):
         game = await db.scalar(select(Game).where(Game.public_id == ref))
     else:

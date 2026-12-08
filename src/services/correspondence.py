@@ -153,9 +153,24 @@ async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) 
             "created_at": challenge.created_at.isoformat() if challenge.created_at else None}
 
 
+async def _locked_challenge(db: AsyncSession, challenge_id: int) -> CorrespondenceChallenge | None:
+    """
+    The challenge with its row locked until the transaction ends (PostgreSQL FOR UPDATE; task 45.4), read fresh from the
+    database: the one place where accept and withdraw take a challenge, so only one of them can consume it.
+    """
+    challenge: CorrespondenceChallenge | None = (await db.execute(
+        select(CorrespondenceChallenge).where(CorrespondenceChallenge.id == challenge_id).with_for_update(),
+        execution_options={"populate_existing": True})).scalar_one_or_none()
+    return challenge
+
+
 async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
-    """Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told."""
-    challenge = await db.get(CorrespondenceChallenge, challenge_id)
+    """
+    Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told. The
+    challenge row is locked first (_locked_challenge, task 45.4): two acceptors of an open challenge, or a double click,
+    used to both read it and both start a game; now the second waits for the first to commit and finds it gone.
+    """
+    challenge = await _locked_challenge(db, challenge_id)
     if challenge is None or (challenge.to_id is not None and challenge.to_id != user.id):
         raise DomainError("challenge_gone")
     if challenge.from_id == user.id:
@@ -182,8 +197,11 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
 
 
 async def withdraw(db: AsyncSession, user: User, challenge_id: int) -> None:
-    """The author cancels a challenge or the addressee declines it."""
-    challenge = await db.get(CorrespondenceChallenge, challenge_id)
+    """
+    The author cancels a challenge or the addressee declines it. The row is locked like in accept: a withdrawal racing an
+    acceptance either wins (no game) or finds the challenge gone - never "withdrawn" while the game has started.
+    """
+    challenge = await _locked_challenge(db, challenge_id)
     if challenge is None or user.id not in (challenge.from_id, challenge.to_id):
         raise DomainError("challenge_gone")
     await db.delete(challenge)
