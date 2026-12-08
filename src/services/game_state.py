@@ -35,7 +35,8 @@ remainder.
 
 Completion: mate and draws -- on a move (the flag also falls there if the player managed to move after the deadline); a flag
 without a move,
-a no-show for the first move (30 s) and an abandoned game (abandon_timeout_ms: 3 min in bullet and blitz, 5 in rapid,
+a no-show for the first move (30 s, or the mover's clock when shorter - first_move_abort_ms, task 42.4: always an
+unrated abort, never a flag) and an abandoned game (abandon_timeout_ms: 3 min in bullet and blitz, 5 in rapid,
 10 in classical) are handled by the
 loop check_timeouts_loop, which is run by one leader process and checks only games whose deadline has come. Before that
 the remaining player may claim a win or a draw once the opponent has been gone claim_after_ms (task 41.4, abandon_claim;
@@ -1819,7 +1820,7 @@ class GameStateManager:
 
     async def _check_game_timeout(self, game_id: int, game_id_str: str, manager: GameNotifier, now_ms: int) -> None:
         """
-        Check of one game whose deadline has come: a first-move no-show (30 s) -- abort, otherwise a flag or an abandoned
+        Check of one game whose deadline has come: a first-move no-show (first_move_abort_ms) -- abort, otherwise a flag or an abandoned
         game by evaluate_clock_expiry -- capture, writing the result and broadcasting game_over to players and spectators.
         """
         state = await self.get_game_state(game_id)
