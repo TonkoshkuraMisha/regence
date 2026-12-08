@@ -22,7 +22,8 @@ Where the data lives. Redis:
 - ``queue:{base_ms}:{inc_ms}`` and ``queue:{base_ms}:{inc_ms}:casual`` -- challenge queues of one time control
   (ZSET: player -> rating at the moment of publication); rated and friendly ones are separate;
 - ``queue:prefs:{user_id}`` -- the player's challenge parameters (HASH); a player has at most one challenge;
-- ``active_queues`` -- names of the queues that ever had challenges (SET): the lobby list is built from it;
+- ``active_queues`` -- names of the queues that have challenges (SET): the lobby list is built from it; an empty queue is
+  pruned under WATCH on leave and on a lobby read (task 42.5 - it used to grow without bound);
 - ``matchmaking:reserve:{user_id}`` -- the player's reservation while a game starts (lives RESERVATION_TTL_MS);
 - ``invite:{code}`` -- an invitation by link (JSON, lives INVITE_TTL_S).
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
