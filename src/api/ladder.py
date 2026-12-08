@@ -94,13 +94,7 @@ async def start_ladder_game(
         payload: LadderStartRequest, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> LadderStartResponse:
     """Opens a game with the next opponent. An abandoned started game counts as a loss."""
-    forfeited = None
-    previous = await ladder.get_session(user.id)
-    if previous is not None and previous.max_ply >= 0:
-        found = ladder.find_rung(previous.rung_key)
-        if found is not None:
-            forfeited = await ladder.apply_result(db, user, found[1], score=0.0, assisted=previous.assisted)
-            await db.commit()
+    forfeited = await ladder.forfeit_abandoned(db, user)
 
     index, rung = await ladder.current_rung(db, user)
     color = payload.color if payload.color != "random" else random.choice(("white", "black"))
