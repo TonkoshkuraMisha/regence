@@ -303,15 +303,23 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 <section className={sectionClass}>
                     <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.avatar')}</h2>
                     <AvatarPicker username={username} value={avatar} onChange={(code) => {
+                        const previous = avatar;
                         setAvatar(code);
-                        saveProfileSettings({avatar: code}).catch(showFailure());
+                        saveProfileSettings({avatar: code}).catch((err: unknown) => {
+                            setAvatar(previous);
+                            showFailure()(err);
+                        });
                     }}/>
                     <label className="flex items-start gap-2 text-sm mt-1 cursor-pointer">
                         <input type="checkbox" checked={showPresence} data-testid="show-presence-toggle" className="mt-1"
                                onChange={(e) => {
                                    const value = e.target.checked;
                                    setShowPresence(value);
-                                   saveProfileSettings({show_presence: value}).catch(showFailure());
+                                   // A refusal puts the switch back: it must never say "hidden" while the dot is shown.
+                                   saveProfileSettings({show_presence: value}).catch((err: unknown) => {
+                                       setShowPresence(!value);
+                                       showFailure()(err);
+                                   });
                                }}/>
                         <span>
                             <span className="font-bold">{t('presence.settingTitle')}</span>
@@ -497,7 +505,11 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    const value = e.target.checked;
                                    setHelper(value);
                                    setTranslationHelper(value);
-                                   saveProfileSettings({translation_helper: value}).catch(showFailure());
+                                   saveProfileSettings({translation_helper: value}).catch((err: unknown) => {
+                                       setHelper(!value);
+                                       setTranslationHelper(!value);
+                                       showFailure()(err);
+                                   });
                                }}/>
                         <span>
                             <span className="font-bold">{t('translationHelper.setting')}</span>

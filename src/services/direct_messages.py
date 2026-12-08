@@ -18,6 +18,7 @@ deleted account (src/services/account.py) is not a correspondent.
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
@@ -28,7 +29,7 @@ from src.core.types import JsonObject
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, player_marks
-from src.services.attachments import build_attachment, clean_text
+from src.services.attachments import build_attachment, clean_text, hide_children
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +93,23 @@ async def write_refusal(db: AsyncSession, sender: User, recipient: User) -> str 
 def view(message: DirectMessage, me_id: int) -> JsonObject:
     """
     A message for the client through the eyes of player me_id: own or foreign, text, card, whether read, whether held back.
+    Only for a message whose card was just built (the send answer, the delivery to open tabs): a stored message is shown
+    through views, which hides children in older cards (task 45.1).
     """
     created = message.created_at.isoformat() if message.created_at else None
     return {"id": message.id, "mine": message.sender_id == me_id, "body": message.body,
             "attachment": message.attachment, "created_at": created, "read": message.read_at is not None,
             "held": message.held}
+
+
+async def views(db: AsyncSession, messages: Sequence[DirectMessage], me_id: int) -> list[JsonObject]:
+    """
+    Stored messages for the client through the eyes of player me_id, in the same order: view, with every card shown
+    through attachments.hide_children - a card stored before task 45.1, or before its player turned kid mode on, may
+    still carry a child's name. The one serializer of stored messages (the thread and the conversation list).
+    """
+    cards = await hide_children(db, me_id, [m.attachment for m in messages])
+    return [{**view(m, me_id), "attachment": card} for m, card in zip(messages, cards, strict=True)]
 
 
 def _seen_by(me_id: int) -> ColumnElement[bool]:
@@ -151,7 +164,7 @@ async def thread(db: AsyncSession, me: User, other: User, before_id: int | None 
     if before_id:
         query = query.where(DirectMessage.id < before_id)
     rows = (await db.execute(query.order_by(DirectMessage.id.desc()).limit(PAGE))).scalars().all()
-    return [view(m, me.id) for m in reversed(rows)]
+    return await views(db, list(reversed(rows)), me.id)
 
 
 async def mark_read(db: AsyncSession, me: User, other: User) -> None:
@@ -200,6 +213,7 @@ async def conversations(db: AsyncSession, me: User) -> list[JsonObject]:
         select(HiddenConversation.other_id, HiddenConversation.up_to_id).where(HiddenConversation.user_id == me.id)
     )).all()}
     marks = await player_marks.of_users(db, users.values())
+    last_views = dict(zip((m.id for m in lasts), await views(db, lasts, me.id), strict=True))
     out = []
     for m in lasts:
         other_id = m.recipient_id if m.sender_id == me.id else m.sender_id
@@ -207,7 +221,7 @@ async def conversations(db: AsyncSession, me: User) -> list[JsonObject]:
         if other is None or account_state.is_closed(other) or m.id <= hidden.get(other_id, 0):
             continue
         out.append({"username": other.username, "avatar": other.avatar, **marks[other.id],
-                    "last": view(m, me.id),
+                    "last": last_views[m.id],
                     "unread": unread.get(other_id, 0), "blocked": other_id in blocked})
     return out
 

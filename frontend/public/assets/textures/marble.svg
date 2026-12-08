@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- Прожилки мрамора: собственная работа проекта regence, CC0. -->
+  <!-- Marble veins: the regence project's own work, CC0. -->
   <filter id="f" x="0" y="0" width="100%" height="100%">
     <feTurbulence type="turbulence" baseFrequency="0.006" numOctaves="5" seed="23" stitchTiles="stitch" result="n"/>
     <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.25  0 0 0 0 0.25  0 0 0 0 0.25  -2.4 0 0 0 0.75"/>
