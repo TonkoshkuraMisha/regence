@@ -439,6 +439,7 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
         # game, so the refusal does not tell a stranger that a child plays here.
         await ctx.error("spectate_unavailable")
         return
+    await ctx.release_db()      # the check read the database; the Redis round trips below must not hold the connection
 
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)

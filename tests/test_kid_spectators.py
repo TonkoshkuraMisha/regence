@@ -79,3 +79,70 @@ async def test_hidden_kids_rule(kid_game, db_session):
     assert await kid_mode.hidden_kids(db_session, friend.id, ids) == set()
     assert await kid_mode.hidden_kids(db_session, kid.id, ids) == set()
     assert await kid_mode.hidden_kids(db_session, stranger.id, []) == set()
+
+
+# --- spectators who were watching before the child became hidden to them -----------------------------------------
+
+async def _watch(user: User, game_id: int) -> None:
+    """A spectator whose socket stays open (the WS test runner closes its socket, and a disconnect ends spectating)."""
+    assert await ws_module.manager.add_spectator(game_id, user.id)
+    assert user.id in await ws_module.manager.get_spectator_ids(game_id)
+
+
+async def test_turning_kid_mode_on_mid_game_removes_strangers_watching(client, db_session):
+    from src.core.security import get_password_hash
+
+    player, adult, stranger, friend = users = [User(username=name, hashed_password=get_password_hash("secret-pass-1"))
+                                               for name in ("soon_kid", "adult_b", "stranger_t", "friend_g")]
+    db_session.add_all(users)
+    await db_session.commit()
+    db_session.add(Follow(follower_id=player.id, followee_id=friend.id))
+    await db_session.commit()
+    await state_manager.initialize_game(GID + 2, player.id, adult.id, 180000, 0)
+    await _watch(stranger, GID + 2)
+    await _watch(friend, GID + 2)
+
+    on = client.post("/api/v1/account/kid-mode", headers=auth(create_user_token(player)),
+                     json={"enabled": True, "password": "secret-pass-1"})
+    assert on.status_code == 200 and on.json()["kid_mode"] is True
+    assert await ws_module.manager.get_spectator_ids(GID + 2) == {friend.id}
+
+
+async def test_a_child_unfollowing_a_watcher_takes_the_view_away(client, kid_game):
+    kid, _adult, _stranger, friend = kid_game
+    await _watch(friend, GID)
+    assert client.delete(f"/api/v1/social/follow/{friend.username}", headers=auth(create_user_token(kid))).status_code == 200
+    assert friend.id not in await ws_module.manager.get_spectator_ids(GID)
+
+
+async def test_drop_hidden_spectators_leaves_adults_and_idle_children_alone(kid_game, db_session):
+    from src.services import kid_watchers
+
+    kid, adult, stranger, _friend = kid_game
+    assert await kid_watchers.drop_hidden_spectators(db_session, adult) == set()          # not a child
+    await state_manager.redis.delete(f"user:{kid.id}:current_game")
+    assert await kid_watchers.drop_hidden_spectators(db_session, kid) == set()            # no live game
+
+
+# --- the game's own endpoints: link, summary, PGN -----------------------------------------------------------------
+
+async def test_a_childs_game_in_progress_is_unknown_to_strangers_by_link_summary_and_pgn(client, kid_game, db_session):
+    from src.models.game import Game, GameStatus
+
+    kid, adult, stranger, friend = kid_game
+    game = Game(white_player_id=kid.id, black_player_id=adult.id, status=GameStatus.IN_PROGRESS, pgn="1. e4 e5")
+    db_session.add(game)
+    await db_session.commit()
+    paths = [f"/api/v1/profile/games/ref/{game.id}", f"/api/v1/profile/games/{game.id}/summary",
+             f"/api/v1/profile/games/{game.id}/pgn"]
+
+    def codes(headers=None) -> list[int]:
+        return [client.get(path, headers=headers or {}).status_code for path in paths]
+
+    assert codes() == [404, 404, 404]                                              # a guest
+    assert codes(auth(create_user_token(stranger))) == [404, 404, 404]
+    assert codes(auth(create_user_token(friend))) == [200, 200, 200]
+    assert codes(auth(create_user_token(adult))) == [200, 200, 200]                # the opponent plays in it
+    game.status = GameStatus.COMPLETED                                             # finished games: unchanged here
+    await db_session.commit()
+    assert codes() == [200, 200, 200]

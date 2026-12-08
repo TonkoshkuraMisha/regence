@@ -26,8 +26,10 @@ What the mode changes (each check sits where the action is; the codes are in src
   games of others;
 - a child's live game (task 44.4): only the players the child follows may watch it (spectate_game in
   src/api/websockets.py answers anyone else spectate_unavailable, as for a finished game) or see it in the list of games
-  in progress (GET /profile/games/live, src/api/profile.py); the status dot of task 44.1 (src/services/presence.py)
-  follows the same rule. The one rule for "may this viewer see that child" is hidden_kids below.
+  in progress (GET /profile/games/live, src/api/profile.py), nor reach it by its link, summary or PGN while it runs;
+  a spectator who was watching before is removed when the player turns kid mode on or the child stops following them
+  (src/services/kid_watchers.py); the status dot of task 44.1 (src/services/presence.py) follows the same rule. The
+  one rule for "may this viewer see that child" is hidden_kids below.
 Playing, puzzles, lessons, tournaments and arenas are unchanged: the openness rule (CLAUDE.md, invariant 7) holds.
 """
 

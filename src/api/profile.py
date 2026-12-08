@@ -815,9 +815,24 @@ async def mark_blindfold(game_id: int, payload: BlindfoldIn, db: AsyncSession = 
 # The largest games.id (a PostgreSQL integer): a numeric game link above it is answered 404, never a 500.
 MAX_GAME_ID = 2**31 - 1
 
+async def _live_game_hidden(db: AsyncSession, viewer: User | None, game: Game) -> bool:
+    """
+    A child's game in progress is not shown to a viewer the child has not let see it (kid_mode.hidden_kids, task 44.4):
+    the link, the summary and the PGN answer as for an unknown game. The players see their own game; a finished game
+    is not affected here.
+    """
+    if game.status != GameStatus.IN_PROGRESS:
+        return False
+    viewer_id = viewer.id if viewer else None
+    if viewer_id is not None and viewer_id in (game.white_player_id, game.black_player_id):
+        return False
+    return bool(await kid_mode.hidden_kids(db, viewer_id, (game.white_player_id, game.black_player_id)))
+
+
 @router.get("/games/ref/{ref}", response_model=None)
 async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-9]+$"),
-                           db: AsyncSession = Depends(get_db)) -> JsonObject:
+                           db: AsyncSession = Depends(get_db),
+                           viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     A game link's id (task 35.14b): an old numeric one or a new random public one -> {"id", "public_id"}. The game page
     loads by the numeric id and shows the public one in the address bar. Unknown - 404 game_not_found.
@@ -829,19 +844,21 @@ async def resolve_game_ref(ref: str = Path(..., max_length=20, pattern=r"^[a-z0-
         game = await db.scalar(select(Game).where(Game.public_id == ref))
     else:
         game = None
-    if game is None:
+    if game is None or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "game_not_found", game_id=ref)
     return {"id": game.id, "public_id": game.public_id}
 
 
 @router.get("/games/{game_id}/summary", response_model=None)
-async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
+async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db),
+                           viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     The status and result of a game. Needed by a client that missed game_over (a WebSocket drop at the moment
-    of finishing): by this response it finishes the game on its side instead of staying in an "eternal" game.
+    of finishing): by this response it finishes the game on its side instead of staying in an "eternal" game. A child's
+    game in progress is unknown to a stranger (_live_game_hidden).
     """
     game = await db.get(Game, game_id)
-    if not game:
+    if not game or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "game_not_found", game_id=game_id)
     return {
         "game_id": game.id,
@@ -854,13 +871,14 @@ async def get_game_summary(game_id: int, db: AsyncSession = Depends(get_db)) -> 
 
 
 @router.get("/games/{game_id}/pgn", response_model=None)
-async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db)) -> PlainTextResponse:
+async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
+                       viewer: User | None = Depends(optional_user)) -> PlainTextResponse:
     """
-    The game record as a PGN file (games.pgn as is). Open to everyone; the game status is not checked - for a game in progress
-    what is already written to the database is returned.
+    The game record as a PGN file (games.pgn as is). Open to everyone; for a game in progress what is already written to
+    the database is returned - except a child's game in progress to a stranger (_live_game_hidden, task 44.4).
     """
     game = await db.get(Game, game_id)
-    if not game or not game.pgn:
+    if not game or not game.pgn or await _live_game_hidden(db, viewer, game):
         raise ApiError(404, "pgn_not_found", game_id=game_id)
 
     headers = {"Content-Disposition": f"attachment; filename=regence_game_{game_id}.pgn"}
