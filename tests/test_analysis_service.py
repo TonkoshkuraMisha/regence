@@ -194,7 +194,13 @@ async def test_full_game_analysis_cache_and_save_failure(db_session, test_user_1
     async def fresh(pgn):
         return {"format_version": module.ANALYSIS_FORMAT_VERSION, "moves": []}
 
+    real_commit = db_session.commit
+    commits: list[int] = []
+
     async def failing_commit():
+        commits.append(1)
+        if len(commits) == 1:      # end_reads before the engine (task 45.11): the read transaction ends normally
+            return await real_commit()
         raise RuntimeError("database unavailable")
 
     monkeypatch.setattr(module, "evaluate_pgn", fresh)
