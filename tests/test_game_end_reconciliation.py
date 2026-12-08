@@ -98,7 +98,9 @@ async def test_claim_registers_pending_finish_and_finish_game_clears_it(
 async def test_move_ending_the_game_registers_pending_finish(real_redis, session_factory, db_session):
     """A flag on a move finishes the game in the move transaction; it must also reach the registry."""
     game, white, _ = await _make_game(db_session)
-    await state_manager.update_game_state(game.id, {"last_move_at": int(time.time() * 1000) - 200_000})
+    # Past the first two plies: a flag before the first move is an abort since task 42.4.
+    await state_manager.update_game_state(game.id, {"last_move_at": int(time.time() * 1000) - 200_000,
+                                                    "state_version": 2})
 
     res = await state_manager.process_atomic_move(game.id, white.id, "cmd-1", "e2e4")
     assert res["status"] == "game_over"

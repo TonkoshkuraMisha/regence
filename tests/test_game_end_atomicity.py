@@ -76,7 +76,9 @@ async def test_claim_guard_is_rechecked(real_redis, db_session):
 async def test_flag_inside_move_blocks_second_finisher(real_redis, db_session):
     """A flag on a move attempt is recorded in Redis at once: the timeout loop and resignation can no longer end the game."""
     game, white, _ = await _make_game(db_session)
-    await state_manager.update_game_state(game.id, {"last_move_at": int(time.time() * 1000) - 200_000})
+    # Past the first two plies: a flag before the first move is an abort since task 42.4.
+    await state_manager.update_game_state(game.id, {"last_move_at": int(time.time() * 1000) - 200_000,
+                                                    "state_version": 2})
 
     res = await state_manager.process_atomic_move(game.id, white.id, "cmd-1", "e2e4")
     assert res["status"] == "game_over"
