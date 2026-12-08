@@ -1,0 +1,85 @@
+"""
+The account erasure covers every table that refers to the player (task 45.14, findings C-2, B-5, B-9, C-6 and F-10 of
+the second cold pass of 08.12.2026).
+
+- A guard: every table with a foreign key to users is erased (PERSONAL_TABLES, SOCIAL_TABLES) or kept on purpose with
+  its reason (KEPT_TABLES) - a new personal table that is in no list fails here, which the export test could not see
+  (it compared only erased with exported tables).
+- The real erasure (account.anonymise, run by the daily purge): free-text feedback, correspondence challenges both ways
+  and vacations, passed ladder rungs go; the player's open simul is cancelled with its entries and their entry in
+  another's open simul goes, while a started simul stays as the record of its boards; a team they own passes to the
+  member who joined earliest, and a team where they were alone goes, so its name is free again.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
+
+import src.models  # noqa: F401 - every model registered on the metadata
+from src.models.base import Base
+from src.models.beta import Feedback
+from src.models.correspondence import CorrespondenceChallenge, CorrespondenceVacation, Simul, SimulEntry
+from src.models.ladder import LadderBeaten
+from src.models.team import Team, TeamMember
+from src.models.user import User
+from src.services import account
+
+
+def _tables_referring_to_users() -> set[str]:
+    return {table.name for table in Base.metadata.sorted_tables if table.name != "users"
+            and any(fk.column.table.name == "users" for column in table.columns for fk in column.foreign_keys)}
+
+
+def test_every_table_referring_to_a_player_is_erased_or_kept_with_a_reason():
+    erased = {model.__table__.name for model, _ in account.PERSONAL_TABLES} | {
+        model.__table__.name for model, _ in account.SOCIAL_TABLES}
+    referring = _tables_referring_to_users()
+    assert referring - erased - set(account.KEPT_TABLES) == set()
+    assert set(account.KEPT_TABLES) <= referring                  # no stale name in the list of kept tables
+    assert all(reason.strip() for reason in account.KEPT_TABLES.values())
+
+
+async def _count(db, model, *where) -> int:
+    return int(await db.scalar(select(func.count()).select_from(model).where(*where)) or 0)
+
+
+async def test_the_erasure_leaves_no_personal_row_behind(db_session):
+    db = db_session
+    leaver, friend, host, member, loner = users = [
+        User(username=name, hashed_password="pw")
+        for name in ("erase_me", "erase_friend", "erase_host", "erase_member", "erase_loner")]
+    db.add_all(users)
+    await db.commit()
+    now = datetime.now(UTC)
+    own_open = Simul(host_id=leaver.id, host_color="white", max_boards=4, status="open")
+    own_running = Simul(host_id=leaver.id, host_color="white", max_boards=4, status="running", started_at=now)
+    others_open = Simul(host_id=host.id, host_color="white", max_boards=4, status="open")
+    shared_team, solo_team = Team(name="erase shared", owner_id=leaver.id), Team(name="erase solo", owner_id=loner.id)
+    db.add_all([own_open, own_running, others_open, shared_team, solo_team,
+                Feedback(user_id=leaver.id, message="free text about me"),
+                CorrespondenceChallenge(from_id=leaver.id, to_id=None, days_per_move=3, color="random"),
+                CorrespondenceChallenge(from_id=friend.id, to_id=leaver.id, days_per_move=3, color="random"),
+                CorrespondenceVacation(user_id=leaver.id, starts_at=now, days=5),
+                LadderBeaten(user_id=leaver.id, rung_key="morphy")])
+    await db.commit()
+    db.add_all([SimulEntry(simul_id=own_open.id, user_id=friend.id), SimulEntry(simul_id=others_open.id, user_id=leaver.id),
+                TeamMember(team_id=shared_team.id, user_id=leaver.id, joined_at=now - timedelta(days=2)),
+                TeamMember(team_id=shared_team.id, user_id=member.id, joined_at=now - timedelta(days=1)),
+                TeamMember(team_id=solo_team.id, user_id=loner.id, joined_at=now)])
+    await db.commit()
+    shared_id, solo_id, own_open_id, own_running_id = shared_team.id, solo_team.id, own_open.id, own_running.id
+
+    await account.anonymise(db, leaver)
+    await account.anonymise(db, loner)
+
+    assert await _count(db, Feedback, Feedback.user_id == leaver.id) == 0
+    assert await _count(db, CorrespondenceChallenge) == 0
+    assert await _count(db, CorrespondenceVacation, CorrespondenceVacation.user_id == leaver.id) == 0
+    assert await _count(db, LadderBeaten, LadderBeaten.user_id == leaver.id) == 0
+    assert await db.get(Simul, own_open_id) is None                       # the open simul is cancelled
+    assert await db.get(Simul, own_running_id) is not None                # a started one is the record of its boards
+    assert await _count(db, SimulEntry, SimulEntry.user_id == leaver.id) == 0
+    assert await _count(db, SimulEntry, SimulEntry.simul_id == own_open_id) == 0
+    shared = await db.get(Team, shared_id)
+    assert shared is not None and shared.owner_id == member.id            # the earliest other member owns it now
+    assert await db.get(Team, solo_id) is None                            # the name "erase solo" is free again

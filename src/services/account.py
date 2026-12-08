@@ -67,7 +67,7 @@ from src.models.rating_history import RatingHistory
 from src.models.repertoire import Repertoire, RepertoireCard
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation, Notification, Post, PostComment, PostLike
 from src.models.study import StudyMaterial
-from src.models.team import TeamMember
+from src.models.team import Team, TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
@@ -442,6 +442,15 @@ async def _leave_shared(db: AsyncSession, user: User) -> None:
                                                   (SimulEntry.user_id == user.id) & SimulEntry.simul_id.in_(open_simuls))))
     await db.execute(delete(Simul).where(Simul.host_id == user.id, Simul.status == "open"))
     await league.remove_member(db, user.id)
+    # A team still owned by the player (one they did not belong to - the data allows it): it passes to its earliest
+    # member, or goes when nobody is left in it.
+    for team in (await db.execute(select(Team).where(Team.owner_id == user.id))).scalars().all():
+        heir = (await db.execute(select(TeamMember.user_id).where(TeamMember.team_id == team.id)
+                                 .order_by(TeamMember.joined_at, TeamMember.id))).scalars().first()
+        if heir is None:
+            await db.delete(team)
+        else:
+            team.owner_id = heir
 
 
 async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -> None:
