@@ -164,6 +164,16 @@ describe('presence store', () => {
         expect(presenceOf('anna')).toEqual(playing);
     });
 
+    it('an answer without the players map changes nothing and does not throw', async () => {
+        const table: Players = {anna: online};
+        const {fetchMock} = presenceServer(table);
+        watchPresence('anna');
+        await vi.advanceTimersByTimeAsync(PRESENCE_BATCH_DELAY_MS);
+        fetchMock.mockResolvedValueOnce({ok: true, status: 200, json: async () => ({unexpected: true})} as Response);
+        await vi.advanceTimersByTimeAsync(PRESENCE_POLL_MS + PRESENCE_BATCH_DELAY_MS);
+        expect(presenceOf('anna')).toEqual(online);
+    });
+
     it('a failed request keeps the last answer and is logged, not thrown', async () => {
         const table: Players = {anna: online};
         const {fetchMock} = presenceServer(table);

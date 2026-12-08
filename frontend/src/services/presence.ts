@@ -59,11 +59,12 @@ async function ask(names: string[]): Promise<void> {
         const query = chunk.map((name) => `u=${encodeURIComponent(name)}`).join('&');
         const reply = await apiRequest<{players: Record<string, Presence | null>}>(`/social/presence?${query}`)
             .catch(quietFailure('presence'));
-        if (!reply || !getToken() || askedIn !== epoch) continue;
+        const players = reply?.players;                    // a malformed answer (a proxy page, an old server) is no answer
+        if (!players || typeof players !== 'object' || !getToken() || askedIn !== epoch) continue;
         for (const name of chunk) {
             if ((answeredBy.get(name) ?? 0) > seq) continue;     // a newer reply already answered this name
             answeredBy.set(name, seq);
-            known.set(name, reply.players[name] ?? null);
+            known.set(name, players[name] ?? null);
         }
         emit();
     }
