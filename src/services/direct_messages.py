@@ -28,7 +28,7 @@ from src.core.types import JsonObject
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, player_marks
-from src.services.attachments import build_attachment, clean_text
+from src.services.attachments import build_attachment, clean_text, hide_children
 
 logger = logging.getLogger(__name__)
 
@@ -150,8 +150,10 @@ async def thread(db: AsyncSession, me: User, other: User, before_id: int | None 
     query = select(DirectMessage).where(DirectMessage.pair_key == pair_key(me.id, other.id), _seen_by(me.id))
     if before_id:
         query = query.where(DirectMessage.id < before_id)
-    rows = (await db.execute(query.order_by(DirectMessage.id.desc()).limit(PAGE))).scalars().all()
-    return [view(m, me.id) for m in reversed(rows)]
+    rows = list(reversed((await db.execute(query.order_by(DirectMessage.id.desc()).limit(PAGE))).scalars().all()))
+    # A card shows no child hidden from this reader, even one stored before that rule (task 45.1).
+    cards = await hide_children(db, me.id, [m.attachment for m in rows])
+    return [{**view(m, me.id), "attachment": card} for m, card in zip(rows, cards, strict=True)]
 
 
 async def mark_read(db: AsyncSession, me: User, other: User) -> None:

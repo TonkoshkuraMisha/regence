@@ -23,6 +23,9 @@ export interface Attachment {
     public_id?: string | null;
     white?: string | null;
     black?: string | null;
+    /** A side that is a child the reader may not see (task 45.1): its name is null and the card says "Hidden player". */
+    white_hidden?: boolean;
+    black_hidden?: boolean;
     result?: string | null;
     status?: string | null;
     fen?: string;
@@ -30,6 +33,7 @@ export interface Attachment {
     format?: string;
     size?: number;
     owner?: string | null;
+    owner_hidden?: boolean;
     event_key?: string | null;
     career_stage?: string | null;
     year?: number | null;
