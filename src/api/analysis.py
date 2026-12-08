@@ -56,7 +56,7 @@ from src.services.analysis_service import (
     ensure_game_finished,
     is_current_analysis,
 )
-from src.services.engine_pool import EngineBusyError, EngineUnavailableError, engine_work
+from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, EngineUnavailableError, engine_work
 from src.services.game_engine import InvalidStartPositionError, board_from_start_fen
 from src.services.game_summary import summarize
 from src.services.switches import switch_guard
@@ -108,8 +108,9 @@ COACH_QUOTA = DailyQuota("coach", "FREE_COACH_REQUESTS_PER_DAY")
 
 
 def _engine_busy() -> HTTPException:
-    """503 engine_busy: all pool engines are busy; the Retry-After header advises to retry in 5 seconds."""
-    return ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_busy", headers={"Retry-After": "5"})
+    """503 engine_busy: all pool engines are busy; Retry-After advises a retry in ENGINE_BUSY_RETRY_AFTER_S seconds."""
+    return ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "engine_busy",
+                    headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
 
 
 @router.post(

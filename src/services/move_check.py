@@ -118,8 +118,8 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
 async def evaluate_cached(board: chess.Board) -> PositionEval | None:
     """
     Evaluation from the cache or from the engine (written to the cache). Redis unavailable - just compute. None - no engine
-    or the pool is busy (EngineUnavailableError); a refusal is not written to the cache. The calculation runs in a separate
-    thread.
+    (EngineUnavailableError); a refusal is not written to the cache. A pool that stays busy raises EngineBusyError to the
+    caller (503 engine_busy at the API, src/main.py). The calculation runs in a separate thread.
     """
     version = engine_version()
     if version is not None:
