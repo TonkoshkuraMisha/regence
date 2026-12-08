@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
@@ -21,7 +21,16 @@ from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH
-from src.services import direct_challenge, kid_watchers, notifications, player_kinds, player_marks, presence, presence_rules
+from src.services import (
+    direct_challenge,
+    kid_mode,
+    kid_watchers,
+    notifications,
+    player_kinds,
+    player_marks,
+    presence,
+    presence_rules,
+)
 
 router = APIRouter(dependencies=[Depends(rate_limit("social", "RATE_LIMIT_PUZZLES"))])
 
@@ -75,10 +84,9 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
     the players the child follows (owner decision 9.1, task 36.2): a stranger cannot look a child up.
     """
     prefix = q.strip().lower()
-    chosen_by_kid = select(Follow.follower_id).where(Follow.followee_id == user.id)
     rows = (await db.execute(
         select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players(),
-                           or_(User.kid_mode.is_(False), User.id.in_(chosen_by_kid)))
+                           kid_mode.visible_clause(user.id))
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()
     return {"players": await _cards(db, user, rows)}
