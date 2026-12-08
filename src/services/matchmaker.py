@@ -42,6 +42,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -356,10 +357,32 @@ class Matchmaker:
             )
             await self.redis.zrem(queue_name, str(uid))
             await self.redis.delete(f"queue:prefs:{uid}")
+            await self._prune_queue(queue_name)
 
+        # A player is in at most one queue; the set holds only queues with someone waiting (task 42.5), so this walk is
+        # bounded by the challenges in the lobby.
         active_queues = await self.redis.smembers("active_queues")
         for qn in active_queues:
-            await self.redis.zrem(qn, str(uid))
+            if await self.redis.zrem(qn, str(uid)):
+                await self._prune_queue(qn)
+
+    async def _prune_queue(self, queue_name: str) -> None:
+        """
+        Drops a queue with no challenge left from active_queues (task 42.5: nothing ever removed one, and with any base and
+        increment allowed the set grew without bound - every leave and every lobby read walked all of it). Under WATCH on
+        the queue: a challenge published into it meanwhile aborts the removal, so a waiting player is never unlisted.
+        """
+        async with self.redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(queue_name)
+            if int(await pipe.zcard(queue_name) or 0) > 0:
+                await pipe.unwatch()
+                return
+            pipe.multi()
+            pipe.srem("active_queues", queue_name)
+            try:
+                await pipe.execute()
+            except WatchError:
+                logger.debug("Queue %s got a challenge while being pruned; it stays listed", queue_name)
 
     async def get_queue_players(self) -> list[JsonObject]:
         """
@@ -372,6 +395,9 @@ class Matchmaker:
         active_queues = await self.redis.smembers("active_queues")
         for queue_name in active_queues:
             user_ids = await self.redis.zrange(queue_name, 0, -1)
+            if not user_ids:
+                await self._prune_queue(queue_name)      # an empty queue left listed (by the code before task 42.5)
+                continue
             for u_id in user_ids:
                 uid = int(u_id)
                 if uid in seen:
