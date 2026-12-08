@@ -33,16 +33,20 @@ What the mode changes (each check sits where the action is; the codes are in src
 - a child's profile (task 44.5, owner decision of 08.12.2026: closed to strangers): the profile and everything under
   /profile/<name> (stats, rating history, games, activity, achievements) answer user_not_found to a viewer the child
   does not follow, exactly as for an unknown name; the site's leaderboard leaves the child out (visible_clause); in the
-  finished games of others the child's name and rating are hidden (null in lists, "?" in the PGN headers - hide_in_pgn).
+  finished games of others the child's name and rating are hidden (null in lists, "?" in the PGN headers - hide_in_pgn);
+  in the site's tables - arena standings, match boards and podium, the arena league, the legends week, the timed puzzle
+  leaders, team rosters and the league, the lobby's open challenges - the child's row stays in its place but anonymous
+  (mask_hidden_players: no name or rating, "hidden": true).
 Playing, puzzles, lessons, tournaments and arenas are unchanged: the openness rule (CLAUDE.md, invariant 7) holds.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from typing import Any
 
-from sqlalchemy import ColumnElement, or_, select
+from sqlalchemy import ColumnElement, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -99,6 +103,45 @@ def visible_clause(viewer_id: int | None) -> ColumnElement[bool]:
         return User.kid_mode.is_(False)
     chosen_by_kid = select(Follow.follower_id).where(Follow.followee_id == viewer_id)
     return or_(User.kid_mode.is_(False), User.id == viewer_id, User.id.in_(chosen_by_kid))
+
+
+# The fields of a table row about the player that a hidden child's row loses besides the name.
+_MASKED_FIELDS = ("rating",)
+
+
+def _named_rows(value: object) -> Iterator[dict[str, Any]]:
+    """Every dict inside a JSON-like value that carries a player's name in "username" (nested lists and dicts too)."""
+    if isinstance(value, dict):
+        if isinstance(value.get("username"), str):
+            yield value
+        for item in value.values():
+            yield from _named_rows(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _named_rows(item)
+
+
+async def mask_hidden_players[T](db: AsyncSession, viewer_id: int | None, payload: T) -> T:
+    """
+    A table the site shows - arena standings and match boards, leagues, weekly tables, the lobby (task 44.5, step 2) -
+    with every row of a child the viewer may not see kept in its place but anonymous: "username" and "rating" become
+    None and "hidden" True, so places and totals stay right and the client shows "Hidden player". One query for all the
+    names of the payload; changes it in place and returns it.
+    """
+    rows = list(_named_rows(payload))
+    names = {row["username"].lower() for row in rows}
+    if not names:
+        return payload
+    hidden = set((await db.scalars(select(func.lower(User.username)).where(
+        func.lower(User.username).in_(names), User.kid_mode.is_(True), not_(visible_clause(viewer_id))))).all())
+    for row in rows:
+        if row["username"].lower() in hidden:
+            row["username"] = None
+            for field in _MASKED_FIELDS:
+                if field in row:
+                    row[field] = None
+            row["hidden"] = True
+    return payload
 
 
 # A PGN tag pair of a side's name or rating, e.g. [White "kid_k"] or [BlackElo "1500"]: any spacing, a value with escaped

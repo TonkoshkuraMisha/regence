@@ -924,7 +924,12 @@ async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.get("/matchmaking/queue", response_model=None)
-async def get_matchmaking_queue() -> list[JsonObject]:
-    """Open lobby challenges (from Redis, src/services/matchmaker.get_queue_players). Open to everyone."""
+async def get_matchmaking_queue(db: AsyncSession = Depends(get_db),
+                                viewer: User | None = Depends(optional_user)) -> list[JsonObject]:
+    """
+    Open lobby challenges (from Redis, src/services/matchmaker.get_queue_players). Open to everyone; a child's challenge
+    stays open to accept (the openness rule) but without the child's name or rating for a viewer the child does not
+    follow (task 44.5).
+    """
     from src.services.matchmaker import matchmaker
-    return await matchmaker.get_queue_players()
+    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await matchmaker.get_queue_players())

@@ -6,6 +6,7 @@
 
 import {useEffect, useState} from 'react';
 import {Medal} from 'lucide-react';
+import {playerLabel} from '../PlayerNameLink';
 import {useI18n} from '../../i18n';
 import {arenasApi} from '../../services/arenas';
 import type {ArenaLeague as LeagueData, LeagueCategory, LeagueRow} from '../../services/arenas';
@@ -38,7 +39,7 @@ export function ArenaLeague() {
         <tr key={`${row.place}-${row.username}`} className={own ? 'text-amber-200 font-bold' : ''}
             data-testid={own ? 'league-me' : `league-row-${row.place}`}>
             <td className="pr-2">{row.place}</td>
-            <td className="pr-2 break-all">{row.username}</td>
+            <td className="pr-2 break-all">{playerLabel(row.username, t)}</td>
             <td className="pr-2 text-right">{row.score}</td>
             <td className="pr-2 text-right">{row.best}</td>
             <td className="text-right">{row.arenas}</td>

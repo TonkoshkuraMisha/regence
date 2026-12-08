@@ -54,7 +54,9 @@ export interface PendingPromotion {
 /** Open challenge in the lobby (a row of the GET /profile/matchmaking/queue response). */
 export interface QueuePlayer {
     user_id: number;
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     rating: number;
     base_time_ms: number;
     increment_ms: number;

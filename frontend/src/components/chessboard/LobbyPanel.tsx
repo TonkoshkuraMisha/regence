@@ -169,7 +169,7 @@ export function LobbyPanel({
                                 className="p-2.5 bg-black/45 rounded-md border border-amber-600/30 flex justify-between items-center hover:border-amber-500/60 transition"
                             >
                                 <div>
-                                    <span className="text-amber-300 font-bold text-sm">{p.username || t('lobby.unknownPlayer')}</span>
+                                    <span className="text-amber-300 font-bold text-sm">{p.hidden ? t('common.hiddenPlayer') : (p.username || t('lobby.unknownPlayer'))}</span>
                                     <div className="text-xs text-boxwood/75 font-mono">
                                         {t('lobby.challengeLine', {
                                             rating: p.rating,

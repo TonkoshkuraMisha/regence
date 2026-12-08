@@ -1,0 +1,87 @@
+"""
+A child in the site's tables (task 44.5, step 2; owner decision of 08.12.2026): the child's row stays in its place - so
+places and totals stay right, and an open lobby challenge can still be accepted (the openness rule) - but anonymous for a
+viewer the child does not follow and for a guest: no name, no rating, "hidden": true (kid_mode.mask_hidden_players).
+The rule itself on a nested payload, and the client's real path for the arena page and the lobby queue.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from src.core.security import create_user_token
+from src.models.arena import Arena, ArenaPlayer
+from src.models.social import Follow
+from src.models.user import User
+from src.services import kid_mode
+
+
+def auth(user: User | None) -> dict:
+    return {"Authorization": f"Bearer {create_user_token(user)}"} if user else {}
+
+
+@pytest.fixture
+async def people(db_session):
+    kid, adult, stranger, friend = users = [User(username=name, hashed_password="pw", kid_mode=name == "kid_t")
+                                            for name in ("kid_t", "adult_t", "stranger_t", "friend_t")]
+    db_session.add_all(users)
+    await db_session.commit()
+    db_session.add(Follow(follower_id=kid.id, followee_id=friend.id))
+    await db_session.commit()
+    return kid, adult, stranger, friend
+
+
+async def test_mask_keeps_rows_in_place_and_hides_only_the_child(db_session, people):
+    kid, adult, stranger, friend = people
+
+    def payload() -> dict:
+        return {"rows": [{"place": 1, "username": "Kid_T", "rating": 2400, "score": 9},
+                         {"place": 2, "username": "adult_t", "rating": 1500, "score": 7}],
+                "match": {"boards": [{"home": {"username": "kid_t", "rating": 2400}, "guest": {"username": "adult_t"}}]},
+                "me": {"username": "stranger_t"}}
+
+    for viewer in (None, stranger.id):
+        seen = await kid_mode.mask_hidden_players(db_session, viewer, payload())
+        assert seen["rows"][0] == {"place": 1, "username": None, "rating": None, "score": 9, "hidden": True}
+        assert seen["rows"][1]["username"] == "adult_t" and "hidden" not in seen["rows"][1]
+        assert seen["match"]["boards"][0]["home"] == {"username": None, "rating": None, "hidden": True}
+        assert seen["me"] == {"username": "stranger_t"}
+    for viewer in (friend.id, kid.id):
+        assert (await kid_mode.mask_hidden_players(db_session, viewer, payload()))["rows"][0]["username"] == "Kid_T"
+    assert await kid_mode.mask_hidden_players(db_session, None, []) == []
+
+
+async def test_the_arena_page_shows_a_child_as_an_anonymous_row(client, db_session, people):
+    kid, adult, stranger, friend = people
+    now = datetime.now(UTC)
+    arena = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
+                  ends_at=now - timedelta(hours=1), format="arena", rounds=0)
+    db_session.add(arena)
+    await db_session.flush()
+    db_session.add_all([ArenaPlayer(arena_id=arena.id, user_id=kid.id, score=9, games=5, wins=4, rating=2400),
+                        ArenaPlayer(arena_id=arena.id, user_id=adult.id, score=7, games=5, wins=3, rating=1500)])
+    await db_session.commit()
+
+    def standings(viewer) -> list[dict]:
+        answer = client.get(f"/api/v1/arenas/{arena.id}", headers=auth(viewer))
+        assert answer.status_code == 200, answer.text
+        return answer.json()["standings"]
+
+    for viewer in (None, stranger):
+        first, second = standings(viewer)
+        assert (first["place"], first["username"], first["rating"], first["hidden"]) == (1, None, None, True)
+        assert first["score"] == 9 and second["username"] == "adult_t"
+    assert standings(friend)[0]["username"] == "kid_t"
+
+
+async def test_a_childs_lobby_challenge_stays_open_but_anonymous(client, people):
+    kid, _adult, stranger, friend = people
+    joined = client.post("/api/v1/profile/matchmaking/join", json={"base_time_ms": 180000, "increment_ms": 0},
+                         headers=auth(kid))
+    assert joined.json() == {"active": False, "queued": True}
+    for viewer in (None, stranger):
+        (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(viewer)).json()
+        assert (row["username"], row["rating"], row["hidden"]) == (None, None, True)
+        assert row["user_id"] == kid.id      # the challenge can still be accepted
+    (row,) = client.get("/api/v1/profile/matchmaking/queue", headers=auth(friend)).json()
+    assert row["username"] == "kid_t"

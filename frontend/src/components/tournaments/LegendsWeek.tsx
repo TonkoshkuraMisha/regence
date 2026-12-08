@@ -7,6 +7,7 @@
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
+import {playerLabel} from '../PlayerNameLink';
 import {useI18n} from '../../i18n';
 import {eventTitle, getLegendsSeason, getLegendsWeek} from '../../services/timeMachine';
 import type {LegendsRow, LegendsSeason as Season, LegendsSeasonRow, LegendsWeek as Week} from '../../services/timeMachine';
@@ -34,7 +35,7 @@ export function LegendsWeek({busy, onStart}: { busy: boolean; onStart: (eventKey
         <li key={`${r.place}-${r.username}`} data-testid="legends-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
-            <span className="flex-1 truncate">{r.username}</span>
+            <span className="flex-1 truncate">{playerLabel(r.username, t)}</span>
             <span className="text-sm">{t('timeMachine.legendsWeek.place', {place: r.tournament_place})}</span>
         </li>
     );
@@ -82,7 +83,7 @@ export function LegendsSeason() {
         <li key={`${r.place}-${r.username}`} data-testid="legends-season-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
-            <span className="flex-1 truncate">{r.username}</span>
+            <span className="flex-1 truncate">{playerLabel(r.username, t)}</span>
             <span className="text-xs text-boxwood/70">{tp('timeMachine.legendsSeason.weeks', r.weeks)}</span>
             <span className="text-sm font-semibold">{tp('timeMachine.legendsSeason.points', r.points)}</span>
         </li>
