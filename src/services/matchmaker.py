@@ -324,8 +324,10 @@ class Matchmaker:
                 return matched_game_id
 
         await self.leave_queue(uid)
-        await self.redis.sadd("active_queues", queue_name)
+        # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
+        # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
         await self.redis.zadd(queue_name, {str(uid): rating})
+        await self.redis.sadd("active_queues", queue_name)
         await self.redis.hset(f"queue:prefs:{uid}", mapping={
             "user_id": str(uid),
             "username": str(username),
