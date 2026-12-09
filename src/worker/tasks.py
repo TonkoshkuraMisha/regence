@@ -7,7 +7,7 @@ Celery background tasks.
   (src/services/position_index.py), and for a game with a historical bot - where the opponent makes mistakes
   (src/services/bots/memory.py, record_rival_errors). analyze_imported_game - review and puzzles for a game from another site.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
-* workout_reminders, arena_reminders, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
+* workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
   review_cheater_flags - scheduled (the schedule is src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
   queued when a notification is delivered.
@@ -255,6 +255,23 @@ def arena_reminders() -> int:
     if sent:
         logger.info("Arena reminders sent: %s", sent)
     return sent
+
+
+async def _arena_rounds_async() -> int:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            from src.services import arena
+
+            return await arena.advance_running_rounds(db)  # each arena under its own lock and commit
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="arena_rounds", ignore_result=True)
+def arena_rounds() -> int:
+    """Swiss and match rounds move on without a page view (task 39.56) - on the celery beat schedule, once a minute."""
+    return asyncio.run(_arena_rounds_async())
 
 
 async def _legends_week_start_async() -> int:

@@ -67,6 +67,7 @@ from src.models.user import User
 from src.services import arena_results, arena_schedule, contact_rules, player_kinds
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
+from src.services.tournament_rules import GameRecord
 
 logger = logging.getLogger(__name__)
 
@@ -569,6 +570,33 @@ async def advance_after_game(db: AsyncSession, game_id: int) -> None:
 
 # --- Swiss between humans -------------------------------------------------------------------------------
 
+def pairing_records(games: list[ArenaGame], seat_of: dict[int, int], seats: list[int]) -> list[GameRecord]:
+    """
+    The games that feed a Swiss pairing: played ones (game_outcome.FINISHED_RESULTS) between two seats still in the
+    pairing. A game closed without a result ("*", on_game_aborted) scored 0-0 in the table, and tournament_rules._score
+    would read it as a win of Black (task 39.56).
+    """
+    return [GameRecord(seat_of[g.white_id], seat_of[g.black_id], g.result)  # type: ignore[arg-type]
+            for g in games if g.result in game_outcome.FINISHED_RESULTS and g.white_id in seat_of
+            and g.black_id in seat_of and seat_of[g.white_id] in seats and seat_of[g.black_id] in seats]
+
+
+async def advance_running_rounds(db: AsyncSession, now: datetime | None = None) -> int:
+    """
+    Advances every running Swiss and conference match (celery beat, once a minute; task 39.56): a round used to move
+    only when a game of it finished or someone opened the arena page, so a round held back by a restart (drain) or a
+    round with no game to finish stayed frozen once everyone had left the page. Each arena is decided under its own lock
+    and committed on its own (advance_swiss); returns how many arenas were looked at.
+    """
+    now = now or _now()
+    running = (await db.execute(select(Arena).where(
+        Arena.format.in_(ROUND_FORMATS), Arena.finished_at.is_(None), Arena.starts_at <= now))).scalars().all()
+    for item in running:
+        await advance_swiss(db, item, now)
+        await db.commit()
+    return len(running)
+
+
 async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = None) -> None:
     """
     Advances a Swiss or a conference match (without commit): after the start — the first round; a round is played — the next
@@ -590,7 +618,7 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         return
     from src.services import drain
     if await drain.is_draining():
-        return  # the next round waits until the restart is over (task 35.10), instead of draws without play
+        return  # the round waits until the restart is over (task 35.10); the beat task advance_running_rounds resumes it
     locked = (await db.execute(select(Arena).where(Arena.id == arena.id).with_for_update()
                                .execution_options(populate_existing=True))).scalar_one()
     if locked.finished_at is not None or await _round_in_progress(db, locked):
@@ -621,9 +649,7 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         bye.games += 1
         pairable.remove(bye)
     seats = [seat_of[p.user_id] for p in pairable]
-    records = [rules.GameRecord(seat_of[g.white_id], seat_of[g.black_id], g.result)  # type: ignore[arg-type]
-               for g in games if g.result and g.white_id in seat_of and g.black_id in seat_of
-               and seat_of[g.white_id] in seats and seat_of[g.black_id] in seats]
+    records = pairing_records(games, seat_of, seats)
     prepared = [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
                 for white_seat, black_seat in rules.swiss_pairings(seats, records)]
     await _launch_round(db, arena, prepared)
