@@ -82,3 +82,40 @@ describe('GameChatPanel: height and scrolling (task 44.3)', () => {
         expect(feed.scrollTop).toBe(240);
     });
 });
+
+describe('GameChatPanel: emoji and the send button in the wide chat (task 44.3, the owner request of 08.12)', () => {
+    const panel = (props: {fill: boolean; chatInput?: string; isSpectator?: boolean; onChatInputChange?: (v: string) => void}) => (
+        <GameChatPanel messages={messages} chatInput={props.chatInput ?? ''} onChatInputChange={props.onChatInputChange ?? vi.fn()}
+                       onSendMessage={vi.fn()} onSendPreset={vi.fn()} isSpectator={props.isSpectator ?? false}
+                       onLeaveSpectate={vi.fn()} myName="alice" fill={props.fill}/>
+    );
+
+    it('the wide chat offers emoji that go into the message, and names its send button', () => {
+        const change = vi.fn();
+        render(panel({fill: true, chatInput: 'gg', onChatInputChange: change}));
+        expect(screen.getByTestId('chat-emoji')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', {name: 'Add 👍'}));
+        expect(change).toHaveBeenCalledWith('gg👍');
+        expect(screen.getByTestId('chat-send')).toHaveTextContent('Send');
+    });
+
+    it('an emoji that would pass the length limit is not added', () => {
+        const change = vi.fn();
+        render(panel({fill: true, chatInput: 'x'.repeat(140), onChatInputChange: change}));
+        fireEvent.click(screen.getByRole('button', {name: 'Add 🔥'}));
+        expect(change).toHaveBeenCalledWith('x'.repeat(140));
+    });
+
+    it('the compact chat, a spectator and kid mode have no emoji row', () => {
+        const {unmount} = render(panel({fill: false}));
+        expect(screen.queryByTestId('chat-emoji')).toBeNull();
+        expect(screen.getByTestId('chat-send')).not.toHaveTextContent('Send');
+        unmount();
+        const spectator = render(panel({fill: true, isSpectator: true}));
+        expect(screen.queryByTestId('chat-emoji')).toBeNull();
+        spectator.unmount();
+        setKidModeOn(true);
+        render(panel({fill: true}));
+        expect(screen.queryByTestId('chat-emoji')).toBeNull();
+    });
+});

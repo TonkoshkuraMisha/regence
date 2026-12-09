@@ -1180,6 +1180,7 @@ export const uk: Messages = {
         kidModeNote: 'Дитячий режим: лише швидкі фрази.',
         placeholder: 'Написати повідомлення…',
         send: 'Надіслати',
+        addEmoji: 'Додати {emoji}',
         presets: {
             good_luck: '👋 Успіхів!',
             thanks: '🤝 Дякую за гру!',
