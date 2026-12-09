@@ -9,6 +9,8 @@
 // failed while rendering). A reload is attempted at most once per RELOAD_GUARD_MS, so a chunk that is really missing
 // does not loop - the error screen then shows as before.
 
+import {addBreadcrumb} from './breadcrumbs';
+
 /** Messages of a failed dynamic import in Chrome, Firefox and Safari. */
 const STALE_CHUNK_MESSAGES = [
     'Failed to fetch dynamically imported module',
@@ -43,6 +45,7 @@ export function reloadForNewRelease(now: number = Date.now(), reload: () => void
     } catch {
         return false;
     }
+    addBreadcrumb('reload', 'stale chunk of an old release');   // the new page's "reload" report says why (39.60)
     reload();
     return true;
 }

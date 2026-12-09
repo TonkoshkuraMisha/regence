@@ -401,7 +401,9 @@ export function useGameSocket({
         const hasIncomingDrawOffer = data.draw_offer_from !== undefined && data.draw_offer_from !== null
             && Number(data.draw_offer_from) === Number(data.opponent_id);
 
-        if (isNewMatch) {
+        // "Game started" - its sound and status - only for a game with no move yet (task 39.60, owner report 09.12): after a
+        // page reload a game in progress is new to this page too, and it used to sound like a fresh start mid-game.
+        if (isNewMatch && restoredGame.history().length === 0) {
             const startMessage = status(assignedColor === 'white' ? 'status.gameStartedWhite' : 'status.gameStartedBlack');
             setDrawOfferStatus(hasIncomingDrawOffer ? DRAW_OFFER_INCOMING : startMessage);
             playAudio('start');
