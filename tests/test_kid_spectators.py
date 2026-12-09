@@ -146,3 +146,28 @@ async def test_a_childs_game_in_progress_is_unknown_to_strangers_by_link_summary
     game.status = GameStatus.COMPLETED                                             # finished games: unchanged here
     await db_session.commit()
     assert codes() == [200, 200, 200]
+
+
+async def test_kid_mode_turned_on_while_a_stranger_joins_still_keeps_the_stranger_out(kid_game, db_session,
+                                                                                      monkeypatch):
+    """
+    Task 45.20 (A-7 of the second cold pass): spectate_game checked the child rule, released the database and only then
+    put the viewer on the spectator list. A player who turned kid mode on in that window had their watchers swept
+    before this one was on the list - a stranger kept watching the child's whole game. The rule is checked again after
+    joining: either the sweep sees the new spectator or the check sees the kid mode.
+    """
+    kid, _adult, stranger, _friend = kid_game
+    kid.kid_mode = False                      # two adults play; the stranger passes the first check
+    await db_session.commit()
+    real_add = ws_module.manager.add_spectator
+
+    async def add_while_kid_mode_turns_on(game_id, user_id):
+        added = await real_add(game_id, user_id)
+        kid.kid_mode = True                   # white turns kid mode on now; the sweep of watchers already ran
+        await db_session.commit()
+        return added
+
+    monkeypatch.setattr(ws_module.manager, "add_spectator", add_while_kid_mode_turns_on)
+    socket = await _run(stranger, [{"action": "spectate_game", "game_id": GID}])
+    assert socket.codes() == ["spectate_unavailable"] and not socket.events("spectate_started")
+    assert stranger.id not in await ws_module.manager.get_spectator_ids(GID)
