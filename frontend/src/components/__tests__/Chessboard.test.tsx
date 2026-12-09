@@ -270,14 +270,37 @@ describe('premove', () => {
 
 describe('flag', () => {
     it('running out of time ends the game with a bot by a loss on the flag', async () => {
-        await startBotGame('white');
-
-        // It ticks every 50 ms and subtracts the really elapsed time — 3 minutes with a margin.
+        // The clock starts with the player's first move (task 44.7, owner's request of 08.12): before it nobody's time
+        // runs and the game may still be aborted. So the bot opens, the player answers, the bot replies - and then the
+        // player's own time runs out.
+        const replies = [{...BOT_MOVE_DEFAULT, uci: 'e2e4', san: 'e4'}, {...BOT_MOVE_DEFAULT, uci: 'g1f3', san: 'Nf3'}];
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => replies.shift() ?? BOT_MOVE_DEFAULT,
+            '/bots/save-game': () => ({game_id: 999, status: 'finished', result: '1-0'}),
+        }));
+        renderChessboard();
+        await openBots();
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 2000);
+            fireEvent.click(await screen.findByRole('button', {name: /Black/}));
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);     // the bot's first move
+        });
+        await makeFirstMove('black');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);    // the bot's reply: from now on the player's clock runs
         });
 
-        expect(screen.getByText(/Flag fell!.*\(0-1\)/)).toBeInTheDocument();
+        // It ticks every 50 ms and subtracts the really elapsed time — the 3 minutes and the increment, with a margin.
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 30_000);
+        });
+
+        expect(screen.getByText(/Flag fell!.*\(1-0\)/)).toBeInTheDocument();
     });
 });
 

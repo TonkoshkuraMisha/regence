@@ -355,12 +355,17 @@ export default function Chessboard() {
     const [activeOdds, setActiveOdds] = useState<OddsChoice | null>(null);
     const [hourglass, setHourglass] = useState(false);
 
-    // The clock on screen runs in one's own game, in a bot game and for a spectator, until the game is over. The coach does not
-    // stop it (owner's decision 18.11): its advice appears next to the board, and the game goes on.
+    // A bot game before the player's own first move: it may still be aborted (canAbortBotGame below), and its clock does not
+    // run yet (task 44.7, the owner's screenshot of 08.12: 02:47 left before any move) - a player who has not begun cannot
+    // lose on time, as a no-show in a game with a person is only an abort.
+    const botAwaitsFirstMove = Boolean(activeBot) && !gameId
+        && !history.some((move) => move?.color === (myColor === 'white' ? 'w' : 'b'));
+    // The clock on screen runs in one's own game, in a bot game (from the player's first move) and for a spectator, until the
+    // game is over. The coach does not stop it (owner's decision 18.11): its advice appears next to the board, and the game goes on.
     const {
         whiteTimeMs, setWhiteTimeMs, blackTimeMs, setBlackTimeMs, resetLowTimeWarning, applyIncrement,
     } = useClock({
-        isTicking: Boolean(gameId || activeBot || spectatingGameId) && !gameOverResult && !botPaused,
+        isTicking: Boolean(gameId || activeBot || spectatingGameId) && !gameOverResult && !botPaused && !botAwaitsFirstMove,
         isParticipant: Boolean(gameId || activeBot) && !gameOverResult,
         currentTurn: game.turn() === 'w' ? 'white' : 'black',
         myColor,
@@ -450,9 +455,7 @@ export default function Chessboard() {
     // Every bot game may be cancelled until the player's own first move (owner decision of 08.12.2026, task 44.7: if no
     // move has been made, a game can always be cancelled) - casual, ladder and tournament alike; the server ends a ladder
     // or tournament game's session and refuses once the player has moved.
-    const myTurnColor = myColor === 'white' ? 'w' : 'b';
-    const canAbortBotGame = Boolean(activeBot) && !gameId && !gameOverResult
-        && !history.some((move) => move?.color === myTurnColor);
+    const canAbortBotGame = botAwaitsFirstMove && !gameOverResult;
     useEffect(() => {
         if (botPaused && !canPauseBot) setBotPaused(false);
     }, [botPaused, canPauseBot]);

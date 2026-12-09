@@ -117,3 +117,22 @@ describe('aborting a ladder game before the first move', () => {
         expect(saved).toEqual([]);
     });
 });
+
+describe('the clock of a bot game starts with the player\'s first move (task 44.7, the owner\'s screenshot of 08.12)', () => {
+    const clocks = () => screen.getAllByTestId('player-clock').map((clock) => clock.textContent);
+
+    it('stands still before the first move and runs after it', async () => {
+        stubApi();
+        renderBoard();
+        await openBots();
+        await act(async () => fireEvent.click(await screen.findByRole('button', {name: /White/})));
+        const atStart = clocks();
+        await act(async () => { vi.advanceTimersByTime(5_000); });
+        expect(clocks()).toEqual(atStart);           // nobody's time runs while the game may still be aborted
+        await act(async () => fireEvent.click(square('e2')));
+        await act(async () => fireEvent.click(square('e4')));
+        const afterMove = clocks();
+        await act(async () => { vi.advanceTimersByTime(5_000); });
+        expect(clocks()).not.toEqual(afterMove);     // the bot is to move now: its clock runs
+    });
+});
