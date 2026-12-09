@@ -4,7 +4,7 @@
 
 import {expect, test} from '@playwright/test';
 import type {APIRequestContext, Page} from '@playwright/test';
-import {API, loginNewPlayer, openNewGame} from './helpers.ts';
+import {API, loginNewPlayer, openNewGame, playFirstMove} from './helpers.ts';
 
 /** The player is shared by the run: resign a tournament left over from the previous attempt to be able to create a new one. */
 async function withdrawActiveTournaments(request: APIRequestContext, token: string) {
@@ -15,7 +15,9 @@ async function withdrawActiveTournaments(request: APIRequestContext, token: stri
     }
 }
 
+/** A result for the game: one move (before it a bot game offers only "Abort game", task 44.7), then resignation. */
 async function resign(page: Page) {
+    await playFirstMove(page);
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', {name: /Resign/}).click();
 }

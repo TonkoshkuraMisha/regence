@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
+from src.core.errors import DomainError
 from src.db.session import get_db
 from src.models.user import User
 from src.services import ladder
@@ -87,6 +88,23 @@ async def get_ladder(db: AsyncSession = Depends(get_db), user: User = Depends(ge
     """The player's progress on the ladder and the opponent of the open game, if there is one."""
     session = await ladder.get_session(user.id)
     return await _state(db, user, session.rung_key if session else None)
+
+
+class LadderAbortResponse(BaseModel):
+    """Whether an open ladder game was cancelled (False - there was none)."""
+    aborted: bool
+
+
+@router.post("/abort", response_model=LadderAbortResponse)
+async def abort_ladder_game(user: User = Depends(get_current_user)) -> LadderAbortResponse:
+    """
+    Cancel the open ladder game before the player's first move (task 44.7): no result, no rating, the next start forfeits
+    nothing. 409 abort_too_late once the player has moved.
+    """
+    try:
+        return LadderAbortResponse(aborted=await ladder.abort_unstarted(user.id) is not None)
+    except DomainError as exc:
+        raise exc.to_http(409) from None
 
 
 @router.post("/start", response_model=LadderStartResponse)

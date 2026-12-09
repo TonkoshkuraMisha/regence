@@ -1283,6 +1283,7 @@ export const en = {
         botFlagFell: 'Flag fell! The game against {bot} ended on time ({result}).',
         botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
+        botAborted: 'The game was cancelled before your first move: it is not saved and does not count.',
         fideResult: 'Result under FIDE rules: {result}',
         reasons: {
             checkmate: 'checkmate',

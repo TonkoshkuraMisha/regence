@@ -1287,6 +1287,7 @@ export const uk: Messages = {
         botFlagFell: 'Прапорець упав! Партію проти {bot} завершено за часом ({result}).',
         botGameInOtherTab: 'Ваша партія з ботом відкрита в іншій вкладці — продовжуйте її там.',
         resigned: 'Ви здалися. Перемога за {bot} ({result}).',
+        botAborted: 'Партію скасовано до вашого першого ходу: вона не записується й не рахується.',
         fideResult: 'Підсумок за правилами FIDE: {result}',
         reasons: {
             checkmate: 'мат',

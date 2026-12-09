@@ -703,8 +703,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
   while the network is down and sent again when the board next opens, and the server answers a repeat with the game
   already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
-  position is hidden; stored in the snapshot as `paused`); in a ladder or tournament game there is no pause, and there
-  is no cancelling of a game with a bot at all. On the left — the "New game" button (a step-by-step window
+  position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). Every bot game has "Abort
+  game" until the player's first move (no result, nothing saved - owner decision of 08.12.2026, task 44.7); a ladder or
+  tournament game is cancelled on the server too (`ladder.abort_unstarted`, `tournaments.abort_unstarted_game`: the
+  session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved). On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,
