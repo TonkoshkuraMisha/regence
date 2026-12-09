@@ -412,13 +412,15 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
                                                   connection_manager=manager, db=db, initiator_id=user_id, is_rated=True,
                                                   arena=_game_marker(arena), record=arena_row)
     except MatchmakingError as exc:
-        # The pair did not start (task 42.7): the opponent goes back to the list with their own time, unless they are
-        # the one in another game; on a refusal about the moment the presser keeps waiting instead of seeing an error.
-        if exc.code != OPPONENT_BUSY and opponent_since is not None:
+        # The pair did not start (task 42.7): the opponent goes back to the list with their own time - unless they are
+        # the one in another game or being started into one right now (a parallel "Play" won them, task 42.23: put back,
+        # they were playing and waiting at once). The presser is not put back: their page repeats "Play" and the next
+        # repeat either finds the game a parallel press started for them or puts them on the list again. On a refusal
+        # about the moment the presser gets "waiting" instead of an error.
+        if exc.code != OPPONENT_BUSY and opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
             await redis_module.redis_client.hset(wait_key, mapping={str(opponent_id): opponent_since})
         if exc.code not in RETRY_PAIRING_CODES:
             raise
-        await redis_module.redis_client.hset(wait_key, mapping={str(user_id): str(_now().timestamp())})
         return {"waiting": True}
     return {"game_id": started["game_id"]}
 
