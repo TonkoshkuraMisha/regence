@@ -2769,8 +2769,6 @@ export const en = {
         search: 'Find a player',
         searchPlaceholder: 'Player name',
         nobody: 'Nobody found',
-        online: 'online',
-        offline: 'offline',
         follow: 'Follow',
         unfollow: 'Unfollow',
         friends: 'You are friends',

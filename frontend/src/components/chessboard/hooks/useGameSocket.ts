@@ -639,6 +639,19 @@ export function useGameSocket({
                 // The text comes from the catalog by code; the server's English text only for an unknown code.
                 const message = serverErrorMessage(data.code, data.params, data.message);
                 if (message) setDrawOfferStatus(message);
+                // Watching ended from the server's side (the game is over or gone, or a child the viewer may not see
+                // joined - src/services/kid_watchers.py): the board leaves the watched game instead of freezing on it
+                // with the error text (task 45.19, A-6). The text stays shown.
+                if (data.code === 'spectate_unavailable' && spectatingRef.current
+                    && (data.game_id === undefined || Number(data.game_id) === spectatingRef.current)) {
+                    spectatingRef.current = null;
+                    spectatingChess960Ref.current = false;
+                    setSpectatingGameId(null);
+                    setGame(new Chess());
+                    setHistory([]);
+                    setViewIndex(-1);
+                    return;
+                }
                 // A matchmaking refusal (already in a game, out of rating range, stale challenge...)
                 // takes one out of search mode; chat, offer and rate restrictions do not.
                 if (!GAME_ACTION_ERROR_CODES.has(data.code)) {
