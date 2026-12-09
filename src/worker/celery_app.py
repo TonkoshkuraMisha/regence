@@ -133,6 +133,7 @@ celery_app.conf.update(
         "archive_move_telemetry": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
+        "arena_rounds": {"queue": ANALYSIS_QUEUE},
         "import_subscriptions": {"queue": ANALYSIS_QUEUE},
         # Task 39.22: what a player waits for does not queue behind engine work.
         "send_web_push": {"queue": NOTIFY_QUEUE},
@@ -148,6 +149,9 @@ celery_app.conf.update(
         # Arena start reminders (task 33.4): every minute - the notification goes out five minutes before the start
         # (arena.REMIND_BEFORE).
         "arena-reminders": {"task": "arena_reminders", "schedule": crontab()},
+        # Swiss and match rounds (task 39.56): every minute - a round held back by a restart or with no game to finish
+        # moves on even when nobody has the arena page open.
+        "arena-rounds": {"task": "arena_rounds", "schedule": crontab()},
         # Move telemetry retention (task 9 of the 18.11 plan): once a day at night UTC, at minute 41 - not together with
         # others.
         "archive-move-telemetry": {"task": "archive_move_telemetry", "schedule": crontab(hour=3, minute=41)},

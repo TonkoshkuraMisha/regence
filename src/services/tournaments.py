@@ -15,11 +15,13 @@ src/api/tournaments.py, tournament_career.py and time_machine.py.
 """
 
 import json
+import logging
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from redis.exceptions import RedisError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +36,8 @@ from src.services.bots.archetypes import ARCHETYPE_PREFIX, ARCHETYPES_BY_KEY
 from src.services.bots.calibration import strength_of
 from src.services.bots.guests import GUESTS_BY_ID
 from src.services.rating import classify_time_control, elo_calculator
+
+logger = logging.getLogger(__name__)
 
 # Tournament format: round robin, knockout, Swiss system.
 Format = Literal["round_robin", "knockout", "swiss"]
@@ -545,10 +549,21 @@ async def start_player_game(
     await db.commit()
     if claimed is None:
         return StartResult(played, already_started=True, forfeited=False)
-    await ladder.open_session(
-        user.id, opponent_session_key(played.opponent), played.color, scope="tournament",
-        tournament_game_id=played.game.id,
-    )
+    try:
+        await ladder.open_session(
+            user.id, opponent_session_key(played.opponent), played.color, scope="tournament",
+            tournament_game_id=played.game.id,
+        )
+    except RedisError:
+        # No fair-play session, no started game (task 39.56): the claim is undone, so the next "Play" starts it afresh
+        # with a session instead of answering already_started for a game nothing guards.
+        logger.exception("tournament game %s: fair-play session not opened, the start is undone", played.game.id)
+        # Only this claim is undone: a game another device forfeited meanwhile keeps its result (as abort_unstarted_game).
+        await db.execute(update(TournamentGame).where(
+            TournamentGame.id == played.game.id, TournamentGame.result.is_(None), TournamentGame.started_at.is_not(None))
+            .values(started_at=None))
+        await db.commit()
+        raise
     return StartResult(played, already_started=False, forfeited=False)
 
 
