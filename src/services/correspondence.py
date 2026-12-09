@@ -31,6 +31,7 @@ copy has Site "Regence Simul", and the simul is finished when its last board end
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
@@ -82,6 +83,29 @@ class _Outbox:
     async def send(self) -> None:
         for user_id, notification in self.items:
             await notifications.deliver(user_id, notification)
+
+
+async def _each_game(db: AsyncSession, games: Sequence[CorrespondenceGame], outbox: _Outbox, label: str,
+                     work: Callable[[CorrespondenceGame], Awaitable[bool]]) -> int:
+    """
+    Runs work(game) for every game of a scheduled batch in its own savepoint (task 45.17, B-11): a game that cannot be
+    processed - a corrupt move line - is rolled back alone, its notifications are dropped from the outbox, and it is
+    logged with its id; the rest of the batch goes on. Before, one such game rolled back the whole batch, and being the
+    oldest it did so on every run, so no game expired any more. work returns whether it did something. Returns how many
+    games it did something for.
+    """
+    done = 0
+    for game in games:
+        game_id, mark = game.id, len(outbox.items)
+        try:
+            async with db.begin_nested():
+                acted = await work(game)
+        except Exception:
+            del outbox.items[mark:]
+            logger.exception("correspondence %s skipped game %s; the batch goes on", label, game_id)
+            continue
+        done += int(acted)
+    return done
 
 
 # --- challenges -----------------------------------------------------------------------------------------------
@@ -505,18 +529,22 @@ async def remind_due(db: AsyncSession, now: datetime | None = None) -> int:
             CorrespondenceGame.reminded_deadline != CorrespondenceGame.turn_deadline),
     ).order_by(CorrespondenceGame.turn_deadline).limit(EXPIRE_BATCH).with_for_update(skip_locked=True))).scalars().all()
     outbox = _Outbox()
-    for game in candidates:
+
+    async def remind(game: CorrespondenceGame) -> bool:
         if game.turn_deadline is None or game.days_per_move is None:
-            continue  # excluded by the query; the check narrows the types
+            return False  # excluded by the query; the check narrows the types
         deadline_at = as_utc(game.turn_deadline)
         if not rules.reminder_due(deadline_at, game.days_per_move, moment):
-            continue
+            return False
         game.reminded_deadline = game.turn_deadline
         mover = rules.side_to_move(rules.board_of(game.moves))
         opponent = await db.get(User, _opponent_id(game, mover))
         await outbox.add(db, game.white_id if mover == "white" else game.black_id, "correspondence_reminder", {
             "game_id": game.id, "opponent": opponent.username if opponent else "?",
             "hours": rules.hours_left(deadline_at, moment)})
+        return True
+
+    await _each_game(db, candidates, outbox, "reminder", remind)
     await db.commit()
     await outbox.send()
     return len(outbox.items)
@@ -532,8 +560,12 @@ async def expire_overdue(db: AsyncSession, now: datetime | None = None) -> int:
         CorrespondenceGame.status == "active", CorrespondenceGame.turn_deadline < moment)
         .order_by(CorrespondenceGame.turn_deadline).limit(EXPIRE_BATCH).with_for_update(skip_locked=True))).scalars().all()
     outbox = _Outbox()
-    for game in overdue:
+
+    async def expire(game: CorrespondenceGame) -> bool:
         await _finish(db, game, *rules.timeout(rules.board_of(game.moves)), outbox)
+        return True
+
+    ended = await _each_game(db, overdue, outbox, "expiry", expire)
     await db.commit()
     await outbox.send()
-    return len(overdue)
+    return ended

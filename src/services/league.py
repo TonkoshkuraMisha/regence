@@ -18,7 +18,8 @@ Cup (src/services/conferences.py).
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, SQLColumnExpression, and_, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -68,6 +69,15 @@ def season_bounds(season: str | None = None, now: datetime | None = None) -> tup
     return f"{year:04d}-{month:02d}", start, end
 
 
+def within_season(moment: SQLColumnExpression[datetime], start: datetime, end: datetime) -> ColumnElement[bool]:
+    """
+    The one season boundary for a query (task 45.17, B-14): from the start inclusive to the end exclusive, as
+    season_bounds defines it. The conference matches used an inclusive BETWEEN, so a match at 00:00 on the 1st belonged
+    to two seasons while the Cup counted it in one.
+    """
+    return and_(moment >= start, moment < end)
+
+
 async def team_of(db: AsyncSession, user_id: int) -> Team | None:
     """The player's team (a player belongs to at most one) or None."""
     return (await db.execute(
@@ -91,24 +101,38 @@ async def create_team(db: AsyncSession, user: User, name: str) -> Team:
         raise DomainError("team_already_member")
     if await db.scalar(select(Team.id).where(func.lower(Team.name) == clean.lower())) is not None:
         raise DomainError("team_name_taken")
-    team = Team(name=clean, owner_id=user.id)
+    user_id = user.id   # a plain value: a lost race rolls the session back and expires the row
+    team = Team(name=clean, owner_id=user_id)
     db.add(team)
-    await db.flush()
-    db.add(TeamMember(team_id=team.id, user_id=user.id))
-    await db.commit()
+    try:
+        await db.flush()
+        db.add(TeamMember(team_id=team.id, user_id=user_id))
+        await db.commit()
+    except IntegrityError:
+        # A parallel request won between the checks above and this write (a double click, two tabs - task 45.17, B-10):
+        # the unique name or the one-team-per-player key refused it. The answer says which, instead of a 500.
+        await db.rollback()
+        raise DomainError("team_already_member" if await team_of(db, user_id) is not None else "team_name_taken") from None
     await db.refresh(team)
     return team
 
 
 async def join_team(db: AsyncSession, user: User, team_id: int) -> Team:
     """Joining a team; a player who already belongs to any team is refused."""
+    user_id = user.id
     team = await db.get(Team, team_id)
     if team is None:
         raise DomainError("team_not_found")
-    if await team_of(db, user.id) is not None:
+    if await team_of(db, user_id) is not None:
         raise DomainError("team_already_member")
-    db.add(TeamMember(team_id=team.id, user_id=user.id))
-    await db.commit()
+    db.add(TeamMember(team_id=team.id, user_id=user_id))
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Lost a race (task 45.17, B-10): a parallel join gave the player a team, or the last member's leave deleted
+        # this one (the foreign key) - the matching refusal instead of a 500.
+        await db.rollback()
+        raise DomainError("team_already_member" if await team_of(db, user_id) is not None else "team_not_found") from None
     return team
 
 
@@ -129,7 +153,10 @@ async def remove_member(db: AsyncSession, user_id: int) -> bool:
     to delete the membership row and leave the team with an erased owner and its name taken forever). The last member
     takes the team with them; an owner hands it to the member who joined earliest. False - the player has no team.
     """
-    member = (await db.execute(select(TeamMember).where(TeamMember.user_id == user_id))).scalar_one_or_none()
+    # Under a row lock (task 45.17, B-10): a second leave at the same moment waits and then finds no membership,
+    # instead of deleting the same row twice (a StaleDataError - a 500).
+    member = (await db.execute(select(TeamMember).where(TeamMember.user_id == user_id).with_for_update())
+              ).scalar_one_or_none()
     if member is None:
         return False
     team = await db.get(Team, member.team_id)
