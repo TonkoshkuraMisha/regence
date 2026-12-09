@@ -50,14 +50,15 @@ ACTIONS and that a moderator decides (users.is_moderator). Routes - src/api/mode
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.models.base import Base
 from src.models.club import Club, ClubAssignment, ClubMember
-from src.models.moderation import OWNER_ACTIONS, ModerationLogEntry, Report
+from src.models.moderation import OPEN_CHEAT_REVIEW_WHERE, OWNER_ACTIONS, ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.team import Team
 from src.models.user import User
@@ -186,25 +187,34 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
             last = last.replace(tzinfo=UTC)
         if last is not None and last > border:
             continue
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user_id, reason="auto", context=PERIODIC_CONTEXT))
-        created += 1
+        created += await _open_review(db, user_id, None, PERIODIC_CONTEXT)
     if created:
         await db.commit()
     return created
 
 
+async def _open_review(db: AsyncSession, target_id: int, game_id: int | None, context: str | None) -> int:
+    """
+    Opens an automatic review request unless the player already has an open one; returns 1 if it opened one. One INSERT
+    with ON CONFLICT DO NOTHING on uq_reports_open_cheat_review (task 39.57): "check, then add" let two games of the
+    player that ended at once both find none and open two requests, and a weekly review racing a game end would fail
+    its whole batch on the unique key.
+    """
+    result = await db.execute(dialect_insert(db, Report).values(
+        kind="cheat_review", reporter_id=None, target_id=target_id, reason="auto", game_id=game_id, context=context,
+    ).on_conflict_do_nothing(index_elements=["target_id"], index_where=text(OPEN_CHEAT_REVIEW_WHERE)))
+    return int(result.rowcount or 0)   # type: ignore[attr-defined]
+
+
 async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
     """
-    The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto (if
-    there is no open one yet). context says why for the moderator (a code: "same_ip_engine:N" - engine requests from the
-    player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a moderator's
-    mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the trust penalty.
+    The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto
+    (if there is no open one yet: _open_review). context says why for the moderator (a code: "same_ip_engine:N" - engine
+    requests from the player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a
+    moderator's mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the
+    trust penalty.
     """
-    exists = await db.scalar(select(Report.id).where(
-        Report.target_id == user.id, Report.kind == "cheat_review", Report.status == "open"))
-    if exists is None:
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id,
-                      context=context))
+    await _open_review(db, user.id, game_id, context)
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,

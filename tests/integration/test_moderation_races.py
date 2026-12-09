@@ -83,11 +83,13 @@ async def test_two_requests_about_one_player_decided_at_once_do_not_deadlock(pg,
         suspect = User(username="suspect_two", hashed_password="x")
         db.add_all([first, second, suspect])
         await db.commit()
+        # Two open requests about one player that one decision closes together: the automatic review and the player's
+        # appeal (one open automatic review per player since task 39.57, uq_reports_open_cheat_review).
         review = Report(kind="cheat_review", reporter_id=None, target_id=suspect.id, reason="auto")
-        periodic = Report(kind="cheat_review", reporter_id=None, target_id=suspect.id, reason="auto", context="periodic")
-        db.add_all([review, periodic])
+        appeal = Report(kind="appeal", reporter_id=suspect.id, target_id=suspect.id, reason="other")
+        db.add_all([review, appeal])
         await db.commit()
-        pairs, suspect_id = ((first.id, review.id), (second.id, periodic.id)), suspect.id
+        pairs, suspect_id = ((first.id, review.id), (second.id, appeal.id)), suspect.id
 
     arrived: list[int] = []
     both = asyncio.Event()
