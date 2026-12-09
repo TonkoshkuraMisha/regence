@@ -49,7 +49,7 @@ import type {BoardTheme} from '../config/boardAppearance';
 import {HISTORICAL_BOTS} from '../config/champions';
 import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../config/champions';
 import {ALL_TIME_CONTROLS, DEFAULT_TIME_CONTROL, TIME_CONTROLS, timeControlCategory} from '../config/timeControls';
-import {clearBotGameSnapshot, loadBotGameSnapshot, saveBotGameSnapshot} from '../services/botGameSnapshot';
+import {botClockStarted, clearBotGameSnapshot, loadBotGameSnapshot, saveBotGameSnapshot} from '../services/botGameSnapshot';
 import {claimBotGame, type Release} from '../services/botGameTabs';
 import type {TournamentGameStart} from '../services/tournaments';
 import {abortMyGame} from '../services/tournaments';
@@ -356,10 +356,8 @@ export default function Chessboard() {
     const [hourglass, setHourglass] = useState(false);
 
     // A bot game before the player's own first move: it may still be aborted (canAbortBotGame below), and its clock does not
-    // run yet (task 44.7, the owner's screenshot of 08.12: 02:47 left before any move) - a player who has not begun cannot
-    // lose on time, as a no-show in a game with a person is only an abort.
-    const botAwaitsFirstMove = Boolean(activeBot) && !gameId
-        && !history.some((move) => move?.color === (myColor === 'white' ? 'w' : 'b'));
+    // run yet (botClockStarted, task 44.7) - a player who has not begun cannot lose on time.
+    const botAwaitsFirstMove = Boolean(activeBot) && !gameId && !botClockStarted(history, myColor);
     // The clock on screen runs in one's own game, in a bot game (from the player's first move) and for a spectator, until the
     // game is over. The coach does not stop it (owner's decision 18.11): its advice appears next to the board, and the game goes on.
     const {

@@ -27,7 +27,7 @@ import {archetypeKey, customBotProfile} from '../../../config/archetypes';
 import type {CustomOpponent} from '../../../config/archetypes';
 import {cloneChessInstance, customStartFen} from '../boardUtils';
 import {positionsSinceIrreversible} from '../seenPositions';
-import {clocksAfterGap} from '../../../services/botGameSnapshot';
+import {botClockStarted, clocksAfterGap} from '../../../services/botGameSnapshot';
 import {clearPendingSave, loadPendingSaves, newSaveId, rememberPendingSave} from '../../../services/pendingBotSave';
 import type {BotGameSnapshot} from '../../../services/botGameSnapshot';
 import type {GamePlayer, PendingPromotion} from '../types';
@@ -535,7 +535,10 @@ export function useBotGame({
         setSavedTournamentId(null);
         customOpponentRef.current = snapshot.botId === 'custom' ? snapshot.custom : null;
         setHourglass?.(snapshot.odds?.kind === 'hourglass');
-        const clocks = clocksAfterGap(snapshot, restored.turn() === 'w');  // on pause the clocks do not run down
+        // On pause the clocks do not run down, nor before the player's own first move: the clock had not started, so the
+        // time the page was closed is not charged either (task 44.7).
+        const started = botClockStarted(restored.history({verbose: true}), snapshot.color);
+        const clocks = clocksAfterGap({...snapshot, paused: snapshot.paused || !started}, restored.turn() === 'w');
         enterBotGame(snapshot.botId as BotOpponentId, snapshot.color, restored, clocks.white, clocks.black);
         return true;
     }, [enterBotGame, setHourglass]);

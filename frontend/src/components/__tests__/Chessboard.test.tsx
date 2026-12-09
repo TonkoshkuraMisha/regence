@@ -1246,6 +1246,29 @@ describe('continuing a game with a bot after a reload', () => {
         expect(squareEl('e2').querySelector('img,svg,[data-piece]')).toBeNull();
     });
 
+    it("a game saved before the player's first move keeps its whole clock however long the break (task 44.7)", async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => new Promise(() => {}),
+            '/bots/save-game': () => ({game_id: 1, status: 'finished', result: '1-0'}),
+        }));
+        // The bot opened with White, the player (Black) had not answered, and the page was closed for ten minutes -
+        // longer than the whole 3-minute clock. The clock had not started, so the break is not charged.
+        saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'black', pgn: '1. e4',
+            whiteTimeMs: 180000, blackTimeMs: 180000, baseMinutes: 3, incrementSeconds: 0, odds: null,
+            ladder: true, tournamentGameId: null, tournamentId: null,
+        }, Date.now() - 10 * 60 * 1000);
+        renderChessboard();
+        await waitFor(() => expect(squareEl('e4').querySelector('img,svg,[data-piece]')).not.toBeNull());
+        expect(screen.getAllByTestId('player-clock').map((clock) => clock.textContent)).toEqual(['03:00', '03:00']);
+        expect(screen.queryByText(/Flag fell!/)).toBeNull();
+        expect(screen.getByTestId('bot-abort')).toBeInTheDocument();   // not begun: it may still be aborted
+    });
+
     it('the same game open in another tab is not resumed here (task 41.8)', async () => {
         vi.stubGlobal('fetch', mockFetchRouter({
             '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
