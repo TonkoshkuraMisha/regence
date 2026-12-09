@@ -2446,6 +2446,7 @@ export default function Chessboard() {
                             onLeaveSpectate={handleLeaveSpectate}
                             myName={currentUsername}
                             gameId={gameId || spectatingGameId}
+                            fill={shownTab === 'chat'}
                         />
                     )}
                     </div>

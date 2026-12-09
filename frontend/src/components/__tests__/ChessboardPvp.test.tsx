@@ -463,6 +463,16 @@ describe('opponent search', () => {
     });
 });
 
+describe('game chat height (task 44.3)', () => {
+    it('the Chat tab of a live game lets the chat fill the side column; a spectator reading it under the moves keeps it compact', async () => {
+        renderBoard();
+        await emitAct('match_found', MATCH);
+        fireEvent.click(screen.getByTestId('side-tab-chat'));
+        expect(screen.getByTestId('game-chat-panel').className).toContain('xl:flex-1');
+        expect(screen.getByPlaceholderText('Write a message…')).toBeInTheDocument();
+    });
+});
+
 describe('spectator', () => {
     const SPECTATE = {
         event: 'spectate_started', game_id: 9,
@@ -477,6 +487,7 @@ describe('spectator', () => {
 
         expect(screen.getByText('Spectators can only read the chat.')).toBeInTheDocument();
         expect(screen.queryByPlaceholderText('Write a message…')).not.toBeInTheDocument();
+        expect(screen.getByTestId('game-chat-panel').className).not.toContain('xl:flex-1');   // under the move list
         expect(screen.queryByRole('button', {name: /Reset board/})).not.toBeInTheDocument();
 
         const whitePawn = document.querySelector('[data-square="d2"] > div.relative') as HTMLElement;
