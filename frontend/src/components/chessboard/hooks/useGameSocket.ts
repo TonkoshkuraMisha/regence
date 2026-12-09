@@ -30,12 +30,13 @@ import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {withTimeLimit} from '../../../services/timeLimit';
 import {GAME_ACTION_ERROR_CODES} from '../types';
-import {appendChat, chatItemFrom, sendChatPreset, sendChatText} from '../gameChat';
+import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
+import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
 
@@ -156,6 +157,26 @@ const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
 // Berserk fields from a server event (match_found, spectate_started, berserk): berserk_allowed, white_berserk,
 // black_berserk; an absent field means "no".
+/**
+ * The position of a server snapshot (spectate_started, move_made, a refused move) in chess.js: the PGN with its move
+ * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
+ * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
+ */
+export function loadSnapshot(data: {pgn?: string; fen?: string}, chess960: boolean): Chess | null {
+    const attempt = (load: (game: Chess) => void): Chess | null => {
+        const game = new Chess();
+        try {
+            load(game);
+            return game;
+        } catch {
+            return null;
+        }
+    };
+    if (chess960) return data.fen ? attempt((game) => game.load(displayFen(data.fen as string))) : null;
+    const fromPgn = data.pgn ? attempt((game) => game.loadPgn(data.pgn as string)) : null;
+    return fromPgn ?? (data.fen ? attempt((game) => game.load(data.fen as string)) : null);
+}
+
 function berserkFrom(data: any): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
@@ -233,6 +254,8 @@ export function useGameSocket({
 
     // WebSocket handlers outlive a single render, so current values are read from refs.
     const spectatingRef = useRef<number | null>(spectatingGameId);
+    // Whether the watched game is a Chess960 one (spectate_started variant): its positions load without castling (42.16).
+    const spectatingChess960Ref = useRef(false);
     useEffect(() => {
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
@@ -335,6 +358,8 @@ export function useGameSocket({
 
         gameIdRef.current = incomingGid;
         setGameId(incomingGid);
+        // The chat so far (task 44.8): after a reload or a reconnect the dialogue comes back from the server.
+        requestChatHistory(incomingGid);
         setIsRatedGame(data.is_rated !== false);
         // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
@@ -403,28 +428,10 @@ export function useGameSocket({
         if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
         moveStartTime.current = Date.now();
 
-        const nextGame = new Chess();
-        let loaded = false;
+        // One's own Chess960 game runs on its own page, so a 960 position here is a watched game (task 42.16).
+        const nextGame = loadSnapshot(data, spectatingRef.current !== null && spectatingChess960Ref.current);
 
-        if (data.pgn) {
-            try {
-                nextGame.loadPgn(data.pgn);
-                loaded = true;
-            } catch {
-                loaded = false;
-            }
-        }
-
-        if (!loaded && data.fen) {
-            try {
-                nextGame.load(data.fen);
-                loaded = true;
-            } catch {
-                loaded = false;
-            }
-        }
-
-        if (loaded) {
+        if (nextGame) {
             const newHistory = nextGame.history({verbose: true});
             const lastSan = data.san || (newHistory.length > 0 ? newHistory[newHistory.length - 1].san : '');
             setGame(nextGame);
@@ -590,16 +597,8 @@ export function useGameSocket({
             setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
             setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
 
-            const restored = new Chess();
-            if (data.pgn) {
-                try {
-                    restored.loadPgn(data.pgn);
-                } catch {
-                    if (data.fen) restored.load(data.fen);
-                }
-            } else if (data.fen) {
-                restored.load(data.fen);
-            }
+            spectatingChess960Ref.current = data.variant === 'chess960';
+            const restored = loadSnapshot(data, spectatingChess960Ref.current) ?? new Chess();
             setGame(restored);
             setHistory(restored.history({verbose: true}));
             setViewIndex(-1);
@@ -611,6 +610,12 @@ export function useGameSocket({
                 black: data.black_username || messageParam('common.black'),
             }));
             playAudio('start');
+        };
+
+        // The chat so far, asked for when a game opens (task 44.8): merged with what arrived live, each message once.
+        const handleChatHistory = (data: any) => {
+            if (!isCurrentGameEvent(data)) return;
+            setChatMessages(prev => mergeChat(prev, chatHistoryFrom(data)));
         };
 
         // Chat message (one's own also comes back as an echo from the server). The last 50 are kept in memory; a quick phrase is stored as a code.
@@ -634,6 +639,19 @@ export function useGameSocket({
                 // The text comes from the catalog by code; the server's English text only for an unknown code.
                 const message = serverErrorMessage(data.code, data.params, data.message);
                 if (message) setDrawOfferStatus(message);
+                // Watching ended from the server's side (the game is over or gone, or a child the viewer may not see
+                // joined - src/services/kid_watchers.py): the board leaves the watched game instead of freezing on it
+                // with the error text (task 45.19, A-6). The text stays shown.
+                if (data.code === 'spectate_unavailable' && spectatingRef.current
+                    && (data.game_id === undefined || Number(data.game_id) === spectatingRef.current)) {
+                    spectatingRef.current = null;
+                    spectatingChess960Ref.current = false;
+                    setSpectatingGameId(null);
+                    setGame(new Chess());
+                    setHistory([]);
+                    setViewIndex(-1);
+                    return;
+                }
                 // A matchmaking refusal (already in a game, out of rating range, stale challenge...)
                 // takes one out of search mode; chat, offer and rate restrictions do not.
                 if (!GAME_ACTION_ERROR_CODES.has(data.code)) {
@@ -646,17 +664,8 @@ export function useGameSocket({
             }
             clearPremove();
             playAudio('illegal');
-            if (data.pgn || data.fen) {
-                const syncedGame = new Chess();
-                if (data.pgn) {
-                    try {
-                        syncedGame.loadPgn(data.pgn);
-                    } catch {
-                        if (data.fen) syncedGame.load(data.fen);
-                    }
-                } else if (data.fen) {
-                    syncedGame.load(data.fen);
-                }
+            const syncedGame = loadSnapshot(data, false);
+            if (syncedGame) {
                 setGame(syncedGame);
                 setHistory(syncedGame.history({verbose: true}));
             }
@@ -680,6 +689,7 @@ export function useGameSocket({
         gameSocket.on('spectate_started', handleSpectateStarted);
         gameSocket.on('queue_joined', handleQueueJoined);
         gameSocket.on('chat_message', handleChatMessage);
+        gameSocket.on('chat_history', handleChatHistory);
         gameSocket.on('opponent_disconnected', handleOpponentDisconnected);
         gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
@@ -698,6 +708,7 @@ export function useGameSocket({
             gameSocket.off('spectate_started', handleSpectateStarted);
             gameSocket.off('queue_joined', handleQueueJoined);
             gameSocket.off('chat_message', handleChatMessage);
+            gameSocket.off('chat_history', handleChatHistory);
             gameSocket.off('opponent_disconnected', handleOpponentDisconnected);
             gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);

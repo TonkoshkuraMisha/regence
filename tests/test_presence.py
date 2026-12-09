@@ -105,10 +105,13 @@ async def test_a_child_is_hidden_from_strangers(client, token_user_1, test_user_
     await db_session.commit()
     await connect(test_user_2.id)
     assert statuses(client, token_user_1, "player2") == {}      # left out, as if no such player
-    # The same rule on every older card: search does not find the child, relation and following say not online.
-    assert client.get(f"{API}/relation/player2", headers=auth(token_user_1)).json()["online"] is False
-    client.post(f"{API}/follow/player2", headers=auth(token_user_1))
-    assert client.get(f"{API}/following", headers=auth(token_user_1)).json()["players"][0]["online"] is False
+    # The same rule on every older card: search does not find the child; relation and follow do not know the child
+    # (task 44.5, owner decision 08.12.2026), and an earlier follow keeps the child out of "following".
+    assert client.get(f"{API}/relation/player2", headers=auth(token_user_1)).status_code == 404
+    assert client.post(f"{API}/follow/player2", headers=auth(token_user_1)).status_code == 404
+    db_session.add(Follow(follower_id=test_user_1.id, followee_id=test_user_2.id))   # a follow from before kid mode
+    await db_session.commit()
+    assert client.get(f"{API}/following", headers=auth(token_user_1)).json()["players"] == []
 
     db_session.add(Follow(follower_id=test_user_2.id, followee_id=test_user_1.id))   # the child chose this player
     await db_session.commit()
@@ -167,3 +170,28 @@ async def test_redis_failure_reads_as_offline(client, token_user_1, test_user_2,
     monkeypatch.setattr(manager.redis, "pipeline", lambda transaction=True: DownPipeline())
     assert statuses(client, token_user_1, "player2")["player2"] == {"status": "offline", "game_id": None}
     assert "unreadable" in caplog.text and "Presence check failed" in caplog.text
+
+
+async def test_the_status_poll_holds_no_db_connection_across_redis(client, token_user_1, test_user_2, frozen_now,
+                                                                   monkeypatch):
+    """
+    Task 45.20 (class 3 of the cold audit): every open page asks for the status dots every few seconds; the read
+    transaction of the request stayed open across the Redis reads. The read now ends first.
+    """
+    from src.services import presence
+
+    order: list[str] = []
+    real_end, real_online = presence.end_reads, manager.online_among
+
+    async def end_reads(db):
+        order.append("end_reads")
+        await real_end(db)
+
+    async def online_among(ids):
+        order.append("redis")
+        return await real_online(ids)
+
+    monkeypatch.setattr(presence, "end_reads", end_reads)
+    monkeypatch.setattr(manager, "online_among", online_among)
+    statuses(client, token_user_1, "player2")
+    assert order == ["end_reads", "redis"]

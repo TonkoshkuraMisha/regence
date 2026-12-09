@@ -257,3 +257,26 @@ def test_an_ordinary_empty_game_is_still_rejected(client, token_user_1):
             "termination": "resignation", "base_time_ms": 300_000, "increment_ms": 0}
     response = client.post(SAVE, headers=auth(token_user_1), json=body)
     assert response.status_code == 400 and response.json()["detail"]["code"] == "empty_moves"
+
+
+async def test_a_tournament_game_can_be_aborted_until_the_players_first_move(client, token_user_1, test_user_1):
+    """
+    Task 44.7 (owner decision of 08.12.2026: if no move has been made, a game can always be cancelled): a started
+    tournament game with no move of the player becomes unstarted again - no result, no rating, and the next start is a
+    fresh one, not a forfeit. Once the player has moved, the cancel is refused (abort_too_late).
+    """
+    from src.services import ladder
+
+    t = create(client, token_user_1)
+    game, _color, _ = my_game(t)
+    assert start(client, token_user_1, t, game, "report").json()["already_started"] is False
+    aborted = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert aborted.status_code == 200 and aborted.json() == {"aborted": True}
+    fresh = start(client, token_user_1, t, game, "report").json()
+    assert (fresh["already_started"], fresh["forfeited"], fresh["game"]["result"]) == (False, False, None)
+
+    session = await ladder.get_session(test_user_1.id, "tournament")
+    session.max_ply = 2                                                           # the player has made a move
+    await ladder._store(test_user_1.id, session, "tournament")
+    late = client.post(f"{API}/{t['id']}/games/{game['id']}/abort", headers=auth(token_user_1))
+    assert late.status_code == 409 and late.json()["detail"]["code"] == "abort_too_late"

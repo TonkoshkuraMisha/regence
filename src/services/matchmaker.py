@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 import chess
 from redis.exceptions import WatchError
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,7 +55,7 @@ from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
-from src.services import contact_rules, drain, lag_probe, player_marks
+from src.services import account_state, contact_rules, drain, lag_probe, player_marks
 from src.services.game_engine import game_variant, starting_side
 from src.services.matchmaking_rules import widened
 from src.services.odds import pgn_header
@@ -85,6 +86,11 @@ MAX_INCREMENT_MS = 180_000
 INVITE_CODE_LENGTH = 8
 INVITE_CODE_ALPHABET = string.ascii_letters + string.digits
 
+
+
+def _reserve_key(user_id: int) -> str:
+    """The player's reservation while a game starts (``matchmaking:reserve:{user_id}``, see the module description)."""
+    return f"matchmaking:reserve:{int(user_id)}"
 
 class MatchmakingError(DomainError):
     """An expected matchmaking refusal: a code from the registry src/core/errors.py and its parameters."""
@@ -250,12 +256,18 @@ class Matchmaker:
         token = uuid.uuid4().hex
         reserved: list[int] = []
         for uid in sorted({int(u) for u in user_ids}):
-            ok = await self.redis.set(f"matchmaking:reserve:{uid}", token, nx=True, px=RESERVATION_TTL_MS)
+            ok = await self.redis.set(_reserve_key(uid), token, nx=True, px=RESERVATION_TTL_MS)
             if not ok:
                 await self._release_players(token, *reserved)
                 raise MatchmakingError("players_busy")
             reserved.append(uid)
         return token
+
+    async def is_engaged(self, user_id: int) -> bool:
+        """Whether the player has a live game or is being started into one right now (their reservation is held)."""
+        if await self._state_manager.get_active_game_id(int(user_id)) is not None:
+            return True
+        return await self.redis.get(_reserve_key(user_id)) is not None
 
     async def _release_players(self, token: str, *user_ids: int) -> None:
         """
@@ -263,7 +275,7 @@ class Matchmaker:
         touched.
         """
         for uid in {int(u) for u in user_ids}:
-            key = f"matchmaking:reserve:{uid}"
+            key = _reserve_key(uid)
             if await self.redis.get(key) == token:
                 await self.redis.delete(key)
 
@@ -441,6 +453,7 @@ class Matchmaker:
             is_rated: bool = True,
             odds: JsonObject | None = None,
             commit: bool = True,
+            record: Callable[[AsyncSession, int], None] | None = None,
     ) -> JsonObject | None:
         """
         Creates the game record in ``games`` (status IN_PROGRESS) and returns the data for the Redis state and the
@@ -450,7 +463,9 @@ class Matchmaker:
         (``white_initial_rating``,
         ``black_initial_rating``) are taken fresh from ``users`` by time control category. The category is computed
         from the game's base_time and inc_time, not from the time reduced by odds. odds (``_odds_start``) sets the starting
-        position, the sides' starting time and the "hourglass" clock (the hourglass flag).
+        position, the sides' starting time and the "hourglass" clock (the hourglass flag). record(session, game_id) adds the
+        caller's own row (an arena game, task 42.6) to the game's transaction: it is committed with the game, before the
+        Redis state and match_found, or not at all.
         """
         white_user = await self._fresh_user(session, white_id)
         black_user = await self._fresh_user(session, black_id)
@@ -484,6 +499,11 @@ class Matchmaker:
         )
         session.add(new_game)
         await session.flush()
+        if record is not None:
+            # Flushed on its own, outside the busy-player handling below: a broken constraint of the caller's row is a
+            # defect, not "players_busy".
+            record(session, new_game.id)
+            await session.flush()
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
         if not commit:
@@ -691,15 +711,17 @@ class Matchmaker:
             is_rated: bool = True,
             odds: JsonObject | None = None,
             arena: JsonObject | None = None,
+            record: Callable[[AsyncSession, int], None] | None = None,
     ) -> JsonObject:
         """
         Starts a game with given colours (invitation, rematch, arena pairing). odds -- the starting position and time
         of a game with odds or a Fischer game (``_odds_start``); such a game is always unrated, whatever
         is passed in is_rated. arena -- the arena game marker (``arena._game_marker``): the arena number and whether
-        berserk is available. initiator_id -- who initiated the start: the refusal code depends on it if someone is already
-        playing (self_in_game -- about the initiator himself, opponent_in_game -- about his opponent; without initiator_id
-        both players
-        count as initiators). Both players are reserved for the start; the reservation is released in any case.
+        berserk is available. record(session, game_id) -- the caller's own row, committed together with the game
+        (_create_game_record; the arena game, task 42.6). initiator_id -- who initiated the start: the refusal code
+        depends on it if someone is already playing (self_in_game -- about the initiator himself, opponent_in_game --
+        about his opponent; without initiator_id both players count as initiators). Both players are reserved for the
+        start; the reservation is released in any case.
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         white_id, black_id = int(white_id), int(black_id)
@@ -717,7 +739,7 @@ class Matchmaker:
                 started = await self._start_reserved_game(
                     session,
                     lambda s, now_ms: self._create_game_record(
-                        s, white_id, black_id, base_ms, inc_ms, now_ms, is_rated and not odds, odds=odds,
+                        s, white_id, black_id, base_ms, inc_ms, now_ms, is_rated and not odds, odds=odds, record=record,
                     ),
                     base_ms, inc_ms, connection_manager, (white_id, black_id), arena=arena,
                 )
@@ -852,6 +874,9 @@ class Matchmaker:
             "odds_giver": odds_giver,
             "variant": variant,
         }
+        # The moment the link dies travels with it: a link put back after a refused start keeps only its remaining time
+        # (task 42.18 - with a fresh full lifetime every refusal, a link could be kept alive forever).
+        payload["expires_at"] = self.clock() + INVITE_TTL_S
         await self.redis.set(f"invite:{code}", json.dumps(payload), ex=INVITE_TTL_S)
         return payload
 
@@ -909,6 +934,17 @@ class Matchmaker:
             "_raw": raw,
         }
 
+    async def _put_back_invite(self, code: str, raw: str) -> None:
+        """
+        Returns an invitation consumed by a start that was refused, with the time it had left (expires_at; a link from
+        before that field gets INVITE_TTL_S). A link whose time ran out meanwhile is not returned. NX: a code is random,
+        nothing else can have taken it meanwhile, and a put-back never overwrites.
+        """
+        expires_at = json.loads(raw).get("expires_at")
+        left_s = INVITE_TTL_S if expires_at is None else float(expires_at) - self.clock()
+        if left_s >= 1:
+            await self.redis.set(f"invite:{code}", raw, ex=int(left_s), nx=True)
+
     async def start_game_from_invite(
             self,
             code: str,
@@ -919,7 +955,7 @@ class Matchmaker:
         """
         Accepts the invitation and starts the game. If the start failed (for example, one of the players is already
         in a game or busy with another start), the invitation is returned to Redis so that it can be
-        used later -- with a new full INVITE_TTL_S lifetime.
+        used later -- with the time it had left (_put_back_invite, task 42.18).
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
         await self._ensure_not_in_game(acceptor_id, is_self=True)
@@ -928,10 +964,15 @@ class Matchmaker:
         if not accepted:
             raise MatchmakingError("invite_invalid")
         async with self._session(db) as session:
+            # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
+            author_open = await session.scalar(select(User.id).where(
+                User.id == accepted["creator_id"], *account_state.open_account()))
             blocked = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
+        if author_open is None:
+            raise MatchmakingError("invite_invalid")
         if blocked:
             # The link stays for others: a block closes it only between these two players (task 35.14).
-            await self.redis.set(f"invite:{code}", accepted["_raw"], ex=INVITE_TTL_S)
+            await self._put_back_invite(code, accepted["_raw"])
             raise MatchmakingError("challenge_closed")
 
         try:
@@ -942,7 +983,7 @@ class Matchmaker:
                 is_rated=accepted["rated"], odds=accepted["odds"],
             )
         except MatchmakingError:
-            await self.redis.set(f"invite:{code}", accepted["_raw"], ex=INVITE_TTL_S)
+            await self._put_back_invite(code, accepted["_raw"])
             raise
 
 

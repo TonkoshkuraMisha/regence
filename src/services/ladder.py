@@ -15,7 +15,8 @@ open (the checks are called by src/api/bots.py):
 * moves for the opponent by a different bot or a changed config -- opponent substitution.
 Such a game is saved to the archive but does not change the rating or the ladder rung -- the player is shown the reason.
 A new game while the previous one is unfinished counts the previous one as a loss (otherwise unsuccessful
-games could simply be abandoned).
+games could simply be abandoned) - once: forfeit_abandoned takes the old session from Redis in one step (GETDEL) before
+writing the loss (task 45.6).
 
 The same mechanism guards a tournament game (task A.2): the session has its own scope (SCOPES) -- "ladder" or
 "tournament" -- the move and analysis checks apply to both. A tournament game session is opened by
@@ -32,9 +33,11 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.errors import DomainError
 from src.db import redis as redis_module
 from src.models.ladder import LadderBeaten
 from src.models.user import User
@@ -168,6 +171,53 @@ async def _store(user_id: int, session: LadderSession, scope: Scope = "ladder") 
     await redis_module.redis_client.set(_key(user_id, scope), json.dumps(asdict(session)), ex=LADDER_SESSION_TTL_S)
 
 
+async def take_session(user_id: int, scope: Scope = "ladder") -> LadderSession | None:
+    """
+    Reads and removes the player's session in one step (Redis GETDEL): of two callers at once only one gets it - the
+    claim before an effect that must happen once (the forfeit of an abandoned game, task 45.6).
+    """
+    raw = await redis_module.redis_client.getdel(_key(user_id, scope))
+    if not raw:
+        return None
+    return LadderSession(**json.loads(raw))
+
+
+# The highest ply a bot is asked about while the player has made no move of their own (task 44.7): White's first bot
+# request comes only after White's first move (ply 1), Black's opponent moves first (ply 0). Ladder and tournament games
+# start from the standard position, so a session with max_ply <= NO_PLAYER_MOVE_MAX_PLY holds no move of the player.
+NO_PLAYER_MOVE_MAX_PLY = 0
+# How many times a cancel re-reads the session when a bot move request changed it between the read and the delete.
+ABORT_ATTEMPTS = 3
+
+
+async def abort_unstarted(user_id: int, scope: Scope = "ladder") -> LadderSession | None:
+    """
+    Cancels the player's game in this scope while they have made no move of their own (owner decision of 08.12.2026,
+    task 44.7: if no move has been made, a game can always be cancelled): the session is removed under WATCH, so a bot
+    move request racing the cancel either lands first (then the player may have moved: refused) or finds no session.
+    Returns the removed session, None when there was none. abort_too_late when the player has already moved - then the
+    session stays and the usual rules apply (a restart is a forfeit).
+    """
+    key = _key(user_id, scope)
+    for _ in range(ABORT_ATTEMPTS):
+        async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+            await pipe.watch(key)
+            raw = await pipe.get(key)
+            if not raw:
+                return None
+            session = LadderSession(**json.loads(raw))
+            if session.max_ply > NO_PLAYER_MOVE_MAX_PLY:
+                raise DomainError("abort_too_late")
+            pipe.multi()
+            pipe.delete(key)
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                  # a bot move request changed it: decide on the fresh session
+            return session
+    raise DomainError("abort_too_late")
+
+
 async def clear_session(user_id: int, scope: Scope = "ladder") -> None:
     """Closes the player's session in the scope scope (the game is over or abandoned)."""
     await redis_module.redis_client.delete(_key(user_id, scope))
@@ -279,6 +329,24 @@ async def apply_result(db: AsyncSession, user: User, rung: Rung, score: float, a
         beaten.add(rung.key)
         current = current_index(items, beaten)
     return LadderOutcome(True, None, delta, user.ladder_rating, current, promoted, rung.key)
+
+
+async def forfeit_abandoned(db: AsyncSession, user: User) -> LadderOutcome | None:
+    """
+    The player opens a new ladder game: a started game they abandoned (a move was made, max_ply >= 0) counts as a loss,
+    written and committed here. None - nothing to forfeit (no session, no move yet, an unknown rung). The old session is
+    taken (take_session) before the loss is written (task 45.6): two starts at once, or a start retried after the new
+    session failed to open, forfeit the game once; if writing the loss fails, the game goes unforfeited rather than twice.
+    """
+    previous = await take_session(user.id)
+    if previous is None or previous.max_ply < 0:
+        return None
+    found = find_rung(previous.rung_key)
+    if found is None:
+        return None
+    outcome = await apply_result(db, user, found[1], score=0.0, assisted=previous.assisted)
+    await db.commit()
+    return outcome
 
 
 def find_rung(key: str) -> tuple[int, Rung] | None:

@@ -6,6 +6,8 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        unknownPlayer: 'Unknown player',
+        hiddenPlayer: 'Hidden player',
         botMark: 'Bot',
         actionFailed: 'That did not work — please try again',
         copyFailed: 'Could not copy — select the text and copy it by hand',
@@ -1281,6 +1283,7 @@ export const en = {
         botFlagFell: 'Flag fell! The game against {bot} ended on time ({result}).',
         botGameInOtherTab: 'Your game against the bot is open in another tab - continue it there.',
         resigned: 'You resigned. {bot} wins ({result}).',
+        botAborted: 'The game was cancelled before your first move: it is not saved and does not count.',
         fideResult: 'Result under FIDE rules: {result}',
         reasons: {
             checkmate: 'checkmate',
@@ -1509,6 +1512,7 @@ export const en = {
         repertoire_bad_pgn: 'No lines from the initial position were found in this PGN',
         repertoire_move_not_found: 'This move is not in the repertoire',
         chat_banned: 'Chat is disabled for you for now',
+        writing_banned: 'A moderator has suspended your texts for other players for now',
         study_room_not_found: 'Study room not found',
         study_host_only: 'Only the host can do this',
         study_bad_position: 'This position is not possible',
@@ -1604,6 +1608,7 @@ export const en = {
         email_link_invalid: 'The link is invalid, expired or already used',
         too_many_emails: 'Too many letters requested, try again later',
         account_in_game: 'Finish your current game before deleting the account',
+        account_in_correspondence: 'Finish or resign your correspondence and simul games before deleting the account',
         account_deletion_pending: 'This account is scheduled for deletion on {delete_after}. You can restore it until then',
         lesson_progress_limit: 'Too many lessons in progress (limit {max})',
         tournament_not_found: 'Tournament not found',
@@ -1656,6 +1661,7 @@ export const en = {
         vacation_days_invalid: 'Choose from 1 to {left} days of vacation',
         correspondence_game_limit: 'You already have {max} correspondence games in progress',
         correspondence_challenge_limit: 'You already have {max} challenges waiting — cancel some first',
+        correspondence_challenge_pending: 'Your challenge to this player is still waiting for an answer',
         challenge_closed: 'This player does not accept challenges from you',
         not_a_player: 'Only the players of this game can do that',
         not_your_turn: 'It is not your move',
@@ -1700,6 +1706,7 @@ export const en = {
         spectators_full: 'This game has as many spectators as it can take - try again a little later',
         chat_forbidden: 'Only the players can write in the game chat',
         draw_offer_too_soon: 'A draw can be offered only once per move',
+        draw_offer_before_moves: 'A draw can be offered once both players have moved',
         game_not_in_progress: 'The game is not in progress',
         abort_too_late: 'The game can be aborted only before the second move',
         no_draw_offer: 'There is no draw offer to accept',
@@ -2764,8 +2771,6 @@ export const en = {
         search: 'Find a player',
         searchPlaceholder: 'Player name',
         nobody: 'Nobody found',
-        online: 'online',
-        offline: 'offline',
         follow: 'Follow',
         unfollow: 'Unfollow',
         friends: 'You are friends',

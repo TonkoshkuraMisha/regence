@@ -98,7 +98,7 @@ from src.db.session import AsyncSessionLocal
 from src.services import drain, password_policy
 from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
-from src.services.engine_pool import close_all_engine_pools
+from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, close_all_engine_pools
 from src.services.game_state import state_manager
 from src.services.house_bots import HouseBotRunner
 
@@ -203,6 +203,13 @@ def create_app() -> FastAPI:
         # Every route that checks or sets a password gets the same refusal (src/core/security.py, review 2, N-12).
         return JSONResponse(status_code=503, content={"detail": error_payload("password_hashing_busy")},
                             headers={"Retry-After": "2"})
+
+    @app.exception_handler(EngineBusyError)
+    async def _engine_busy(_request: Request, _exc: EngineBusyError) -> JSONResponse:
+        # Every route that needs an engine gets the same refusal when the pool stays busy (task 45.8): a bot move, a draw
+        # offer, a game import's analysis - never a 500 and never a weaker answer computed without the engine.
+        return JSONResponse(status_code=503, content={"detail": error_payload("engine_busy")},
+                            headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
 
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(two_factor.router, prefix=settings.API_V1_STR)

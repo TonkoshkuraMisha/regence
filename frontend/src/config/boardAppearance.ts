@@ -4,6 +4,7 @@
 // is stored in the browser.
 
 import {t} from '../i18n';
+import {readStored, writeStored} from '../services/storage';
 
 export interface BoardTheme {
     id: string;
@@ -564,17 +565,31 @@ const RETIRED_PIECE_SETS: Record<string, string> = {
 /** The set every new player starts with (free licence, classic look). */
 export const DEFAULT_PIECE_SET = 'chessnut';
 
+/** localStorage keys of the board look chosen in this browser (it does not go to the server). */
+const BOARD_THEME_STORAGE_KEY = 'regence_board_theme';
+const PIECE_SET_STORAGE_KEY = 'regence_piece_set';
+
 export function getSavedBoardThemeKey(): string {
     if (typeof window !== 'undefined') {
-        const saved = localStorage.getItem('regence_board_theme');
+        const saved = readStored(BOARD_THEME_STORAGE_KEY);
         if (saved && BOARD_THEMES[saved]) return saved;
     }
     return 'walnut';
 }
 
+/** Remembers the board theme in this browser (services/storage: an unavailable storage keeps it for this visit). */
+export function saveBoardThemeKey(themeId: string): void {
+    writeStored(BOARD_THEME_STORAGE_KEY, themeId);
+}
+
+/** Remembers the piece set in this browser. */
+export function savePieceSetKey(setId: string): void {
+    writeStored(PIECE_SET_STORAGE_KEY, setId);
+}
+
 export function getSavedPieceSetKey(): string {
     if (typeof window !== 'undefined') {
-        const saved = localStorage.getItem('regence_piece_set');
+        const saved = readStored(PIECE_SET_STORAGE_KEY);
         if (saved && PIECE_SETS[saved]) return saved;
         if (saved && RETIRED_PIECE_SETS[saved]) return RETIRED_PIECE_SETS[saved];
     }

@@ -164,8 +164,10 @@ def decode_user_token(token: str) -> tuple[int, int]:
     except jwt.InvalidTokenError as exc:
         raise InvalidTokenError(str(exc)) from exc
     subject, version = payload.get("sub"), payload.get("ver")
-    # Old-format tokens (sub = user name, without ver) are not accepted: log in again.
-    if not isinstance(subject, str) or not subject.isdigit() or not isinstance(version, int):
+    # Old-format tokens (sub = user name, without ver) are not accepted: log in again. ASCII digits only ("²" passes
+    # isdigit and then breaks int()), and a real integer version - a JSON true is a bool, which is an int (task 42.18).
+    if (not isinstance(subject, str) or not (subject.isascii() and subject.isdigit())
+            or type(version) is not int):
         raise InvalidTokenError("unsupported token format")
     return int(subject), version
 

@@ -47,7 +47,7 @@ ACTIONS and that a moderator decides (users.is_moderator). Routes - src/api/mode
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -97,13 +97,24 @@ def _now() -> datetime:
 def chat_banned(user: User, now: datetime | None = None) -> bool:
     """
     Whether the communication ban is in effect now (users.chat_banned_until; a time without a zone is treated as UTC).
-    Checked by the game chat, direct messages and the feed.
+    Checked by the game chat, direct messages, the feed and the study chat; ensure_may_write applies it to the other
+    texts players read.
     """
     until = user.chat_banned_until
     if until is None:
         return False
     until = until.replace(tzinfo=UTC) if until.tzinfo is None else until
     return until > (now or _now())
+
+
+def ensure_may_write(user: User) -> None:
+    """
+    writing_banned while the communication ban lasts - the one check for a text other players read that is not a chat:
+    a club's name, description and homework, a team's name, a study question (task 46.9; the ban used to stop at the
+    chats, direct messages and the feed).
+    """
+    if chat_banned(user):
+        raise DomainError("writing_banned")
 
 
 async def report(db: AsyncSession, reporter: User, target: User, kind: str, reason: str, comment: str | None,
@@ -164,16 +175,18 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
     return created
 
 
-async def flag_for_review(db: AsyncSession, user: User, game_id: int | None) -> None:
+async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
     """
     The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto (if
-    there is no open one yet). The flag itself is not set: only a moderator's mark_cheater sets it (task 35.5). Without
-    commit: the calling code saves the request together with the trust penalty.
+    there is no open one yet). context says why for the moderator (a code: "same_ip_engine:N" - engine requests from the
+    player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a moderator's
+    mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the trust penalty.
     """
     exists = await db.scalar(select(Report.id).where(
         Report.target_id == user.id, Report.kind == "cheat_review", Report.status == "open"))
     if exists is None:
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id))
+        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id,
+                      context=context))
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,
@@ -254,9 +267,16 @@ def _aware(value: datetime) -> datetime:
 
 
 async def _overturn(db: AsyncSession, decision: Report, target: User | None) -> None:
-    """Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned."""
+    """
+    Reverse a penalising decision: lift its chat ban, bring a hidden post back, mark it overturned. Only this decision's
+    ban goes (task 46.3): the player stays banned until the end of the latest other chat ban that still stands - one
+    successful appeal used to clear every ban.
+    """
     if target is not None and decision.action == "chat_ban":
-        target.chat_banned_until = None
+        latest = await db.scalar(select(func.max(Report.resolved_at)).where(
+            Report.target_id == target.id, Report.action == "chat_ban", Report.id != decision.id))
+        until = _aware(latest) + timedelta(hours=CHAT_BAN_HOURS) if latest is not None else None
+        target.chat_banned_until = until if until is not None and until > _now() else None
     if decision.subject and decision.kind in TEXT_KINDS:
         try:
             text = await load_text(db, decision.subject)
@@ -299,6 +319,38 @@ async def queue(db: AsyncSession) -> list[JsonObject]:
     return result
 
 
+def _closed_with(item: Report, action: str) -> list[ColumnElement[bool]]:
+    """
+    The requests one decision closes besides the decided one: for a text, the open requests about the same text; for the
+    cheater mark, the open reviews and appeals of the same player (resolve closes them at its end).
+    """
+    groups: list[ColumnElement[bool]] = []
+    if item.kind in TEXT_KINDS and item.subject:
+        groups.append(and_(Report.subject == item.subject, Report.kind.in_(TEXT_KINDS)))
+    if action in ("mark_cheater", "clear_cheater"):
+        groups.append(and_(Report.target_id == item.target_id, Report.kind.in_(("cheat_review", "appeal"))))
+    return groups
+
+
+async def _lock_decided(db: AsyncSession, report_id: int, action: str) -> Report | None:
+    """
+    Locks the decided request together with every open request the decision will close, in id order, before any other
+    row (task 45.16). Two moderators deciding the same request, or two requests of one group, at once are then checked
+    one after the other: the second finds its request closed instead of applying a decision twice - and, as the
+    independent review of #748 showed, locking the decided request alone made a cycle (each held their own request and
+    the players, then needed the other's request). The players are locked after the requests (the ledger, id order).
+    Returns the decided request read afresh, or None.
+    """
+    item = await db.get(Report, report_id)   # unlocked: only to learn which group the decision closes
+    if item is None:
+        return None
+    groups = _closed_with(item, action)
+    group = or_(Report.id == report_id, and_(Report.status == "open", or_(*groups))) if groups else Report.id == report_id
+    locked = (await db.execute(select(Report).where(group).order_by(Report.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalars().all()
+    return next((row for row in locked if row.id == report_id), None)
+
+
 async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str, note: str | None = None) -> Report:
     """
     A moderator's decision on a request (values - ACTIONS): reject, warn, disable chat, set or remove the
@@ -319,7 +371,7 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     note = " ".join((note or "").split())[:NOTE_MAX] or None
     if action in NOTE_REQUIRED and note is None:
         raise DomainError("moderation_note_required")
-    item = await db.get(Report, report_id)
+    item = await _lock_decided(db, report_id, action)
     if item is None or item.status != "open":
         raise DomainError("report_not_found")
     if (action == "grant_sponsor") != (item.kind == "sponsor_claim") and action != "dismiss":

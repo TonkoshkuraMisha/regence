@@ -98,6 +98,16 @@ def starting_side(fen: str | None) -> str:
     return "black" if fen and len(fen.split()) > 1 and fen.split()[1] == "b" else "white"
 
 
+def captured_piece(board: chess.Board, move: chess.Move) -> chess.Piece | None:
+    """
+    The piece a move takes, None for a quiet move or castling. En passant takes a pawn that is not on the target square:
+    reading the target square gave "nothing taken", so the mentor and the drills counted the capture as 0 (task 45.18).
+    """
+    if board.is_en_passant(move):
+        return chess.Piece(chess.PAWN, not board.turn)
+    return board.piece_at(move.to_square) if board.is_capture(move) else None
+
+
 def legal_move(board: chess.Board, uci: str) -> chess.Move | None:
     """
     The player's move uci if it is exactly one of the legal moves of the position, as the rules library writes them

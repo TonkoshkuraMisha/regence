@@ -28,6 +28,8 @@ export interface GameControlsPanelProps {
     blackPlayer: GamePlayer;
     navigate: NavigateFunction;
     onAbortGame: () => void;
+    /** A casual bot game before the player's first move: "Abort game" stands where "Resign" is (task 44.7). */
+    canAbortBotGame?: boolean;
     /** Pause of a bot game (friendly only): a toggle; undefined means no pause (ladder, tournament, game over). */
     onPauseToggle?: () => void;
     paused?: boolean;
@@ -54,7 +56,7 @@ export interface GameControlsPanelProps {
  */
 export function GameControlsPanel({
     mode, gameId, savedBotGameId, historyLength, gameOverResult, rematchStatus, isBotThinking,
-    whitePlayer, blackPlayer, navigate, onAbortGame, onResign, onOfferDraw, onAcceptRematch,
+    whitePlayer, blackPlayer, navigate, onAbortGame, canAbortBotGame = false, onResign, onOfferDraw, onAcceptRematch,
     onDeclineRematch, onOfferRematch, onResetSandbox, onUndoSandboxMove, undoLocked = false,
     hideRematch = false, onBerserk, onPauseToggle, paused = false,
 }: GameControlsPanelProps) {
@@ -220,7 +222,16 @@ export function GameControlsPanel({
                                 {paused ? <Play size={15}/> : <Pause size={15}/>} {t(paused ? 'controls.resume' : 'controls.pause')}
                             </button>
                         )}
-                        {!gameOverResult ? (
+                        {!gameOverResult && canAbortBotGame ? (
+                            <button
+                                type="button"
+                                onClick={onAbortGame}
+                                data-testid="bot-abort"
+                                className="flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-950/90 text-amber-200 text-xs sm:text-sm font-bold rounded-md hover:bg-amber-900 transition shadow border border-amber-700/60 cursor-pointer"
+                            >
+                                <X size={15}/> {t('controls.abort')}
+                            </button>
+                        ) : !gameOverResult ? (
                             <button
                                 type="button"
                                 onClick={onResign}

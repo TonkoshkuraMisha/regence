@@ -118,8 +118,8 @@ def engine_evaluate(board: chess.Board) -> PositionEval | None:
 async def evaluate_cached(board: chess.Board) -> PositionEval | None:
     """
     Evaluation from the cache or from the engine (written to the cache). Redis unavailable - just compute. None - no engine
-    or the pool is busy (EngineUnavailableError); a refusal is not written to the cache. The calculation runs in a separate
-    thread.
+    (EngineUnavailableError); a refusal is not written to the cache. A pool that stays busy raises EngineBusyError to the
+    caller (503 engine_busy at the API, src/main.py). The calculation runs in a separate thread.
     """
     version = engine_version()
     if version is not None:
@@ -185,7 +185,9 @@ async def check_move(fen: str, move_uci: str) -> JsonObject:
     if is_best:
         cp_loss = 0
     classification, symbol = classify_move_by_cp_loss(cp_loss, is_best_move=is_best)
-    coach = comment_for_move(board, move, before.best_uci, after.best_uci, classification)
+    # The mentor's motif detector (SEE, legal-move loops) is CPU work: in a worker thread, not on the event loop
+    # (task 45.18, D-9).
+    coach = await asyncio.to_thread(comment_for_move, board, move, before.best_uci, after.best_uci, classification)
     keys = [sentence["key"] for sentence in (coach or {}).get("comment", [])]
     return {
         "available": True,
@@ -211,11 +213,12 @@ async def advise(fen: str) -> JsonObject:
     board = _parse_position(fen)
     evaluation = await evaluate_cached(board)
     best = evaluation.best_uci if evaluation else None
+    advice = await asyncio.to_thread(advice_for_position, board, best)   # CPU work off the event loop (D-9)
     return {
         "fen": board.fen(),
         "best_move_uci": best,
         "eval_cp": _clamped(evaluation.cp_white) if evaluation else None,
-        **advice_for_position(board, best),
+        **advice,
     }
 
 
@@ -228,7 +231,7 @@ async def hint(fen: str, step: int) -> JsonObject:
     board = _parse_position(fen)
     evaluation = await evaluate_cached(board)
     best = evaluation.best_uci if evaluation else None
-    payload = hint_for_position(board, best, step)
+    payload = await asyncio.to_thread(hint_for_position, board, best, step)   # CPU work off the event loop (D-9)
     final = step >= HINT_STEPS or (step == 2 and best is None)
     return {
         "fen": board.fen(),

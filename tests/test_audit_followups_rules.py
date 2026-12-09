@@ -283,7 +283,7 @@ def test_every_ws_action_has_a_handler():
 
     expected = {
         "join_queue", "leave_queue", "accept_challenge", "create_invite", "accept_invite",
-        "spectate_game", "leave_spectate", "chat_message", "abort_game", "resign",
+        "spectate_game", "leave_spectate", "chat_message", "chat_history", "abort_game", "resign",
         "offer_draw", "accept_draw", "decline_draw", "offer_rematch", "accept_rematch",
         "decline_rematch", "make_move", "berserk", "pong", "claim_abandoned",
     }

@@ -4,35 +4,10 @@
 import {expect, test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 import {Chess} from 'chess.js';
-import {loginNewPlayer, openNewGame} from './helpers.ts';
+import {boardPlacement, loginNewPlayer, openNewGame} from './helpers.ts';
 
-const PIECES: Record<string, string> = {wp: 'P', wn: 'N', wb: 'B', wr: 'R', wq: 'Q', wk: 'K', bp: 'p', bn: 'n', bb: 'b', br: 'r', bq: 'q', bk: 'k'};
-
-/** Board setup (alt of the piece images) → FEN placement. */
-async function placement(page: Page): Promise<string> {
-    // A string, not a function: the TypeScript config for E2E does not know DOM types (the code runs in the browser).
-    const pieces = await page.evaluate(`Array.from(document.querySelectorAll('[data-square]')).map((cell) => ({
-        square: cell.getAttribute('data-square') ?? '',
-        piece: cell.querySelector('img')?.getAttribute('alt') ?? '',
-    }))`) as { square: string; piece: string }[];
-    const map = new Map(pieces.map((p) => [p.square, p.piece]));
-    const rows: string[] = [];
-    for (let rank = 8; rank >= 1; rank--) {
-        let row = '';
-        let empty = 0;
-        for (const file of 'abcdefgh') {
-            const symbol = PIECES[map.get(`${file}${rank}`) ?? ''];
-            if (symbol) {
-                row += (empty || '') + symbol;
-                empty = 0;
-            } else {
-                empty += 1;
-            }
-        }
-        rows.push(row + (empty || ''));
-    }
-    return rows.join('/');
-}
+/** Board setup → FEN placement (helpers.boardPlacement, shared with the other scenarios). */
+const placement = boardPlacement;
 
 /**
  * A White move of the real game (the full chess.js game is kept, so castling rights and en passant are right): a capture

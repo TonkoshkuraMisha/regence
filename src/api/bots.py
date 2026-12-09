@@ -49,7 +49,7 @@ from src.models.game_outcome import FINISHED_RESULTS, GameResult, InvalidOutcome
 from src.models.game_outcome import normalize as normalize_termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
-from src.services import engine_info, house_bots, move_check, openings, pgn_export, product_metrics
+from src.services import engine_info, house_bots, move_check, openings, pgn_export, product_metrics, rating_ledger
 from src.services import ladder as ladder_service
 from src.services import tournaments as tournament_service
 from src.services.bots import BOT_INSTANCES  # the single registry of bots (src/services/bots/__init__.py)
@@ -62,7 +62,7 @@ from src.services.bots.masters import MASTERS
 from src.services.bots.personality import DRAW_OFFER_MIN_MOVE, BotPersonalityConfig, PersonalityBot, draw_answer
 from src.services.bots.philidor import resolve_stockfish_path
 from src.services.bots.repetition import MAX_SEEN_POSITIONS
-from src.services.engine_pool import engine_work
+from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, engine_work
 from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, legal_move, terminal_outcome
 from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
@@ -651,9 +651,10 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
         raise ApiError(404, "bot_not_found", bot_id=payload.bot_id)
     score = None
     if board.fullmove_number >= DRAW_OFFER_MIN_MOVE:
+        await db_session.end_reads(db)  # no pool connection held while the engine evaluates (task 45.11)
         evaluation = await move_check.evaluate_cached(board)
         if evaluation is None:
-            raise ApiError(503, "engine_busy", headers={"Retry-After": "5"})
+            raise ApiError(503, "engine_busy", headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
         score = evaluation.cp_white if payload.bot_color == "white" else -evaluation.cp_white
     accepted, comment = draw_answer(config, score, board.fullmove_number)
     return {"accepted": accepted, "comment": comment}
@@ -711,6 +712,8 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
     # The memory of the opponent (task 32.2) is needed only in the opening - while the bot plays by the book.
     in_opening = (board.fullmove_number - 1) * 2 + (board.turn == chess.BLACK) < bot_memory.BOOK_PLIES
     bot_memory.use_rival(await bot_memory.load_rival(db, payload.bot_id, user_id) if in_opening else None)
+    # The engine may wait for a slot and think for a second: not with a pool connection held (task 45.11).
+    await db_session.end_reads(db)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     thinking_time_ms = calculate_authentic_thinking_time_ms(
@@ -759,6 +762,7 @@ async def get_custom_bot_move(
         await optional_user_id(request, db), board,
         ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config),
     )
+    await db_session.end_reads(db)  # no pool connection held while the engine works (task 45.11)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     return BotMoveResponse(
@@ -1050,6 +1054,9 @@ async def save_bot_game(
             new_game.white_initial_rating, new_game.white_rating_delta = rating_change.before, rating_change.delta
         else:
             new_game.black_initial_rating, new_game.black_rating_delta = rating_change.before, rating_change.delta
+        # The ledger row commits with the tournament result below (task 46.7: every rating change is in the ledger).
+        rating_ledger.record_side(db, new_game.id, current_user.id, rating_change.category, rating_change.before,
+                                  rating_change.delta)
         await tournament_service.record_result(
             db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
         )

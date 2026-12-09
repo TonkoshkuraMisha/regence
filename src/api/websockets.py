@@ -10,7 +10,7 @@ schema (src/api/ws_protocol.py, task 35.9): an unknown action gets unknown_actio
 both counted as rejected. The handler (registered in ACTION_HANDLERS) receives only the schema's fields:
 
 * lobby - join_queue, leave_queue, accept_challenge, create_invite, accept_invite;
-* spectators and chat - spectate_game, leave_spectate, chat_message;
+* spectators and chat - spectate_game, leave_spectate, chat_message, chat_history;
 * game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk, claim_abandoned (the
   opponent left: a win or a draw after game_state.claim_after_ms, task 41.4);
 * rematch - offer_rematch, accept_rematch, decline_rematch.
@@ -216,19 +216,25 @@ class ActionContext:
     user: User
     db: AsyncSession
 
-    async def send(self, payload: JsonObject) -> None:
-        """A response to the player themselves (to all their tabs); the database connection is released before sending."""
-        await self.release_db()
-        await manager.send_personal_message(payload, self.user.id)
+    async def send(self, payload: JsonObject, *, keep: bool = True) -> None:
+        """
+        A response to the player themselves (to all their tabs); the database connection is released before sending.
+        keep=False - a refusal: the transaction is rolled back instead of committed (release_db).
+        """
+        user_id = self.user.id   # read first: a rollback expires the rows loaded in the session
+        await self.release_db(keep=keep)
+        await manager.send_personal_message(payload, user_id)
 
     async def broadcast(self, game: GameRef, payload: JsonObject) -> None:
         """An event to both players and the spectators of the game; the database connection is released first."""
         await self.release_db()
         await game.broadcast(payload)
 
-    async def release_db(self) -> None:
+    async def release_db(self, keep: bool = True) -> None:
         """
-        Ends the session transaction and returns the connection to the pool before network I/O.
+        Ends the session transaction and returns the connection to the pool before network I/O. keep=False (a refusal:
+        error, reject_move, internal_error) rolls it back instead - whatever a handler changed before it refused is not
+        kept (task 42.17).
 
         Any read opens a transaction that holds the pool connection until the end of the action -
         including while the response goes to a slow client. Writes in services (finish_game,
@@ -237,6 +243,13 @@ class ActionContext:
         is needed again, it opens a new transaction by itself.
         """
         if self.db.in_transaction():
+            if not keep:
+                try:
+                    await self.db.rollback()
+                except SQLAlchemyError as exc:
+                    # A dead connection: the refusal is still sent; the session is closed when the action ends.
+                    logger.error("Action transaction could not be rolled back: %r", exc)
+                return
             try:
                 await self.db.commit()
             except SQLAlchemyError as exc:
@@ -247,9 +260,12 @@ class ActionContext:
                 await self.db.rollback()
 
     async def error(self, code: str, **params: Any) -> None:
-        """An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
-        client."""
-        await self.send({"event": "error", **error_payload(code, **params)})
+        """
+        An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
+        client. It rolls the transaction back (task 42.17), which expires every row loaded in ctx.db: a handler returns
+        right after a refusal and never reads those rows again.
+        """
+        await self.send({"event": "error", **error_payload(code, **params)}, keep=False)
 
     async def reject_move(self, res: JsonObject) -> None:
         """
@@ -259,7 +275,7 @@ class ActionContext:
         await self.send({
             "event": "error", "reason": res["reason"], "message": res["reason"],
             "fen": res.get("fen"), "pgn": res.get("pgn"), "state_version": res.get("state_version"),
-        })
+        }, keep=False)
 
 
 @dataclass
@@ -444,6 +460,13 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
         return
+    # The child rule once more, now that the viewer is on the list (task 45.20, A-7): a player who turned kid mode on
+    # between the check above and the join had their watchers swept (kid_watchers) before this one was there. Read after
+    # the join, either the sweep saw this spectator or this read sees the kid mode - no window is left.
+    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        await manager.remove_spectator(game.game_id, ctx.user.id)
+        await ctx.error("spectate_unavailable")
+        return
     white_user = await ctx.db.get(User, game.white_id)
     black_user = await ctx.db.get(User, game.black_id)
     white_time, black_time = _compute_live_clocks(game.state)
@@ -542,18 +565,47 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     }
     if preset is not None:
         await ctx.broadcast(game, message)
+        # Kept for the players' history after a reload (task 44.8): a quick phrase is a code, never text.
+        await game_chat_log.remember(game.game_id, ctx.user.id, "", sender=ctx.user.username,
+                                     timestamp=message["timestamp"], preset=preset)
         return
     # Free text never reaches a kid (kid_mode.py): the players were checked above, a spectator in kid mode is skipped.
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
-    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
-    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
+    # The server's copy for checking reports (task 39.14) and for the players' history after a reload (task 44.8): the
+    # text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"], sender=ctx.user.username,
+                                 timestamp=message["timestamp"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy. The
     # spectators get it through the game's fan-out (task 39.40), so a chat line never overtakes an earlier move.
     for user_id in (game.white_id, game.black_id):
         await manager.send_personal_message(message, user_id)
     await manager.broadcast_to_spectators(game.game_id, message, spectators - kids - {game.white_id, game.black_id})
+
+
+@action("chat_history")
+async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
+    """
+    The game's chat so far, for a player who opened the game again - a reload, a lost connection, another tab (task
+    44.8, owner report of 08.12.2026: the dialogue lived only in the page's memory and a reload in the middle of a game
+    wiped it). Only the game's two players get it (the same rule as writing: chat_forbidden); a spectator sees the chat
+    from the moment they joined, as before. The source is the server's short-lived copy (game_chat_log). The live rules
+    hold for the history too: once either player is in kid mode, only quick phrases come back (free text written before
+    kid mode was turned on stays out - independent review of #715). After a block nothing new is written (chat_closed);
+    what both already saw live stays readable to them.
+    """
+    game = await _load_game(data)
+    if ctx.user.id not in (game.white_id, game.black_id):
+        await ctx.error("chat_forbidden")
+        return
+    players = [await ctx.db.get(User, player_id) for player_id in (game.white_id, game.black_id)]
+    phrases_only = kid_mode.free_chat_refusal(players) is not None
+    await ctx.release_db()
+    messages = await game_chat_log.history(game.game_id)
+    if phrases_only:
+        messages = [message for message in messages if message.get("preset")]
+    await ctx.send({"event": "chat_history", "game_id": game.game_id, "messages": messages})
 
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------
@@ -681,10 +733,19 @@ async def _claim_abandoned(ctx: ActionContext, data: JsonObject) -> None:
         await followup()
 
 
+# A draw can be offered once both players have moved (the half-moves of the game, its state_version): the board's button
+# is disabled before that, and the server says the same (task 46.6, K-5 - it used to accept an offer at move 0, so a
+# client of its own could offer a draw in a game that may still be aborted).
+DRAW_OFFER_MIN_PLIES = 2
+
+
 @action("offer_draw")
 async def _offer_draw(ctx: ActionContext, data: JsonObject) -> None:
     """Offer a draw: the offer is written to the game state (the draw_offer field) and goes to the opponent."""
     game = await _participant_game(ctx, data, in_progress=True)
+    if int(game.state.get("state_version", 0)) < DRAW_OFFER_MIN_PLIES:
+        await ctx.error("draw_offer_before_moves")
+        return
     # One offer per position: a repeat (or one after a refusal) - only after the next move.
     # Otherwise draw offers turn into a way of harassing the opponent in time trouble.
     version = str(game.state.get("state_version", 0))

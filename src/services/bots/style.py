@@ -30,6 +30,8 @@ from functools import cached_property
 
 import chess
 
+from src.services.game_engine import captured_piece
+
 # Four central squares: d4, e4, d5, e5.
 CENTER_SQUARES = frozenset({chess.D4, chess.E4, chess.D5, chess.E5})
 # Extended centre: files c-f on the 4th and 5th ranks (includes CENTER_SQUARES).
@@ -68,9 +70,7 @@ class MoveContext:
     @cached_property
     def captured_piece_type(self) -> int | None:
         """Type of the captured piece (for en passant — a pawn); None — no capture."""
-        if self.board.is_en_passant(self.move):
-            return chess.PAWN
-        captured = self.board.piece_at(self.move.to_square)
+        captured = captured_piece(self.board, self.move)
         return captured.piece_type if captured and captured.color != self.us else None
 
     @cached_property

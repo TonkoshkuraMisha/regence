@@ -129,7 +129,10 @@ You can play **one live game at a time**. Correspondence games and simuls are se
   board, arrows to move between squares, Enter or Space to pick a square.
 - **← → ↑ ↓ / Home / End** page through the moves of the game.
 - **Offer a draw, resign, abort** (abort only before the second half-move, never in an arena game).
-- **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language.
+- **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not
+  saved and does not count (a tournament game can be played later). **Pause** only in a casual game.
+- **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language. The
+  conversation stays when the page reloads or the connection drops.
 - **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
   up to 0.3 s per move and 2 s per game of network delay is given back.
 - **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect for
@@ -146,8 +149,15 @@ finished game and withdraws a rematch offer still pending.
 
 There are separate ratings for **bullet, blitz, rapid and classical**. The category is set by the estimated game
 length "base + 40 × increment" (boundaries at 3, 8 and 25 minutes). Elo: K = 40 for your first 30 games in a
-category, then 20, and 10 from 2400. Casual games, games with odds, correspondence and bot games do not change these ratings (the
-bot ladder and puzzles have their own ratings).
+category, then 20, and 10 from 2400. Casual games, games with odds, correspondence and casual games against a bot do
+not change these ratings (the bot ladder and puzzles have their own ratings). A tournament game against a bot and an
+arena game against a house bot do change them, like any rated game.
+
+Equal places are decided the same way every time, in each table:
+- the rating leaderboard: more games in the category, then the earlier account;
+- arena places: performance in the arena, then fewer games, then the earlier joiner;
+- the season league: the best single arena, then fewer arenas, then the name;
+- the timed puzzle tables: equal results share a place.
 
 ### 5.3 Bots
 
@@ -216,7 +226,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
-  conferences play a match. Your conference can be changed once a season. A conference shows in the Cup and its matches
+  conferences play a match. A player marked for unfair play, or an account closed for deletion, adds nothing to a
+  conference - in an arena, the Cup or a match - and has no place in any table: arena places, the season league,
+  puzzle tables, the rating leaderboard. Your conference can be changed once a season. A conference shows in the Cup and its matches
   once 8 players have chosen one of its countries; until then the page tells you how many your conference has.
 - **Monthly league** (on `/arenas`): arena points of the month per time control.
 - **Tournaments against bots** (`/tournaments`): round-robin and knockout, and a career of tournaments of rising
@@ -285,7 +297,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   says when it waits for that).
 - **Signed-in devices:** every browser where your account is signed in (browser and system, dates, "this device");
   sign out any one of them. A copied sign-in is closed automatically.
-- **My data:** download everything the site holds about you; delete your account.
+- **My data:** download everything the site holds about you; delete your account. A live, correspondence or simul game
+  still running is finished or resigned first, so no opponent is left with a game that can never move again.
 
 **Deleting an account** closes it at once; logging in within 10 days restores it. After that, personal data,
 messages and posts are erased; your games stay in your opponents' history under an anonymous name.
@@ -299,7 +312,11 @@ messages and posts are erased; your games stay in your opponents' history under 
 A player under 16 is registered by a parent or guardian in kid mode. In kid mode free-text chat, private messages
 and the feed are off (quick chat phrases remain), and personal invitations to or from the child need the child to
 follow the other player first. The child's online status dot is shown only to the players the child follows, and only
-they may watch the child's live games or see them in the list of games in progress. Only the guardian code turns kid mode off. A child joins only the club of a coach the
+they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
+profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
+the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
+timed puzzles, teams and the lobby the child appears as "Hidden player" in their own place; a stranger cannot attach
+the child's game in progress. Only the guardian code turns kid mode off. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
@@ -320,7 +337,9 @@ support. The link sets a new code; kid mode stays on.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back.
-- Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count.
+- Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
+  tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
+  tournament game.
 
 ---
 

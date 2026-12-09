@@ -46,12 +46,15 @@ import {
     setAnalysisAppearance,
     getPieceSvgUrl,
     getHarmoniousPieceStyle,
-    lastMoveColor
+    lastMoveColor,
+    saveBoardThemeKey,
+    savePieceSetKey,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
+import {PlayerNameLink} from './PlayerNameLink';
 import {coachArrows, coachHighlights, coachText} from '../services/coach';
 import type {CoachArrowKind} from '../services/coach';
 import {AnnotationsOverlay, useBoardAnnotations} from './chessboard/annotations';
@@ -82,6 +85,7 @@ import {NavigationControls} from './gameViewer/NavigationControls';
 import {ViewerAppearancePanel} from './gameViewer/ViewerAppearancePanel';
 import {useKidMode} from '../services/kidMode';
 import {quietFailure} from '../services/failures';
+import {isStale, useRequestEpoch} from '../services/staleGuard';
 
 /**
  * library is a library game (task 27.1): PGN from /library, no engine review, no "Guess the move" and no own mistakes,
@@ -116,6 +120,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     const [analysisReport, setAnalysisReport] = useState<FullGameAnalysisReport | null>(null);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
+    // Which game the answers belong to (task 45.10): opening another game drops the late answers about the previous one.
+    const epoch = useRequestEpoch();
     const [analysisError, setAnalysisError] = useState<UiMessage | null>(null);
 
     // Right-button marks are a shared layer of the boards (task B.1). In review they survive move paging (a plan several
@@ -165,13 +171,13 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(themeId, pieceSetKey);
-        else localStorage.setItem('regence_board_theme', themeId);
+        else saveBoardThemeKey(themeId);
     };
 
     const handlePieceSetChange = (setId: string) => {
         setPieceSetKey(setId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(boardThemeKey, setId);
-        else localStorage.setItem('regence_piece_set', setId);
+        else savePieceSetKey(setId);
     };
 
     useEffect(() => {
@@ -233,15 +239,16 @@ export default function GameViewer({library = false, imported = false, gameId: r
     };
 
     useEffect(() => {
+        const mine = epoch.advance();
         const loadGame = async () => {
             setLoading(true);
             setError(null);
             setAnalysisReport(null);
             try {
-                const [pgnText, cachedData] = await Promise.all([
+                const [pgnText, cachedData] = epoch.keep(mine, await Promise.all([
                     analysisApi.pgn(source, gameId ?? ''),
                     library ? Promise.resolve(null) : analysisApi.cached(source, gameId ?? ''),
-                ]);
+                ]));
                 // A Fischer random game: the client chess library has no 960 rules, the 960 viewer gets the positions from the server.
                 if (source !== 'library' && pgnText.includes('[Variant "Chess960"]')) {
                     navigate(source === 'imported' ? `/import/game/${gameId}/960` : `/play/960/game/${gameId}`, {replace: true});
@@ -264,25 +271,29 @@ export default function GameViewer({library = false, imported = false, gameId: r
                     && (cachedData.moves.length > 0 || newHistory.length === 0)) {
                     setAnalysisReport(cachedData);
                 }
-            } catch {
-                setError(uiMessage('viewer.loadFailed'));
+            } catch (err) {
+                if (!isStale(err)) setError(uiMessage('viewer.loadFailed'));
             } finally {
-                setLoading(false);
+                if (epoch.current() === mine) setLoading(false);  // a newer game's load owns the indicator
             }
         };
 
         if (gameId) loadGame();
         setLibraryAnnotation(null);
-        if (gameId && library) libraryApi.annotation(gameId).then(setLibraryAnnotation).catch(quietFailure('library annotation'));
+        if (gameId && library) {
+            libraryApi.annotation(gameId).then((note) => epoch.current() === mine && setLibraryAnnotation(note))
+                .catch(quietFailure('library annotation'));
+        }
     }, [gameId, library, imported]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleRunFullAnalysis = async () => {
         if (!gameId || isAnalyzing) return;
         setIsAnalyzing(true);
         setAnalysisError(null);
+        const mine = epoch.current();
         try {
             // With a token (if the player is signed in) the request limit is counted per user, not per shared IP.
-            const data = await analysisApi.run(source, gameId);
+            const data = epoch.keep(mine, await analysisApi.run(source, gameId));
             if (!Array.isArray(data.moves) || (data.moves.length === 0 && history.length > 0)) {
                 setAnalysisError(uiMessage('viewer.analysisEmpty'));
                 return;
@@ -290,7 +301,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             setAnalysisReport(data);
             playAudio('start');
         } catch (err) {
-            setAnalysisError(errorMessage(err, 'viewer.analysisUnavailable'));
+            if (!isStale(err)) setAnalysisError(errorMessage(err, 'viewer.analysisUnavailable'));
         } finally {
             setIsAnalyzing(false);
         }
@@ -525,9 +536,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 {TopIcon}
                             </div>
                             <div className="font-bold text-base flex items-center gap-2 truncate">
-                                <Link to={`/profile/${encodeURIComponent(topName)}`} className="hover:underline text-amber-200 truncate">
-                                    {topName}
-                                </Link>
+                                <PlayerNameLink name={topName} className="hover:underline text-amber-200 truncate"/>
                                 <span
                                     className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
                                     {topRating}
@@ -708,9 +717,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                                 {BottomIcon}
                             </div>
                             <div className="font-bold text-base flex items-center gap-2 truncate">
-                                <Link to={`/profile/${encodeURIComponent(bottomName)}`} className="hover:underline text-amber-200 truncate">
-                                    {bottomName}
-                                </Link>
+                                <PlayerNameLink name={bottomName} className="hover:underline text-amber-200 truncate"/>
                                 <span
                                     className="text-xs px-2 py-0.5 rounded bg-black/45 text-amber-400 border border-amber-600/25 font-mono">
                                     {bottomRating}

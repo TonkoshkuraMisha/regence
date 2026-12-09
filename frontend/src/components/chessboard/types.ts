@@ -54,8 +54,10 @@ export interface PendingPromotion {
 /** Open challenge in the lobby (a row of the GET /profile/matchmaking/queue response). */
 export interface QueuePlayer {
     user_id: number;
-    username: string;
-    rating: number;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
+    rating: number | null;
     base_time_ms: number;
     increment_ms: number;
     /** false means a challenge to a friendly game. */
@@ -73,6 +75,7 @@ export const GAME_ACTION_ERROR_CODES: ReadonlySet<string> = new Set([
     'rate_limited',
     'message_too_large',
     'draw_offer_too_soon',
+    'draw_offer_before_moves',
     'claim_too_early',
     'chat_forbidden',
     'chat_closed',

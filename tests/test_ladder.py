@@ -255,3 +255,47 @@ async def test_progress_carried_over_from_the_old_ladder_stays(client, db_sessio
 def test_expected_score_and_k_factor():
     assert ladder.expected_score(1500, 1500) == pytest.approx(0.5)
     assert ladder.expected_score(1900, 1500) == pytest.approx(0.909, abs=0.01)
+
+
+def test_a_start_retried_after_a_failure_forfeits_the_abandoned_game_once(client, token_user_1, fake_calibration,
+                                                                         monkeypatch):
+    """
+    Task 45.6 (finding B-4 of the second cold pass): the forfeit used to be committed before the session was replaced,
+    so a start that failed in between (Redis down at open_session) left the old session in place and the next start
+    forfeited the same game again. The session is taken in one step (GETDEL) before the loss is written.
+    """
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("redis is down")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ladder, "open_session", broken)
+        failed = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"})
+        assert failed.status_code == 500
+    retried = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert retried["forfeited"] is None
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 1
+
+
+def test_a_ladder_game_can_be_aborted_until_the_players_first_move(client, token_user_1, fake_calibration):
+    """
+    Task 44.7 (owner decision of 08.12.2026: if no move has been made, a game can always be cancelled). Playing Black,
+    the opponent's first move is not the player's: the game is still cancellable - no result, no rating, and the next
+    start forfeits nothing. After the player's own first move the cancel is refused (abort_too_late) and the session
+    stays, so leaving still counts as a loss.
+    """
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")   # the bot (White) opens
+    aborted = client.post(f"{API}/ladder/abort", headers=auth(token_user_1))
+    assert aborted.status_code == 200 and aborted.json() == {"aborted": True}
+    restart = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert restart["forfeited"] is None
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 0
+
+    play_ladder_moves(client, token_user_1, restart["opponent"], ["e2e4", "e7e5"], "white")   # the player has moved
+    late = client.post(f"{API}/ladder/abort", headers=auth(token_user_1))
+    assert late.status_code == 409 and late.json()["detail"]["code"] == "abort_too_late"
+    again = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert again["forfeited"]["counted"] is True                                  # leaving after a move is a loss

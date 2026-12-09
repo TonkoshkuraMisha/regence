@@ -21,11 +21,11 @@ import hmac
 import logging
 
 from sqlalchemy import delete, select
-from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.models.mail_suppression import SUPPRESSION_REASONS, MailSuppression
 
 logger = logging.getLogger(__name__)
@@ -73,13 +73,6 @@ def suppression_of(event: JsonObject) -> tuple[str, str] | None:
     return email, reason
 
 
-def _insert(db: AsyncSession) -> postgresql.Insert | sqlite.Insert:
-    """INSERT that keeps an existing row (ON CONFLICT DO NOTHING) for the session's dialect."""
-    if db.bind.dialect.name == "postgresql":
-        return postgresql.insert(MailSuppression)
-    return sqlite.insert(MailSuppression)
-
-
 async def record(db: AsyncSession, events: list[JsonObject]) -> int:
     """Stores the suppressing events among events (idempotent per address); the number of suppressing events seen."""
     seen = 0
@@ -89,7 +82,7 @@ async def record(db: AsyncSession, events: list[JsonObject]) -> int:
             continue
         email, reason = found
         seen += 1
-        await db.execute(_insert(db).values(address_sha256=address_key(email), reason=reason)
+        await db.execute(dialect_insert(db, MailSuppression).values(address_sha256=address_key(email), reason=reason)
                          .on_conflict_do_nothing(index_elements=["address_sha256"]))
         logger.info("mail_suppressed", extra={"reason": reason})  # the address is never logged
     await db.commit()

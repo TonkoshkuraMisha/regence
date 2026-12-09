@@ -22,6 +22,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.user import User
 from src.services import kid_mode, presence_rules
 from src.services.connection_manager import manager
@@ -51,6 +52,10 @@ async def visible_to(db: AsyncSession, viewer_id: int, users: Sequence[User]) ->
     visible = [user.id for user in users
                if presence_rules.may_see(is_self=user.id == viewer_id, shows_presence=user.show_presence,
                                          is_kid=user.kid_mode, kid_follows_viewer=user.id not in hidden_children)]
+    # The status dots are asked by every open page every few seconds: no pool connection is held across the Redis
+    # reads below (task 45.20, class 3). Only a read is ended - a caller's pending write is never committed here.
+    if not (db.new or db.dirty or db.deleted):
+        await end_reads(db)
     online = await manager.online_among(visible)
     try:
         games = await state_manager.active_games_of(visible)

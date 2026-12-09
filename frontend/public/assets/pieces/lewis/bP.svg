@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="45" height="45" viewBox="4 0 37.5 43">
-  <!-- Набор «Льюис» по мотивам льюисских шахмат XII века: собственная работа проекта regence, CC0. -->
+  <!-- The "Lewis" set after the 12th-century Lewis chessmen: the regence project's own work, CC0. -->
   <g stroke="#1C0B07" stroke-width="1.5" stroke-linejoin="round">
   <path d="M14.5 39 L16 17.5 Q16.5 12.5 22.5 11.5 Q28.5 12.5 29 17.5 L30.5 39 Z" fill="#7A2E24"/>
   <path d="M19.5 13.5 L19 39 M25.5 13.5 L26 39" stroke-width="0.9" opacity="0.55"/>

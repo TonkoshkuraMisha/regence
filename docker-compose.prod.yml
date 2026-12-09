@@ -253,7 +253,7 @@ services:
     command:
       - |
         while true; do
-          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --filter '- *.partial/**' --filter '- *.tmp' --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *'             || echo "backup-offsite: ERROR: rclone copy failed"
+          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --filter '- *.partial/**' --filter '- *.tmp' --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *'             || { echo "backup-offsite: ERROR: rclone copy failed"; [ -z "$${BACKUP_ALERT_WEBHOOK_URL:-}" ] || wget -q -T 10 -O /dev/null --post-data "regence backup-offsite: rclone copy failed" "$${BACKUP_ALERT_WEBHOOK_URL}" || echo "backup-offsite: WARNING: alert webhook is unreachable"; }
           sleep "$$(( $${BACKUP_OFFSITE_INTERVAL_MIN:-5} * 60 ))"
         done
     env_file: .env
@@ -273,6 +273,9 @@ services:
     image: regence-web:latest
     ports:
       - "${HTTP_PORT:-80}:80"
+    volumes:
+      # Lazily loaded files of earlier releases (task 44.9): a page opened before a deploy keeps working.
+      - web_previous_assets:/usr/share/nginx/previous/assets
     depends_on:
       api:
         condition: service_healthy
@@ -287,3 +290,4 @@ secrets:
 volumes:
   postgres_data:
   redis_data:
+  web_previous_assets:

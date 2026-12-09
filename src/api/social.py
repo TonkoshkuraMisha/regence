@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
@@ -21,7 +21,16 @@ from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH
-from src.services import direct_challenge, kid_watchers, notifications, player_kinds, player_marks, presence, presence_rules
+from src.services import (
+    direct_challenge,
+    kid_mode,
+    kid_watchers,
+    notifications,
+    player_kinds,
+    player_marks,
+    presence,
+    presence_rules,
+)
 
 router = APIRouter(dependencies=[Depends(rate_limit("social", "RATE_LIMIT_PUZZLES"))])
 
@@ -33,10 +42,17 @@ def _real_players() -> tuple[ColumnElement[bool], ...]:
     return player_kinds.real_players()
 
 
-async def _player(db: AsyncSession, username: str) -> User:
+async def _player(db: AsyncSession, username: str, viewer: User | None, *, undo: bool = False) -> User:
+    """
+    A live player by name for an action of the viewer (None - a guest); unknown - 404 user_not_found. A child the viewer
+    may not see (task 44.5, kid_mode.hidden_kids) is unknown too: follow, relation, challenge, the messages routes and the
+    player's feed must not confirm that the child's account exists. undo - undoing what the viewer already did
+    (unfollow, unblock), which tells nothing new, skips that check.
+    """
     query = select(User).where(func.lower(User.username) == username.lower(), *_real_players())
     user = (await db.execute(query)).scalar_one_or_none()
-    if user is None:
+    if user is None or (not undo and user.kid_mode
+                        and await kid_mode.hidden_kids(db, viewer.id if viewer else None, [user.id])):
         raise ApiError(404, "user_not_found", username=username)
     return user
 
@@ -75,10 +91,9 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
     the players the child follows (owner decision 9.1, task 36.2): a stranger cannot look a child up.
     """
     prefix = q.strip().lower()
-    chosen_by_kid = select(Follow.follower_id).where(Follow.followee_id == user.id)
     rows = (await db.execute(
         select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players(),
-                           or_(User.kid_mode.is_(False), User.id.in_(chosen_by_kid)))
+                           kid_mode.visible_clause(user.id))
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()
     return {"players": await _cards(db, user, rows)}
@@ -90,7 +105,7 @@ async def follow(username: str, db: AsyncSession = Depends(get_db), user: User =
     Following a player; a repeat changes nothing, following oneself - a refusal. Returns the relation (followed or not, friends
     or not).
     """
-    target = await _player(db, username)
+    target = await _player(db, username, user)
     if target.id == user.id:
         raise ApiError(400, "cannot_follow_self")
     exists = await db.scalar(select(Follow.id).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
@@ -102,18 +117,25 @@ async def follow(username: str, db: AsyncSession = Depends(get_db), user: User =
 
 @router.delete("/follow/{username}", response_model=None)
 async def unfollow(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    target = await _player(db, username)
+    target = await _player(db, username, user, undo=True)
+    hidden = target.kid_mode and bool(await kid_mode.hidden_kids(db, user.id, [target.id]))
+    if hidden and await db.scalar(select(Follow.id).where(Follow.follower_id == user.id,
+                                                          Follow.followee_id == target.id)) is None:
+        # Undoing a follow one never made would confirm the child exists (task 44.5): unknown, like any other name.
+        raise ApiError(404, "user_not_found", username=username)
     await db.execute(delete(Follow).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     await db.commit()
     # A child who stops following a player who is watching the child's live game takes that view away (task 44.4).
     await kid_watchers.drop_hidden_spectators(db, user, only=[target.id])
+    if hidden:
+        return {"following": False}      # a child the viewer may not see: no relation card (task 44.5)
     return await relation(username, db, user)
 
 
 @router.get("/relation/{username}", response_model=None)
 async def relation(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Whether I follow them, whether they follow me (together - "friends") and whether they are online."""
-    target = await _player(db, username)
+    target = await _player(db, username, user)
     following = await db.scalar(select(Follow.id).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
     followed_by = await db.scalar(select(Follow.id).where(Follow.follower_id == target.id, Follow.followee_id == user.id))
     return {"username": target.username, "self": target.id == user.id,
@@ -125,8 +147,12 @@ async def relation(username: str, db: AsyncSession = Depends(get_db), user: User
 @router.get("/following", response_model=None)
 async def following_list(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Whom I follow - with the "online" and "friend" marks; those online first."""
+    # A child who does not follow the viewer back is left out (task 44.5): a follow made before the child's kid mode
+    # must not keep showing the child's card; the follow row itself stays and is undone by unfollow.
     rows = (await db.execute(
-        select(User).join(Follow, Follow.followee_id == User.id).where(Follow.follower_id == user.id).order_by(User.username)
+        select(User).join(Follow, Follow.followee_id == User.id).where(Follow.follower_id == user.id,
+                                                                       kid_mode.visible_clause(user.id))
+        .order_by(User.username)
     )).scalars().all()
     mutual = set((await db.execute(
         select(Follow.follower_id).where(Follow.followee_id == user.id)
@@ -147,7 +173,7 @@ async def challenge(username: str, payload: ChallengeIn, db: AsyncSession = Depe
     A direct challenge: one's own private invitation (code) goes to the opponent as a notification. Who may challenge
     whom - src/services/direct_challenge.py (blocks, kid mode); its own limits per sender and per target.
     """
-    target = await _player(db, username)
+    target = await _player(db, username, user)
     await enforce_rate_limit("challenge", f"user:{user.id}", direct_challenge.CHALLENGES_PER_SENDER,
                              direct_challenge.CHALLENGE_WINDOW_S, "too_many_challenges")
     await enforce_rate_limit("challenge_to", f"user:{user.id}:{target.id}", direct_challenge.CHALLENGES_PER_TARGET,

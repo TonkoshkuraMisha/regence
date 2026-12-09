@@ -26,7 +26,7 @@ from src.core.types import JsonObject
 from src.models.social import Block, Follow, Post, PostComment, PostLike
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, notifications, player_marks, two_factor
-from src.services.attachments import POST_KINDS, build_attachment, clean_text
+from src.services.attachments import POST_KINDS, build_attachment, clean_text, hide_children
 
 # Maximum length of a post and comment text in characters (the excess is truncated).
 BODY_MAX = 2000
@@ -60,13 +60,15 @@ async def _views(db: AsyncSession, posts: Sequence[Post], viewer: User | None) -
     authors = {u.id: u for u in (await db.execute(
         select(User).where(User.id.in_({p.author_id for p in posts})))).scalars().all()}
     marks = await player_marks.of_users(db, authors.values())
+    # A card shows no child hidden from this viewer, even one stored before that rule (task 45.1).
+    cards = await hide_children(db, viewer.id if viewer else None, [p.attachment for p in posts])
     out = []
-    for p in posts:
+    for p, card in zip(posts, cards, strict=True):
         author = authors.get(p.author_id)
         out.append({"id": p.id, "author": author.username if author else None,
                     "avatar": author.avatar if author else None,
                     **(marks[author.id] if author else {"sponsor": False, "podium": None}),
-                    "body": p.body, "attachment": p.attachment,
+                    "body": p.body, "attachment": card,
                     "created_at": _iso(p.created_at), "likes": likes.get(p.id, 0), "liked": p.id in liked,
                     "comments": comments.get(p.id, 0), "mine": viewer is not None and p.author_id == viewer.id,
                     "hidden": p.hidden_at is not None, "held": p.held})

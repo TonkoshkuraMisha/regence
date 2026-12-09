@@ -279,7 +279,9 @@ For each section: what it does → files → where the data comes from → how i
 
 - **The rule.** The engine is called only through `get_engine_pool(path).acquire()` (`src/services/engine_pool.py`): no
   more than `ENGINE_POOL_SIZE` processes; a request over the limit waits and gets a "pool busy" refusal, not a new
-  process. Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
+  process. The refusal reaches the caller - 503 `engine_busy` with `Retry-After` at the API (one handler in `src/main.py`),
+  a retry in the worker (a simulated tournament game is released for it) - and never a silently weaker answer; every
+  search carries a time limit (a guard test, task 45.8). Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
   hash, and the background review runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait (task 41.13).
 - **Who uses it.** A bot's move, game review, the mentor, "find the mate", tournament simulation, puzzle checking.
   Working time by kind — the metric `regence_engine_seconds_total{kind}`.
@@ -550,7 +552,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
   offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). The
   game chat is not stored in the database; its free text is kept two days in Redis (`game_chat_log.py`) so a report on
-  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14). A
+  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14), and a player
+  who opens the game again (a reload, a lost connection) gets the chat so far from the same copy (`chat_history`, task
+  44.8; quick phrases are kept as codes). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
@@ -699,8 +703,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   (`services/pendingBotSave.ts`, key `regence_pending_bot_saves`, keyed by `save_id`) until the server takes or refuses it; it is repeated
   while the network is down and sent again when the board next opens, and the server answers a repeat with the game
   already written (`games.client_save_id`, unique - task 41.44). In a casual game with a bot there is a pause (the clocks stop, the bot does not move, the
-  position is hidden; stored in the snapshot as `paused`); in a ladder or tournament game there is no pause, and there
-  is no cancelling of a game with a bot at all. On the left — the "New game" button (a step-by-step window
+  position is hidden; stored in the snapshot as `paused`; not in a ladder or tournament game). Every bot game has "Abort
+  game" until the player's first move (no result, nothing saved - owner decision of 08.12.2026, task 44.7); a ladder or
+  tournament game is cancelled on the server too (`ladder.abort_unstarted`, `tournaments.abort_unstarted_game`: the
+  session goes, the tournament game becomes unstarted; `abort_too_late` once the player has moved). On the left — the "New game" button (a step-by-step window
   `chessboard/NewGameDialog.tsx`: opponent, time, start), the game in progress, the bot opponent, tournaments and the
   lobby; on the right — the tabs "Moves / Chat / Mentor / X-ray". The player bars with the clocks stand above and below
   the board on a narrow screen and at the top and the bottom of the right column from 1280 px (`useMediaQuery`,

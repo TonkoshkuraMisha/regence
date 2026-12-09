@@ -54,4 +54,6 @@ export const ladderApi = {
     /** Start a game of the current rung; random — the server picks the colour. */
     start: (color: 'white' | 'black' | 'random') =>
         apiRequest<LadderStart>('/bots/ladder/start', {method: 'POST', body: JSON.stringify({color})}, 'ladder.startFailed'),
+    /** Cancel the open game before the player's first move (task 44.7): no result, no rating; abort_too_late after it. */
+    abort: () => apiRequest<{ aborted: boolean }>('/bots/ladder/abort', {method: 'POST'}, 'common.actionFailed'),
 };

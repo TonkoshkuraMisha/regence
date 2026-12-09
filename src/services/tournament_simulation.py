@@ -50,7 +50,7 @@ from src.services.bots.base import (
     static_board_eval_cp,
 )
 from src.services.bots.personality import weaker_move
-from src.services.engine_pool import engine_work
+from src.services.engine_pool import EngineBusyError, engine_work
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +237,17 @@ async def claim(db: AsyncSession, game_id: int) -> bool:
     return bool(getattr(result, "rowcount", 0))
 
 
+async def release(db: AsyncSession, game_id: int) -> None:
+    """
+    Gives a claimed, unplayed tournament game back (task 45.8): the engine pool stayed busy during its simulation, and
+    the task's retry must be able to claim it at once instead of waiting out tournaments.CLAIM_TIMEOUT.
+    """
+    await db.rollback()
+    await db.execute(update(TournamentGame).where(TournamentGame.id == game_id, TournamentGame.result.is_(None))
+                     .values(started_at=None))
+    await db.commit()
+
+
 def _pgn_name(player: TournamentPlayer) -> str:
     """Participant name for the PGN: a historical bot, an archetype or a personality; without a name - a neutral entry."""
     from src.api.bots import BOT_METADATA
@@ -306,10 +317,14 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
         if _historical_bot_key(seat):
             await bot_memory.refresh(db, seat.bot_key or "")
     # A game is processor work: in a separate thread, so as not to hold the event loop.
-    with engine_work("simulation"):
-        moves, result, termination = await asyncio.to_thread(
-            play, player_for(white_seat, historic), player_for(black_seat, historic),
-        )
+    try:
+        with engine_work("simulation"):
+            moves, result, termination = await asyncio.to_thread(
+                play, player_for(white_seat, historic), player_for(black_seat, historic),
+            )
+    except EngineBusyError:
+        await release(db, tournament_game_id)             # the task retries it (simulate_tournament_game_task)
+        raise
     logger.info("Tournament %s game %s: %s in %d plies", tournament.id, tgame.id, result, len(moves))
     following = await save_and_record(db, tournament, tgame, moves, result, termination)
     await _remember_openings(db, white_seat, black_seat, moves, result)

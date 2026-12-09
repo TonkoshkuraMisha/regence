@@ -29,8 +29,9 @@ Where the data comes from:
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -39,9 +40,9 @@ from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
-from src.services import account_state
+from src.services import player_kinds
 from src.services.arena_schedule import CONFERENCE_ZONES
-from src.services.league import season_bounds
+from src.services.league import season_bounds, within_season
 
 # How many of a conference's best participants count towards its standing in one arena.
 TOP_PLAYERS = 10
@@ -173,14 +174,23 @@ def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[JsonObject]:
     return sorted(table, key=lambda row: (-row["score"], order.index(row["conference"])))
 
 
+def _counted(query: Select[Any]) -> Select[Any]:
+    """
+    The one rule for whose arena points reach a conference (task 41.5, extended to the Cup and the matches by task 45.3,
+    to closed accounts by task 46.1 - player_kinds.standing_players): a player marked for unfair play or a closed
+    account adds nothing - to the arena's conference table, the season Cup, or a conference match's score and player
+    count. The query must select from ArenaPlayer.
+    """
+    return query.join(User, User.id == ArenaPlayer.user_id).where(*player_kinds.standing_players())
+
+
 async def arena_table(db: AsyncSession, arena_id: int) -> list[JsonObject]:
     """
     Arena conference standings -- by the conferences remembered for participants at entry; a player marked for unfair
     play adds nothing to their conference (task 41.5).
     """
-    rows = (await db.execute(select(ArenaPlayer.conference, ArenaPlayer.score)
-                             .join(User, User.id == ArenaPlayer.user_id).where(
-        ArenaPlayer.arena_id == arena_id, ArenaPlayer.conference.is_not(None), User.is_cheater.is_(False)))).all()
+    rows = (await db.execute(_counted(select(ArenaPlayer.conference, ArenaPlayer.score)).where(
+        ArenaPlayer.arena_id == arena_id, ArenaPlayer.conference.is_not(None)))).all()
     return team_scores((conference, score) for conference, score in rows)
 
 
@@ -189,13 +199,14 @@ async def cup(db: AsyncSession, season: str | None = None, now: datetime | None 
     Conference Cup for a season: the sum of arena (and Swiss) standings that started in this month. The table always has all
     five
     conferences: {"conference", "score", "arenas"} -- arenas: in how many arenas the conference scored. Participants
-    with points above zero are taken; each arena division is a separate arenas entry and is counted separately.
+    with points above zero are taken; each arena division is a separate arenas entry and is counted separately. A player
+    marked for unfair play adds nothing (_counted).
     """
     key, start, end = season_bounds(season, now)
     rows = (await db.execute(
-        select(ArenaPlayer.arena_id, ArenaPlayer.conference, ArenaPlayer.score)
+        _counted(select(ArenaPlayer.arena_id, ArenaPlayer.conference, ArenaPlayer.score))
         .join(Arena, Arena.id == ArenaPlayer.arena_id)
-        .where(Arena.starts_at >= start, Arena.starts_at < end, ArenaPlayer.conference.is_not(None),
+        .where(within_season(Arena.starts_at, start, end), ArenaPlayer.conference.is_not(None),
                ArenaPlayer.score > 0)
     )).all()
     by_arena: dict[int, list[tuple[str | None, int]]] = defaultdict(list)
@@ -217,7 +228,8 @@ async def cup(db: AsyncSession, season: str | None = None, now: datetime | None 
 async def matches(db: AsyncSession, season: str | None = None, now: datetime | None = None) -> list[JsonObject]:
     """
     Conference matches of the season and not yet started: {"arena_id", "home", "guest", "starts_at", "status", "home_score",
-    "guest_score", "players"} in start order. Score -- the sides' arena points in match units (win 1, draw 1/2).
+    "guest_score", "players"} in start order. Score -- the sides' arena points in match units (win 1, draw 1/2); a
+    player marked for unfair play adds neither points nor a head to the count (_counted).
     """
     from src.services import arena as arena_service
     from src.services import conference_match_rules as match_rules
@@ -225,12 +237,12 @@ async def matches(db: AsyncSession, season: str | None = None, now: datetime | N
     now = now or datetime.now(UTC)
     _, start, end = season_bounds(season, now)
     rows = list((await db.execute(select(Arena).where(
-        Arena.format == "match", or_(Arena.starts_at.between(start, end), Arena.starts_at > now))
+        Arena.format == "match", or_(within_season(Arena.starts_at, start, end), Arena.starts_at > now))
         .order_by(Arena.starts_at, Arena.id))).scalars())
     if not rows:
         return []
-    totals = (await db.execute(select(ArenaPlayer.arena_id, ArenaPlayer.conference, func.sum(ArenaPlayer.score),
-                                      func.count()).where(ArenaPlayer.arena_id.in_([a.id for a in rows]))
+    totals = (await db.execute(_counted(select(ArenaPlayer.arena_id, ArenaPlayer.conference, func.sum(ArenaPlayer.score),
+                                              func.count())).where(ArenaPlayer.arena_id.in_([a.id for a in rows]))
                                .group_by(ArenaPlayer.arena_id, ArenaPlayer.conference))).all()
     score = {(arena_id, conference): (int(points), int(count)) for arena_id, conference, points, count in totals}
     out = []
@@ -249,7 +261,7 @@ async def players_by_conference(db: AsyncSession) -> dict[str, int]:
     conference is in the answer, with 0 when nobody chose it.
     """
     rows = await db.execute(select(User.country, func.count(User.id)).where(
-        User.country.is_not(None), User.is_cheater.is_(False), *account_state.open_account()).group_by(User.country))
+        User.country.is_not(None), *player_kinds.standing_players()).group_by(User.country))
     counts = dict.fromkeys(CONFERENCE_ZONES, 0)
     for country, count in rows:
         conference = conference_of(country)

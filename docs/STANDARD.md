@@ -1028,7 +1028,8 @@ in `ToDo.md`.
 |---|---|
 | Threefold repetition, 50-move rule | automatic draw; fivefold and 75 moves have their own termination codes |
 | Takeback with a person | casual games only, with the opponent's consent; never in rated games |
-| Abandonment threshold | bullet 30 s, blitz 60 s, rapid 2 min, classical 3 min |
+| Abandonment threshold | the remaining player may claim a win (a draw without mating material) or a draw after 30 s in bullet and blitz, 60 s in rapid and classical (task 41.4, decision P6); unclaimed, the absent player loses after 3 min in bullet and blitz, 5 min in rapid, 10 min in classical (`game_state.ABANDON_TIMEOUT_BY_CATEGORY`) |
+| Insult filter in the game chat | not applied: a game chat line is live and short; a report is checked against the server's two-day copy (task 39.14), and chat bans, blocks and kid mode apply. The other channels (messages, feed, clubs, teams, study) use `civility.py` |
 | Rating system | Elo for now, with a `rating_history` ledger so Glicko-2 later is a recalculation |
 | Rated variants | Chess960 unrated until ≥ 50 games a week |
 | Cheater mark | the automatic step only files a report; a moderator marks the account |
@@ -1112,9 +1113,9 @@ The gaps cluster in five places:
 | Move accepted only for `ply == current_ply` | 🟡 | `state_version` optional: missing → check skipped (`websockets.py:765-767`) |
 | Draw offer rules | 🟡 | one per position, a move declines; no cooldown, lost on Redis recovery |
 | Takeback in human games | ❌ | bots only (product choice) |
-| Abandonment / claim | ✅ | 3 min disconnect → win or draw by material |
+| Abandonment / claim | ✅ | a claim after 30/60 s, an automatic loss after 3/3/5/10 min by category (updated 09.12, task 42.22) |
 | Versioned message schemas | ❌ | hand-parsed dicts, unknown actions silently skipped |
-| Idempotent duplicate move | 🟡 | duplicate `command_id` ignored without an ack |
+| Idempotent duplicate move | ✅ | a resent move (the same `command_id`) gets `move_ack` with the position (`websockets._move_ack`; updated 09.12, task 42.22) |
 | Snapshot on reconnect / on stale move | ✅ | `_send_active_game_snapshot_if_exists`, `version_mismatch` |
 | Spectator delay for tournament games | ❌ | not found |
 | WS Origin check | ❌ | auth by one-time ticket only |
@@ -1444,7 +1445,7 @@ Evidence was read from the code; a row is "done" only with a test named.
 | 11 | Secrets in env, secret scanning, rotation documented | partial | `.env`, gitleaks in `security.yml`; `SECRET_KEY` rotation in `DEPLOY.md` | - (every secret's rotation: `DEPLOY.md` section 8k, 05.12) |
 | 12 | CSP without inline scripts, HSTS, nosniff, frame-ancestors, Permissions-Policy, CORS own origins | done | `frontend/security_headers.inc`, `nginx.conf` HSTS map, `CORSMiddleware`; `tests/test_security_headers.py` | `style-src 'unsafe-inline'`; Permissions-Policy lists three features |
 | 13 | pip-audit/npm audit, SAST, images pinned by digest, SBOM | partial | `security.yml` (pip-audit, npm audit, CodeQL, gitleaks), Dependabot | base images pinned by digest and a CycloneDX SBOM per run (`security.yml` job `sbom`, 05.12); no Semgrep |
-| 14 | Logs without personal data, IP retention documented, no trackers | done | `src/core/privacy_scrub.py`; game IPs 12 h (`fair_play.PLAYER_IP_TTL_S`); own product metrics only; `tests/test_privacy_scrub.py` | log and Sentry retention placeholders in the privacy policy (lawyer, owner item 1.5) |
+| 14 | Logs without personal data, IP retention documented, no trackers | done | `src/core/privacy_scrub.py`; game IPs 12 h (`fair_play.PLAYER_IP_TTL_S`); own product metrics only; `tests/test_privacy_scrub.py` | log and Sentry retention placeholders in the privacy policy (lawyer, owner item 1.5); no retention for notifications, direct messages, e-mail tokens, puzzle attempts and feedback, which the retention rule of section 6 requires (task 45.20) |
 | 15 | Multi-accounting and abuse signals | partial | same-IP signal (`fair_play.remember_player_ip`), engine requests from the opponent's IP, Turnstile, invite mode; `tests/test_fair_play.py` | no persistent account linking or device signal; no moderator view of same-IP clusters |
 
 ### Tech-debt register
@@ -1480,6 +1481,9 @@ when it starts to hurt or a nearby change touches it.
 | TD-25 | Nginx trusts the Hetzner Cloud Firewall as the only guard of the origin: ports 80/443 are published on all addresses, and no nginx allow-list repeats the Cloudflare ranges | cold audit 06.12.2026 | accepted for launch (`DEPLOY.md` section 4, step 5 says so); an nginx `allow`/`deny` copy of the ranges is a later hardening |
 | TD-26 | A new release reloads a visible tab on any page where no game is running (`frontend/src/services/releaseCheck.ts`): an unsent post, a form, a puzzle or a lesson in progress is lost; only `Chessboard` sets `gameInProgress` | cold audit 07.12.2026 | accepted for now: a stale bundle breaks worse (41.31); revisit with a "dirty" flag for forms and trainers |
 | TD-23 | The premove queue shared by tabs (`usePremoves`, 41.8) runs only in the tab that changed it last; if that tab cannot run it (it shows an earlier position, its socket is down), the other tab does not, and the premove simply does not fire | cold audit 05.12.2026 | accepted: a premove is a convenience, the player still moves by hand; revisit with 41.8 follow-ups |
+| TD-27 | A player challenge's own rating range: the server takes `min_rating`/`max_rating` (an order of choice, rule 7), but the client never sends them | 09.12.2026 (task 42.22) | when the lobby challenge form is next reworked |
+| TD-28 | Takeback with a person in casual games (decision of 01.12: with the opponent's consent, never in rated games) is not built: takeback exists with bots only | 09.12.2026 (task 42.22) | after the feature freeze, by the owner's order of features |
+| TD-29 | The fair-play signals have no engine-correlation measure (how often the moves match an engine's first choice); timing, focus and same-address engine requests only | 09.12.2026 (task 42.22) | with the anticheat work after launch |
 
 #### External review of 03.12.2026
 
@@ -1559,6 +1563,9 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 09.12.2026 | Consistency review (owner request 08.12): four independent area reviewers - the life of a game, ratings and tables, people and communication, the interface and its words - compared how every place handles the same situation | about 40 inconsistencies, 7 questions for the owner | sprint 46: 46.1-46.11 (`docs/reviews/2026-12-09-consistency-review.md`) |
+| 08.12.2026 | Second cold pass, by hand (the scheduled audit of 08.12 did not run): six independent area reviewers over `dev` at `275aa4f8` - the code since the morning review and the areas it read least - plus every check (pytest, vitest, build) | no P0; P1: 16 (9 verified by the lead); about 60 P2 | sprint 45: 45.1-45.22 (`docs/reviews/2026-12-08-cold-review-second-pass.md`) |
+| 08.12.2026 | Full cold review (morning), six independent area reviewers over `dev` at `1d53e9c8` | P0: 1 (branch protection), P1: 13, P2: 31, design: 10 | sprint 43: 43.1-43.17 (`docs/reviews/2026-12-08-full-cold-review.md`) |
 | 07.12.2026 | External review of the core snapshot (9 parts), every claim checked by four independent passes, the P0 by hand, reproduced where possible | 41 confirmed or partly (P0: 5, P1: 11), 9 not confirmed, 2 already recorded (39.41, 39.46) | sprint 42 (top priority, owner decision 07.12): 42.1-42.22 |
 | 07.12.2026 | By hand (no scheduled audit pull request), Monday (live game core) + `dev` since 06.12 01:59 UTC (#622-#657) | 14 / 24 (no P0; P1: 2) | sprint 39: 39.39-39.52, TD-26; three comments fixed (`ws_protocol.MAX_BASE_TIME_MS`, two in `game_state.py`) |
 | 06.12.2026 | By hand (no scheduled audit pull request), Sunday (operations) + `dev` since 05.12 09:40 UTC (#594-#621) | 7 / 10 (P0: 2) | sprint 39: 39.33-39.37 (39.38 not confirmed: the log safety net masks the address), TD-24, TD-25 |

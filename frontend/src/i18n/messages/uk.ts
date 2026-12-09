@@ -6,6 +6,8 @@ import type {Messages} from './en';
 
 export const uk: Messages = {
     common: {
+        unknownPlayer: 'Невідомий гравець',
+        hiddenPlayer: 'Прихований гравець',
         botMark: 'Бот',
         actionFailed: 'Не вдалося — спробуйте ще раз',
         copyFailed: 'Не вдалося скопіювати — виділіть текст і скопіюйте вручну',
@@ -1285,6 +1287,7 @@ export const uk: Messages = {
         botFlagFell: 'Прапорець упав! Партію проти {bot} завершено за часом ({result}).',
         botGameInOtherTab: 'Ваша партія з ботом відкрита в іншій вкладці — продовжуйте її там.',
         resigned: 'Ви здалися. Перемога за {bot} ({result}).',
+        botAborted: 'Партію скасовано до вашого першого ходу: вона не записується й не рахується.',
         fideResult: 'Підсумок за правилами FIDE: {result}',
         reasons: {
             checkmate: 'мат',
@@ -1543,6 +1546,7 @@ export const uk: Messages = {
         repertoire_bad_pgn: 'У цьому PGN не знайдено ліній від початкової позиції',
         repertoire_move_not_found: 'Цього ходу немає в репертуарі',
         chat_banned: 'Чат для вас поки вимкнено',
+        writing_banned: 'Модератор тимчасово призупинив ваші тексти для інших гравців',
         study_room_not_found: 'Кімнату розбору не знайдено',
         study_host_only: 'Це може лише ведучий',
         study_bad_position: 'Така позиція неможлива',
@@ -1638,6 +1642,7 @@ export const uk: Messages = {
         email_link_invalid: 'Посилання недійсне, застаріле або вже використане',
         too_many_emails: 'Забагато листів, спробуйте пізніше',
         account_in_game: 'Спершу дограйте поточну партію, потім видаляйте акаунт',
+        account_in_correspondence: 'Спершу дограйте або здайте заочні партії й партії сеансу, потім видаляйте акаунт',
         account_deletion_pending: 'Цей акаунт буде видалено {delete_after}. До того часу його можна відновити',
         lesson_progress_limit: 'Забагато уроків у процесі (не більше {max})',
         tournament_not_found: 'Турнір не знайдено',
@@ -1690,6 +1695,7 @@ export const uk: Messages = {
         vacation_days_invalid: 'Оберіть від 1 до {left} днів відпустки',
         correspondence_game_limit: 'У вас уже {max} партій листуванням у грі',
         correspondence_challenge_limit: 'У вас уже {max} викликів в очікуванні — спершу скасуйте якісь',
+        correspondence_challenge_pending: 'Ваш виклик цьому гравцеві ще чекає на відповідь',
         challenge_closed: 'Цей гравець не приймає від вас викликів',
         not_a_player: 'Це можуть зробити лише гравці цієї партії',
         not_your_turn: 'Зараз не ваш хід',
@@ -1734,6 +1740,7 @@ export const uk: Messages = {
         spectators_full: 'У цієї партії вже стільки глядачів, скільки вона може прийняти - спробуйте трохи згодом',
         chat_forbidden: 'Писати в чат партії можуть лише її учасники',
         draw_offer_too_soon: 'Нічию можна запропонувати лише раз за хід',
+        draw_offer_before_moves: 'Нічию можна запропонувати, коли обидва гравці вже зробили хід',
         game_not_in_progress: 'Партія не триває',
         abort_too_late: 'Скасувати партію можна лише до другого ходу',
         no_draw_offer: 'Немає пропозиції нічиєї, яку можна прийняти',
@@ -2798,8 +2805,6 @@ export const uk: Messages = {
         search: 'Знайти гравця',
         searchPlaceholder: 'Ім\'я гравця',
         nobody: 'Нікого не знайшли',
-        online: 'у мережі',
-        offline: 'не в мережі',
         follow: 'Підписатися',
         unfollow: 'Відписатися',
         friends: 'Ви друзі',
