@@ -55,7 +55,7 @@ function StandingsOverlay({tournament, onClose}: { tournament: Tournament; onClo
                     {rows.map((r) => (
                         <tr key={r.seat} className={r.seat === tournament.my_seat ? 'bg-amber-900/40 font-bold' : ''}>
                             <td className="px-1 w-6 text-boxwood/70">{r.place}</td>
-                            <td className="px-1 truncate">{name(r.seat)}</td>
+                            <td className="px-1 wrap-anywhere">{name(r.seat)}</td>
                             <td className="px-1 text-right font-mono">{r.points}</td>
                         </tr>
                     ))}

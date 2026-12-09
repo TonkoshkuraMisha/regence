@@ -27,7 +27,7 @@ export function TimedLeaders({refreshKey}: { refreshKey: unknown }) {
         <li key={`${r.place}-${r.username ?? `hidden-${index}`}`} data-testid="leader-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
-            <span className="flex-1 truncate">{playerLabel(r.username, t)}</span>
+            <span className="flex-1 min-w-0 wrap-anywhere">{playerLabel(r.username, t)}</span>
             <span className="font-mono">{r.score}</span>
         </li>
     );

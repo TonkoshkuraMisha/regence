@@ -52,7 +52,7 @@ export function ArenaPodium({standings, summary}: { standings: ArenaStanding[]; 
                         <div key={place} className={`flex flex-col items-center gap-1 min-w-0 flex-1 sm:flex-none max-w-[10rem] ${STEP_CLASS[place]}`}
                              data-testid={`arena-podium-${place}`}>
                             <Trophy place={place} className={TROPHY_CLASS[place]} testId={`arena-trophy-${place}`}/>
-                            <span className="font-bold text-amber-200 truncate max-w-full">{playerLabel(row.username, t)}</span>
+                            <span className="font-bold text-amber-200 wrap-anywhere max-w-full">{playerLabel(row.username, t)}</span>
                             <dl className="text-xs flex flex-col gap-0.5 w-full sm:w-36">
                                 <Line label={t('arenas.performance')} value={row.performance ?? '—'}/>
                                 <Line label={t('arenas.games')} value={played(row)}/>
