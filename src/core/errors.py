@@ -33,6 +33,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # Too many password checks at once in this process (src/core/security.py): a short wait, then this refusal (503).
     "password_hashing_busy": "The server is busy, please try again in a few seconds",
     "engine_busy": "The engine is busy, please retry in a few seconds",
+    "game_session_busy": "The game is busy, please try again",
     "engine_rate_limited": "Too many engine requests, please try again in {retry_after} s",
     "daily_limit_reached": "The free daily limit of {limit} is used up, it renews in {hours} h",
     "engine_locked_in_game": "Engine analysis and hints are unavailable during a game against a person",
@@ -166,6 +167,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "study_material_not_found": "Material not found",
     "team_name_invalid": "A team name must be {min} to {max} characters long",
     "team_name_taken": "This team name is already taken",
+    "name_reserved": "A name cannot start with {prefix}",
     "team_already_member": "You are already in a team",
     "team_not_member": "You are not in a team",
     "arena_finished": "This arena is over",

@@ -94,6 +94,9 @@ async def create_team(db: AsyncSession, user: User, name: str) -> Team:
     clean = " ".join(name.split())
     if not NAME_MIN <= len(clean) <= NAME_MAX:
         raise DomainError("team_name_invalid", min=NAME_MIN, max=NAME_MAX)
+    if clean.startswith(moderation.HIDDEN_NAME_PREFIX):
+        # Reserved for a name a moderator hid ("#17", task 46.2): unique by the row id, so never chosen by a player.
+        raise DomainError("name_reserved", prefix=moderation.HIDDEN_NAME_PREFIX)
     # A team name is shown to everyone in the league table: the same insult filter as other public texts (task 39.20).
     if civility.offensive(clean):
         raise DomainError("text_flagged")

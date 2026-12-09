@@ -43,6 +43,8 @@ class ReportIn(BaseModel):
     comment: str | None = Field(None, max_length=300)
     message_text: str | None = Field(None, max_length=300)
     game_id: int | None = None
+    # A message in a study room (task 46.2): the room code (study_room.create) instead of a game id.
+    study_code: str | None = Field(None, pattern=r"^[A-Za-z0-9]{8}$")
 
 
 class TranslationIn(BaseModel):
@@ -70,8 +72,11 @@ class ResolveIn(BaseModel):
 
 
 class TextReportIn(BaseModel):
-    """A report about a message, post or comment (task 30.3): "dm:12", "post:5", "comment:7"."""
-    subject: str = Field(..., pattern=r"^(dm|post|comment):\d{1,12}$")
+    """
+    A report about a text (moderation.SUBJECT_KINDS): a message, post or comment (task 30.3) - "dm:12", "post:5",
+    "comment:7" - and, since task 46.2, a club ("club:3"), a homework ("homework:8") or a team name ("team:4").
+    """
+    subject: str = Field(..., pattern=rf"^({'|'.join(moderation.SUBJECT_KINDS)}):\d{{1,12}}$")
     reason: str = Field("abuse", pattern="^(cheating|abuse|spam|other)$")
 
 
@@ -120,14 +125,14 @@ async def transparency_report(days: int = Query(moderation_report.TRANSPARENCY_P
 @router.post("/reports", response_model=None, status_code=status.HTTP_201_CREATED)
 async def create_report(payload: ReportIn, db: AsyncSession = Depends(get_db),
                         user: User = Depends(get_current_user)) -> JsonObject:
-    """A report about a player or about a message in a game chat."""
+    """A report about a player or about a message in a game chat or a study room (study_code, task 46.2)."""
     await _report_limit(user)
     target = (await db.execute(select(User).where(func.lower(User.username) == payload.target.lower()))).scalar_one_or_none()
     if target is None:
         raise ApiError(404, "user_not_found", username=payload.target)
     try:
         item = await moderation.report(db, user, target, payload.kind, payload.reason, payload.comment,
-                                       payload.message_text, payload.game_id)
+                                       payload.message_text, payload.game_id, payload.study_code)
     except DomainError as exc:
         raise _http(exc) from None
     return {"id": item.id}

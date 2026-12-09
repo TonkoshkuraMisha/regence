@@ -21,6 +21,7 @@ import {GuestNotice} from '../GuestNotice';
 import {Button, Page, PageHeader, Section} from '../ui';
 import {AssignmentForm} from './AssignmentForm';
 import {HomeworkList} from './HomeworkList';
+import {TextReportButton} from '../social/Civility';
 import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
 
@@ -175,6 +176,7 @@ export function ClubPage() {
             <Page width="narrow" testId="club-page">
                 {back}
                 <PageHeader icon={<School size={22}/>} title={club.name} description={t('clubs.coachLine', {coach: club.coach ?? '?'})}/>
+                {getToken() && <p className="-mt-2 mb-3 text-right"><TextReportButton subject={`club:${id}`}/></p>}
                 {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
                 {guardianSent && (
                     <p role="status" className="text-sm text-emerald-200 mb-3" data-testid="club-guardian-sent">
@@ -197,6 +199,7 @@ export function ClubPage() {
             {back}
             <PageHeader icon={<School size={22}/>} title={view.name}
                         description={view.about || t('clubs.coachLine', {coach: view.coach ?? '?'})}/>
+            {!view.is_coach && <p className="-mt-2 mb-3 text-right"><TextReportButton subject={`club:${id}`}/></p>}
             {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
             {view.is_coach && view.invite_code && (
                 <Section title={t('clubs.invite')} aside={t('clubs.studentsOf', {count: view.students, max: view.max_students})}>
@@ -232,7 +235,8 @@ export function ClubPage() {
             )}
             <Section title={t('clubs.homework')}>
                 <HomeworkList assignments={view.assignments} facts={view.is_coach ? null : facts}
-                              onDelete={view.is_coach ? (aid) => void act(() => clubsApi.unassign(id, aid)) : undefined}/>
+                              onDelete={view.is_coach ? (aid) => void act(() => clubsApi.unassign(id, aid)) : undefined}
+                              canReport={!view.is_coach}/>
             </Section>
             <Section title={t('clubs.members')}>
                 {view.members.length === 0 ? <p className="text-sm text-boxwood/75">{t('clubs.noStudents')}</p> : (

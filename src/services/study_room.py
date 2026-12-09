@@ -156,10 +156,17 @@ async def create(host_id: int, username: str) -> JsonObject:
     return view(room, host_id, [])
 
 
+def _chat_line(line: JsonObject, user_id: int | None) -> JsonObject:
+    """A stored chat line as the client sees it: the name, the text, the time and whether the viewer wrote it."""
+    return {"from": line["from"], "text": line["text"], "at": line["at"],
+            "mine": user_id is not None and line.get("from_id") == user_id}
+
+
 def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObject:
     """
     Room state for a participant: board, chat, those present and the question without the correct answer (the answer is
-    visible after it is revealed). The host additionally sees the participants' answers.
+    visible after it is revealed). The host additionally sees the participants' answers. A chat line carries mine
+    (the viewer wrote it) instead of the author's id, so the client offers a report only on the others' lines (task 46.2).
     """
     question = room.get("question")
     public_question = None
@@ -168,7 +175,8 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
         if question.get("revealed"):
             public_question["correct"] = question.get("correct")
     data = {"code": room["code"], "host": room["host"], "is_host": user_id == room["host_id"],
-            "version": room["version"], "board": room["board"], "chat": room["chat"], "question": public_question,
+            "version": room["version"], "board": room["board"], "chat": [_chat_line(line, user_id) for line in room["chat"]],
+            "question": public_question,
             "participants": present}
     if user_id == room["host_id"] and question:
         data["answers"] = room.get("answers", {})
@@ -214,8 +222,28 @@ async def say(code: str, user_id: int, username: str, text: str) -> JsonObject:
         raise DomainError("study_empty_message")
 
     def change(room: JsonObject) -> None:
-        room["chat"] = (room["chat"] + [{"from": username, "text": message, "at": time.time()}])[-CHAT_KEEP:]
+        line = {"from": username, "from_id": user_id, "text": message, "at": time.time()}
+        room["chat"] = (room["chat"] + [line])[-CHAT_KEEP:]
     return await _changed(code, user_id, change)
+
+
+async def said(code: str, user_id: int, username: str, text: str) -> bool:
+    """
+    Whether this player wrote exactly this text (spaces collapsed, as say() stores it) in the room: a chat line under
+    their name or, for the host, the current question - the check behind a report on a study message (task 46.2,
+    moderation.report). A room that is gone (TTL) or a malformed code proves nothing: False.
+    """
+    wanted = " ".join(text.split())
+    if not wanted or not code.isalnum():
+        return False
+    try:
+        room = await _load(code)
+    except DomainError:
+        return False
+    if any(line.get("from") == username and line.get("text") == wanted for line in room.get("chat", [])):
+        return True
+    question = room.get("question") or {}
+    return room.get("host_id") == user_id and question.get("prompt") == wanted
 
 
 async def ask(code: str, user_id: int, question: JsonObject) -> JsonObject:
