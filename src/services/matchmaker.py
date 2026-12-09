@@ -87,6 +87,11 @@ INVITE_CODE_LENGTH = 8
 INVITE_CODE_ALPHABET = string.ascii_letters + string.digits
 
 
+
+def _reserve_key(user_id: int) -> str:
+    """The player's reservation while a game starts (``matchmaking:reserve:{user_id}``, see the module description)."""
+    return f"matchmaking:reserve:{int(user_id)}"
+
 class MatchmakingError(DomainError):
     """An expected matchmaking refusal: a code from the registry src/core/errors.py and its parameters."""
 
@@ -251,12 +256,18 @@ class Matchmaker:
         token = uuid.uuid4().hex
         reserved: list[int] = []
         for uid in sorted({int(u) for u in user_ids}):
-            ok = await self.redis.set(f"matchmaking:reserve:{uid}", token, nx=True, px=RESERVATION_TTL_MS)
+            ok = await self.redis.set(_reserve_key(uid), token, nx=True, px=RESERVATION_TTL_MS)
             if not ok:
                 await self._release_players(token, *reserved)
                 raise MatchmakingError("players_busy")
             reserved.append(uid)
         return token
+
+    async def is_engaged(self, user_id: int) -> bool:
+        """Whether the player has a live game or is being started into one right now (their reservation is held)."""
+        if await self._state_manager.get_active_game_id(int(user_id)) is not None:
+            return True
+        return await self.redis.get(_reserve_key(user_id)) is not None
 
     async def _release_players(self, token: str, *user_ids: int) -> None:
         """
@@ -264,7 +275,7 @@ class Matchmaker:
         touched.
         """
         for uid in {int(u) for u in user_ids}:
-            key = f"matchmaking:reserve:{uid}"
+            key = _reserve_key(uid)
             if await self.redis.get(key) == token:
                 await self.redis.delete(key)
 
