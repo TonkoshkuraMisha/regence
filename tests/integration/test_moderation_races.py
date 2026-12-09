@@ -69,3 +69,52 @@ async def test_two_moderators_deciding_one_request_apply_it_once(pg, monkeypatch
         decisions = await db.scalar(select(func.count()).select_from(ModerationLogEntry)
                                     .where(ModerationLogEntry.report_id == report_id))
     assert decisions == 1
+
+
+async def test_two_requests_about_one_player_decided_at_once_do_not_deadlock(pg, monkeypatch):
+    """
+    Review of #748: locking only the decided request made a cycle - each moderator held their own request and the players,
+    then closed the other open request of the same player, which the other moderator held. The decision now locks every
+    request it closes, in id order, before anything else: the second moderator waits, then finds their request closed.
+    """
+    async with pg() as db:
+        first = User(username="mod_a", hashed_password="x", **ACTING_MODERATOR)
+        second = User(username="mod_b", hashed_password="x", **ACTING_MODERATOR)
+        suspect = User(username="suspect_two", hashed_password="x")
+        db.add_all([first, second, suspect])
+        await db.commit()
+        review = Report(kind="cheat_review", reporter_id=None, target_id=suspect.id, reason="auto")
+        periodic = Report(kind="cheat_review", reporter_id=None, target_id=suspect.id, reason="auto", context="periodic")
+        db.add_all([review, periodic])
+        await db.commit()
+        pairs, suspect_id = ((first.id, review.id), (second.id, periodic.id)), suspect.id
+
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real = rating_ledger.compensate_cheater_victims
+
+    async def gated(db, cheater_id):
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return await real(db, cheater_id)
+
+    monkeypatch.setattr(rating_ledger, "compensate_cheater_victims", gated)
+
+    async def decide(moderator_id: int, report_id: int) -> str:
+        async with pg() as db:
+            try:
+                await moderation.resolve(db, await db.get(User, moderator_id), report_id, "mark_cheater", "engine")
+                return "ok"
+            except DomainError as refused:
+                return refused.code
+
+    outcomes = await asyncio.gather(*(decide(m, r) for m, r in pairs))
+    assert sorted(outcomes) == ["ok", "report_not_found"]          # not a deadlock error
+    async with pg() as db:
+        assert await db.scalar(select(func.count()).select_from(ModerationLogEntry)
+                               .where(ModerationLogEntry.target_id == suspect_id)) == 1
