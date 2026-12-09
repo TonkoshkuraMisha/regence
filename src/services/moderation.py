@@ -328,7 +328,10 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     note = " ".join((note or "").split())[:NOTE_MAX] or None
     if action in NOTE_REQUIRED and note is None:
         raise DomainError("moderation_note_required")
-    item = await db.get(Report, report_id)
+    # The request row is locked first (task 45.16): two moderators deciding it at once are checked one after the other,
+    # so the second finds it closed instead of applying the decision - compensations, notifications, the log - twice.
+    # It is the first row this transaction locks; the players come after it (the ledger locks them in id order).
+    item = await db.get(Report, report_id, with_for_update=True, populate_existing=True)
     if item is None or item.status != "open":
         raise DomainError("report_not_found")
     if (action == "grant_sponsor") != (item.kind == "sponsor_claim") and action != "dismiss":
