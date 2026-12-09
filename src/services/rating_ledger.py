@@ -2,6 +2,7 @@
 The rating ledger service (task 35.4): records every rating change as a row of rating_history and compensates the
 victims of a cheater.
 
+- record_side: one player's row - a tournament game against a bot (src/api/bots.py), which has no bot side (task 46.7).
 - record_game: the two rows of a finished rated game, added to the session of finish_game (src/services/game_state.py)
   so they commit in the same transaction as the result and the new ratings; UNIQUE(game_id, user_id, kind) refuses a
   second application.
@@ -22,13 +23,22 @@ from src.models.user import RatingCategory, User
 from src.services.rating import classify_time_control
 
 
+def record_side(db: AsyncSession, game_id: int, user_id: int, category: str, before: int,
+                delta: int) -> None:
+    """
+    Adds the ledger row of one player's rating change by a game to the session - a game against a bot in a tournament
+    has only the player's side (task 46.7: the rating chart reads its games and this ledger).
+    """
+    db.add(RatingHistory(game_id=game_id, user_id=user_id, kind="game", category=category,
+                         rating_before=before, rating_after=before + delta, delta=delta))
+
+
 def record_game(db: AsyncSession, game: Game, category: RatingCategory,
                 white_before: int, white_delta: int, black_before: int, black_delta: int) -> None:
     """Adds the ledger rows of a finished rated game to the session (finish_game commits them with the result)."""
     for user_id, before, delta in ((game.white_player_id, white_before, white_delta),
                                    (game.black_player_id, black_before, black_delta)):
-        db.add(RatingHistory(game_id=game.id, user_id=user_id, kind="game", category=category,
-                             rating_before=before, rating_after=before + delta, delta=delta))
+        record_side(db, game.id, user_id, category, before, delta)
 
 
 async def compensate_cheater_victims(db: AsyncSession, cheater_id: int) -> int:

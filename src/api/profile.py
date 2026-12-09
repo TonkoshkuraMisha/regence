@@ -26,6 +26,7 @@ Archived champion pages load their games on first access (src/db/seed.ensure_cha
 """
 
 import time
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
@@ -40,12 +41,14 @@ from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError
+from src.core.moments import as_utc
 from src.core.public_ids import MAX_NUMERIC_ID, PUBLIC_ID_RE
 from src.core.types import JsonObject
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
+from src.models.rating_history import RatingHistory
 from src.models.user import RATING_CATEGORIES, RatingCategory, User
 from src.schemas.user import username_key
 from src.services import account_state, activity, arena_awards, kid_mode, legal, player_kinds, player_marks, sponsors
@@ -604,7 +607,10 @@ async def get_rating_history(
     """
     The player's rating after each rated game of the category - in chronological order.
     Taken from the values saved when the game finished (rating before the game + change),
-    rather than approximately reconstructed on the client.
+    rather than approximately reconstructed on the client. A game counts when the player's own side is stored - a
+    tournament game against a bot stores only the player's side (task 46.7, R-4); the refunds after a cheater (the
+    "compensation" rows of the rating ledger, src/services/rating_ledger.py) are points too, so the line ends at the
+    current rating. Each point says its kind: "game" or "compensation".
     """
     user = await _resolve_user(db, username, viewer)
     if not user:
@@ -613,14 +619,14 @@ async def get_rating_history(
     estimated_ms = Game.base_time_ms + ESTIMATED_MOVES * Game.increment_ms
     lower, upper = category_duration_bounds_ms(category)
     conditions = [
-        or_(Game.white_player_id == user.id, Game.black_player_id == user.id),
+        # The player's own side must be stored, not both: a tournament bot game has no bot side (task 46.7).
+        or_(and_(Game.white_player_id == user.id, Game.white_initial_rating.is_not(None),
+                 Game.white_rating_delta.is_not(None)),
+            and_(Game.black_player_id == user.id, Game.black_initial_rating.is_not(None),
+                 Game.black_rating_delta.is_not(None))),
         Game.status == GameStatus.COMPLETED,
         Game.is_rated == True,  # noqa: E712
         Game.finished_at.is_not(None),
-        Game.white_initial_rating.is_not(None),
-        Game.black_initial_rating.is_not(None),
-        Game.white_rating_delta.is_not(None),
-        Game.black_rating_delta.is_not(None),
     ]
     if lower is not None:
         conditions.append(estimated_ms >= lower)
@@ -649,7 +655,18 @@ async def get_rating_history(
             "delta": delta,
             "color": "white" if played_white else "black",
             "result": result,
+            "kind": "game",
         })
+    # The refunds of the ledger within the span of the games shown (all of them when no game is shown).
+    refunds = select(RatingHistory).where(RatingHistory.user_id == user.id, RatingHistory.kind == "compensation",
+                                          RatingHistory.category == category)
+    if rows:
+        refunds = refunds.where(RatingHistory.created_at >= rows[-1][1])
+    for refund in (await db.execute(refunds.order_by(RatingHistory.created_at, RatingHistory.id).limit(limit))).scalars():
+        points.append({"game_id": refund.game_id, "finished_at": refund.created_at.isoformat(),
+                       "rating": refund.rating_after, "delta": refund.delta, "color": None, "result": None,
+                       "kind": "compensation"})
+    points.sort(key=lambda point: as_utc(datetime.fromisoformat(point["finished_at"])))
 
     return {"category": category, "current_rating": user.rating_for(category), "points": points}
 
