@@ -173,7 +173,7 @@ async def create_tournament(
     if progress_branch:
         # The owner's row is locked until the commit below (task 39.57): two tabs starting a stage of the same branch
         # both used to find none running and both create one. The second now waits and finds the first.
-        await db.execute(select(User.id).where(User.id == owner.id).with_for_update())
+        await db.execute(select(User.id).where(User.id == owner.id).with_for_update(key_share=True))
         if await active_in_branch(db, owner.id, progress_branch) is not None:
             raise DomainError("tournament_active_exists")
 

@@ -39,6 +39,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -130,7 +131,10 @@ async def _lock_players(db: AsyncSession, *user_ids: int) -> None:
     once (a double click, two tabs, two acceptors of two challenges of one author) both read the old count and both
     write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
     """
-    await db.execute(select(User.id).where(User.id.in_(sorted(set(user_ids)))).order_by(User.id).with_for_update())
+    # FOR NO KEY UPDATE (key_share): it still serialises these callers, but does not hold up inserts elsewhere that
+    # only reference the players (notifications, games) by a foreign key.
+    await db.execute(select(User.id).where(User.id.in_(sorted(set(user_ids)))).order_by(User.id)
+                     .with_for_update(key_share=True))
 
 
 async def _ensure_room(db: AsyncSession, user: User) -> None:
@@ -183,7 +187,13 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
     challenge = CorrespondenceChallenge(from_id=author.id, to_id=target.id if target else None, days_per_move=days,
                                         color=color)
     db.add(challenge)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # uq_correspondence_challenges_pair: unreachable while the author's row lock above holds, but if a path ever
+        # bypasses it the player gets the same refusal instead of a 500.
+        await db.rollback()
+        raise DomainError("correspondence_challenge_pending") from None
     outbox = _Outbox()
     if target is not None:
         await outbox.add(db, target.id, "correspondence_challenge",
