@@ -369,3 +369,14 @@ def test_sql_category_bounds_match_classification(base_ms, inc_ms):
         and (category_duration_bounds_ms(category)[1] is None or estimated < category_duration_bounds_ms(category)[1])
     ]
     assert matching == [classify_time_control(base_ms, inc_ms)]
+
+
+async def test_equal_ratings_are_ordered_by_games_then_by_the_earlier_account(client, db_session):
+    """Task 46.6 (R-11): the leaderboard had no second key - equal ratings could swap places between two requests."""
+    first, second, third = await _add(db_session, _user("Early", blitz=1600), _user("Busy", blitz=1600),
+                                      _user("Late", blitz=1600))
+    second.blitz_games_played = 40
+    await db_session.commit()
+    ranks = [(row["rank"], row["username"]) for row in client.get(f"{API}/leaderboard?category=blitz").json()
+             if row["username"] in ("Early", "Busy", "Late")]
+    assert ranks == [(1, "Busy"), (2, "Early"), (3, "Late")]
