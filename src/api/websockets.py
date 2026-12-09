@@ -460,6 +460,13 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
         return
+    # The child rule once more, now that the viewer is on the list (task 45.20, A-7): a player who turned kid mode on
+    # between the check above and the join had their watchers swept (kid_watchers) before this one was there. Read after
+    # the join, either the sweep saw this spectator or this read sees the kid mode - no window is left.
+    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        await manager.remove_spectator(game.game_id, ctx.user.id)
+        await ctx.error("spectate_unavailable")
+        return
     white_user = await ctx.db.get(User, game.white_id)
     black_user = await ctx.db.get(User, game.black_id)
     white_time, black_time = _compute_live_clocks(game.state)
@@ -726,10 +733,19 @@ async def _claim_abandoned(ctx: ActionContext, data: JsonObject) -> None:
         await followup()
 
 
+# A draw can be offered once both players have moved (the half-moves of the game, its state_version): the board's button
+# is disabled before that, and the server says the same (task 46.6, K-5 - it used to accept an offer at move 0, so a
+# client of its own could offer a draw in a game that may still be aborted).
+DRAW_OFFER_MIN_PLIES = 2
+
+
 @action("offer_draw")
 async def _offer_draw(ctx: ActionContext, data: JsonObject) -> None:
     """Offer a draw: the offer is written to the game state (the draw_offer field) and goes to the opponent."""
     game = await _participant_game(ctx, data, in_progress=True)
+    if int(game.state.get("state_version", 0)) < DRAW_OFFER_MIN_PLIES:
+        await ctx.error("draw_offer_before_moves")
+        return
     # One offer per position: a repeat (or one after a refusal) - only after the next move.
     # Otherwise draw offers turn into a way of harassing the opponent in time trouble.
     version = str(game.state.get("state_version", 0))

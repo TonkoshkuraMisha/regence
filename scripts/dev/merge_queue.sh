@@ -43,14 +43,18 @@ for item in "$@"; do
     rebase_on_dev || { echo "#$pr stopped"; continue 2; }
     git push -q --force-with-lease >/dev/null 2>&1
     sleep 90
-    until [ "$(gh pr checks $pr --json name,bucket --jq "[.[] | select(.name as \$n | $REQUIRED | index(\$n))] | length > 0 and all(.bucket != \"pending\")" 2>/dev/null)" = "true" ]; do sleep 60; done
+    # Every required check must have reported, not only some: "length > 0" let a PR merge on the first one to finish
+    # while the others had not even started (task 45.20, F-9).
+    until [ "$(gh pr checks $pr --json name,bucket --jq "[.[] | select(.name as \$n | $REQUIRED | index(\$n))] | length == ($REQUIRED | length) and all(.bucket != \"pending\")" 2>/dev/null)" = "true" ]; do sleep 60; done
     if [ "$(gh pr checks $pr --json name,bucket --jq "[.[] | select(.name as \$n | $REQUIRED | index(\$n))] | all(.bucket == \"pass\")")" != "true" ]; then
       echo "#$pr RED: $(gh pr checks $pr --json name,bucket --jq '[.[]|select(.bucket=="fail")|.name]|join(", ")')"
       continue 2
     fi
     # dev may have moved while CI ran: a conflicting PR is rebased and checked again.
     [ "$(gh pr view $pr --json mergeable --jq .mergeable)" = "CONFLICTING" ] && continue
-    gh pr merge $pr --merge >/dev/null 2>&1; echo "#$pr $(gh pr view $pr --json state --jq .state)"
+    # A refused merge says why (it used to be silenced, and the queue went on as if it had merged).
+    gh pr merge $pr --merge >/dev/null || echo "#$pr MERGE REFUSED (see the message above)"
+    echo "#$pr $(gh pr view $pr --json state --jq .state)"
     continue 2
   done
   echo "#$pr still conflicting after $MAX_ROUNDS rounds"

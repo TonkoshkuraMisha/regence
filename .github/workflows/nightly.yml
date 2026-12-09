@@ -90,7 +90,7 @@ jobs:
         run: docker compose -f docker-compose.prod.yml exec -T api python -m scripts.loadtest.seed_users --count 12 > tokens.json
       - name: Games through a Redis crash, a PostgreSQL restart and dropped connections
         run: |
-          python3 -m pip install --quiet websockets httpx chess
+          python3 -m pip install --quiet websockets==17.0.1 httpx==0.28.1 chess==1.11.2   # the versions of uv.lock (42.21)
           python3 scripts/loadtest/chaos.py --base-url http://localhost:8080 --tokens tokens.json --games 6 --moves 80 &
           player=$!
           sleep 20
@@ -135,7 +135,7 @@ jobs:
           echo "Stack did not become healthy"; exit 1
       - name: An hour of games through token refreshes, reconnects and an API restart
         run: |
-          python3 -m pip install --quiet websockets httpx chess
+          python3 -m pip install --quiet websockets==17.0.1 httpx==0.28.1 chess==1.11.2   # the versions of uv.lock (42.21)
           python3 -m scripts.loadtest.soak --base-url http://localhost:8080 --minutes 60 &
           player=$!
           sleep 1500

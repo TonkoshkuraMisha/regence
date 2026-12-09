@@ -111,10 +111,8 @@ async def test_garbage_state_version_is_refused_with_the_position(game):
 
 
 async def test_draw_offer_survives_reconnect_snapshot(game):
-    await _run(_user(911), [
-        {"action": "make_move", "game_id": game, "move": "e2e4", "state_version": 0},
-        {"action": "offer_draw", "game_id": game},
-    ])
+    await state_manager.update_game_state(game, {"state_version": "2"})   # both have moved: an offer is taken (46.6)
+    await _run(_user(911), [{"action": "offer_draw", "game_id": game}])
     assert pending_draw_offer(await state_manager.get_game_state(game)) == 911
 
     # The opponent reconnects: the game snapshot reports the pending offer.
@@ -139,6 +137,7 @@ async def test_decline_without_offer_is_ignored(game):
     socket = await _run(_user(912), [{"action": "decline_draw", "game_id": game}])
     assert not socket.sent or not socket.events("draw_declined")
     # Declining one's own offer is not allowed either.
+    await state_manager.update_game_state(game, {"state_version": "2"})   # both have moved: an offer is taken (46.6)
     await _run(_user(911), [{"action": "offer_draw", "game_id": game}])
     await _run(_user(911), [{"action": "decline_draw", "game_id": game}])
     assert pending_draw_offer(await state_manager.get_game_state(game)) == 911

@@ -395,3 +395,14 @@ async def test_rating_history_shows_tournament_bot_games_and_refunds(client, db_
     assert [(p["game_id"], p["rating"], p["delta"], p.get("kind")) for p in points] == [
         (cheat_game.id, 1488, -6, "game"), (bot_game.id, 1509, 9, "game"), (cheat_game.id, 1515, 6, "compensation"),
     ]
+
+
+async def test_equal_ratings_are_ordered_by_games_then_by_the_earlier_account(client, db_session):
+    """Task 46.6 (R-11): the leaderboard had no second key - equal ratings could swap places between two requests."""
+    first, second, third = await _add(db_session, _user("Early", blitz=1600), _user("Busy", blitz=1600),
+                                      _user("Late", blitz=1600))
+    second.blitz_games_played = 40
+    await db_session.commit()
+    ranks = [(row["rank"], row["username"]) for row in client.get(f"{API}/leaderboard?category=blitz").json()
+             if row["username"] in ("Early", "Busy", "Late")]
+    assert ranks == [(1, "Busy"), (2, "Early"), (3, "Late")]

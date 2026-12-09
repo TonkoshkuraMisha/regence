@@ -278,16 +278,18 @@ async def get_leaderboard(
     """
     The leaderboard of a category: without bots and archived players, without deleted accounts and players with the unfair-play
     flag, and without a child for a viewer the child does not follow (task 44.5). Open to everyone. The order is by the
-    current rating of the category (users.<category>_rating); players with a
-    provisional
-    rating and those who have not yet played in the category are not excluded from the table.
+    current rating of the category (users.<category>_rating); equal ratings - more games played in the category first,
+    then the earlier account (task 46.6, R-11: without a second key the order of equal ratings changed from one request
+    to the next). Players with a provisional rating and those who have not yet played in the category are not excluded
+    from the table.
     """
     rating_column = _LEADERBOARD_RATING_COLUMN[category]
+    games_column = getattr(User, f"{category}_games_played")
     query = (
         select(User)
         .where(*player_kinds.ranked_players(),  # the partial indexes ix_users_ranked_* (models/user.py)
                kid_mode.visible_clause(viewer.id if viewer else None))
-        .order_by(desc(rating_column))
+        .order_by(desc(rating_column), desc(games_column), User.id)
         .limit(limit)
     )
     result = await db.execute(query)
