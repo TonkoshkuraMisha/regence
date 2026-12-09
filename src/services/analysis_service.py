@@ -396,6 +396,18 @@ def may_recompute(user: User | None, game: Game) -> bool:
     return user is not None and (user.is_moderator or user.id in (game.white_player_id, game.black_player_id))
 
 
+def _replay_moves(board: chess.Board, moves: list[str]) -> None:
+    """Plays the moves (SAN or UCI) on the board; the first unreadable or impossible one ends the list."""
+    for move_str in moves:
+        try:
+            board.push_san(move_str)
+        except ValueError:
+            try:
+                board.push_uci(move_str)
+            except ValueError:
+                break
+
+
 class AnalysisService:
     """
     On-demand analysis: position evaluation, advice, hint, move check and full game analysis. The single instance
@@ -411,14 +423,8 @@ class AnalysisService:
         (EngineBusyError) is not caught — the route responds with a refusal. The db parameter is not used.
         """
         board = board_from_start_fen(start_fen)  # InvalidStartPositionError for an impossible position
-        for move_str in moves:
-            try:
-                board.push_san(move_str)
-            except ValueError:
-                try:
-                    board.push_uci(move_str)
-                except ValueError:
-                    break
+        # Up to a thousand moves are replayed: CPU work in a worker thread, not on the event loop (task 45.18, D-9).
+        await asyncio.to_thread(_replay_moves, board, moves)
 
         sf_path = resolve_stockfish_path()
         eval_cp = int(static_board_eval_cp(board, chess.WHITE))
