@@ -152,6 +152,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "repertoire_bad_pgn": "No lines from the initial position were found in this PGN",
     "repertoire_move_not_found": "This move is not in the repertoire",
     "chat_banned": "Chat is disabled for you for now",
+    "writing_banned": "A moderator has suspended your texts for other players for now",
     "study_room_not_found": "Study room not found",
     "study_host_only": "Only the host can do this",
     "study_bad_position": "This position is not possible",

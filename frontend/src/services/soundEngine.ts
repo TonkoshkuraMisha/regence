@@ -6,6 +6,7 @@
 // the selected set. They are not sent to the server.
 
 import {quietFailure} from './failures';
+import {readStored, writeStored} from './storage';
 
 /** Interface events that have a sound: moves, game signals (start, result, offer, chat) and warnings. */
 export type SoundEventType =
@@ -65,8 +66,9 @@ class SoundEngine {
 
     constructor() {
         if (typeof window !== 'undefined') {
-            this.muted = localStorage.getItem(MUTE_STORAGE_KEY) === 'true';
-            const saved = localStorage.getItem(SOUND_SET_STORAGE_KEY);
+            // Read when the module loads: a refused storage must not break the page (task 45.19).
+            this.muted = readStored(MUTE_STORAGE_KEY) === 'true';
+            const saved = readStored(SOUND_SET_STORAGE_KEY);
             if (isSoundSetId(saved)) this.soundSet = saved;
         }
     }
@@ -93,7 +95,7 @@ class SoundEngine {
     public setMuted(mute: boolean): void {
         this.muted = mute;
         if (typeof window !== 'undefined') {
-            localStorage.setItem(MUTE_STORAGE_KEY, String(mute));
+            writeStored(MUTE_STORAGE_KEY, String(mute));
         }
     }
 

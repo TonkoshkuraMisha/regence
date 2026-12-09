@@ -1,6 +1,7 @@
 """
 Kinds of rows in the users table (task 29.2, database audit 29.1, finding 2): one place for the rules "who is a real
-player", "who enters a ranking" and "is this a game of the masters' archive".
+player", "who keeps a place in a table" and "who enters a ranking" (task 46.1) and "is this a game of the masters'
+archive".
 
 The users table holds three kinds of rows. Live accounts log in by password. Historical bots are playable opponents,
 created by src/api/bots.py. Archive players are the masters of the past and their opponents from PGN, created by
@@ -44,9 +45,22 @@ def real_players() -> tuple[ColumnElement[bool], ...]:
     return User.is_bot.is_(False), *account_state.open_account()
 
 
+def standing_players() -> tuple[ColumnElement[bool], ...]:
+    """
+    SQL conditions of a player who keeps a place in a competition table - arena places, conference tables, the Cup (task
+    46.1): an open account without the cheater flag. House bots keep theirs: they play in arenas (task 41.36). The one
+    rule for every such table; a table that ranks people only uses ranked_players. A child is not excluded here - kid
+    mode masks the row (task 44.5).
+    """
+    return *account_state.open_account(), User.is_cheater.is_(False)
+
+
 def ranked_players() -> tuple[ColumnElement[bool], ...]:
-    """SQL conditions of a player who enters a ranking (leaderboards, records): a live player without the cheater flag."""
-    return *real_players(), User.is_cheater.is_(False)
+    """
+    SQL conditions of a player who enters a ranking of people (the rating leaderboard, the season league, puzzle tables,
+    the legends week): standing_players and not a bot or an archive player.
+    """
+    return User.is_bot.is_(False), *standing_players()
 
 
 def archive_game(white: type[User] | AliasedClass[User], black: type[User] | AliasedClass[User],
