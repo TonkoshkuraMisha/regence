@@ -2,6 +2,7 @@
 
 import {expect} from '@playwright/test';
 import type {APIRequestContext, Page} from '@playwright/test';
+import {Chess} from 'chess.js';
 
 export const PASSWORD = 'e2e-pass-12345';
 // On the production stack the API is at the same address (nginx); against dev servers (Vite + uvicorn) it has its own address: E2E_API_URL.
@@ -49,4 +50,55 @@ export async function openNewGame(page: Page, who: 'human' | 'bot'): Promise<voi
     await page.getByTestId(`new-game-who-${who}`).click();
     await page.getByTestId('new-game-next').click();
     await expect(page.getByTestId(`new-game-start-${who}`)).toBeVisible();
+}
+
+const PIECES: Record<string, string> = {wp: 'P', wn: 'N', wb: 'B', wr: 'R', wq: 'Q', wk: 'K', bp: 'p', bn: 'n', bb: 'b', br: 'r', bq: 'q', bk: 'k'};
+const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+
+/** The board's setup as a FEN placement, read from the alt of the piece images in the [data-square] cells. */
+export async function boardPlacement(page: Page): Promise<string> {
+    // A string, not a function: the TypeScript config for E2E does not know DOM types (the code runs in the browser).
+    const pieces = await page.evaluate(`Array.from(document.querySelectorAll('[data-square]')).map((cell) => ({
+        square: cell.getAttribute('data-square') ?? '',
+        piece: cell.querySelector('img')?.getAttribute('alt') ?? '',
+    }))`) as { square: string; piece: string }[];
+    const map = new Map(pieces.map((p) => [p.square, p.piece]));
+    const rows: string[] = [];
+    for (let rank = 8; rank >= 1; rank--) {
+        let row = '';
+        let empty = 0;
+        for (const file of 'abcdefgh') {
+            const symbol = PIECES[map.get(`${file}${rank}`) ?? ''];
+            if (symbol) {
+                row += (empty || '') + symbol;
+                empty = 0;
+            } else {
+                empty += 1;
+            }
+        }
+        rows.push(row + (empty || ''));
+    }
+    return rows.join('/');
+}
+
+/**
+ * The player's first move in a bot game. Until it, the board offers "Abort game" instead of "Resign" (owner decision
+ * 08.12.2026, task 44.7), and an aborted game records no result - so a scenario that needs a result (a tournament or
+ * ladder game) plays one legal move first. The player's colour is the one at the bottom of the board; as Black, the
+ * bot's first move is awaited. The move is clicked from the position on the board (chess.js), never a promotion.
+ */
+export async function playFirstMove(page: Page): Promise<void> {
+    const abort = page.getByTestId('bot-abort');
+    await expect(abort).toBeVisible({timeout: 30_000});
+    const cell = (name: string) => page.locator(`[data-square="${name}"]`).first();
+    const whiteBottom = ((await cell('a1').boundingBox())?.y ?? 0) > ((await cell('a8').boundingBox())?.y ?? 0);
+    if (!whiteBottom) {
+        await expect.poll(() => boardPlacement(page), {timeout: 60_000}).not.toBe(START_PLACEMENT);
+    }
+    const fen = `${await boardPlacement(page)} ${whiteBottom ? 'w' : 'b'} - - 0 1`;
+    const move = new Chess(fen).moves({verbose: true}).find((m) => !m.promotion && !m.captured);
+    expect(move, 'a legal first move on the board').toBeTruthy();
+    await cell(move!.from).click();
+    await cell(move!.to).click();
+    await expect(abort).toBeHidden({timeout: 15_000});      // the move counted: "Resign" replaces "Abort game"
 }

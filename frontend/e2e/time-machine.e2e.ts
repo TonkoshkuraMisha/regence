@@ -5,7 +5,7 @@
 
 import {expect, test} from '@playwright/test';
 import type {APIRequestContext, Page} from '@playwright/test';
-import {API, loginNewPlayer} from './helpers.ts';
+import {API, loginNewPlayer, playFirstMove} from './helpers.ts';
 
 interface PlayerRow { seat: number; kind: string; bot_key: string | null; personality_name: string | null }
 interface GameRow { id: number; round: number; white_seat: number; black_seat: number; result: string | null; game_id: number | null }
@@ -58,6 +58,7 @@ test('time machine: a game with a past master is recorded in the historical tour
     await expect(page.getByTestId('tournament-bar')).toBeVisible();
     // On the board — the master's name in the player's language, not the Latin name from the PGN.
     await expect(page.getByText(/Keres|Fine|Reshevsky|Euwe|Flohr/).first()).toBeVisible();
+    await playFirstMove(page);      // before it the board offers "Abort game", which records nothing (task 44.7)
     await resign(page);
     await expect(page.getByText(/The result is recorded in the tournament/)).toBeVisible();
     // After the game: the way back to the tournament and the card of the opponent — the past master.
