@@ -7,7 +7,9 @@
 // Height (task 44.3, owner request 08.12.2026): with `fill` - the Chat tab open on a wide screen - the panel takes all the
 // free height of the side column and the feed grows with it, the input stays at the bottom; elsewhere (a phone, a spectator
 // reading the chat under the moves) the feed keeps its compact height. A new message scrolls the feed to the bottom only
-// while the reader is already there (within STICK_TO_BOTTOM_PX), so reading older messages is not interrupted.
+// while the reader is already there (within STICK_TO_BOTTOM_PX), so reading older messages is not interrupted. The wide
+// chat also reads at a larger size (owner request 09.12: messages at 12 px were hard to read): FILL_TEXT for the feed and
+// the input, FILL_FLAG for the report flag.
 
 import {useLayoutEffect, useRef, useState} from 'react';
 import {Flag, MessageSquare, Send} from 'lucide-react';
@@ -37,6 +39,10 @@ export interface GameChatPanelProps {
 
 /** How close to the bottom (px) the reader must be for a new message to scroll the feed down. */
 export const STICK_TO_BOTTOM_PX = 40;
+/** Text size of the wide chat's feed and input: 12 px on a narrow screen, 16 px from xl (owner request 09.12). */
+const FILL_TEXT = 'text-xs xl:text-base';
+/** The report flag next to a message of the wide chat, px (it follows the larger text). */
+const FILL_FLAG = 12;
 
 /** Game chat: message feed, quick replies and an input field. Visible only in PvP/spectating. */
 export function GameChatPanel({
@@ -68,6 +74,7 @@ export function GameChatPanel({
     // to read; the column scrolls then) and the feed takes what the title, phrases and input leave.
     const panelSize = fill ? 'shrink-0 xl:shrink xl:flex-1 xl:min-h-64' : 'shrink-0';
     const feedSize = fill ? 'h-16 xl:h-auto xl:flex-1 xl:min-h-0' : 'h-16';
+    const textSize = fill ? FILL_TEXT : 'text-xs';
     return (
         <div className={`bg-acacia-dark p-2 rounded-md border border-amber-900/50 flex flex-col gap-1.5 ${panelSize}`}
              data-testid="game-chat-panel">
@@ -87,7 +94,7 @@ export function GameChatPanel({
             </div>
 
             <div ref={feedRef} onScroll={onFeedScroll} data-testid="game-chat-feed"
-                className={`${feedSize} overflow-y-auto bg-black/40 rounded p-2 text-xs space-y-1 font-sans border border-amber-950/50 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-amber-900/50`}>
+                className={`${feedSize} overflow-y-auto bg-black/40 rounded p-2 ${textSize} space-y-1 font-sans border border-amber-950/50 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-amber-900/50`}>
                 {shown.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-xs text-boxwood/45 italic">
                         {t(isSpectator ? 'chat.emptySpectator' : 'chat.emptyPlayer')}
@@ -102,7 +109,7 @@ export function GameChatPanel({
                                     ? <span className="ml-1 text-boxwood/50">{t('moderation.reportSent')}</span>
                                     : <button type="button" onClick={() => report(i, msg.sender, msg.text)} aria-label={t('moderation.reportMessage')}
                                               data-testid={`report-message-${i}`} className="ml-1 text-rose-300/70 hover:text-rose-300 align-middle">
-                                        <Flag size={10} className="inline"/>
+                                        <Flag size={fill ? FILL_FLAG : 10} className="inline"/>
                                     </button>
                             )}
                         </div>
@@ -162,7 +169,7 @@ export function GameChatPanel({
                     value={chatInput}
                     onChange={(e) => onChatInputChange(e.target.value)}
                     placeholder={t('chat.placeholder')}
-                    className="flex-1 bg-black/50 border border-amber-800/50 rounded px-2.5 py-1 text-xs text-amber-100 outline-none focus:border-amber-500 font-sans"
+                    className={`flex-1 bg-black/50 border border-amber-800/50 rounded px-2.5 py-1 ${textSize} text-amber-100 outline-none focus:border-amber-500 font-sans`}
                 />
                 <button
                     type="submit"

@@ -2321,9 +2321,10 @@ export default function Chessboard() {
                         </div>
                     </div>
 
-                    {/* During one's own game the premove bar keeps its place even when empty, so the column does not
-                        jump each time a premove is set and played. */}
-                    {(premove || liveGame) && (
+                    {/* During one's own game the premove bar keeps its place even when empty, so the move list does not
+                        jump each time a premove is set and played. Not on the Chat tab (owner request 09.12): there the
+                        empty place was a blank strip above the chat; the bar shows only while a premove is set. */}
+                    {(premove || (liveGame && shownTab !== 'chat')) && (
                         <div
                             data-testid="premove-bar" aria-hidden={!premove}
                             className={`${premove ? '' : 'invisible '}bg-rose-950/90 px-3 py-1.5 rounded-md border border-rose-500/60 text-xs text-rose-100 flex items-center justify-between shadow shrink-0`}>
