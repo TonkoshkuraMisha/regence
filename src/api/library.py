@@ -109,10 +109,11 @@ async def search(player: str = Query("", max_length=60), eco: str = Query("", ma
     """
     conditions = [_visible_game(user)]
     if player.strip():
-        pattern = f"%{player.strip().lower()}%"
-        conditions.append(func.lower(LibraryGame.white).like(pattern) | func.lower(LibraryGame.black).like(pattern))
+        needle = player.strip().lower()
+        conditions.append(func.lower(LibraryGame.white).contains(needle, autoescape=True)
+                          | func.lower(LibraryGame.black).contains(needle, autoescape=True))
     if eco.strip():
-        conditions.append(LibraryGame.eco.like(f"{eco.strip().upper()}%"))
+        conditions.append(LibraryGame.eco.startswith(eco.strip().upper(), autoescape=True))
     if year_from is not None:
         conditions.append(LibraryGame.year >= year_from)
     if year_to is not None:

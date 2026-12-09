@@ -31,9 +31,13 @@ class AntiCheatThresholds(BaseModel):
     opening_move_cutoff: int = Field(default=8, ge=0)
     # Trust factor below this value - a review request to a moderator (never the is_cheater flag itself).
     review_trust_below: int = Field(default=30, gt=0, lt=100)
-    # Engine requests by another account from the player's address during one game from which a moderator gets a review
-    # request (task 42.12). A signal, never a penalty: different people may share a network.
+    # Engine requests by one other account from the player's address during one game from which a moderator gets a
+    # review request (task 42.12; per account since 39.58). A signal, never a penalty: different people may share a network.
     review_same_ip_engine_requests: int = Field(default=5, ge=1)
+    # All other accounts together (task 39.58, independent review of #777): an accomplice who rotates accounts, each
+    # below review_same_ip_engine_requests, still reaches a moderator once the address asked about this many positions
+    # in one game - about one per move of a whole game, more than a class analysing its own games usually asks.
+    review_same_ip_engine_total: int = Field(default=30, ge=1)
 
     # Average move time window of an engine-like rhythm, server milliseconds.
     pacing_min_ms: float = Field(default=1500.0, gt=0)
@@ -59,6 +63,8 @@ class AntiCheatThresholds(BaseModel):
     @model_validator(mode="after")
     def _check_order(self) -> AntiCheatThresholds:
         """The tiers must be ordered, otherwise a lower tier would hide a higher one."""
+        if not self.review_same_ip_engine_requests <= self.review_same_ip_engine_total:
+            raise ValueError("AC_THRESHOLDS: review_same_ip_engine_total must not be below review_same_ip_engine_requests")
         if not self.pacing_min_ms < self.pacing_max_ms:
             raise ValueError("AC_THRESHOLDS: pacing_min_ms must be below pacing_max_ms")
         if not self.cv_strong < self.cv_weak:

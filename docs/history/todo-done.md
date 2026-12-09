@@ -3877,6 +3877,18 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 (`useCoachMode.requestHint`) і аналізу (`GameViewer.handleRunFullAnalysis`) знімає прапор завантаження лише для своєї
 епохи; хід або інша партія самі скидають прапор. Тести: `gameChatHistory.test.tsx`, `ChessboardBotAbort.test.tsx`,
 `coachMode.test.tsx`, `GameViewer.test.tsx` (усі нові падають без виправлення).
+### Таск 39.58. Дрібне з холодного аудиту 09.12 (сервер) (09.12.2026)
+Імпорт із chess.com розбирає PGN у потоці (`asyncio.to_thread`), як lichess і вставлений PGN; захисний тест
+`test_no_blocking_hash.py` тепер ловить і `read_games` у `async`. Сигнал «рушій з тієї самої адреси» рахується по
+акаунтах (`fair_play.engine_requesters_during_game`, хеш `fairplay:engine_requesters:*`): заявка модератору — коли один
+інший акаунт зробив `review_same_ip_engine_requests` запитів, тож клас школи за одним NAT не засипає чергу, а ротація
+акаунтів сягає вищої межі суми `review_same_ip_engine_total` (30, контекст `same_ip_engine_total:N:M`); у
+`telemetry_summary` — ще й `engine_accounts_same_ip`. `game_chat_log.said` і `history` — «best effort» (збій Redis: звіт
+непідтверджений, історія порожня, без `internal_error`); копія чату живе 2 дні, а пільговий строк видалення акаунта тепер
+не коротший за 3 дні (`ACCOUNT_DELETION_MIN_GRACE_DAYS`), тож до анонімізації її вже немає. Шаблони LIKE з введення
+гравця — через `startswith`/`contains` з `autoescape` (пошук гравців, бібліотека, архів, ще два місця); захисний тест
+`test_no_unescaped_like.py`. Тести: `test_game_import.py`, `test_anticheat.py`, `test_fair_play.py`, `test_social.py`,
+`test_moderation.py`.
 ### Таск 39.55. Позначений шахрай більше не отримує партій посеред арени (09.12.2026)
 Холодний аудит 09.12: `check_entry` діяв лише на вступ, тож позначений після вступу грав далі. `arena.pairable_ids` —
 те саме правило, що й таблиці (`player_kinds.standing_players`: відкритий акаунт без позначки): `ready` відмовляє

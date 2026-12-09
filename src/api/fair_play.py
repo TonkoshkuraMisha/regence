@@ -11,16 +11,18 @@ the interface is not enough, the endpoint can be called directly.
 
 Where the data comes from (all in Redis): the player's game in progress - key user:{id}:current_game (written by
 src/services/game_state.py); player addresses - sets fairplay:ip:{address} with the ids of players who connected
-from this address by WebSocket during the last PLAYER_IP_TTL_S; anti-cheat signals - counters
-fairplay:engine_requests:{game id}:{player id} (read by src/services/anticheat.py). Ladder and tournament games
-with bots are noted separately - in their sessions (src/services/ladder.py).
+from this address by WebSocket during the last PLAYER_IP_TTL_S; anti-cheat signals - hashes
+fairplay:engine_requesters:{game id}:{player id}, requests per other account (read by src/services/anticheat.py).
+Ladder and tournament games with bots are noted separately - in their sessions (src/services/ladder.py).
 
 What is checked:
 * a request with the token of a player who has a game in progress - refusal (409);
 * a request without a token from an address from which someone is currently playing - refusal: otherwise the ban
   could be bypassed by simply "not sending the token";
 * a request with another account from the same address - allowed (different people can be on the same
-  network), but counted against the player as an anti-cheat signal. By itself it does not penalise.
+  network), but counted against the player as an anti-cheat signal, per requesting account (task 39.58: a school class
+  behind one address is many accounts with a few requests each, an accomplice is one account with many). By itself it
+  does not penalise.
 
 When Redis is unavailable the check fails closed (task 35.19, docs/STANDARD.md "no analysis for live games"), but
 not blindly: for a request with a token the database answers instead - the table active_game_players holds a row
@@ -46,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 # How long we remember which address a player connected from (refreshed on every connection).
 PLAYER_IP_TTL_S = 12 * 60 * 60
-# How long the counter of engine requests from the player's address is kept during their game: anti-cheat reads it right after
+# How long the counts of engine requests from the player's address are kept during their game: anti-cheat reads it right after
 # the game, a day is a margin.
 ENGINE_SIGNAL_TTL_S = 24 * 60 * 60
 
@@ -57,7 +59,9 @@ def _ip_players_key(ip: str) -> str:
 
 
 def _engine_signal_key(game_id: int, user_id: int) -> str:
-    return f"fairplay:engine_requests:{int(game_id)}:{int(user_id)}"
+    # A hash {requester id: requests}; the key name changed with its type (task 39.58), so an old counter left in Redis
+    # is never read as a hash.
+    return f"fairplay:engine_requesters:{int(game_id)}:{int(user_id)}"
 
 
 async def remember_player_ip(user_id: int, ip: str | None) -> None:
@@ -87,24 +91,29 @@ async def active_rated_game_id(user_id: int) -> int | None:
     return await state_manager.get_active_game_id(user_id)
 
 
-async def engine_requests_during_game(game_id: int, user_id: int) -> int:
-    """How many times the engine was requested from the player's address during their game (an anti-cheat signal)."""
+async def engine_requesters_during_game(game_id: int, user_id: int) -> dict[int, int]:
+    """
+    Engine requests from the player's address during their game, per other account {requester id: requests} (an
+    anti-cheat signal). Redis unavailable - {} and a warning: the signal is skipped, the game evaluation goes on.
+    """
     try:
-        return int(await redis_module.redis_client.get(_engine_signal_key(game_id, user_id)) or 0)
+        raw = await redis_module.redis_client.hgetall(_engine_signal_key(game_id, user_id))
     except Exception as exc:
         logger.warning("Engine request signal unavailable for game %s: %s", game_id, exc)
-        return 0
+        return {}
+    return {int(requester): int(count) for requester, count in raw.items()}
 
 
 async def _record_engine_signal(game_id: int, user_id: int, requester: int) -> None:
     """
     An anti-cheat signal: during the game of player user_id another account (requester) requested the engine from their
-    address.
-    The request is still served; the counter is read by the game analysis after the game ends.
+    address. Counted per requester, so requests of different accounts do not add up (task 39.58).
+    The request is still served; the counts are read by the game analysis after the game ends.
     """
     key = _engine_signal_key(game_id, user_id)
-    if await redis_module.redis_client.incr(key) == 1:
-        await redis_module.redis_client.expire(key, ENGINE_SIGNAL_TTL_S)
+    await redis_module.redis_client.hincrby(key, str(int(requester)), 1)
+    # Every time, not only for a new key: a failed EXPIRE after a first HINCRBY must not leave the key without a lifetime.
+    await redis_module.redis_client.expire(key, ENGINE_SIGNAL_TTL_S)
     logger.info(
         "Fair play signal: engine requested by user %s from the address of user %s during game %s",
         requester, user_id, game_id,

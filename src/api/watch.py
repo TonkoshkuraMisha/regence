@@ -62,14 +62,15 @@ async def archive(
     """The archive of masters' games with filters: part of the player name, years, opening code and result; paginated."""
     query, white, black = _archive_query()
     if player:
-        pattern = f"%{player.strip().lower()}%"
-        query = query.where(or_(func.lower(white.username).like(pattern), func.lower(black.username).like(pattern)))
+        needle = player.strip().lower()
+        query = query.where(or_(func.lower(white.username).contains(needle, autoescape=True),
+                                func.lower(black.username).contains(needle, autoescape=True)))
     if year_from is not None:
         query = query.where(Game.pgn_date >= f"{year_from:04d}")
     if year_to is not None:
         query = query.where(Game.pgn_date < f"{year_to + 1:04d}")
     if eco:
-        query = query.where(Game.eco.like(f"{eco.upper()}%"))
+        query = query.where(Game.eco.startswith(eco.upper(), autoescape=True))
     if result:
         query = query.where(Game.result == result)
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0

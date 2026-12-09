@@ -18,8 +18,13 @@ request goes to the moderators' queue (src/services/moderation.py). The is_cheat
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
 is evaluated once (a marker in Redis, key anticheat:evaluated:{game_id}). Engine requests from the player's address during a
-game are a signal, never a penalty: their count stays in the game's telemetry_summary (engine_requests_same_ip), and from
-review_same_ip_engine_requests on a moderator gets a review request with context same_ip_engine:N (task 42.12).
+game are a signal, never a penalty: they are counted per requesting account, the game's telemetry_summary keeps the total
+(engine_requests_same_ip) and the number of accounts (engine_accounts_same_ip), and when one account made
+review_same_ip_engine_requests of them a moderator gets a review request with context same_ip_engine:N, N - that
+account's requests (task 42.12; per account since 39.58, so a class behind one school address does not flood the queue).
+Several accounts together reach a moderator only at the higher review_same_ip_engine_total (context
+same_ip_engine_total:<requests>:<accounts>): rotating accounts does not hide a whole game of help, at the price that a
+very busy class may sometimes be reviewed - a signal for a human, never a penalty.
 Called when a game finishes (src/services/game_state.py). Also there the per-side rhythm summary is written to
 games.telemetry_summary (telemetry_summary): the raw moves are kept only RETENTION_DAYS (src/services/telemetry_retention.py).
 """
@@ -174,6 +179,8 @@ def compute_telemetry_penalty(moves: list[Move]) -> JsonObject:
 
 # The review-request context for engine requests from the player's address (moderation.flag_for_review, task 42.12).
 SAME_IP_ENGINE_CONTEXT = "same_ip_engine"
+# The same signal reached by several accounts together: "same_ip_engine_total:<requests>:<accounts>" (task 39.58).
+SAME_IP_ENGINE_TOTAL_CONTEXT = "same_ip_engine_total"
 
 
 def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, JsonObject]:
@@ -203,7 +210,7 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     values, the number of engine requests from their address during the game, the trust factor and the flag; no game or no
     moves — {}.
     """
-    from src.api.fair_play import engine_requests_during_game
+    from src.api.fair_play import engine_requesters_during_game
 
     game = await db.get(Game, game_id)
     if not game:
@@ -259,19 +266,28 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
         # Engine requests by another account from the player's address during the game: only a signal for
         # review — different people may share a network, so there is no penalty for it. It stays in the game's summary
         # and, from review_same_ip_engine_requests on, reaches a moderator (task 42.12: it used to be only logged).
-        engine_requests = await engine_requests_during_game(game_id, player_id)
+        requesters = await engine_requesters_during_game(game_id, player_id)
+        engine_requests, top_requests = sum(requesters.values()), max(requesters.values(), default=0)
         color = colors.get(player_id)
         if color is not None and game.telemetry_summary is not None:
-            game.telemetry_summary = {**game.telemetry_summary,
-                                      color: {**game.telemetry_summary[color], "engine_requests_same_ip": engine_requests}}
+            game.telemetry_summary = {**game.telemetry_summary, color: {
+                **game.telemetry_summary[color], "engine_requests_same_ip": engine_requests,
+                "engine_accounts_same_ip": len(requesters)}}
         if engine_requests and not already_evaluated:
             logger.warning(
-                "Fair Play signal: %s engine request(s) from the address of user %s (id=%s) during game %s",
-                engine_requests, user.username, user.id, game_id,
+                "Fair Play signal: %s engine request(s) by %s account(s) from the address of user %s (id=%s) during game %s",
+                engine_requests, len(requesters), user.username, user.id, game_id,
             )
-            if engine_requests >= _thresholds().review_same_ip_engine_requests and not user.is_cheater:
+            # One account's requests, not the sum: many classmates asking a little each are not an accomplice. The sum
+            # has its own, higher bar, so rotating accounts below the first one does not hide a whole game of help.
+            context = None
+            if top_requests >= _thresholds().review_same_ip_engine_requests:
+                context = f"{SAME_IP_ENGINE_CONTEXT}:{top_requests}"
+            elif engine_requests >= _thresholds().review_same_ip_engine_total:
+                context = f"{SAME_IP_ENGINE_TOTAL_CONTEXT}:{engine_requests}:{len(requesters)}"
+            if context is not None and not user.is_cheater:
                 from src.services.moderation import flag_for_review
-                await flag_for_review(db, user, game_id, context=f"{SAME_IP_ENGINE_CONTEXT}:{engine_requests}")
+                await flag_for_review(db, user, game_id, context=context)
 
         report[player_id] = {
             **metrics,

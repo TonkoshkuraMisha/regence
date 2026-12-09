@@ -337,3 +337,25 @@ async def test_the_owners_script_actions_are_in_the_audit_log(client, db_session
     assert entry["note"] == "owner: reset_two_factor.py"
     with pytest.raises(ValueError):
         moderation.log_owner_action(db_session, "chat_ban", test_user_1, "x")  # a moderator's decision is not the owner's
+
+
+async def test_game_chat_copy_unavailable_is_best_effort(monkeypatch):
+    """Task 39.58 (cold audit 09.12): with Redis down the history used to raise (internal_error) - now it is empty."""
+    from src.db import redis as redis_module
+    from src.services import game_chat_log
+
+    async def down(*args, **kwargs):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(redis_module.redis_client, "lrange", down)
+    assert await game_chat_log.history(5) == []
+    assert await game_chat_log.said(5, 1, "hello") is False
+
+
+def test_account_grace_outlives_the_game_chat_copy():
+    """The anonymisation does not erase the game chat copy: it must have expired by then (task 39.58)."""
+    from src.core.config import ACCOUNT_DELETION_MIN_GRACE_DAYS, Settings
+    from src.services import game_chat_log
+
+    assert ACCOUNT_DELETION_MIN_GRACE_DAYS * 24 * 60 * 60 > game_chat_log.TTL_S
+    assert Settings.model_fields["ACCOUNT_DELETION_GRACE_DAYS"].metadata[0].ge == ACCOUNT_DELETION_MIN_GRACE_DAYS

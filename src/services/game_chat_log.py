@@ -12,7 +12,11 @@ Two uses:
 
 Storage: Redis list game_chat:{game_id} of JSON {sender_id, sender, text, preset?, timestamp}, the last KEEP messages, for
 TTL_S after the last one - long enough to report during or after the game, short enough not to become a chat archive.
-Called by the chat_message and chat_history actions (src/api/websockets.py).
+Called by the chat_message and chat_history actions (src/api/websockets.py). Best effort on every path (task 39.58): with
+Redis down a message is relayed without its copy, a report is marked unverified and a reopened game shows no history -
+never an error. Account erasure: a closed account writes nothing more (its sockets are closed), and the copy is gone
+TTL_S after its last message, before the deletion grace period ends (the setting cannot be shorter: config.py,
+ACCOUNT_DELETION_MIN_GRACE_DAYS) - so the anonymisation finds nothing of the player here.
 """
 
 from __future__ import annotations
@@ -61,27 +65,36 @@ async def remember(game_id: int | str, sender_id: int, text: str, *, sender: str
         logger.warning("Game chat copy not kept for game %s", game_id, exc_info=True)
 
 
+async def _records(game_id: int | str) -> list[JsonObject]:
+    """The kept records of the game, oldest first; Redis unavailable - none and a warning (best effort, task 39.58)."""
+    try:
+        raw_items = await redis_module.redis_client.lrange(_key(game_id), 0, -1)
+    except Exception:  # Redis down or timing out: the caller works on without the copy
+        logger.warning("Game chat copy unavailable for game %s", game_id, exc_info=True)
+        return []
+    return [json.loads(raw) for raw in raw_items]
+
+
 async def said(game_id: int | str, sender_id: int, text: str) -> bool:
-    """Whether this player wrote exactly this text (spaces at the edges aside) in the game's chat; a quick phrase is not
-    text."""
+    """
+    Whether this player wrote exactly this text (spaces at the edges aside) in the game's chat; a quick phrase is not
+    text. Without the copy (Redis down) - False: the report is filed as unverified.
+    """
     wanted = text.strip()
     if not wanted:
         return False
-    for raw in await redis_module.redis_client.lrange(_key(game_id), 0, -1):
-        item = json.loads(raw)
-        if item.get("sender_id") == sender_id and str(item.get("text", "")).strip() == wanted:
-            return True
-    return False
+    return any(item.get("sender_id") == sender_id and str(item.get("text", "")).strip() == wanted
+               for item in await _records(game_id))
 
 
 async def history(game_id: int | str) -> list[JsonObject]:
     """
     The game's chat so far, oldest first, as the client shows it: {sender, text, preset?, timestamp}. A record kept
-    before task 44.8 (no sender) is left out. The caller checks that the asker is one of the game's players.
+    before task 44.8 (no sender) is left out; without the copy (Redis down) the history is empty. The caller checks that
+    the asker is one of the game's players.
     """
     messages: list[JsonObject] = []
-    for raw in await redis_module.redis_client.lrange(_key(game_id), 0, -1):
-        item = json.loads(raw)
+    for item in await _records(game_id):
         if not item.get("sender"):
             continue
         message: JsonObject = {"sender": item["sender"], "text": item.get("text", ""),

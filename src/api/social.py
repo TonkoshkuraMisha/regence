@@ -92,7 +92,7 @@ async def search(q: str = Query(..., min_length=2, max_length=30), db: AsyncSess
     """
     prefix = q.strip().lower()
     rows = (await db.execute(
-        select(User).where(func.lower(User.username).like(f"{prefix}%"), User.id != user.id, *_real_players(),
+        select(User).where(func.lower(User.username).startswith(prefix, autoescape=True), User.id != user.id, *_real_players(),
                            kid_mode.visible_clause(user.id))
         .order_by(func.length(User.username), User.username).limit(SEARCH_LIMIT)
     )).scalars().all()

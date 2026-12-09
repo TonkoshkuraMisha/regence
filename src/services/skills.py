@@ -135,7 +135,7 @@ async def lessons_done(db: AsyncSession, user_id: int, prefix: str) -> int:
     exercises of the endgame trainer and school lessons with an identifier "endgame-...".
     """
     return await db.scalar(select(func.count()).select_from(LessonProgress).where(
-        LessonProgress.user_id == user_id, LessonProgress.lesson_id.like(f"{prefix}%"),
+        LessonProgress.user_id == user_id, LessonProgress.lesson_id.startswith(prefix, autoescape=True),
         LessonProgress.completed_at.is_not(None), LessonProgress.lesson_id != "mates-exam",
     )) or 0
 
