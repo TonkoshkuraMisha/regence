@@ -383,7 +383,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     if me is None:
         raise DomainError("arena_not_joined")
     try:
-        check_entry(user)   # flagged after joining (task 39.55): no new game, and the waiting line forgets them
+        # Flagged after joining (task 39.55): no new game, and the waiting line forgets them. A closed account does not
+        # get here - its sessions are revoked when deletion is requested (task 42.11); a waiting one is dropped below.
+        check_entry(user)
     except DomainError:
         await leave_waiting(arena.id, user.id)
         raise
@@ -650,6 +652,8 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         bye.games += 1
         pairable.remove(bye)
     seats = [seat_of[p.user_id] for p in pairable]
+    # Only games between pairable players feed the pairing (as with the bye before): a win over a player flagged since
+    # weighs nothing in the order of pairs - the pairs stay valid; the table keeps its own points (arena_results).
     records = [rules.GameRecord(seat_of[g.white_id], seat_of[g.black_id], g.result)  # type: ignore[arg-type]
                for g in games if g.result and g.white_id in seat_of and g.black_id in seat_of
                and seat_of[g.white_id] in seats and seat_of[g.black_id] in seats]
@@ -671,15 +675,17 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
         for number, (home, guest) in enumerate(boards, 1):
             home.board = guest.board = number  # type: ignore[attr-defined]
     seated = sorted((p for p in players if p.board), key=lambda p: (p.board, p.conference != arena.conference))
-    if arena.current_round >= arena.rounds or not seated:
+    standing = await pairable_ids(db, [p.user_id for p in seated])
+    # A board with a flagged or closed player gets no game (task 39.55). The flag outlives the match, so when no board
+    # is left to play the match ends now: an empty round has no game whose end would advance it.
+    playable = [(home, guest) for home, guest in zip(seated[::2], seated[1::2], strict=True)
+                if home.user_id in standing and guest.user_id in standing]
+    if arena.current_round >= arena.rounds or not playable:
         arena.finished_at = now
         return
     arena.current_round += 1
-    standing = await pairable_ids(db, [p.user_id for p in seated])
     prepared: list[JsonObject | None] = []
-    for home, guest in zip(seated[::2], seated[1::2], strict=True):
-        if home.user_id not in standing or guest.user_id not in standing:
-            continue   # a board with a flagged or closed player gets no game this round (task 39.55)
+    for home, guest in playable:
         home_white = match_rules.board_colors(home.board or 0, arena.current_round)
         white, black = (home, guest) if home_white else (guest, home)
         prepared.append(await _start_swiss_game(db, arena, white.user_id, black.user_id))

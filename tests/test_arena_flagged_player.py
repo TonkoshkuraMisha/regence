@@ -118,3 +118,24 @@ async def test_match_board_with_a_flagged_player_gets_no_game(db_session, test_u
     await db_session.commit()
     games = (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == item.id))).scalars().all()
     assert [{g.white_id, g.black_id} for g in games] == [{test_user_1.id, test_user_2.id}]
+
+
+async def test_match_with_no_board_left_to_play_ends(db_session, test_user_1, test_user_2, monkeypatch):
+    from src.services import conferences
+
+    monkeypatch.setattr(conferences, "MIN_CONFERENCE_PLAYERS", 0)
+    test_user_1.country, test_user_2.country = "UA", "US"
+    now = datetime.now(UTC)
+    item = Arena(base_time_ms=300_000, increment_ms=3_000, format="match", rounds=2, conference="central",
+                 opponent_conference="western", starts_at=now + timedelta(hours=2), ends_at=now + timedelta(hours=4))
+    db_session.add(item)
+    await db_session.commit()
+    for user in (test_user_1, test_user_2):
+        await arena.join(db_session, item, user)
+    await _flag(db_session, test_user_2)
+    item.starts_at = now - timedelta(minutes=1)
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    # The only board has a flagged player: the match ends at once instead of an empty round nothing would advance.
+    assert item.finished_at is not None
+    assert await db_session.scalar(select(ArenaGame.id).where(ArenaGame.arena_id == item.id)) is None
