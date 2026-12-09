@@ -98,7 +98,7 @@ export function PlayerInfoBar({
                 )}
                 <div className="min-w-0">
                     <div className="font-bold text-sm sm:text-base flex items-center gap-2 leading-tight">
-                        <span className="truncate" title={showGameInfo ? playerInfo.username : undefined}>
+                        <span className="wrap-anywhere" data-testid="player-bar-name">
                             {showGameInfo ? playerInfo.username : idleLabel}
                         </span>
                         {/* Not a link during a game: a click must not take the player away from the board. */}

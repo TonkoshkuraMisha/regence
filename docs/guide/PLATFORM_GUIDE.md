@@ -132,7 +132,8 @@ You can play **one live game at a time**. Correspondence games and simuls are se
 - **Against a bot**: **Abort game** until your first move in any bot game - casual, ladder or tournament - it is not
   saved and does not count (a tournament game can be played later). **Pause** only in a casual game.
 - **Chat** with your opponent (up to 140 characters), or quick phrases that each player sees in their own language. The
-  conversation stays when the page reloads or the connection drops.
+  conversation stays when the page reloads or the connection drops. On a wide screen the Chat tab fills the whole side
+  column, and a new message scrolls into view unless you are reading older ones.
 - **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
   up to 0.3 s per move and 2 s per game of network delay is given back.
 - **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect for

@@ -536,8 +536,15 @@ async def start_player_game(
         apply_rating(await db.get(User, user.id) or user, played, loss_for(played.color))
         await record_result(db, played.tournament, played.game, loss_for(played.color))
         return StartResult(played, already_started=True, forfeited=True)
-    played.game.started_at = datetime.now(UTC)
+    # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
+    # started_at empty above, both started and played, and one result was lost. Only one UPDATE matches the row; the
+    # other device gets "already started", exactly as a later "Play" would.
+    claimed = await db.scalar(update(TournamentGame).where(
+        TournamentGame.id == played.game.id, TournamentGame.started_at.is_(None))
+        .values(started_at=datetime.now(UTC)).returning(TournamentGame.id))
     await db.commit()
+    if claimed is None:
+        return StartResult(played, already_started=True, forfeited=False)
     await ladder.open_session(
         user.id, opponent_session_key(played.opponent), played.color, scope="tournament",
         tournament_game_id=played.game.id,
