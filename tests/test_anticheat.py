@@ -365,3 +365,20 @@ async def test_a_class_behind_one_address_does_not_reach_a_moderator(db_session,
     summary = game.telemetry_summary["white"]
     assert (summary["engine_requests_same_ip"], summary["engine_accounts_same_ip"]) == (12, 12)
     assert (await db_session.execute(select(Report).where(Report.target_id == player.id))).first() is None
+
+
+@pytest.mark.asyncio
+async def test_rotating_accounts_reach_a_moderator_at_the_total(db_session, monkeypatch):
+    """Independent review of #777: accounts rotated below the per-account bar still add up to the higher total bar."""
+    from src.api import fair_play
+
+    player, game = await _human_game(db_session, "rotation")
+
+    async def requests(game_id, player_id):
+        return {helper: 4 for helper in range(2000, 2008)} if player_id == player.id else {}
+
+    monkeypatch.setattr(fair_play, "engine_requesters_during_game", requests)
+    await evaluate_game_telemetry(db_session, game.id)
+    review = (await db_session.execute(select(Report).where(Report.target_id == player.id,
+                                                            Report.kind == "cheat_review"))).scalar_one()
+    assert review.context == "same_ip_engine_total:32:8"

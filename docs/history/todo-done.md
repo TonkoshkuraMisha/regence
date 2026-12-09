@@ -3881,7 +3881,8 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 Імпорт із chess.com розбирає PGN у потоці (`asyncio.to_thread`), як lichess і вставлений PGN; захисний тест
 `test_no_blocking_hash.py` тепер ловить і `read_games` у `async`. Сигнал «рушій з тієї самої адреси» рахується по
 акаунтах (`fair_play.engine_requesters_during_game`, хеш `fairplay:engine_requesters:*`): заявка модератору — коли один
-інший акаунт зробив `review_same_ip_engine_requests` запитів, тож клас школи за одним NAT не засипає чергу; у
+інший акаунт зробив `review_same_ip_engine_requests` запитів, тож клас школи за одним NAT не засипає чергу, а ротація
+акаунтів сягає вищої межі суми `review_same_ip_engine_total` (30, контекст `same_ip_engine_total:N:M`); у
 `telemetry_summary` — ще й `engine_accounts_same_ip`. `game_chat_log.said` і `history` — «best effort» (збій Redis: звіт
 непідтверджений, історія порожня, без `internal_error`); копія чату живе 2 дні, а пільговий строк видалення акаунта тепер
 не коротший за 3 дні (`ACCOUNT_DELETION_MIN_GRACE_DAYS`), тож до анонімізації її вже немає. Шаблони LIKE з введення

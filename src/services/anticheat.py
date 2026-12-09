@@ -22,6 +22,9 @@ game are a signal, never a penalty: they are counted per requesting account, the
 (engine_requests_same_ip) and the number of accounts (engine_accounts_same_ip), and when one account made
 review_same_ip_engine_requests of them a moderator gets a review request with context same_ip_engine:N, N - that
 account's requests (task 42.12; per account since 39.58, so a class behind one school address does not flood the queue).
+Several accounts together reach a moderator only at the higher review_same_ip_engine_total (context
+same_ip_engine_total:<requests>:<accounts>): rotating accounts does not hide a whole game of help, at the price that a
+very busy class may sometimes be reviewed - a signal for a human, never a penalty.
 Called when a game finishes (src/services/game_state.py). Also there the per-side rhythm summary is written to
 games.telemetry_summary (telemetry_summary): the raw moves are kept only RETENTION_DAYS (src/services/telemetry_retention.py).
 """
@@ -176,6 +179,8 @@ def compute_telemetry_penalty(moves: list[Move]) -> JsonObject:
 
 # The review-request context for engine requests from the player's address (moderation.flag_for_review, task 42.12).
 SAME_IP_ENGINE_CONTEXT = "same_ip_engine"
+# The same signal reached by several accounts together: "same_ip_engine_total:<requests>:<accounts>" (task 39.58).
+SAME_IP_ENGINE_TOTAL_CONTEXT = "same_ip_engine_total"
 
 
 def telemetry_summary(game: Game, moves: list[Move]) -> dict[str, JsonObject]:
@@ -273,10 +278,16 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
                 "Fair Play signal: %s engine request(s) by %s account(s) from the address of user %s (id=%s) during game %s",
                 engine_requests, len(requesters), user.username, user.id, game_id,
             )
-            # One account's requests, not the sum: many classmates asking a little each are not an accomplice.
-            if top_requests >= _thresholds().review_same_ip_engine_requests and not user.is_cheater:
+            # One account's requests, not the sum: many classmates asking a little each are not an accomplice. The sum
+            # has its own, higher bar, so rotating accounts below the first one does not hide a whole game of help.
+            context = None
+            if top_requests >= _thresholds().review_same_ip_engine_requests:
+                context = f"{SAME_IP_ENGINE_CONTEXT}:{top_requests}"
+            elif engine_requests >= _thresholds().review_same_ip_engine_total:
+                context = f"{SAME_IP_ENGINE_TOTAL_CONTEXT}:{engine_requests}:{len(requesters)}"
+            if context is not None and not user.is_cheater:
                 from src.services.moderation import flag_for_review
-                await flag_for_review(db, user, game_id, context=f"{SAME_IP_ENGINE_CONTEXT}:{top_requests}")
+                await flag_for_review(db, user, game_id, context=context)
 
         report[player_id] = {
             **metrics,
