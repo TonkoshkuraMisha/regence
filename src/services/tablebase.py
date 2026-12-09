@@ -109,7 +109,10 @@ async def probe(board: chess.Board) -> JsonObject:
     if len(board.piece_map()) > MAX_PIECES:
         raise DomainError("tablebase_too_many_pieces", max=MAX_PIECES)
     fen = board.fen()
-    key = f"tablebase:{fen}"
+    # The full-move number does not change a tablebase answer; the half-move clock does (the 50-move rule decides
+    # "cursed" and "maybe" wins), so only the number is left out of the key (task 45.18: every move number was its own
+    # cache entry).
+    key = "tablebase:" + " ".join(fen.split()[:5])
     cached = await redis_module.redis_client.get(key)
     if cached:
         data = json.loads(cached)

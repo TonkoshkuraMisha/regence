@@ -30,6 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.api.deps import optional_user
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.ladder import note_ladder_analysis
 from src.api.rate_limit import DailyQuota, rate_limit
@@ -55,6 +56,7 @@ from src.services.analysis_service import (
     analysis_service,
     ensure_game_finished,
     is_current_analysis,
+    may_recompute,
 )
 from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, EngineUnavailableError, engine_work
 from src.services.game_engine import InvalidStartPositionError, board_from_start_fen
@@ -361,8 +363,13 @@ async def analyze_full_game_endpoint(
     The finished review is taken from games.analysis_json, recomputation happens with force=true or an outdated format; the
     result
     is saved there too. The limit is RATE_LIMIT_GAME_ANALYSIS per minute (shared by players and guests), with
-    FREE_TIER_LIMITS there is also a daily quota, to which only an executed request counts.
+    FREE_TIER_LIMITS there is also a daily quota, to which only an executed request counts. force is for the game's players
+    and moderators (analysis_service.may_recompute): anyone else - 403 not_a_player (task 45.18).
     """
+    if force:
+        game = await db.get(Game, game_id)
+        if game is not None and not may_recompute(await optional_user(http, db), game):
+            raise DomainError("not_a_player").to_http(status.HTTP_403_FORBIDDEN)
     async with _game_analysis_lock(game_id):
         try:
             with engine_work("analysis"):

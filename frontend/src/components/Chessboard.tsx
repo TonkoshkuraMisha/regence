@@ -40,7 +40,9 @@ import {
     getSavedBoardThemeKey,
     getSavedPieceSetKey,
     getPieceSvgUrl,
-    getHarmoniousPieceStyle
+    getHarmoniousPieceStyle,
+    saveBoardThemeKey,
+    savePieceSetKey,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import type {BoardTheme} from '../config/boardAppearance';
@@ -478,12 +480,12 @@ export default function Chessboard() {
     // The appearance and board size choice is saved in this browser's localStorage (it does not go to the server).
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
-        localStorage.setItem('regence_board_theme', themeId);
+        saveBoardThemeKey(themeId);
     };
 
     const handlePieceSetChange = (setId: string) => {
         setPieceSetKey(setId);
-        localStorage.setItem('regence_piece_set', setId);
+        savePieceSetKey(setId);
     };
 
     const handleBoardSizeChange = (size: number) => {

@@ -46,7 +46,9 @@ import {
     setAnalysisAppearance,
     getPieceSvgUrl,
     getHarmoniousPieceStyle,
-    lastMoveColor
+    lastMoveColor,
+    saveBoardThemeKey,
+    savePieceSetKey,
 } from '../config/boardAppearance';
 import {BoardTextureLayer} from './chessboard/BoardTextureLayer';
 import {renderUiMessage, uiMessage, useI18n} from '../i18n';
@@ -169,13 +171,13 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const handleThemeChange = (themeId: string) => {
         setBoardThemeKey(themeId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(themeId, pieceSetKey);
-        else localStorage.setItem('regence_board_theme', themeId);
+        else saveBoardThemeKey(themeId);
     };
 
     const handlePieceSetChange = (setId: string) => {
         setPieceSetKey(setId);
         if (hasAnalysisAppearance()) setAnalysisAppearance(boardThemeKey, setId);
-        else localStorage.setItem('regence_piece_set', setId);
+        else savePieceSetKey(setId);
     };
 
     useEffect(() => {

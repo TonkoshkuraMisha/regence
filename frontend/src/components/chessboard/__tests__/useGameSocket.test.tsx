@@ -100,7 +100,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(16);
+        expect(socket.handlers.size).toBe(17);   // chat_history joined in task 44.8
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -295,6 +295,24 @@ describe('useGameSocket: game events', () => {
         await emit('spectate_started', {game_id: 9, pgn: '1. zz9', fen: START_FEN});
         await emit('spectate_started', {game_id: 9, fen: START_FEN});
         expect(opts.playAudio).toHaveBeenCalledWith('start');
+    });
+
+    it('spectate_started of a Chess960 game: the position is shown and followed, the handler does not crash (task 42.16)', async () => {
+        // The server sends the position in Shredder-FEN ("GEge"), which chess.js refuses: the spectator's board used to
+        // throw and keep a half-set state. Now it shows the pieces without castling rights, like the 960 page does.
+        const {opts} = mount();
+        await flush();
+        const start = 'bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1';
+        await emit('spectate_started', {game_id: 12, variant: 'chess960', fen: start, state_version: 0,
+            pgn: `[Variant "Chess960"]\n[SetUp "1"]\n[FEN "${start}"]\n\n*`});
+        expect(opts.setSpectatingGameId).toHaveBeenCalledWith(12);
+        const shown = opts.setGame.mock.calls.at(-1)?.[0];
+        expect(shown.fen().split(' ')[0]).toBe('bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN');
+        expect(opts.playAudio).toHaveBeenCalledWith('start');
+
+        const after = 'bqnbrkrn/pppppppp/8/8/4P3/8/PPPP1PPP/BQNBRKRN b GEge - 0 1';
+        await emit('move_made', {game_id: 12, state_version: 1, fen: after, san: 'e4', uci: 'e2e4'});
+        expect(opts.setGame.mock.calls.at(-1)?.[0].fen().split(' ')[0]).toBe('bqnbrkrn/pppppppp/8/8/4P3/8/PPPP1PPP/BQNBRKRN');
     });
 
     it('chat: a message goes to the feed, a foreign one sounds, one\'s own — no, empty and another game\'s are ignored', async () => {

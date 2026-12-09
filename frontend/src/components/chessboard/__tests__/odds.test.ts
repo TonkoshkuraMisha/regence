@@ -35,6 +35,9 @@ describe('odds', () => {
     it('time odds - a third of the clock, at least a minute; who gives the odds', () => {
         expect(oddsTimes('time', 'white', 300_000, 300_000)).toEqual({white: 100_000, black: 300_000});
         expect(oddsTimes('time', 'black', 120_000, 120_000)).toEqual({white: 120_000, black: 60_000});
+        // Task 42.9: a control under a minute - the giver still has less (half), not the one-minute floor.
+        expect(oddsTimes('time', 'white', 30_000, 30_000)).toEqual({white: 15_000, black: 30_000});
+        expect(oddsTimes('time', 'black', 90_000, 90_000)).toEqual({white: 90_000, black: 45_000});
         expect(oddsTimes('knight', 'white', 300_000, 300_000)).toEqual({white: 300_000, black: 300_000});
         expect(giverColor('me', 'black')).toBe('black');
         expect(giverColor('opponent', 'black')).toBe('white');

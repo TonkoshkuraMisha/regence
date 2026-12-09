@@ -47,6 +47,7 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.db.session import end_reads
 from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
 from src.models.user import User
@@ -490,7 +491,9 @@ async def analyze(db: AsyncSession, game: ImportedGame, force: bool = False) -> 
         cached = cached_analysis(game)
         if cached is not None:
             return cached
-    report = await evaluate_pgn(game.pgn)
+    pgn = game.pgn
+    await end_reads(db)  # no pool connection held during the engine review (task 45.11)
+    report = await evaluate_pgn(pgn)
     game.analysis_json = json.dumps(report, ensure_ascii=False)
     await db.commit()
     return report

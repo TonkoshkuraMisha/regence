@@ -243,9 +243,7 @@ async def _arena_reminders_async() -> int:
         async with async_sessionmaker(engine, expire_on_commit=False)() as db:
             from src.services import arena
 
-            sent = await arena.send_reminders(db)
-            await db.commit()
-            return sent
+            return await arena.send_reminders(db)  # commits before it delivers (task 42.8)
     finally:
         await engine.dispose()
 

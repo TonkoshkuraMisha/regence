@@ -115,7 +115,9 @@ export function eventTitle(key: string, t: I18n['t']): string {
 /** A row of the weekly legends table: the place in the table, the player and the place they took in the tournament. */
 export interface LegendsRow {
     place: number;
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     tournament_place: number;
     me: boolean;
 }
@@ -137,7 +139,9 @@ export const getLegendsWeek = () =>
 /** A row of the legends season table: season points, weeks won and weeks played. */
 export interface LegendsSeasonRow {
     place: number;
-    username: string;
+    /** null - a child this viewer may not see (task 44.5); the row keeps its place. */
+    username: string | null;
+    hidden?: boolean;
     points: number;
     wins: number;
     weeks: number;

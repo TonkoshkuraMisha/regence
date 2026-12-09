@@ -77,8 +77,10 @@ Parliament Commissioner for Human Rights.
 **Deletion.** The account closes at once (you are signed out everywhere and others no longer see it). For **10 days**
 you can restore it by signing in; then the personal data are erased: the username becomes anonymous
 (`deleted_<number>`), the password stops working, e-mail, country, messages, posts, follows, team membership, imported
-games, import subscriptions, repertoires, achievements and progress are removed; games stay in opponents' history under
-the anonymous name. Copies in backups disappear when the backups expire ({{BACKUP_RETENTION_DAYS}} days).
+games, import subscriptions, repertoires, achievements and progress, feedback you sent, correspondence challenges and
+vacations, ladder progress, your open simuls and your comments in reports you filed are removed; a team you owned passes
+to its earliest member; games stay in opponents' history under the anonymous name, and reports about you stay as
+moderation records. Copies in backups disappear when the backups expire ({{BACKUP_RETENTION_DAYS}} days).
 
 ## 7. Children
 

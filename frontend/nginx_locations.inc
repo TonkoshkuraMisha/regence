@@ -28,6 +28,16 @@ location ~ ^/health(/live|/ready)?$ {
 location /assets/ {
     include /etc/nginx/conf.d/security_headers.inc;
     add_header Cache-Control "public, max-age=31536000, immutable";
+    try_files $uri @previous_release;
+}
+
+# A file of an earlier release (task 44.9): a page opened before a deploy still finds the lazily loaded parts it was
+# built with, instead of reloading in the middle of a game. Kept by docker-entrypoint.d/40-keep-previous-assets.sh in the
+# volume web_previous_assets.
+location @previous_release {
+    root /usr/share/nginx/previous;
+    include /etc/nginx/conf.d/security_headers.inc;
+    add_header Cache-Control "public, max-age=31536000, immutable";
     try_files $uri =404;
 }
 

@@ -19,7 +19,7 @@ from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.models.user import User
-from src.services import legends_season, time_machine
+from src.services import kid_mode, legends_season, time_machine
 from src.services import legends_week as legends_week_service
 from src.services import tournament_career as career
 from src.services import tournament_rules as rules
@@ -288,7 +288,8 @@ async def legends_week(request: Request, db: AsyncSession = Depends(get_db)) -> 
     Weekly tournament against the legends (task 26.1): this week's Time Machine event and the table of the best runs. Open to a
     guest too (a logged-in player also gets their own row); entering is the ordinary time-machine start of the announced event.
     """
-    return await legends_week_service.standings(db, await optional_user_id(request, db))
+    viewer_id = await optional_user_id(request, db)
+    return await kid_mode.mask_hidden_players(db, viewer_id, await legends_week_service.standings(db, viewer_id))
 
 
 @router.get("/legends-week/season", response_model=None)
@@ -298,7 +299,8 @@ async def legends_season_table(request: Request, season: str | None = Query(None
     Season table of the legends weeks (task 26.1): a calendar month (current by default, or season=YYYY-MM), points for the
     weekly places (src/services/legends_season.py). Open to a guest too; a logged-in player also gets their own row.
     """
-    return await legends_season.standings(db, await optional_user_id(request, db), season)
+    viewer_id = await optional_user_id(request, db)
+    return await kid_mode.mask_hidden_players(db, viewer_id, await legends_season.standings(db, viewer_id, season))
 
 
 @router.post("/time-machine/{event_key}", response_model=TournamentOut, status_code=status.HTTP_201_CREATED)
