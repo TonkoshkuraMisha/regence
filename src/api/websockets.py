@@ -216,19 +216,25 @@ class ActionContext:
     user: User
     db: AsyncSession
 
-    async def send(self, payload: JsonObject) -> None:
-        """A response to the player themselves (to all their tabs); the database connection is released before sending."""
-        await self.release_db()
-        await manager.send_personal_message(payload, self.user.id)
+    async def send(self, payload: JsonObject, *, keep: bool = True) -> None:
+        """
+        A response to the player themselves (to all their tabs); the database connection is released before sending.
+        keep=False - a refusal: the transaction is rolled back instead of committed (release_db).
+        """
+        user_id = self.user.id   # read first: a rollback expires the rows loaded in the session
+        await self.release_db(keep=keep)
+        await manager.send_personal_message(payload, user_id)
 
     async def broadcast(self, game: GameRef, payload: JsonObject) -> None:
         """An event to both players and the spectators of the game; the database connection is released first."""
         await self.release_db()
         await game.broadcast(payload)
 
-    async def release_db(self) -> None:
+    async def release_db(self, keep: bool = True) -> None:
         """
-        Ends the session transaction and returns the connection to the pool before network I/O.
+        Ends the session transaction and returns the connection to the pool before network I/O. keep=False (a refusal:
+        error, reject_move, internal_error) rolls it back instead - whatever a handler changed before it refused is not
+        kept (task 42.17).
 
         Any read opens a transaction that holds the pool connection until the end of the action -
         including while the response goes to a slow client. Writes in services (finish_game,
@@ -237,6 +243,13 @@ class ActionContext:
         is needed again, it opens a new transaction by itself.
         """
         if self.db.in_transaction():
+            if not keep:
+                try:
+                    await self.db.rollback()
+                except SQLAlchemyError as exc:
+                    # A dead connection: the refusal is still sent; the session is closed when the action ends.
+                    logger.error("Action transaction could not be rolled back: %r", exc)
+                return
             try:
                 await self.db.commit()
             except SQLAlchemyError as exc:
@@ -247,9 +260,12 @@ class ActionContext:
                 await self.db.rollback()
 
     async def error(self, code: str, **params: Any) -> None:
-        """An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
-        client."""
-        await self.send({"event": "error", **error_payload(code, **params)})
+        """
+        An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
+        client. It rolls the transaction back (task 42.17), which expires every row loaded in ctx.db: a handler returns
+        right after a refusal and never reads those rows again.
+        """
+        await self.send({"event": "error", **error_payload(code, **params)}, keep=False)
 
     async def reject_move(self, res: JsonObject) -> None:
         """
@@ -259,7 +275,7 @@ class ActionContext:
         await self.send({
             "event": "error", "reason": res["reason"], "message": res["reason"],
             "fen": res.get("fen"), "pgn": res.get("pgn"), "state_version": res.get("state_version"),
-        })
+        }, keep=False)
 
 
 @dataclass

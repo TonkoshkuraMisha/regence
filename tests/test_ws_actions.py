@@ -761,3 +761,37 @@ async def test_a_kid_reopening_the_game_gets_no_free_text_written_before_kid_mod
     for player in (black, white):
         (history,) = (await _run(player, [{"action": "chat_history", "game_id": GID}])).events("chat_history")
         assert [(m["text"], m.get("preset")) for m in history["messages"]] == [("", preset)]
+
+
+async def test_a_refusal_rolls_back_instead_of_committing(monkeypatch):
+    """
+    Task 42.17 (external review of 07.12): release_db committed on every path, the refusals too (error, reject_move,
+    internal_error), so whatever a handler had changed before it refused would have been kept. A refusal now rolls the
+    transaction back; the player id is read before, since a rollback expires the rows loaded in the session.
+    """
+    calls: list[str] = []
+    sent: list[tuple[int, str]] = []
+
+    class Session:
+        def in_transaction(self):
+            return True
+
+        async def commit(self):
+            calls.append("commit")
+
+        async def rollback(self):
+            calls.append("rollback")
+
+    class Player:
+        id = 7
+
+    async def send_personal_message(payload, user_id):
+        sent.append((user_id, payload["event"]))
+
+    monkeypatch.setattr(ws_module.manager, "send_personal_message", send_personal_message)
+    ctx = ws_module.ActionContext(user=Player(), db=Session())  # type: ignore[arg-type]
+    await ctx.error("game_not_in_progress")
+    await ctx.reject_move({"reason": "illegal_move"})
+    assert calls == ["rollback", "rollback"] and sent == [(7, "error"), (7, "error")]
+    await ctx.send({"event": "ok"})
+    assert calls[-1] == "commit"
