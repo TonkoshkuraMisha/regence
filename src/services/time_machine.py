@@ -435,7 +435,11 @@ def participant(player_id: str) -> tuple[tournaments_service.ParticipantSpec, in
 
 
 async def _history(db: AsyncSession, user_id: int) -> dict[str, JsonObject]:
-    """For each tournament: the one running (id) and the player's best place in the finished ones."""
+    """
+    For each tournament: the one running (id) and the player's best place in the finished ones. A tournament the player
+    withdrew from is history of neither: the bots finish it and the player's row gets a place, which counted in "played"
+    and in the best place (task 45.17, B-13).
+    """
     rows = (await db.execute(
         select(Tournament.id, Tournament.event_key, Tournament.status, Tournament.withdrawn_at, TournamentPlayer.place)
         .join(TournamentPlayer, (TournamentPlayer.tournament_id == Tournament.id) & (TournamentPlayer.user_id == user_id))
@@ -447,7 +451,7 @@ async def _history(db: AsyncSession, user_id: int) -> dict[str, JsonObject]:
         item = history.setdefault(key, {"active_id": None, "best_place": None, "played": 0})
         if status == "active" and withdrawn_at is None:
             item["active_id"] = tournament_id
-        elif status == "finished" and place is not None:
+        elif status == "finished" and place is not None and withdrawn_at is None:
             item["played"] += 1
             item["best_place"] = place if item["best_place"] is None else min(item["best_place"], place)
     return history

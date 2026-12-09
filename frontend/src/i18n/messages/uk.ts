@@ -1694,6 +1694,7 @@ export const uk: Messages = {
         vacation_days_invalid: 'Оберіть від 1 до {left} днів відпустки',
         correspondence_game_limit: 'У вас уже {max} партій листуванням у грі',
         correspondence_challenge_limit: 'У вас уже {max} викликів в очікуванні — спершу скасуйте якісь',
+        correspondence_challenge_pending: 'Ваш виклик цьому гравцеві ще чекає на відповідь',
         challenge_closed: 'Цей гравець не приймає від вас викликів',
         not_a_player: 'Це можуть зробити лише гравці цієї партії',
         not_your_turn: 'Зараз не ваш хід',
