@@ -171,6 +171,22 @@ class EnginePool:
         except Exception as exc:  # the process is being thrown away; nothing more can be done with it
             logger.warning("Stockfish close of an unhealthy engine failed: %r", exc)
 
+    def _take_idle(self) -> chess.engine.SimpleEngine | None:
+        """
+        A live engine from the idle ones, or None when there is none. An engine that died while idle (the process was
+        killed, ran out of memory) is closed and skipped - it used to be handed out and fail the next request
+        (task 42.19).
+        """
+        while True:
+            try:
+                engine = self._idle.get_nowait()
+            except queue.Empty:
+                return None
+            if self._is_alive(engine):
+                return engine
+            logger.warning("An idle Stockfish process had died; replacing it")
+            self._quit(engine)
+
     @staticmethod
     def _is_alive(engine: chess.engine.SimpleEngine) -> bool:
         """The engine process is still running (the calling code may have swallowed EngineTerminatedError)."""
@@ -231,10 +247,7 @@ class EnginePool:
         engine: chess.engine.SimpleEngine | None = None
         healthy = True
         try:
-            try:
-                engine = self._idle.get_nowait()
-            except queue.Empty:
-                engine = self._spawn()
+            engine = self._take_idle() or self._spawn()
 
             self._configure(engine, options or {})
             # A clean hash for every hand-out (task 41.13): the previous request - maybe another player's - leaves no
