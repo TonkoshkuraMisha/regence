@@ -134,6 +134,7 @@ async def test_flooding_connection_is_closed(monkeypatch):
 
 
 async def test_draw_can_be_offered_once_per_move(game):
+    await state_manager.update_game_state(game, {"state_version": "2"})   # both have moved: an offer is taken (46.6)
     offer = {"action": "offer_draw", "game_id": game}
     socket = await _run(_user(901), [offer, offer])
     assert socket.events("error")[0]["code"] == "draw_offer_too_soon"
@@ -144,7 +145,7 @@ async def test_draw_can_be_offered_once_per_move(game):
     assert socket.events("error")[0]["code"] == "draw_offer_too_soon"
 
     # After a move - possible again.
-    await state_manager.update_game_state(game, {"state_version": "2"})
+    await state_manager.update_game_state(game, {"state_version": "3"})
     socket = await _run(_user(901), [offer])
     assert not socket.events("error")
     state = await state_manager.get_game_state(game)

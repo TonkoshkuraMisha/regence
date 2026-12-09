@@ -307,6 +307,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "spectators_full": "This game has as many spectators as it can take - try again a little later",
     "chat_forbidden": "Only the players of the game can write in its chat",
     "draw_offer_too_soon": "A draw can be offered once per move",
+    "draw_offer_before_moves": "A draw can be offered once both players have moved",
     "game_not_in_progress": "The game is not in progress",
     "abort_too_late": "The game can only be aborted before move 2",
     "no_draw_offer": "There is no draw offer to accept",

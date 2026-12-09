@@ -726,10 +726,19 @@ async def _claim_abandoned(ctx: ActionContext, data: JsonObject) -> None:
         await followup()
 
 
+# A draw can be offered once both players have moved (the half-moves of the game, its state_version): the board's button
+# is disabled before that, and the server says the same (task 46.6, K-5 - it used to accept an offer at move 0, so a
+# client of its own could offer a draw in a game that may still be aborted).
+DRAW_OFFER_MIN_PLIES = 2
+
+
 @action("offer_draw")
 async def _offer_draw(ctx: ActionContext, data: JsonObject) -> None:
     """Offer a draw: the offer is written to the game state (the draw_offer field) and goes to the opponent."""
     game = await _participant_game(ctx, data, in_progress=True)
+    if int(game.state.get("state_version", 0)) < DRAW_OFFER_MIN_PLIES:
+        await ctx.error("draw_offer_before_moves")
+        return
     # One offer per position: a repeat (or one after a refusal) - only after the next move.
     # Otherwise draw offers turn into a way of harassing the opponent in time trouble.
     version = str(game.state.get("state_version", 0))
