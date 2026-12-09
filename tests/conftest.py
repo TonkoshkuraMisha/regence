@@ -217,6 +217,11 @@ class MockAsyncRedis:
     async def hgetall(self, name):
         return self.store.get(name, {})
 
+    async def hincrby(self, name, key, amount=1):
+        bucket = self.store.setdefault(name, {})
+        bucket[str(key)] = str(int(bucket.get(str(key), 0)) + amount)
+        return int(bucket[str(key)])
+
     async def hkeys(self, name):
         return list(self.store.get(name, {}).keys())
 

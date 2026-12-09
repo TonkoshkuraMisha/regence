@@ -303,7 +303,7 @@ async def _fetch_chesscom(client: httpx.AsyncClient, username: str, limit: int) 
                 return result
             if not isinstance(item, dict) or item.get("rules") not in CHESSCOM_RULES or not item.get("pgn"):
                 continue
-            games = read_games(str(item["pgn"]), 1)
+            games = await asyncio.to_thread(read_games, str(item["pgn"]), 1)   # CPU work off the loop (task 39.58)
             if not games:
                 continue
             external_id = str(item.get("uuid") or str(item.get("url", "")).rstrip("/").rsplit("/", 1)[-1]

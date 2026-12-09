@@ -17,7 +17,7 @@ import json
 from typing import Annotated, Any, Self
 from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from src.core.anticheat_thresholds import AntiCheatThresholds
@@ -25,6 +25,9 @@ from src.core.anticheat_thresholds import AntiCheatThresholds
 # Host names of the visitor's own machine: such CORS origins are development defaults, dropped in production.
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MIN_SECRET_KEY_LENGTH = 32
+# The shortest account deletion grace period, days: longer than the life of the copies in Redis that the anonymisation
+# does not erase itself (src/services/game_chat_log.py TTL_S, 2 days; tests/test_account.py checks the relation).
+ACCOUNT_DELETION_MIN_GRACE_DAYS = 3
 _WEAK_SECRET_KEYS = {"secret", "changeme", "change_me", "your-secret-key", "test", "dev"}
 
 
@@ -251,8 +254,10 @@ class Settings(BaseSettings):
     # without the mark the registration is rejected with the code terms_not_accepted.
     REQUIRE_TERMS_CONSENT: bool = True
     # Account deletion (task 23.1, src/services/account.py): days between the request and the anonymisation; during them the
-    # account is closed and logging in with the password restores it (the same 10 days as on large chess sites).
-    ACCOUNT_DELETION_GRACE_DAYS: int = 10
+    # account is closed and logging in with the password restores it (the same 10 days as on large chess sites). Not
+    # shorter than ACCOUNT_DELETION_MIN_GRACE_DAYS: short-lived copies in Redis (the game chat, 2 days) must be gone
+    # before the anonymisation, which does not look for them (task 39.58).
+    ACCOUNT_DELETION_GRACE_DAYS: int = Field(default=10, ge=ACCOUNT_DELETION_MIN_GRACE_DAYS)
     COMMUNITY_URL: str = ""
     # "Report a problem": reports per window from an address (or per player); invite code checks - from an address.
     RATE_LIMIT_FEEDBACK: int = 5

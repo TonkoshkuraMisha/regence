@@ -453,7 +453,7 @@ async def _anonymous_name(db: AsyncSession, user_id: int) -> str:
     """
     base = f"{ANONYMISED_NAME_PREFIX}{user_id}"
     taken = set((await db.execute(select(User.username_key).where(
-        User.id != user_id, User.username_key.like(f"{base}%"),
+        User.id != user_id, User.username_key.startswith(base, autoescape=True),
     ))).scalars())
     if base not in taken:
         return base

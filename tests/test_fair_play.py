@@ -96,8 +96,9 @@ async def test_other_account_on_the_same_address_is_allowed_but_recorded(
         response = client.post(POSITION_URL, json={"moves": []}, headers=_auth(create_user_token(bystander)))
         assert response.status_code == 200
 
-    assert await fair_play.engine_requests_during_game(rated_game, test_user_1.id) == 2
-    assert await fair_play.engine_requests_during_game(rated_game, test_user_2.id) == 0
+    # Counted per requesting account (task 39.58).
+    assert await fair_play.engine_requesters_during_game(rated_game, test_user_1.id) == {bystander.id: 2}
+    assert await fair_play.engine_requesters_during_game(rated_game, test_user_2.id) == {}
 
 
 async def test_signal_is_reported_by_anticheat_without_penalty(db_session, test_user_1, test_user_2):
@@ -114,7 +115,7 @@ async def test_signal_is_reported_by_anticheat_without_penalty(db_session, test_
              fen_after="", time_taken_ms=1100, window_blurred_before_move=False, is_premove=False, network_lag_ms=0),
     ])
     await db_session.commit()
-    await redis_module.redis_client.incr(f"fairplay:engine_requests:{game.id}:{test_user_1.id}")
+    await fair_play._record_engine_signal(game.id, test_user_1.id, 4242)
 
     report = await evaluate_game_telemetry(db_session, game.id)
 

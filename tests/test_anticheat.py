@@ -317,9 +317,9 @@ async def test_engine_requests_from_the_players_address_reach_a_moderator(db_ses
     player, game = await _human_game(db_session, "same_ip")
 
     async def requests(game_id, player_id):
-        return 5 if player_id == player.id else 0
+        return {777: 5} if player_id == player.id else {}
 
-    monkeypatch.setattr(fair_play, "engine_requests_during_game", requests)
+    monkeypatch.setattr(fair_play, "engine_requesters_during_game", requests)
     await evaluate_game_telemetry(db_session, game.id)
     await db_session.refresh(game)
     assert game.telemetry_summary["white"]["engine_requests_same_ip"] == 5
@@ -337,10 +337,31 @@ async def test_a_single_engine_request_from_the_address_is_only_recorded(db_sess
     player, game = await _human_game(db_session, "one_ip")
 
     async def requests(game_id, player_id):
-        return 1 if player_id == player.id else 0
+        return {777: 1} if player_id == player.id else {}
 
-    monkeypatch.setattr(fair_play, "engine_requests_during_game", requests)
+    monkeypatch.setattr(fair_play, "engine_requesters_during_game", requests)
     await evaluate_game_telemetry(db_session, game.id)
     await db_session.refresh(game)
     assert game.telemetry_summary["white"]["engine_requests_same_ip"] == 1
+    assert (await db_session.execute(select(Report).where(Report.target_id == player.id))).first() is None
+
+
+@pytest.mark.asyncio
+async def test_a_class_behind_one_address_does_not_reach_a_moderator(db_session, monkeypatch):
+    """
+    Task 39.58 (cold audit 09.12): requests used to add up across accounts, so a school class behind one address, each
+    pupil analysing a little, filed a review request on every game of every pupil. Now one account's requests count.
+    """
+    from src.api import fair_play
+
+    player, game = await _human_game(db_session, "school")
+
+    async def requests(game_id, player_id):
+        return {pupil: 1 for pupil in range(1000, 1012)} if player_id == player.id else {}
+
+    monkeypatch.setattr(fair_play, "engine_requesters_during_game", requests)
+    await evaluate_game_telemetry(db_session, game.id)
+    await db_session.refresh(game)
+    summary = game.telemetry_summary["white"]
+    assert (summary["engine_requests_same_ip"], summary["engine_accounts_same_ip"]) == (12, 12)
     assert (await db_session.execute(select(Report).where(Report.target_id == player.id))).first() is None

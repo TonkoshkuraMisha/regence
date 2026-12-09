@@ -1,14 +1,16 @@
 """
 Guard (review 03.12.2026): no async code of src/ calls the synchronous password hashing. One Argon2id call is ~50 ms
 of CPU and 64 MiB; on the event loop it stalls every live game of the process. Async code awaits
-security.hash_password / security.check_password, which run it in a thread under a limit.
+security.hash_password / security.check_password, which run it in a thread under a limit. The same holds for PGN
+parsing (read_games, up to MAX_PGN_CHARS of text): async code hands it to asyncio.to_thread (tasks 45.12, 39.58 - the
+chess.com import still parsed on the loop).
 """
 
 import ast
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src"
-BLOCKING = {"get_password_hash", "verify_password"}
+BLOCKING = {"get_password_hash", "verify_password", "read_games"}
 
 
 def _direct_nodes(func: ast.AsyncFunctionDef):

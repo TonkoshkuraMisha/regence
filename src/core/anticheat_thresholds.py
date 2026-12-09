@@ -31,8 +31,8 @@ class AntiCheatThresholds(BaseModel):
     opening_move_cutoff: int = Field(default=8, ge=0)
     # Trust factor below this value - a review request to a moderator (never the is_cheater flag itself).
     review_trust_below: int = Field(default=30, gt=0, lt=100)
-    # Engine requests by another account from the player's address during one game from which a moderator gets a review
-    # request (task 42.12). A signal, never a penalty: different people may share a network.
+    # Engine requests by one other account from the player's address during one game from which a moderator gets a
+    # review request (task 42.12; per account since 39.58). A signal, never a penalty: different people may share a network.
     review_same_ip_engine_requests: int = Field(default=5, ge=1)
 
     # Average move time window of an engine-like rhythm, server milliseconds.
