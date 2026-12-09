@@ -156,6 +156,14 @@ prepare_recovery() {
     tar -xzf "$base/base.tar.gz" -C "$data"
     mkdir -p "$data/pg_wal"
     touch "$data/recovery.signal"
+    # A base backup taken after an earlier restore carries that restore's settings in postgresql.auto.conf; appending
+    # alone left an old recovery_target_time there, and a restore "to the end of the archive" stopped at the old target
+    # (task 42.21). The earlier recovery lines are dropped first.
+    if [ -f "$data/postgresql.auto.conf" ]; then
+        grep -v -E '^[[:space:]]*(restore_command|recovery_target[a-z_]*)[[:space:]]*=' "$data/postgresql.auto.conf" \
+            > "$data/postgresql.auto.conf.new" || true
+        mv "$data/postgresql.auto.conf.new" "$data/postgresql.auto.conf"
+    fi
     {
         echo "restore_command = 'cp $wal_seen_as/%f %p'"
         echo "recovery_target_action = 'promote'"
