@@ -14,11 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.rate_limit import rate_limit
-from src.core.errors import DomainError
+from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import correspondence as service
+from src.services import kid_mode
 
 router = APIRouter(dependencies=[Depends(rate_limit("correspondence", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
 
@@ -53,8 +54,15 @@ class MoveRequest(BaseModel):
 
 @router.get("", response_model=None)
 async def overview(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
-    """Games in progress (own move first), finished ones, challenges to me, mine and open ones; the days choices."""
-    return await service.overview(db, user)
+    """
+    Games in progress (own move first), finished ones, challenges to me, mine and open ones; the days choices. A child
+    the viewer may not see is anonymous in others' open challenges (task 44.5, kid_mode.mask_hidden_players); the
+    viewer's own games and challenges keep their opponents' names - the viewer plays them.
+    """
+    page = await service.overview(db, user)
+    # Only others' open challenges: the viewer's own games and the challenges to or from them name their opponents.
+    page["open"] = await kid_mode.mask_hidden_players(db, user.id, page["open"], name_keys=("from", "to"))
+    return page
 
 
 @router.post("/vacation", response_model=None)
@@ -98,10 +106,21 @@ async def withdraw_challenge(challenge_id: int, user: User = Depends(get_current
 
 @router.get("/games/{game_id}", response_model=None)
 async def get_game(game_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """
+    One correspondence game for any signed-in player - but a child's game is the child's business (task 44.5): to a
+    viewer the child does not follow, a game in progress is unknown (game_not_found, as in task 44.4 for live games)
+    and a finished one shows the child anonymous. The players always see their game.
+    """
     try:
-        return await service.get(db, game_id, user)
+        view = await service.get(db, game_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
+    players = [view["white"]["id"], view["black"]["id"]]
+    if user.id in players:
+        return view
+    if view["status"] == "active" and await kid_mode.hidden_kids(db, user.id, players):
+        raise ApiError(404, "game_not_found", game_id=game_id)
+    return await kid_mode.mask_hidden_players(db, user.id, view)
 
 
 @router.post("/games/{game_id}/move", response_model=None)

@@ -552,6 +552,12 @@ CI prints the same report after its small load test (`--report-only`: a CI runne
 
 ## 8. What is important to know
 
+- **A deploy keeps the previous releases' page files.** The `web` container copies each release's `/assets/` into the
+  volume `web_previous_assets` at start and nginx serves an asset from there when the new release no longer has it, so
+  a tab opened before the deploy keeps working instead of reloading in the middle of a game (task 44.9). Files no
+  release has needed for 14 days are removed (`frontend/docker-entrypoint.d/40-keep-previous-assets.sh`, `KEEP_DAYS`).
+  Removing the volume (`docker volume rm regence_web_previous_assets`) is safe: it only costs open tabs one reload.
+
 - **Only `web` is exposed externally.** The API trusts `X-Forwarded-For` from any address of the internal
   compose network (`FORWARDED_ALLOW_IPS=*`) — this is safe as long as the `api` port is not published.
 - **Several API processes** are supported: presence, spectators, event broadcast and the timeout

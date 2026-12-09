@@ -53,7 +53,7 @@ import datetime
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from datetime import UTC
 from typing import Any, Protocol
 
@@ -95,6 +95,7 @@ from src.services.game_engine import (  # noqa: F401  (flag_outcome is re-export
     engine,
     fen_ply,
     flag_outcome,
+    restore_board,
     side_has_mating_material,
     starting_side,
 )
@@ -477,6 +478,27 @@ def evaluate_clock_expiry(state: GameState, now_ms: int) -> tuple[str, int | Non
     return None
 
 
+def recovered_moves_uci(board_fen: str, pgn: str, initial_fen: str | None, plies: int) -> str | None:
+    """
+    The game's UCI move list (the state's moves_uci) rebuilt from its stored PGN when Redis lost the game (task 42.13):
+    without it a game that ends with no new move is recorded with an empty line - an arena draw by agreement counted as
+    an early draw with 0 points, and the PGN lost its headers, clocks and ECO. "" for a game with no moves yet; None when
+    the stored PGN does not lead to the stored position or the start cannot be set up (the state then keeps replaying
+    its PGN, as before the list). plies is games.state_version: it counts moves only (berserk and offers do not touch it);
+    the stored copy may lag the PGN by a move, which only makes the replayed list the longer, correct one.
+    """
+    try:
+        board = restore_board(board_fen, pgn, start_fen=initial_fen)
+    except ValueError as exc:
+        # A start position that cannot be set up (a corrupt initial_fen): the game still recovers, without the list,
+        # as it did before the list was rebuilt (review of 42.13).
+        logger.error("Cannot rebuild the move list of a recovered game: %s", exc)
+        return None
+    if board.move_stack:
+        return " ".join(move.uci() for move in board.move_stack)
+    return "" if plies == 0 else None
+
+
 def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[str],
                  telemetry: list[JsonObject]) -> str | None:
     """
@@ -639,6 +661,31 @@ class GameStateManager:
             await self.redis.delete(key)
         return None
 
+    async def active_games_of(self, user_ids: Iterable[int]) -> dict[int, tuple[int, int]]:
+        """
+        {player id: (the live game they play, their opponent's id)} for a whole list in two Redis round trips -
+        get_active_game_id for the status dots of a page (task 44.1); the opponent decides who may get the game id.
+        Read-only: a stale link is skipped here and cleaned by get_active_game_id. A game whose hash is gone (a Redis
+        restart before recovery) does not count; the next move restores it.
+        """
+        uids = list(dict.fromkeys(int(uid) for uid in user_ids))
+        if not uids:
+            return {}
+        links = self.redis.pipeline(transaction=False)
+        for uid in uids:
+            links.get(f"user:{uid}:current_game")
+        linked = [(uid, int(raw)) for uid, raw in zip(uids, await links.execute(), strict=True) if raw]
+        if not linked:
+            return {}
+        states = self.redis.pipeline(transaction=False)
+        for _, game_id in linked:
+            states.hmget(self._get_key(game_id), "status", "white_id", "black_id")
+        active: dict[int, tuple[int, int]] = {}
+        for (uid, game_id), (status, white, black) in zip(linked, await states.execute(), strict=True):
+            if status == "in_progress" and str(uid) in (white, black):
+                active[uid] = (game_id, int(black if str(uid) == white else white))
+        return active
+
     async def record_rtt(self, game_id: int, user_id: int, sample_ms: int) -> int | None:
         """
         Folds a measured round trip of the player into their side's smoothed {color}_rtt_ms (src/services/lag_probe.py);
@@ -733,8 +780,9 @@ class GameStateManager:
     async def _recover_state_from_db(self, game_id: int) -> GameState | None:
         """
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
-        saved). For a running game it sets active_games, the check deadline and the players' links anew; for
-        a finished one -- the hash lifetime. Returns the state or None if the game is not in the DB or a failure occurred.
+        saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
+        running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
+        hash lifetime. Returns the state or None if the game is not in the DB or a failure occurred.
         """
         try:
             async with AsyncSessionLocal() as db:
@@ -782,6 +830,10 @@ class GameStateManager:
                     "black_disconnect_started_at": "0",
                     "hourglass": "1" if db_game.hourglass else "0",
                 }
+                moves_uci = recovered_moves_uci(state["board_fen"], state["pgn"], db_game.initial_fen,
+                                                db_game.state_version or 0)
+                if moves_uci is not None:
+                    state["moves_uci"] = moves_uci
                 if status_str == "in_progress":
                     # An arena game: without these fields berserk would get the increment again after restoration.
                     from src.services import arena as arena_service
@@ -1438,6 +1490,20 @@ class GameStateManager:
         # We do not wait for the broker: publishing runs in a thread.
         schedule_game_analysis_in_background(game_id)
 
+    @staticmethod
+    async def _after_abort(game_id: int) -> None:
+        """
+        The next Swiss or match round after an aborted game (task 42.14): a first-move no-show in the round's last game
+        used to leave the round standing until somebody opened the arena page. Called after game_over is broadcast and
+        the players are free, in its own session, like _after_finish; a failure is logged - the abort is recorded.
+        """
+        from src.services import arena as arena_service
+        try:
+            async with AsyncSessionLocal() as db:
+                await arena_service.advance_after_game(db, game_id)
+        except Exception as arena_err:
+            logger.error("Arena round advance failed after aborted game %s: %s", game_id, arena_err)
+
     async def _record_finish(self, db: AsyncSession, game_id: int, result: str, termination: str,
                              final_pgn: str | None = None) -> JsonObject:
         """
@@ -1450,13 +1516,19 @@ class GameStateManager:
         which captures completion in its own transaction). Additionally, in case of a race between
         processes or loss of the Redis state, the game and player rows are locked
         (SELECT ... FOR UPDATE) and re-read from the DB bypassing the session's identity map, so
-        a repeated call will not credit the rating a second time.
+        a repeated call will not credit the rating a second time. The locks hold no network I/O and no heavy CPU work
+        on the event loop (task 42.15): the Redis state and the telemetry are read before the first lock, and the replay
+        of the game for its PGN runs in a worker thread.
 
         The (result, termination) pair is checked against the outcome registry first (task 35.3): a pair it does not
         allow is a programming error and raises InvalidOutcome before anything is written (the database CHECK is the
         second line). A legacy code such as "agreement" left in a Redis state is written as its registry code.
         """
         reason = validate_outcome(result, termination)
+        # Redis first, before any row lock (task 42.15): the state and the telemetry are final once the end is claimed,
+        # and network I/O must not run while the game and both players are locked (bug class 3).
+        state = await self.redis.hgetall(self._get_key(game_id))
+        moves_telemetry = await self.read_all_moves(game_id)
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         if not db_game:
             return {}
@@ -1531,7 +1603,6 @@ class GameStateManager:
         db_game.white_rating_delta = delta_w
         db_game.black_rating_delta = delta_b
 
-        state = await self.redis.hgetall(self._get_key(game_id))
         if state:
             if state.get("state_version"):
                 db_game.state_version = int(state["state_version"])
@@ -1550,7 +1621,6 @@ class GameStateManager:
         db_game.pgn_date = today_str
         db_game.site = "Regence"
 
-        moves_telemetry = await self.read_all_moves(game_id)
         if moves_telemetry:
             db.add_all(self.move_rows(game_id, moves_telemetry))
 
@@ -1560,26 +1630,28 @@ class GameStateManager:
         line = str((state or {}).get("moves_uci") or "").split() or [
             str(m.get("notation")) for m in moves_telemetry if m.get("notation")]
         recorded = None
+        eco = openings.eco_code(line) if line else None
         if line:
             headers = {
                 "Event": "Regence Rated Game" if db_game.is_rated else "Regence Casual Game",
                 "Site": "Regence", "Date": today_str, "Round": "-",
                 "White": white_user.username, "Black": black_user.username,
                 "WhiteElo": str(white_initial), "BlackElo": str(black_initial), "Result": result,
-                "ECO": openings.eco_code(line),
+                "ECO": eco or "",
                 "TimeControl": f"{db_game.base_time_ms // 1000}+{db_game.increment_ms // 1000}",
                 "Termination": PGN_TERMINATION[reason],
             }
-            recorded = recorded_pgn(headers, db_game.initial_fen, line, moves_telemetry)
+            # The replay of the whole game is CPU work: in a worker thread, not on the event loop (task 42.15, class 1).
+            recorded = await asyncio.to_thread(recorded_pgn, headers, db_game.initial_fen, line, moves_telemetry)
             if recorded is None:
                 logger.error("Game %s: the move line does not replay from the start; keeping the stored record", game_id)
         if recorded is not None:
             db_game.pgn = recorded
-            db_game.eco = openings.eco_code(line)
+            db_game.eco = eco
         elif final_pgn:
             db_game.pgn = final_pgn  # no replayable line: the record the game kept itself is never truncated
             from src.db.seed import extract_pgn_metadata
-            meta = extract_pgn_metadata(final_pgn, fallback_result=result)
+            meta = await asyncio.to_thread(extract_pgn_metadata, final_pgn, fallback_result=result)
             if meta["pgn_date"]:
                 db_game.pgn_date = meta["pgn_date"]
             if meta["site"]:
@@ -2075,11 +2147,14 @@ class GameStateManager:
             async with AsyncSessionLocal() as db:
                 w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id)
             await self.clear_game_state(game_id)
-            await self._notify_reconciled(manager, raw, {
-                "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
-                "white_delta": 0, "black_delta": 0,
-                "white_new_rating": w_rating, "black_new_rating": b_rating,
-            })
+            try:
+                await self._notify_reconciled(manager, raw, {
+                    "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
+                    "white_delta": 0, "black_delta": 0,
+                    "white_new_rating": w_rating, "black_new_rating": b_rating,
+                })
+            finally:
+                await self._after_abort(game_id)  # after game_over, even if a send failed
             return "aborted"
 
         # No state (Redis lost) or the game is in_progress again -- nothing to complete:
@@ -2103,8 +2178,9 @@ class GameStateManager:
                                              timeout_ms: int | None = None) -> bool:
         """
         Checks whether timeout_ms (by default first_move_abort_ms: 30 s, or the mover's clock when shorter - task 42.4)
-        has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game) and broadcasts game_over.
-        Returns True if the game was aborted.
+        has expired for the first 2 plies of a game; if it has -- aborts the game (abort_game), broadcasts game_over and
+        then advances a Swiss or match round the game closed (_after_abort, task 42.14). Returns True if the game was
+        aborted.
         """
         state = await self.get_game_state(game_id)
         if not state or state.get("status") != "in_progress":
@@ -2134,10 +2210,15 @@ class GameStateManager:
                 "white_new_rating": res["white_new_rating"],
                 "black_new_rating": res["black_new_rating"],
             }
-            await manager.send_personal_message(payload, res["white_id"])
-            await manager.send_personal_message(payload, res["black_id"])
-            if hasattr(manager, "broadcast_to_spectators"):
-                await manager.broadcast_to_spectators(game_id, payload)
+            try:
+                await manager.send_personal_message(payload, res["white_id"])
+                await manager.send_personal_message(payload, res["black_id"])
+                if hasattr(manager, "broadcast_to_spectators"):
+                    await manager.broadcast_to_spectators(game_id, payload)
+            finally:
+                await self._after_abort(game_id)  # after game_over, even if a send failed
+        elif res.get("status") == "aborted":
+            await self._after_abort(game_id)
         return res.get("status") == "aborted"
 
 

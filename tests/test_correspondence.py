@@ -194,7 +194,8 @@ async def test_a_stranger_cannot_send_a_child_a_personal_challenge(client, token
     await db_session.commit()
     personal = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
                            headers=_auth(token_user_1))
-    assert personal.status_code == 403 and personal.json()["detail"]["code"] == "challenge_closed"
+    # Unknown to a stranger, like a missing name (owner decision 08.12.2026, task 44.5), not just closed.
+    assert personal.status_code == 404 and personal.json()["detail"]["code"] == "player_not_found"
     client.post("/api/v1/social/follow/player1", headers=_auth(token_user_2))
     allowed = client.post(f"{API}/challenges", json={"opponent": "player2", "days": 3, "color": "white"},
                           headers=_auth(token_user_1))

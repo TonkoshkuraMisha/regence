@@ -462,3 +462,45 @@ def test_readable_as_standard():
     fischer.castling_rights = 0
     assert puzzles_service.readable_as_standard(fischer, after_castling=False)
     assert not puzzles_service.readable_as_standard(fischer, after_castling=True)
+
+
+def _shuffling_pgn(player: str, plies: int) -> str:
+    """A legal game of `plies` half-moves of knights going out and back (Nf3 Nf6 Ng1 Ng8 ...)."""
+    cycle = ["Nf3", "Nf6", "Ng1", "Ng8"]
+    moves = [cycle[i % 4] for i in range(plies)]
+    text = " ".join(f"{i // 2 + 1}. {m}" if i % 2 == 0 else m for i, m in enumerate(moves))
+    return f'[White "{player}"]\n[Black "rival"]\n[Result "1/2-1/2"]\n\n{text} 1/2-1/2\n\n'
+
+
+async def test_a_pasted_game_longer_than_any_real_one_is_not_imported(client, token_user_1):
+    """
+    Task 45.12 (finding D-3 of the second cold pass): 500,000 characters fit about 100,000 plies of legal shuffling,
+    and the engine review of such a game held a pool engine for over an hour. A game over game_import.MAX_PLIES (longer
+    than the longest game ever played) is skipped like a broken one; a long real game still imports.
+    """
+    too_long = client.post(f"{API}/pgn", json={"pgn": _shuffling_pgn("misha", game_import.MAX_PLIES + 2),
+                                               "player": "misha"}, headers=_auth(token_user_1))
+    assert too_long.json()["detail"]["code"] == "import_pgn_empty"
+    long_real = client.post(f"{API}/pgn", json={"pgn": _shuffling_pgn("misha", 540), "player": "misha"},
+                            headers=_auth(token_user_1))
+    assert long_real.status_code == 200 and len(long_real.json()["added"]) == 1
+
+
+async def test_a_pasted_pgn_is_parsed_off_the_event_loop(client, token_user_1, monkeypatch):
+    """Task 45.12: parsing up to MAX_PGN_CHARS of PGN is CPU work - it runs in a worker thread, not on the event loop."""
+    import asyncio
+
+    seen: list[str] = []
+    original = game_import.read_games
+
+    def spy(pgn_text: str, limit: int):
+        try:
+            asyncio.get_running_loop()
+            seen.append("event loop")                 # called straight from the async route
+        except RuntimeError:
+            seen.append("worker thread")              # no running loop: asyncio.to_thread
+        return original(pgn_text, limit)
+
+    monkeypatch.setattr(game_import, "read_games", spy)
+    client.post(f"{API}/pgn", json={"pgn": _pgn("misha", "rival"), "player": "misha"}, headers=_auth(token_user_1))
+    assert seen == ["worker thread"]

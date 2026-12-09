@@ -30,7 +30,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_key
 from src.services import account as service
-from src.services import club_table, email_links, kid_mode, legal
+from src.services import club_table, email_links, kid_mode, kid_watchers, legal
 
 router = APIRouter(prefix="/account", tags=["Account"])
 
@@ -212,6 +212,8 @@ async def set_kid_mode(payload: KidModeRequest, user: User = Depends(get_current
     # change of the mode clears it, so a child is never shown on a consent given before.
     await club_table.forget_consents(db, user_id)
     await db.commit()
+    # Turned on mid-game: the spectators the child does not follow stop watching now, not after the game (task 44.4).
+    await kid_watchers.drop_hidden_spectators(db, user)
     return {"kid_mode": user.kid_mode, "kid_guardian_code": user.kid_guardian_hash is not None, "email": user.email}
 
 

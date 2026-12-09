@@ -1,14 +1,18 @@
 """
-The server's short-lived copy of free-text game chat (cold audit 03.12.2026, task 39.14).
+The server's short-lived copy of a game's chat (cold audit 03.12.2026, task 39.14; the players' history, task 44.8).
 
-Why: the game chat is not stored in the database, and a report on a chat message carries the text the reporter typed.
-A moderator then saw an invented insult as the opponent's words and could ban an innocent player. Now every free-text
-message the server relays is also kept here, so a report is checked against what the reported player really wrote
-(moderation.report sets reports.message_verified). Quick phrases are codes, not text, and are not kept.
+Two uses:
+- reports: the game chat is not stored in the database, and a report on a chat message carries the text the reporter
+  typed. A moderator then saw an invented insult as the opponent's words and could ban an innocent player. Every
+  free-text message the server relays is kept here, so a report is checked against what the reported player really
+  wrote (said; moderation.report sets reports.message_verified);
+- the players' history (owner report of 08.12.2026): the chat lived only in the page's memory, so a reload or a lost
+  connection in the middle of a game wiped the whole dialogue. A player who opens the game again gets the messages so
+  far (history, the chat_history action) - free text and quick phrases (stored as their code, text empty).
 
-Storage: Redis list game_chat:{game_id} of JSON {sender_id, text}, the last KEEP messages, for TTL_S after the last one
-- long enough to report during or after the game, short enough not to become a chat archive. Called by the
-chat_message action (src/api/websockets.py).
+Storage: Redis list game_chat:{game_id} of JSON {sender_id, sender, text, preset?, timestamp}, the last KEEP messages, for
+TTL_S after the last one - long enough to report during or after the game, short enough not to become a chat archive.
+Called by the chat_message and chat_history actions (src/api/websockets.py).
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 
+from src.core.types import JsonObject
 from src.db import redis as redis_module
 
 logger = logging.getLogger(__name__)
@@ -30,16 +35,25 @@ def _key(game_id: int | str) -> str:
     return f"game_chat:{game_id}"
 
 
-async def remember(game_id: int | str, sender_id: int, text: str) -> None:
+async def remember(game_id: int | str, sender_id: int, text: str, *, sender: str | None = None,
+                   timestamp: int | None = None, preset: str | None = None) -> None:
     """
-    Keep a relayed free-text message (the newest KEEP per game, TTL_S after the last one). One MULTI, so the list never
+    Keep a relayed message (the newest KEEP per game, TTL_S after the last one): its text, or a quick phrase's code with
+    an empty text; sender (the username) and timestamp (ms) are what the history shows. One MULTI, so the list never
     exists without its lifetime (a crash between the calls would keep chat text forever). Best effort: the chat is
-    delivered whatever happens here - without the copy a report is only marked unverified.
+    delivered whatever happens here - without the copy a report is only marked unverified and a reload shows less.
     """
     key = _key(game_id)
+    record: dict[str, object] = {"sender_id": sender_id, "text": text}
+    if sender is not None:
+        record["sender"] = sender
+    if timestamp is not None:
+        record["timestamp"] = timestamp
+    if preset is not None:
+        record["preset"] = preset
     try:
         async with redis_module.redis_client.pipeline(transaction=True) as pipe:
-            pipe.rpush(key, json.dumps({"sender_id": sender_id, "text": text}, ensure_ascii=False))
+            pipe.rpush(key, json.dumps(record, ensure_ascii=False))
             pipe.ltrim(key, -KEEP, -1)
             pipe.expire(key, TTL_S)
             await pipe.execute()
@@ -48,10 +62,31 @@ async def remember(game_id: int | str, sender_id: int, text: str) -> None:
 
 
 async def said(game_id: int | str, sender_id: int, text: str) -> bool:
-    """Whether this player wrote exactly this text (spaces at the edges aside) in the game's chat."""
+    """Whether this player wrote exactly this text (spaces at the edges aside) in the game's chat; a quick phrase is not
+    text."""
     wanted = text.strip()
+    if not wanted:
+        return False
     for raw in await redis_module.redis_client.lrange(_key(game_id), 0, -1):
         item = json.loads(raw)
         if item.get("sender_id") == sender_id and str(item.get("text", "")).strip() == wanted:
             return True
     return False
+
+
+async def history(game_id: int | str) -> list[JsonObject]:
+    """
+    The game's chat so far, oldest first, as the client shows it: {sender, text, preset?, timestamp}. A record kept
+    before task 44.8 (no sender) is left out. The caller checks that the asker is one of the game's players.
+    """
+    messages: list[JsonObject] = []
+    for raw in await redis_module.redis_client.lrange(_key(game_id), 0, -1):
+        item = json.loads(raw)
+        if not item.get("sender"):
+            continue
+        message: JsonObject = {"sender": item["sender"], "text": item.get("text", ""),
+                               "timestamp": int(item.get("timestamp") or 0)}
+        if item.get("preset"):
+            message["preset"] = item["preset"]
+        messages.append(message)
+    return messages

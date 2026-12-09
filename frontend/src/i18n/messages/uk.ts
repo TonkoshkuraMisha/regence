@@ -6,6 +6,8 @@ import type {Messages} from './en';
 
 export const uk: Messages = {
     common: {
+        unknownPlayer: 'Невідомий гравець',
+        hiddenPlayer: 'Прихований гравець',
         botMark: 'Бот',
         actionFailed: 'Не вдалося — спробуйте ще раз',
         copyFailed: 'Не вдалося скопіювати — виділіть текст і скопіюйте вручну',
@@ -1543,6 +1545,7 @@ export const uk: Messages = {
         repertoire_bad_pgn: 'У цьому PGN не знайдено ліній від початкової позиції',
         repertoire_move_not_found: 'Цього ходу немає в репертуарі',
         chat_banned: 'Чат для вас поки вимкнено',
+        writing_banned: 'Модератор тимчасово призупинив ваші тексти для інших гравців',
         study_room_not_found: 'Кімнату розбору не знайдено',
         study_host_only: 'Це може лише ведучий',
         study_bad_position: 'Така позиція неможлива',
@@ -1638,6 +1641,7 @@ export const uk: Messages = {
         email_link_invalid: 'Посилання недійсне, застаріле або вже використане',
         too_many_emails: 'Забагато листів, спробуйте пізніше',
         account_in_game: 'Спершу дограйте поточну партію, потім видаляйте акаунт',
+        account_in_correspondence: 'Спершу дограйте або здайте заочні партії й партії сеансу, потім видаляйте акаунт',
         account_deletion_pending: 'Цей акаунт буде видалено {delete_after}. До того часу його можна відновити',
         lesson_progress_limit: 'Забагато уроків у процесі (не більше {max})',
         tournament_not_found: 'Турнір не знайдено',
@@ -3084,6 +3088,14 @@ export const uk: Messages = {
         leave: 'Вийти з клубу',
         back: 'Усі клуби',
         loading: 'Завантаження клубу…',
+    },
+    presence: {
+        online: 'у мережі',
+        playing: 'грає',
+        offline: 'не в мережі',
+        watch: 'Дивитися партію',
+        settingTitle: 'Показувати мій статус у мережі',
+        settingHint: 'Інші бачать цятку біля вашого імені: у мережі, грає чи не в мережі. Вимкнено - не бачить ніхто.',
     },
     marks: {
         podium1: 'Сьогодні: перше місце в турнірі',

@@ -6,6 +6,7 @@
 
 import {Link} from 'react-router-dom';
 import {Swords} from 'lucide-react';
+import {playerLabel} from '../PlayerNameLink';
 import {useI18n} from '../../i18n';
 import {conferenceKey} from '../../services/arenas';
 import type {MatchDetail} from '../../services/arenas';
@@ -58,9 +59,9 @@ export function MatchBoards({match}: { match: MatchDetail }) {
                         {match.boards.map((row) => (
                             <tr key={row.board} data-testid={`match-board-${row.board}`}>
                                 <td>{row.board}</td>
-                                <td className="break-all">{row.home.username} <span className="text-xs text-boxwood/60">{row.home.rating}</span></td>
+                                <td className="break-all">{playerLabel(row.home.username, t)} <span className="text-xs text-boxwood/60">{row.home.rating}</span></td>
                                 <td className="text-center font-mono font-bold">{matchScore(row.home.score)} : {matchScore(row.guest.score)}</td>
-                                <td className="text-right break-all"><span className="text-xs text-boxwood/60">{row.guest.rating}</span> {row.guest.username}</td>
+                                <td className="text-right break-all"><span className="text-xs text-boxwood/60">{row.guest.rating}</span> {playerLabel(row.guest.username, t)}</td>
                             </tr>
                         ))}
                     </tbody>

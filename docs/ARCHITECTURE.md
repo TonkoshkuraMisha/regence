@@ -279,7 +279,9 @@ For each section: what it does → files → where the data comes from → how i
 
 - **The rule.** The engine is called only through `get_engine_pool(path).acquire()` (`src/services/engine_pool.py`): no
   more than `ENGINE_POOL_SIZE` processes; a request over the limit waits and gets a "pool busy" refusal, not a new
-  process. Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
+  process. The refusal reaches the caller - 503 `engine_busy` with `Retry-After` at the API (one handler in `src/main.py`),
+  a retry in the worker (a simulated tournament game is released for it) - and never a silently weaker answer; every
+  search carries a time limit (a guard test, task 45.8). Every process starts with `ENGINE_HASH_MB` of hash and `ENGINE_THREADS` threads, every hand-out clears the
   hash, and the background review runs lighter while more than `ENGINE_FUSE_QUEUE` reviews wait (task 41.13).
 - **Who uses it.** A bot's move, game review, the mentor, "find the mate", tournament simulation, puzzle checking.
   Working time by kind — the metric `regence_engine_seconds_total{kind}`.
@@ -527,6 +529,11 @@ For each section: what it does → files → where the data comes from → how i
 
 - **Players and notifications** (`src/api/social.py`, `notifications.py`): search, follows, a challenge to a game, the
   notification centre (a database record and delivery to open tabs over the WebSocket).
+- **Status dot** (44.1, `presence.py` + pure `presence_rules.py`; `GET /social/presence`): online / playing / offline
+  for up to 100 names in two Redis round trips (`connection_manager.online_among`, `game_state.active_games_of`); a child
+  is seen only by the players the child follows, `users.show_presence` off hides the dot from everyone else. Client -
+  `services/presence.ts` (one batched store, polled every 30 s while the tab is visible) and `components/PresenceDot.tsx`;
+  every signed-in tab opens the WebSocket in `App.tsx`, which is what makes a player online.
 - **Direct messages** (`direct_messages.py`), **the feed** (`feed.py`), **attachment cards** (`attachments.py` — the
   server checks the link and stores a snapshot of the data as of the moment of sending).
 - **Nicknames** (`username_policy.py`, 30.11): a name is split into words (`_`, `-`, camelCase) and refused
@@ -545,7 +552,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Respectful communication** (`civility.py`): a dictionary filter before sending, holding, quotas for beginners and
   offenders. The automation only files requests — the moderator decides (`moderation.py`, the `/moderation` page). The
   game chat is not stored in the database; its free text is kept two days in Redis (`game_chat_log.py`) so a report on
-  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14). A
+  a chat message is checked against what the player really wrote (`reports.message_verified`, task 39.14), and a player
+  who opens the game again (a reload, a lost connection) gets the chat so far from the same copy (`chat_history`, task
+  44.8; quick phrases are kept as codes). A
   penalising decision (warn, chat ban, hide) sends the player a statement of reasons (`moderation_action`: what, about
   what, why) with a link to disagree; the appeal (`decision_appeal`, within 180 days) is reviewed by another moderator,
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,

@@ -13,12 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user, refuse_kid_mode
 from src.api.rate_limit import rate_limit
 from src.api.social import _player
-from src.core.errors import DomainError
+from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import direct_messages as dm
-from src.services import player_marks
+from src.services import kid_mode, player_marks
 
 router = APIRouter(dependencies=[Depends(rate_limit("messages", "RATE_LIMIT_PUZZLES")),
                                  Depends(refuse_kid_mode("dm_kid_mode"))])
@@ -63,7 +63,7 @@ async def unread(db: AsyncSession = Depends(get_db), user: User = Depends(get_cu
 async def conversation(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
                        user: User = Depends(get_current_user)) -> JsonObject:
     """A conversation (older messages first) and whether one can write now (otherwise - the reason code)."""
-    other = await _player(db, username)
+    other = await _player(db, username, user)
     reason = await dm.write_refusal(db, user, other)
     return {"username": other.username, "avatar": other.avatar, **await player_marks.of_user(db, other),
             "messages": await dm.thread(db, user, other, before_id),
@@ -78,7 +78,7 @@ async def send_message(username: str, payload: MessageIn, db: AsyncSession = Dep
     Sending a direct message: text and/or a card attachment; after saving the message is delivered to the open tabs of the
     interlocutor.
     """
-    other = await _player(db, username)
+    other = await _player(db, username, user)
     attachment = (payload.attachment.kind, payload.attachment.ref) if payload.attachment else None
     try:
         message = await dm.send(db, user, other, payload.body, attachment, payload.send_anyway)
@@ -90,7 +90,7 @@ async def send_message(username: str, payload: MessageIn, db: AsyncSession = Dep
 
 @router.post("/with/{username}/read", response_model=None)
 async def read(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    other = await _player(db, username)
+    other = await _player(db, username, user)
     await dm.mark_read(db, user, other)
     return {"unread": await dm.unread_total(db, user.id)}
 
@@ -98,7 +98,7 @@ async def read(username: str, db: AsyncSession = Depends(get_db), user: User = D
 @router.post("/with/{username}/hide", response_model=None)
 async def hide(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """Hide an interlocutor: the conversation leaves the list until their next message (without blocking)."""
-    other = await _player(db, username)
+    other = await _player(db, username, user)
     await dm.hide_conversation(db, user, other)
     return {"unread": await dm.unread_total(db, user.id)}
 
@@ -118,7 +118,7 @@ async def put_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
 
 @router.post("/block/{username}", response_model=None)
 async def block(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    other = await _player(db, username)
+    other = await _player(db, username, user)
     try:
         await dm.block(db, user, other)
     except DomainError as exc:
@@ -128,6 +128,10 @@ async def block(username: str, db: AsyncSession = Depends(get_db), user: User = 
 
 @router.delete("/block/{username}", response_model=None)
 async def unblock(username: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
-    other = await _player(db, username)
+    other = await _player(db, username, user, undo=True)
+    if (other.kid_mode and await kid_mode.hidden_kids(db, user.id, [other.id])
+            and not await dm.is_blocked(db, user.id, other.id)):
+        # Undoing a block one never made would confirm the child exists (task 44.5): unknown, like any other name.
+        raise ApiError(404, "user_not_found", username=username)
     await dm.unblock(db, user, other)
     return await get_settings(db, user)

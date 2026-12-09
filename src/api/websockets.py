@@ -10,7 +10,7 @@ schema (src/api/ws_protocol.py, task 35.9): an unknown action gets unknown_actio
 both counted as rejected. The handler (registered in ACTION_HANDLERS) receives only the schema's fields:
 
 * lobby - join_queue, leave_queue, accept_challenge, create_invite, accept_invite;
-* spectators and chat - spectate_game, leave_spectate, chat_message;
+* spectators and chat - spectate_game, leave_spectate, chat_message, chat_history;
 * game - make_move, abort_game, resign, offer_draw, accept_draw, decline_draw, berserk, claim_abandoned (the
   opponent left: a win or a draw after game_state.claim_after_ms, task 41.4);
 * rematch - offer_rematch, accept_rematch, decline_rematch.
@@ -424,8 +424,8 @@ async def _accept_invite(ctx: ActionContext, data: JsonObject) -> None:
 async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     """
     Become a spectator of a game in progress: the player is added to the spectator list and gets spectate_started with the
-    current
-    position and clocks; afterwards moves, chat and the game result come to them. A finished game - refusal.
+    current position and clocks; afterwards moves, chat and the game result come to them. A finished game, or a child's
+    game the child has not let this player see (kid_mode.hidden_kids, task 44.4) - the same refusal.
     """
     game = await _load_game(data)
     if game.state.get("status") != "in_progress":
@@ -434,6 +434,12 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if ctx.user.id in (game.white_id, game.black_id):
         # A player gets every event of their own game already; as a spectator too they would get each twice (N-08).
         raise _Ignore
+    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        # A child's game is watched only by the players the child follows (task 44.4); the answer is the one of a finished
+        # game, so the refusal does not tell a stranger that a child plays here.
+        await ctx.error("spectate_unavailable")
+        return
+    await ctx.release_db()      # the check read the database; the Redis round trips below must not hold the connection
 
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
@@ -536,18 +542,47 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
     }
     if preset is not None:
         await ctx.broadcast(game, message)
+        # Kept for the players' history after a reload (task 44.8): a quick phrase is a code, never text.
+        await game_chat_log.remember(game.game_id, ctx.user.id, "", sender=ctx.user.username,
+                                     timestamp=message["timestamp"], preset=preset)
         return
     # Free text never reaches a kid (kid_mode.py): the players were checked above, a spectator in kid mode is skipped.
     spectators = await manager.get_spectator_ids(game.game_id)
     kids = await kid_mode.kid_ids(ctx.db, spectators)
     await ctx.release_db()
-    # The server's copy for checking reports (task 39.14): the text exactly as relayed.
-    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"])
+    # The server's copy for checking reports (task 39.14) and for the players' history after a reload (task 44.8): the
+    # text exactly as relayed.
+    await game_chat_log.remember(game.game_id, ctx.user.id, message["text"], sender=ctx.user.username,
+                                 timestamp=message["timestamp"])
     # Each receiver once: a player who also sits in the spectator list (an older subscription) gets one copy. The
     # spectators get it through the game's fan-out (task 39.40), so a chat line never overtakes an earlier move.
     for user_id in (game.white_id, game.black_id):
         await manager.send_personal_message(message, user_id)
     await manager.broadcast_to_spectators(game.game_id, message, spectators - kids - {game.white_id, game.black_id})
+
+
+@action("chat_history")
+async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
+    """
+    The game's chat so far, for a player who opened the game again - a reload, a lost connection, another tab (task
+    44.8, owner report of 08.12.2026: the dialogue lived only in the page's memory and a reload in the middle of a game
+    wiped it). Only the game's two players get it (the same rule as writing: chat_forbidden); a spectator sees the chat
+    from the moment they joined, as before. The source is the server's short-lived copy (game_chat_log). The live rules
+    hold for the history too: once either player is in kid mode, only quick phrases come back (free text written before
+    kid mode was turned on stays out - independent review of #715). After a block nothing new is written (chat_closed);
+    what both already saw live stays readable to them.
+    """
+    game = await _load_game(data)
+    if ctx.user.id not in (game.white_id, game.black_id):
+        await ctx.error("chat_forbidden")
+        return
+    players = [await ctx.db.get(User, player_id) for player_id in (game.white_id, game.black_id)]
+    phrases_only = kid_mode.free_chat_refusal(players) is not None
+    await ctx.release_db()
+    messages = await game_chat_log.history(game.game_id)
+    if phrases_only:
+        messages = [message for message in messages if message.get("preset")]
+    await ctx.send({"event": "chat_history", "game_id": game.game_id, "messages": messages})
 
 
 # --- Ending a game: abort, resignation, draw --------------------------------------------

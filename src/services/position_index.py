@@ -22,15 +22,14 @@ occur in the opening.
 import io
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any
 
 import chess
 import chess.pgn
 import chess.polyglot
 from sqlalchemy import select
-from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.dialect import dialect_insert
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.library import LibraryGame
@@ -47,11 +46,6 @@ def position_key(board: chess.Board) -> int:
     """Zobrist hash of the position with a sign (BIGINT in Postgres is signed)."""
     value = chess.polyglot.zobrist_hash(board)
     return value - (1 << 64) if value >= 1 << 63 else value
-
-
-def _insert(db: AsyncSession, model: type[Any]) -> postgresql.Insert | sqlite.Insert:
-    """INSERT with ON CONFLICT support for the session dialect: PostgreSQL in production, SQLite in tests."""
-    return (postgresql.insert(model) if db.bind.dialect.name == "postgresql" else sqlite.insert(model))
 
 
 def plies_of(pgn: str) -> tuple[str, list[tuple[int, str, int]]] | None:
@@ -89,7 +83,7 @@ async def index_game(db: AsyncSession, game: Game) -> bool:
     white, draw, black = RESULTS[result]
     # A move from a position is counted once per game, even if the position was repeated.
     moves = Counter((key, uci) for key, uci, _ in plies)
-    stats = _insert(db, PositionStat).values([
+    stats = dialect_insert(db, PositionStat).values([
         {"position_hash": key, "move_uci": uci, "white_wins": white, "draws": draw, "black_wins": black}
         for key, uci in moves
     ])
@@ -102,7 +96,7 @@ async def index_game(db: AsyncSession, game: Game) -> bool:
     first_ply: dict[int, int] = {}
     for key, _, ply in plies:
         first_ply.setdefault(key, ply)
-    await db.execute(_insert(db, PositionGame).values([
+    await db.execute(dialect_insert(db, PositionGame).values([
         {"position_hash": key, "game_id": game.id, "ply": ply} for key, ply in first_ply.items()
     ]).on_conflict_do_nothing(index_elements=["position_hash", "game_id"]))
     return True
@@ -181,7 +175,7 @@ async def index_library_game(db: AsyncSession, game: LibraryGame) -> bool:
     first_ply = library_plies(game.moves)
     if not first_ply:
         return False
-    await db.execute(_insert(db, PositionLibraryGame).values([
+    await db.execute(dialect_insert(db, PositionLibraryGame).values([
         {"position_hash": key, "library_game_id": game.id, "ply": ply} for key, ply in first_ply.items()
     ]).on_conflict_do_nothing(index_elements=["position_hash", "library_game_id"]))
     return True

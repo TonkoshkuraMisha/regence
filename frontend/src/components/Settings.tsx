@@ -19,6 +19,8 @@ import {
     hasAnalysisAppearance,
     getAnalysisBoardThemeKey,
     setAnalysisAppearance,
+    saveBoardThemeKey,
+    savePieceSetKey,
 } from '../config/boardAppearance';
 import {errorMessage} from '../services/apiErrors';
 import {PAGE_PALETTES, PAGE_PATTERNS, applyPageBackground, getSavedPagePalette, getSavedPagePattern, pageBackgroundStyle} from '../config/pageBackground';
@@ -142,6 +144,8 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
     const [helper, setHelper] = useState(false);
     // Avatar from the own set (task 18.4) is stored in the profile.
     const [avatar, setAvatar] = useState<string | null>(null);
+    // Whether others see my status dot (task 44.1) is stored in the profile.
+    const [showPresence, setShowPresence] = useState(true);
     // Kid mode (task 23.1) and whether turning it off needs the guardian code.
     const [kidMode, setKidMode] = useState(false);
     const [guardianCodeSet, setGuardianCodeSet] = useState(false);
@@ -154,6 +158,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 setEmail(me?.email ?? null);
                 setHelper(!!me?.translation_helper);
                 setAvatar(me?.avatar ?? null);
+                setShowPresence(me?.show_presence ?? true);
                 setKidMode(!!me?.kid_mode);
                 setGuardianCodeSet(!!me?.kid_guardian_code);
             } catch {
@@ -229,12 +234,12 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
     const selectBoardTheme = (themeId: string) => {
         setBoardThemeKey(themeId);
-        localStorage.setItem('regence_board_theme', themeId);
+        saveBoardThemeKey(themeId);
     };
 
     const selectPieceSet = (setId: string) => {
         setPieceSetKey(setId);
-        localStorage.setItem('regence_piece_set', setId);
+        savePieceSetKey(setId);
         soundEngine.play('move');
     };
 
@@ -300,9 +305,29 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 <section className={sectionClass}>
                     <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.avatar')}</h2>
                     <AvatarPicker username={username} value={avatar} onChange={(code) => {
+                        const previous = avatar;
                         setAvatar(code);
-                        saveProfileSettings({avatar: code}).catch(showFailure());
+                        saveProfileSettings({avatar: code}).catch((err: unknown) => {
+                            setAvatar(previous);
+                            showFailure()(err);
+                        });
                     }}/>
+                    <label className="flex items-start gap-2 text-sm mt-1 cursor-pointer">
+                        <input type="checkbox" checked={showPresence} data-testid="show-presence-toggle" className="mt-1"
+                               onChange={(e) => {
+                                   const value = e.target.checked;
+                                   setShowPresence(value);
+                                   // A refusal puts the switch back: it must never say "hidden" while the dot is shown.
+                                   saveProfileSettings({show_presence: value}).catch((err: unknown) => {
+                                       setShowPresence(!value);
+                                       showFailure()(err);
+                                   });
+                               }}/>
+                        <span>
+                            <span className="font-bold">{t('presence.settingTitle')}</span>
+                            <span className="block text-xs text-boxwood/70">{t('presence.settingHint')}</span>
+                        </span>
+                    </label>
                 </section>
             )}
 
@@ -482,7 +507,11 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    const value = e.target.checked;
                                    setHelper(value);
                                    setTranslationHelper(value);
-                                   saveProfileSettings({translation_helper: value}).catch(showFailure());
+                                   saveProfileSettings({translation_helper: value}).catch((err: unknown) => {
+                                       setHelper(!value);
+                                       setTranslationHelper(!value);
+                                       showFailure()(err);
+                                   });
                                }}/>
                         <span>
                             <span className="font-bold">{t('translationHelper.setting')}</span>

@@ -52,6 +52,9 @@ MIN_LOSS = 100  # the smallest loss of a game move (cp) at which a mistake quali
 MIN_GAP = 200  # by how many cp the best move must lead the second so that the solution is unique
 MAX_PER_PLAYER = 3  # puzzles per player from one game
 ENGINE_DEPTH = 14  # depth of checking the two best moves
+# Time cap of that check, s: python-chess times out a search only when its Limit has a time (task 45.8); depth 14 needs
+# well under a second, so the cap only stops a search that hangs from holding a pool engine.
+ENGINE_TIME_S = 2.0
 MATE_CP = 10_000  # conventional mate evaluation in centipawns; an evaluation from MATE_CP - 100 counts as mate
 # After how many days a puzzle comes back, by the index personal_puzzles.interval_index (see the module docstring: with
 # SOLVES_TO_MASTER = 2 only the first two values are used).
@@ -76,7 +79,7 @@ def top_two(board: chess.Board) -> list[tuple[str, int]] | None:
     if not path:
         return None
     with get_engine_pool(path).acquire() as engine:
-        infos = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH), multipv=2)
+        infos = engine.analyse(board, chess.engine.Limit(depth=ENGINE_DEPTH, time=ENGINE_TIME_S), multipv=2)
     if not isinstance(infos, list):
         infos = [infos]
     return [(info["pv"][0].uci(), _score(info, board.turn)) for info in infos if info.get("pv")]

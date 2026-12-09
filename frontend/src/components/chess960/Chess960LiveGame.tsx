@@ -20,6 +20,7 @@ import {describeGameOver} from '../chessboard/status';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {clickStep} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
+import {displayFen} from './fen';
 
 // Game snapshot for rendering: clocks (ms) are values as of the last server message; the state version is needed for make_move.
 interface LiveState {
@@ -37,12 +38,7 @@ interface LiveState {
     lastMove: string | null;
 }
 
-/** Position for a board without castling rights: the board draws pieces, the server validates 960 castling. */
-export function displayFen(fen: string): string {
-    const parts = fen.split(' ');
-    if (parts.length > 2) parts[2] = '-';
-    return parts.join(' ');
-}
+export {displayFen};
 
 /** Game moves in SAN from the PGN: without headers, move numbers and result. */
 export function sansOf(pgn: string): string[] {

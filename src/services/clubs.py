@@ -40,7 +40,15 @@ from src.core.types import JsonObject
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.game import Game, GameStatus
 from src.models.user import User
-from src.services import account_state, club_rules, contact_rules, course_progress, email_links, notifications
+from src.services import (
+    account_state,
+    club_rules,
+    contact_rules,
+    course_progress,
+    email_links,
+    moderation,
+    notifications,
+)
 
 # The progress table counts the games a student finished in the last ACTIVE_DAYS days.
 ACTIVE_DAYS = 30
@@ -156,6 +164,7 @@ async def mine(db: AsyncSession, user: User) -> JsonObject:
 
 async def create(db: AsyncSession, coach: User, *, name: str, about: str | None) -> JsonObject:
     """Open a club with a fresh invite code."""
+    moderation.ensure_may_write(coach)
     clean_name, clean_about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
     count = await db.scalar(select(func.count()).select_from(Club).where(Club.coach_id == coach.id))
     if (count or 0) >= club_rules.MAX_CLUBS_COACHED:
@@ -200,6 +209,7 @@ async def view(db: AsyncSession, club_id: int, viewer: User | None) -> JsonObjec
 async def update(db: AsyncSession, coach: User, club_id: int, *, name: str, about: str | None,
                  listed: bool | None = None) -> JsonObject:
     """The coach renames the club, changes its description or lists it in the catalogue (None keeps the choice)."""
+    moderation.ensure_may_write(coach)
     club = await _coached(db, club_id, coach)
     club.name, club.about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
     if listed is not None:
@@ -364,6 +374,7 @@ async def remove(db: AsyncSession, coach: User, club_id: int, username: str) -> 
 async def assign(db: AsyncSession, coach: User, club_id: int, *, title: str, note: str | None,
                  due_at: datetime | None, items: list[JsonObject]) -> JsonObject:
     """The coach gives a homework; every student gets a notification."""
+    moderation.ensure_may_write(coach)
     club = await _coached(db, club_id, coach)
     if due_at is not None and due_at <= _now():
         raise DomainError("club_due_past")

@@ -10,6 +10,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {Bell, MessageSquare, Search} from 'lucide-react';
 import {PlayerMarks} from '../PlayerMarks';
+import {PresenceDot} from '../PresenceDot';
 import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {controlLabel} from '../../services/arenas';
@@ -22,6 +23,7 @@ import {useKidMode} from '../../services/kidMode';
 import type {AppNotification, Inbox, PlayerCard} from '../../services/social';
 import {PLAYER_SEARCH_MAX} from '../../config/textLimits';
 import {quietFailure} from '../../services/failures';
+import {isStale, useRequestEpoch} from '../../services/staleGuard';
 
 // Notification polling period (ms) in case no socket event arrives.
 export const POLL_MS = 30_000;
@@ -75,18 +77,22 @@ export function PlayerSearch() {
     const [open, setOpen] = useState(false);
     const [query, setQuery] = useState('');
     const [players, setPlayers] = useState<PlayerCard[]>([]);
+    // Every new query makes the answers to the previous ones stale (task 45.10): a slow "ma" never replaces "magnus".
+    const epoch = useRequestEpoch();
 
     useEffect(() => {
+        const mine = epoch.advance();
         const q = query.trim();
         if (q.length < 2) {
             setPlayers([]);
             return;
         }
         const timer = window.setTimeout(() => {
-            socialApi.search(q).then((r) => setPlayers(r.players)).catch(() => setPlayers([]));
+            socialApi.search(q).then((r) => setPlayers(epoch.keep(mine, r).players))
+                .catch((err: unknown) => !isStale(err) && setPlayers([]));
         }, 250);
         return () => window.clearTimeout(timer);
-    }, [query]);
+    }, [query, epoch]);
 
     return (
         <div className="relative">
@@ -106,8 +112,7 @@ export function PlayerSearch() {
                                 <Link to={`/profile/${encodeURIComponent(p.username)}`} onClick={() => setOpen(false)}
                                       className="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-black/40 text-sm">
                                     <span className="flex items-center gap-1.5">
-                                        <span className={`w-2 h-2 rounded-full ${p.online ? 'bg-emerald-400' : 'bg-stone-600'}`}
-                                              aria-label={t(p.online ? 'social.online' : 'social.offline')}/>
+                                        <PresenceDot username={p.username} shape="dot"/>
                                         {p.username}
                                         <PlayerMarks sponsor={p.sponsor} podium={p.podium} link={false}/>
                                     </span>

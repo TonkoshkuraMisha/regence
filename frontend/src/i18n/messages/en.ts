@@ -6,6 +6,8 @@ import {plural} from '../core';
 
 export const en = {
     common: {
+        unknownPlayer: 'Unknown player',
+        hiddenPlayer: 'Hidden player',
         botMark: 'Bot',
         actionFailed: 'That did not work — please try again',
         copyFailed: 'Could not copy — select the text and copy it by hand',
@@ -1509,6 +1511,7 @@ export const en = {
         repertoire_bad_pgn: 'No lines from the initial position were found in this PGN',
         repertoire_move_not_found: 'This move is not in the repertoire',
         chat_banned: 'Chat is disabled for you for now',
+        writing_banned: 'A moderator has suspended your texts for other players for now',
         study_room_not_found: 'Study room not found',
         study_host_only: 'Only the host can do this',
         study_bad_position: 'This position is not possible',
@@ -1604,6 +1607,7 @@ export const en = {
         email_link_invalid: 'The link is invalid, expired or already used',
         too_many_emails: 'Too many letters requested, try again later',
         account_in_game: 'Finish your current game before deleting the account',
+        account_in_correspondence: 'Finish or resign your correspondence and simul games before deleting the account',
         account_deletion_pending: 'This account is scheduled for deletion on {delete_after}. You can restore it until then',
         lesson_progress_limit: 'Too many lessons in progress (limit {max})',
         tournament_not_found: 'Tournament not found',
@@ -3050,6 +3054,14 @@ export const en = {
         leave: 'Leave the club',
         back: 'All clubs',
         loading: 'Loading the club…',
+    },
+    presence: {
+        online: 'online',
+        playing: 'playing',
+        offline: 'offline',
+        watch: 'Watch the game',
+        settingTitle: 'Show my online status',
+        settingHint: 'Others see a dot next to your name: online, playing or offline. Off - nobody sees it.',
     },
     marks: {
         podium1: 'Today: first place in a tournament',

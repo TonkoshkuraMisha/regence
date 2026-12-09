@@ -31,6 +31,7 @@ copy has Site "Regence Simul", and the simul is finished when its last board end
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
@@ -44,7 +45,7 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
-from src.services import account_state, contact_rules, notifications, openings, player_kinds
+from src.services import account_state, contact_rules, kid_mode, notifications, openings, player_kinds
 from src.services import correspondence_rules as rules
 from src.services.pgn_export import build_pgn
 
@@ -82,6 +83,29 @@ class _Outbox:
     async def send(self) -> None:
         for user_id, notification in self.items:
             await notifications.deliver(user_id, notification)
+
+
+async def _each_game(db: AsyncSession, games: Sequence[CorrespondenceGame], outbox: _Outbox, label: str,
+                     work: Callable[[CorrespondenceGame], Awaitable[bool]]) -> int:
+    """
+    Runs work(game) for every game of a scheduled batch in its own savepoint (task 45.17, B-11): a game that cannot be
+    processed - a corrupt move line - is rolled back alone, its notifications are dropped from the outbox, and it is
+    logged with its id; the rest of the batch goes on. Before, one such game rolled back the whole batch, and being the
+    oldest it did so on every run, so no game expired any more. work returns whether it did something. Returns how many
+    games it did something for.
+    """
+    done = 0
+    for game in games:
+        game_id, mark = game.id, len(outbox.items)
+        try:
+            async with db.begin_nested():
+                acted = await work(game)
+        except Exception:
+            del outbox.items[mark:]
+            logger.exception("correspondence %s skipped game %s; the batch goes on", label, game_id)
+            continue
+        done += int(acted)
+    return done
 
 
 # --- challenges -----------------------------------------------------------------------------------------------
@@ -126,6 +150,9 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
         target = await _real_player(db, opponent)
         if target.id == author.id:
             raise DomainError("self_play")
+        if target.kid_mode and await kid_mode.hidden_kids(db, author.id, [target.id]):
+            # A child who does not follow the author is unknown to them (task 44.5), not "closed": no existence oracle.
+            raise DomainError("player_not_found")
         # A challenge addressed to one player is a personal invitation: blocks and kid mode (contact_rules.may_invite).
         if not await contact_rules.may_invite(db, author, target):
             raise DomainError("challenge_closed")
@@ -150,9 +177,24 @@ async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) 
             "created_at": challenge.created_at.isoformat() if challenge.created_at else None}
 
 
+async def _locked_challenge(db: AsyncSession, challenge_id: int) -> CorrespondenceChallenge | None:
+    """
+    The challenge with its row locked until the transaction ends (PostgreSQL FOR UPDATE; task 45.4), read fresh from the
+    database: the one place where accept and withdraw take a challenge, so only one of them can consume it.
+    """
+    challenge: CorrespondenceChallenge | None = (await db.execute(
+        select(CorrespondenceChallenge).where(CorrespondenceChallenge.id == challenge_id).with_for_update(),
+        execution_options={"populate_existing": True})).scalar_one_or_none()
+    return challenge
+
+
 async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
-    """Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told."""
-    challenge = await db.get(CorrespondenceChallenge, challenge_id)
+    """
+    Accept a challenge addressed to the player or an open one of someone else: the game starts, the author is told. The
+    challenge row is locked first (_locked_challenge, task 45.4): two acceptors of an open challenge, or a double click,
+    used to both read it and both start a game; now the second waits for the first to commit and finds it gone.
+    """
+    challenge = await _locked_challenge(db, challenge_id)
     if challenge is None or (challenge.to_id is not None and challenge.to_id != user.id):
         raise DomainError("challenge_gone")
     if challenge.from_id == user.id:
@@ -179,8 +221,11 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
 
 
 async def withdraw(db: AsyncSession, user: User, challenge_id: int) -> None:
-    """The author cancels a challenge or the addressee declines it."""
-    challenge = await db.get(CorrespondenceChallenge, challenge_id)
+    """
+    The author cancels a challenge or the addressee declines it. The row is locked like in accept: a withdrawal racing an
+    acceptance either wins (no game) or finds the challenge gone - never "withdrawn" while the game has started.
+    """
+    challenge = await _locked_challenge(db, challenge_id)
     if challenge is None or user.id not in (challenge.from_id, challenge.to_id):
         raise DomainError("challenge_gone")
     await db.delete(challenge)
@@ -484,18 +529,22 @@ async def remind_due(db: AsyncSession, now: datetime | None = None) -> int:
             CorrespondenceGame.reminded_deadline != CorrespondenceGame.turn_deadline),
     ).order_by(CorrespondenceGame.turn_deadline).limit(EXPIRE_BATCH).with_for_update(skip_locked=True))).scalars().all()
     outbox = _Outbox()
-    for game in candidates:
+
+    async def remind(game: CorrespondenceGame) -> bool:
         if game.turn_deadline is None or game.days_per_move is None:
-            continue  # excluded by the query; the check narrows the types
+            return False  # excluded by the query; the check narrows the types
         deadline_at = as_utc(game.turn_deadline)
         if not rules.reminder_due(deadline_at, game.days_per_move, moment):
-            continue
+            return False
         game.reminded_deadline = game.turn_deadline
         mover = rules.side_to_move(rules.board_of(game.moves))
         opponent = await db.get(User, _opponent_id(game, mover))
         await outbox.add(db, game.white_id if mover == "white" else game.black_id, "correspondence_reminder", {
             "game_id": game.id, "opponent": opponent.username if opponent else "?",
             "hours": rules.hours_left(deadline_at, moment)})
+        return True
+
+    await _each_game(db, candidates, outbox, "reminder", remind)
     await db.commit()
     await outbox.send()
     return len(outbox.items)
@@ -511,8 +560,12 @@ async def expire_overdue(db: AsyncSession, now: datetime | None = None) -> int:
         CorrespondenceGame.status == "active", CorrespondenceGame.turn_deadline < moment)
         .order_by(CorrespondenceGame.turn_deadline).limit(EXPIRE_BATCH).with_for_update(skip_locked=True))).scalars().all()
     outbox = _Outbox()
-    for game in overdue:
+
+    async def expire(game: CorrespondenceGame) -> bool:
         await _finish(db, game, *rules.timeout(rules.board_of(game.moves)), outbox)
+        return True
+
+    ended = await _each_game(db, overdue, outbox, "expiry", expire)
     await db.commit()
     await outbox.send()
-    return len(overdue)
+    return ended

@@ -50,10 +50,13 @@ export interface PlayerStats {
 /** Game in a player's history or in a champion's archive. */
 export interface ProfileGame {
     game_id: number;
-    white_username: string;
-    white_rating: number;
-    black_username: string;
-    black_rating: number;
+    /** null - a player the viewer may not see (a child, task 44.5); the client shows "Hidden player" (PlayerNameLink). */
+    white_username: string | null;
+    white_rating: number | null;
+    white_hidden?: boolean;
+    black_username: string | null;
+    black_rating: number | null;
+    black_hidden?: boolean;
     status: string;
     is_rated: boolean;
     /** The player used the mentor (task 11.3). */

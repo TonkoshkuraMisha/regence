@@ -12,9 +12,11 @@
 // Routes are App.tsx; ArenaBanner is rendered by LobbyPanel.tsx. Entry is open to any registered player, with no strength thresholds.
 
 import {BotMark} from '../PlayerMarks';
+import {PresenceDot} from '../PresenceDot';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';
 import {Bell, Flame, Swords, Trophy} from 'lucide-react';
+import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -257,10 +259,11 @@ export function ArenaPage() {
                         </thead>
                         <tbody>
                             {arena.standings.map((s) => (
-                                <tr key={s.username}>
+                                <tr key={`${s.place}-${s.username ?? ''}`}>
                                     <td>{s.place}</td>
                                     <td className="flex items-center gap-1">
-                                        {s.username}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
+                                        {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-14"/>}
+                                        {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
                                         {conferenceKey(s.conference) && (
                                             <span className="text-xs text-amber-300/80" data-testid={`arena-conf-${s.username}`}
                                                   title={t(`arenas.conferences.${conferenceKey(s.conference)!}`)}>

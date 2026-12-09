@@ -38,7 +38,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError, DomainValueError
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.game import Game, GameStatus
+from src.models.user import User
 from src.services import move_check
 from src.services.bots.base import resolve_stockfish_path, static_board_eval_cp
 from src.services.coach import comment_for_move
@@ -386,6 +388,14 @@ async def evaluate_pgn(pgn_text: str) -> JsonObject:
     return await asyncio.to_thread(_evaluate_board_sequence_sync, pgn_text, depth)
 
 
+def may_recompute(user: User | None, game: Game) -> bool:
+    """
+    Whether a review may be recomputed on request (force) - one of the game's players or a moderator (task 45.18): a
+    recomputation occupies a pool engine for up to a minute, so anyone else gets the stored review.
+    """
+    return user is not None and (user.is_moderator or user.id in (game.white_player_id, game.black_player_id))
+
+
 class AnalysisService:
     """
     On-demand analysis: position evaluation, advice, hint, move check and full game analysis. The single instance
@@ -475,7 +485,11 @@ class AnalysisService:
             # The cache does not match the final PGN (for example, saved for an unfinished game
             # before the ban on analysing games in progress) — recompute.
 
-        report = await evaluate_pgn(game.pgn)
+        pgn = game.pgn
+        # The review takes seconds to minutes of engine time: the read transaction ends first, so no pool connection is
+        # held meanwhile (task 45.11); the game object stays usable for the save below.
+        await end_reads(db)
+        report = await evaluate_pgn(pgn)
         report["game_id"] = game_id
 
         if hasattr(game, "analysis_json"):

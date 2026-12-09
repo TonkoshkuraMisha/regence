@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- Блик стекла (светлый узор для режима screen): собственная работа проекта regence, CC0. -->
+  <!-- Glass glare (a light pattern for the screen blend mode): the regence project's own work, CC0. -->
   <defs>
     <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/>

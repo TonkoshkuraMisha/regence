@@ -152,6 +152,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "repertoire_bad_pgn": "No lines from the initial position were found in this PGN",
     "repertoire_move_not_found": "This move is not in the repertoire",
     "chat_banned": "Chat is disabled for you for now",
+    "writing_banned": "A moderator has suspended your texts for other players for now",
     "study_room_not_found": "Study room not found",
     "study_host_only": "Only the host can do this",
     "study_bad_position": "This position is not possible",
@@ -313,6 +314,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "no_rematch_offer": "There is no rematch offer to accept",
     # --- tournaments ---------------------------------------------------------------------------------------
     "account_in_game": "Finish your current game before deleting the account",
+    "account_in_correspondence": "Finish or resign your correspondence and simul games before deleting the account",
     "account_deletion_pending": "This account is scheduled for deletion on {delete_after}. You can restore it until then",
     "email_taken": "This e-mail is already linked to another account",
     "email_undeliverable": "Letters to this e-mail do not arrive - the mail server refused them. Use another address",

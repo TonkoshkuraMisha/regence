@@ -23,6 +23,7 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from fastapi import WebSocket
@@ -220,6 +221,30 @@ class ConnectionManager:
         except Exception as exc:
             logger.warning("Presence check failed for user %s: %s", uid, exc)
             return False
+
+    async def online_among(self, user_ids: Iterable[int]) -> set[int]:
+        """
+        Which of these players have a live connection on any worker - is_user_online for a whole list in one Redis round
+        trip (the status dots of a page, task 44.1). Stale marks are removed along the way, as there. On a Redis failure
+        only the players with sockets on this worker count as online (logged).
+        """
+        uids = list(dict.fromkeys(int(uid) for uid in user_ids))
+        online = {uid for uid in uids if self._has_open_sockets(uid)}
+        remote = [uid for uid in uids if uid not in online]
+        if not remote:
+            return online
+        cutoff = _now_ms() - PRESENCE_STALE_MS
+        try:
+            pipe = self.redis.pipeline(transaction=False)
+            for uid in remote:
+                pipe.zremrangebyscore(_presence_key(uid), 0, cutoff)
+                pipe.zcard(_presence_key(uid))
+            replies = await pipe.execute()
+        except Exception as exc:
+            logger.warning("Presence check failed for %d users: %s", len(remote), exc)
+            return online
+        counts = replies[1::2]
+        return online | {uid for uid, count in zip(remote, counts, strict=True) if int(count) > 0}
 
     # ------------------------------------------------------------------ connections
 
