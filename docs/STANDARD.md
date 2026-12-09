@@ -1028,7 +1028,8 @@ in `ToDo.md`.
 |---|---|
 | Threefold repetition, 50-move rule | automatic draw; fivefold and 75 moves have their own termination codes |
 | Takeback with a person | casual games only, with the opponent's consent; never in rated games |
-| Abandonment threshold | bullet 30 s, blitz 60 s, rapid 2 min, classical 3 min |
+| Abandonment threshold | the remaining player may claim a win (a draw without mating material) or a draw after 30 s in bullet and blitz, 60 s in rapid and classical (task 41.4, decision P6); unclaimed, the absent player loses after 3 min in bullet and blitz, 5 min in rapid, 10 min in classical (`game_state.ABANDON_TIMEOUT_BY_CATEGORY`) |
+| Insult filter in the game chat | not applied: a game chat line is live and short; a report is checked against the server's two-day copy (task 39.14), and chat bans, blocks and kid mode apply. The other channels (messages, feed, clubs, teams, study) use `civility.py` |
 | Rating system | Elo for now, with a `rating_history` ledger so Glicko-2 later is a recalculation |
 | Rated variants | Chess960 unrated until ≥ 50 games a week |
 | Cheater mark | the automatic step only files a report; a moderator marks the account |
@@ -1112,9 +1113,9 @@ The gaps cluster in five places:
 | Move accepted only for `ply == current_ply` | 🟡 | `state_version` optional: missing → check skipped (`websockets.py:765-767`) |
 | Draw offer rules | 🟡 | one per position, a move declines; no cooldown, lost on Redis recovery |
 | Takeback in human games | ❌ | bots only (product choice) |
-| Abandonment / claim | ✅ | 3 min disconnect → win or draw by material |
+| Abandonment / claim | ✅ | a claim after 30/60 s, an automatic loss after 3/3/5/10 min by category (updated 09.12, task 42.22) |
 | Versioned message schemas | ❌ | hand-parsed dicts, unknown actions silently skipped |
-| Idempotent duplicate move | 🟡 | duplicate `command_id` ignored without an ack |
+| Idempotent duplicate move | ✅ | a resent move (the same `command_id`) gets `move_ack` with the position (`websockets._move_ack`; updated 09.12, task 42.22) |
 | Snapshot on reconnect / on stale move | ✅ | `_send_active_game_snapshot_if_exists`, `version_mismatch` |
 | Spectator delay for tournament games | ❌ | not found |
 | WS Origin check | ❌ | auth by one-time ticket only |
@@ -1480,6 +1481,9 @@ when it starts to hurt or a nearby change touches it.
 | TD-25 | Nginx trusts the Hetzner Cloud Firewall as the only guard of the origin: ports 80/443 are published on all addresses, and no nginx allow-list repeats the Cloudflare ranges | cold audit 06.12.2026 | accepted for launch (`DEPLOY.md` section 4, step 5 says so); an nginx `allow`/`deny` copy of the ranges is a later hardening |
 | TD-26 | A new release reloads a visible tab on any page where no game is running (`frontend/src/services/releaseCheck.ts`): an unsent post, a form, a puzzle or a lesson in progress is lost; only `Chessboard` sets `gameInProgress` | cold audit 07.12.2026 | accepted for now: a stale bundle breaks worse (41.31); revisit with a "dirty" flag for forms and trainers |
 | TD-23 | The premove queue shared by tabs (`usePremoves`, 41.8) runs only in the tab that changed it last; if that tab cannot run it (it shows an earlier position, its socket is down), the other tab does not, and the premove simply does not fire | cold audit 05.12.2026 | accepted: a premove is a convenience, the player still moves by hand; revisit with 41.8 follow-ups |
+| TD-27 | A player challenge's own rating range: the server takes `min_rating`/`max_rating` (an order of choice, rule 7), but the client never sends them | 09.12.2026 (task 42.22) | when the lobby challenge form is next reworked |
+| TD-28 | Takeback with a person in casual games (decision of 01.12: with the opponent's consent, never in rated games) is not built: takeback exists with bots only | 09.12.2026 (task 42.22) | after the feature freeze, by the owner's order of features |
+| TD-29 | The fair-play signals have no engine-correlation measure (how often the moves match an engine's first choice); timing, focus and same-address engine requests only | 09.12.2026 (task 42.22) | with the anticheat work after launch |
 
 #### External review of 03.12.2026
 
