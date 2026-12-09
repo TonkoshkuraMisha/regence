@@ -270,14 +270,37 @@ describe('premove', () => {
 
 describe('flag', () => {
     it('running out of time ends the game with a bot by a loss on the flag', async () => {
-        await startBotGame('white');
-
-        // It ticks every 50 ms and subtracts the really elapsed time — 3 minutes with a margin.
+        // The clock starts with the player's first move (task 44.7, owner's request of 08.12): before it nobody's time
+        // runs and the game may still be aborted. So the bot opens, the player answers, the bot replies - and then the
+        // player's own time runs out.
+        const replies = [{...BOT_MOVE_DEFAULT, uci: 'e2e4', san: 'e4'}, {...BOT_MOVE_DEFAULT, uci: 'g1f3', san: 'Nf3'}];
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => replies.shift() ?? BOT_MOVE_DEFAULT,
+            '/bots/save-game': () => ({game_id: 999, status: 'finished', result: '1-0'}),
+        }));
+        renderChessboard();
+        await openBots();
         await act(async () => {
-            await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 2000);
+            fireEvent.click(await screen.findByRole('button', {name: /Black/}));
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);     // the bot's first move
+        });
+        await makeFirstMove('black');
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1000);    // the bot's reply: from now on the player's clock runs
         });
 
-        expect(screen.getByText(/Flag fell!.*\(0-1\)/)).toBeInTheDocument();
+        // It ticks every 50 ms and subtracts the really elapsed time — the 3 minutes and the increment, with a margin.
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 30_000);
+        });
+
+        expect(screen.getByText(/Flag fell!.*\(1-0\)/)).toBeInTheDocument();
     });
 });
 
@@ -1221,6 +1244,29 @@ describe('continuing a game with a bot after a reload', () => {
         // A knight on f3 and a pawn on e5 — the position from the snapshot, not the initial setup.
         await waitFor(() => expect(squareEl('f3').querySelector('img,svg,[data-piece]')).not.toBeNull());
         expect(squareEl('e2').querySelector('img,svg,[data-piece]')).toBeNull();
+    });
+
+    it("a game saved before the player's first move keeps its whole clock however long the break (task 44.7)", async () => {
+        vi.stubGlobal('fetch', mockFetchRouter({
+            '/profile/me': () => ({id: 1, username: 'TestPlayer', blitz_rating: 1500}),
+            '/profile/matchmaking/queue': () => [],
+            '/profile/games/live': () => [],
+            '/profile/games/my-active': () => ({active: false}),
+            '/bots/move': () => new Promise(() => {}),
+            '/bots/save-game': () => ({game_id: 1, status: 'finished', result: '1-0'}),
+        }));
+        // The bot opened with White, the player (Black) had not answered, and the page was closed for ten minutes -
+        // longer than the whole 3-minute clock. The clock had not started, so the break is not charged.
+        saveBotGameSnapshot({
+            username: 'TestPlayer', botId: 'philidor', custom: null, color: 'black', pgn: '1. e4',
+            whiteTimeMs: 180000, blackTimeMs: 180000, baseMinutes: 3, incrementSeconds: 0, odds: null,
+            ladder: true, tournamentGameId: null, tournamentId: null,
+        }, Date.now() - 10 * 60 * 1000);
+        renderChessboard();
+        await waitFor(() => expect(squareEl('e4').querySelector('img,svg,[data-piece]')).not.toBeNull());
+        expect(screen.getAllByTestId('player-clock').map((clock) => clock.textContent)).toEqual(['03:00', '03:00']);
+        expect(screen.queryByText(/Flag fell!/)).toBeNull();
+        expect(screen.getByTestId('bot-abort')).toBeInTheDocument();   // not begun: it may still be aborted
     });
 
     it('the same game open in another tab is not resumed here (task 41.8)', async () => {

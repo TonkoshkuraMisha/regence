@@ -88,7 +88,7 @@ export function HistoricalBotsPanel({
                                 }`}
                             />
                             <div className="min-w-0 flex-1">
-                                <div className="text-xs font-bold truncate leading-tight">
+                                <div className="text-xs font-bold wrap-anywhere leading-tight">
                                     {botItem.shortName}
                                 </div>
                                 {/* One line in a proportional font: a monospaced "Elo 1937 meas." wrapped to two lines on
@@ -118,7 +118,7 @@ export function HistoricalBotsPanel({
                     />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                            <span className="text-sm font-bold text-amber-200 truncate">
+                            <span className="text-sm font-bold text-amber-200 min-w-0 wrap-anywhere">
                                 {selectedBotProfile.name}
                             </span>
                             {activeBot === selectedBotProfile.id && !gameOverResult && (

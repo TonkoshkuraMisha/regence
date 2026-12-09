@@ -4,14 +4,18 @@
 // players of the game may write: a spectator reads the chat, and the server would reject their message (code chat_forbidden). A quick
 // reply is sent as a code and shown to everyone in their own language. A typed message from another player can be
 // reported: POST /moderation/reports (services/moderation.ts); the last 50 messages are kept in memory.
+// Height (task 44.3, owner request 08.12.2026): with `fill` - the Chat tab open on a wide screen - the panel takes all the
+// free height of the side column and the feed grows with it, the input stays at the bottom; elsewhere (a phone, a spectator
+// reading the chat under the moves) the feed keeps its compact height. A new message scrolls the feed to the bottom only
+// while the reader is already there (within STICK_TO_BOTTOM_PX), so reading older messages is not interrupted.
 
-import {useState} from 'react';
+import {useLayoutEffect, useRef, useState} from 'react';
 import {Flag, MessageSquare, Send} from 'lucide-react';
 import {moderationApi} from '../../services/moderation';
 import {useI18n} from '../../i18n';
 import {QUICK_CHAT_PRESETS} from './types';
 import {useKidMode} from '../../services/kidMode';
-import {CHAT_TEXT_MAX} from './gameChat';
+import {CHAT_EMOJI, CHAT_TEXT_MAX, withEmoji} from './gameChat';
 import type {ChatMessageItem, ChatPresetId} from './types';
 import {showFailure} from '../../services/failures';
 
@@ -27,11 +31,17 @@ export interface GameChatPanelProps {
     /** Own name and the game: for reporting an opponent's message (task 17.4). */
     myName?: string;
     gameId?: number | null;
+    /** Take the free height of the side column (the Chat tab open on a wide screen, task 44.3). */
+    fill?: boolean;
 }
+
+/** How close to the bottom (px) the reader must be for a new message to scroll the feed down. */
+export const STICK_TO_BOTTOM_PX = 40;
 
 /** Game chat: message feed, quick replies and an input field. Visible only in PvP/spectating. */
 export function GameChatPanel({
     messages, chatInput, onChatInputChange, onSendMessage, onSendPreset, isSpectator, onLeaveSpectate, myName, gameId,
+    fill = false,
 }: GameChatPanelProps) {
     const {t} = useI18n();
     // Kid mode (task 23.1): only quick phrases - free text is neither shown nor typed (the server refuses it in such a game).
@@ -44,8 +54,23 @@ export function GameChatPanel({
             .catch(showFailure())
             .finally(() => setReported((s) => new Set(s).add(index)));
     };
+    const feedRef = useRef<HTMLDivElement>(null);
+    const atBottom = useRef(true);
+    const onFeedScroll = () => {
+        const feed = feedRef.current;
+        if (feed) atBottom.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= STICK_TO_BOTTOM_PX;
+    };
+    useLayoutEffect(() => {
+        const feed = feedRef.current;
+        if (feed && atBottom.current) feed.scrollTop = feed.scrollHeight;
+    }, [shown.length, fill]);
+    // On a wide screen with `fill` the panel grows into the column (at least 16rem, so a short window still leaves room
+    // to read; the column scrolls then) and the feed takes what the title, phrases and input leave.
+    const panelSize = fill ? 'shrink-0 xl:shrink xl:flex-1 xl:min-h-64' : 'shrink-0';
+    const feedSize = fill ? 'h-16 xl:h-auto xl:flex-1 xl:min-h-0' : 'h-16';
     return (
-        <div className="bg-acacia-dark p-2 rounded-md border border-amber-900/50 flex flex-col gap-1.5 shrink-0">
+        <div className={`bg-acacia-dark p-2 rounded-md border border-amber-900/50 flex flex-col gap-1.5 ${panelSize}`}
+             data-testid="game-chat-panel">
             <div className="flex items-center justify-between text-xs uppercase tracking-wider text-amber-400 font-bold">
                 <span className="flex items-center gap-1.5">
                     <MessageSquare size={13}/> {t('chat.title')}
@@ -61,8 +86,8 @@ export function GameChatPanel({
                 )}
             </div>
 
-            <div
-                className="h-16 overflow-y-auto bg-black/40 rounded p-2 text-xs space-y-1 font-sans border border-amber-950/50 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-amber-900/50">
+            <div ref={feedRef} onScroll={onFeedScroll} data-testid="game-chat-feed"
+                className={`${feedSize} overflow-y-auto bg-black/40 rounded p-2 text-xs space-y-1 font-sans border border-amber-950/50 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-amber-900/50`}>
                 {shown.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-xs text-boxwood/45 italic">
                         {t(isSpectator ? 'chat.emptySpectator' : 'chat.emptyPlayer')}
@@ -107,6 +132,23 @@ export function GameChatPanel({
                 <div className="text-xs text-boxwood/60 italic" data-testid="chat-kid-mode">{t('chat.kidModeNote')}</div>
             )}
 
+            {/* The free space of the wide chat (task 44.3): emoji for the message; a phone uses its own emoji keyboard. */}
+            {fill && !isSpectator && !kidMode && (
+                <div className="hidden xl:flex flex-wrap gap-1" data-testid="chat-emoji">
+                    {CHAT_EMOJI.map((emoji) => (
+                        <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => onChatInputChange(withEmoji(chatInput, emoji))}
+                            aria-label={t('chat.addEmoji', {emoji})}
+                            className="w-8 h-8 rounded bg-black/40 hover:bg-amber-900/50 border border-amber-800/40 text-base leading-none transition cursor-pointer"
+                        >
+                            {emoji}
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {!isSpectator && !kidMode && <form
                 onSubmit={(e) => {
                     e.preventDefault();
@@ -124,11 +166,14 @@ export function GameChatPanel({
                 />
                 <button
                     type="submit"
-                    className="px-3 py-1 bg-amber-700 hover:bg-amber-600 text-amber-100 rounded text-xs font-bold flex items-center justify-center transition cursor-pointer"
+                    className={`px-3 py-1 bg-amber-700 hover:bg-amber-600 text-amber-100 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${fill ? 'xl:px-4 xl:py-1.5 xl:text-sm' : ''}`}
                     title={t('chat.send')}
                     aria-label={t('chat.send')}
+                    data-testid="chat-send"
                 >
-                    <Send size={13}/>
+                    <Send size={fill ? 15 : 13}/>
+                    {/* The wide chat names the button next to its paper plane (task 44.3). */}
+                    {fill && <span className="hidden xl:inline">{t('chat.send')}</span>}
                 </button>
             </form>}
         </div>

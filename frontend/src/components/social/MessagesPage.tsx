@@ -44,7 +44,7 @@ function ConversationList({items, active}: { items: Conversation[]; active?: str
                     <Link to={`/messages/${encodeURIComponent(c.username)}`}
                           className={`flex flex-col px-2 py-1.5 rounded text-sm hover:bg-black/40 ${active?.toLowerCase() === c.username.toLowerCase() ? 'bg-black/40' : ''}`}>
                         <span className="flex items-center justify-between gap-2">
-                            <span className={`font-bold truncate ${c.blocked ? 'line-through text-boxwood/60' : ''}`}>{c.username}</span>
+                            <span className={`font-bold min-w-0 wrap-anywhere ${c.blocked ? 'line-through text-boxwood/60' : ''}`}>{c.username}</span>
                             <PlayerMarks sponsor={c.sponsor} podium={c.podium} link={false}/>
                             {c.unread > 0 && (
                                 <span className="text-[11px] px-1.5 rounded-full bg-rose-600 text-white shrink-0">
@@ -87,7 +87,7 @@ function DmSettingsPanel() {
                 <ul className="flex flex-col gap-1 mt-1">
                     {settings.blocked.map((name) => (
                         <li key={name} className="flex items-center justify-between gap-2">
-                            <span className="truncate">{name}</span>
+                            <span className="min-w-0 wrap-anywhere">{name}</span>
                             <button type="button" className="text-xs text-amber-300 hover:underline shrink-0"
                                     onClick={() => messagesApi.unblock(name).then(setSettings).catch(showFailure())}>
                                 {t('dm.unblock')}
@@ -221,7 +221,7 @@ function ThreadView({username, initialAttach, onChanged}: {
                 <Link to="/messages" className="md:hidden p-1 text-boxwood/80" aria-label={t('dm.back')} title={t('dm.back')}>
                     <ArrowLeft size={18}/>
                 </Link>
-                <Link to={`/profile/${encodeURIComponent(thread?.username ?? username)}`} className="font-bold truncate hover:underline">
+                <Link to={`/profile/${encodeURIComponent(thread?.username ?? username)}`} className="font-bold min-w-0 wrap-anywhere hover:underline">
                     {thread?.username ?? username}
                 </Link>
                 <span className="flex items-center gap-3 shrink-0">

@@ -210,7 +210,7 @@ function ResultsTable({rows, summary, title, detailLabel}: {
                         <span className="w-7 text-right font-mono text-amber-200/80">{r.place}</span>
                         <PlayerAvatar username={r.name} avatar={r.avatar} className="w-8 h-8 rounded-full"/>
                         <span className="flex-1 min-w-0">
-                            <span className="block truncate text-amber-50">{r.name}</span>
+                            <span className="block wrap-anywhere text-amber-50">{r.name}</span>
                             {r.detail && (
                                 <span className="block text-[12px] font-normal text-amber-200/60" data-testid={`celebration-detail-${r.key}`}>
                                     {detailLabel ? `${detailLabel} ${r.detail}` : r.detail}

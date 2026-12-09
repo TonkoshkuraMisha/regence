@@ -7,7 +7,7 @@
 // Rules: there is one snapshot (one bot game on the board), it is resumed, written and cleared by
 // the one tab that owns it (services/botGameTabs.ts, task 41.8), it belongs to the player (another account does not see it), it lives
 // SNAPSHOT_TTL_MS; the clock of the side to move is reduced on resume by the time elapsed since the write (a reload does not
-// stop the clock). A repeated "Play" of a tournament game asks hasTournamentGameSnapshot: a game this browser holds is
+// stop the clock, unless the game was paused or the player had not moved yet). A repeated "Play" of a tournament game asks hasTournamentGameSnapshot: a game this browser holds is
 // resumed, not given up as a loss (task 41.41). The only storage is localStorage under the key regence_bot_game.
 
 import type {CustomOpponent} from '../config/archetypes';
@@ -123,8 +123,19 @@ export function hasTournamentGameSnapshot(tournamentGameId: number, now: number 
 }
 
 /**
+ * Whether the clock of a bot game runs: only from the player's own first move (task 44.7, the owner's screenshot of 08.12).
+ * Before it nobody's time runs and the game may still be aborted - a player who has not begun cannot lose on time. One rule
+ * for the board's ticking clock (Chessboard.tsx) and for a resume after a reload (useBotGame.resumeBotGame).
+ */
+export function botClockStarted(moves: ReadonlyArray<{ color?: string } | null | undefined>, color: 'white' | 'black'): boolean {
+    const own = color === 'white' ? 'w' : 'b';
+    return moves.some((move) => move?.color === own);
+}
+
+/**
  * Clocks after resuming: from the side to move the time elapsed since the snapshot was written is subtracted (a reload does not
- * stop the clock, but a paused game does not reduce it); not below zero — a fallen flag is handled by the usual time check.
+ * stop the clock, but a paused game, or one whose clock had not started - botClockStarted, does not reduce it); not below
+ * zero — a fallen flag is handled by the usual time check.
  */
 export function clocksAfterGap(
     snapshot: Pick<BotGameSnapshot, 'whiteTimeMs' | 'blackTimeMs' | 'savedAt'> & { paused?: boolean }, whiteToMove: boolean, now: number = Date.now(),

@@ -119,7 +119,7 @@ export function LadderPanel({playDisabled, onStart, lastOutcome}: LadderPanelPro
                                         : r.status === 'skipped' ? <CircleDashed size={12} className="text-boxwood/60" aria-label={t('ladder.skipped')}
                                                                                  data-testid={`ladder-skipped-${r.key}`}/>
                                             : <Lock size={12} className="text-boxwood/40" aria-label={t('ladder.locked')}/>}
-                                <span className="flex-1 truncate">{ladderOpponentName(r.kind, r.id, t)}</span>
+                                <span className="flex-1 min-w-0 wrap-anywhere">{ladderOpponentName(r.kind, r.id, t)}</span>
                                 <span className="font-mono">{r.rating}</span>
                             </li>
                         ))}
