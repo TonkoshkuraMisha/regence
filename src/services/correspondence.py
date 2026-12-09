@@ -31,6 +31,7 @@ copy has Site "Regence Simul", and the simul is finished when its last board end
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
@@ -59,6 +60,9 @@ SIMUL_SITE = "Regence Simul"
 FINISHED_SHOWN = 20
 # How many open challenges of other players the list shows, newest first.
 OPEN_SHOWN = 30
+# How many challenges to the player the list shows, newest first (task 45.17, B-15: the list was unbounded - any number
+# of players could each leave one, and every row cost two queries).
+INCOMING_SHOWN = 30
 # Overdue games handled by one run of the scheduled task.
 EXPIRE_BATCH = 200
 
@@ -129,6 +133,11 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
         if target.kid_mode and await kid_mode.hidden_kids(db, author.id, [target.id]):
             # A child who does not follow the author is unknown to them (task 44.5), not "closed": no existence oracle.
             raise DomainError("player_not_found")
+        # One waiting challenge per addressee (task 45.17, B-15): the per-author cap alone let one player fill another's
+        # list with the same invitation.
+        if await db.scalar(select(CorrespondenceChallenge.id).where(
+                CorrespondenceChallenge.from_id == author.id, CorrespondenceChallenge.to_id == target.id).limit(1)):
+            raise DomainError("correspondence_challenge_pending")
         # A challenge addressed to one player is a personal invitation: blocks and kid mode (contact_rules.may_invite).
         if not await contact_rules.may_invite(db, author, target):
             raise DomainError("challenge_closed")
@@ -145,12 +154,17 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
     return await _challenge_view(db, challenge)
 
 
+async def _challenge_views(db: AsyncSession, challenges: Sequence[CorrespondenceChallenge]) -> list[JsonObject]:
+    """The challenges for the page; the names of all their players in one query (it used to be two per row)."""
+    ids = {c.from_id for c in challenges} | {c.to_id for c in challenges if c.to_id}
+    names = dict((await db.execute(select(User.id, User.username).where(User.id.in_(ids)))).tuples().all()) if ids else {}
+    return [{"id": c.id, "from": names.get(c.from_id), "to": names.get(c.to_id) if c.to_id else None,
+             "days": c.days_per_move, "color": c.color,
+             "created_at": c.created_at.isoformat() if c.created_at else None} for c in challenges]
+
+
 async def _challenge_view(db: AsyncSession, challenge: CorrespondenceChallenge) -> JsonObject:
-    author = await db.get(User, challenge.from_id)
-    target = await db.get(User, challenge.to_id) if challenge.to_id else None
-    return {"id": challenge.id, "from": author.username if author else None,
-            "to": target.username if target else None, "days": challenge.days_per_move, "color": challenge.color,
-            "created_at": challenge.created_at.isoformat() if challenge.created_at else None}
+    return (await _challenge_views(db, [challenge]))[0]
 
 
 async def _locked_challenge(db: AsyncSession, challenge_id: int) -> CorrespondenceChallenge | None:
@@ -225,7 +239,7 @@ async def overview(db: AsyncSession, user: User) -> JsonObject:
     active_views = [await view(db, game, user) for game in active]
     active_views.sort(key=lambda g: not g["my_turn"])  # stable: own moves first, each part by deadline
     incoming = (await db.execute(select(CorrespondenceChallenge).where(CorrespondenceChallenge.to_id == user.id)
-                                 .order_by(CorrespondenceChallenge.id.desc()))).scalars().all()
+                                 .order_by(CorrespondenceChallenge.id.desc()).limit(INCOMING_SHOWN))).scalars().all()
     outgoing = (await db.execute(select(CorrespondenceChallenge).where(CorrespondenceChallenge.from_id == user.id)
                                  .order_by(CorrespondenceChallenge.id.desc()))).scalars().all()
     open_rows = (await db.execute(select(CorrespondenceChallenge).where(
@@ -234,9 +248,9 @@ async def overview(db: AsyncSession, user: User) -> JsonObject:
     return {
         "active": active_views,
         "finished": [await view(db, game, user) for game in finished],
-        "incoming": [await _challenge_view(db, c) for c in incoming],
-        "outgoing": [await _challenge_view(db, c) for c in outgoing],
-        "open": [await _challenge_view(db, c) for c in open_rows],
+        "incoming": await _challenge_views(db, incoming),
+        "outgoing": await _challenge_views(db, outgoing),
+        "open": await _challenge_views(db, open_rows),
         "days_options": list(rules.DAYS_PER_MOVE),
         "vacation": await vacation_status(db, user),
     }
