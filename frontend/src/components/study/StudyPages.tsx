@@ -16,6 +16,7 @@ import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
+import {MessageReportButton} from '../social/Civility';
 import {downloadText} from '../../services/pgnExport';
 import {studyApi} from '../../services/study';
 import {useKidMode} from '../../services/kidMode';
@@ -355,7 +356,11 @@ export function StudyRoomPage() {
                         </p>
                     ) : <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-chat">
                         <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
-                            {room.chat.map((m, i) => <p key={i}><span className="text-amber-300">{m.from}:</span> {m.text}</p>)}
+                            {room.chat.map((m, i) => (
+                                <p key={i}><span className="text-amber-300">{m.from}:</span> {m.text}{' '}
+                                    {!m.mine && <MessageReportButton target={m.from} text={m.text} studyCode={room.code}/>}
+                                </p>
+                            ))}
                         </div>
                         <form className="flex gap-2" onSubmit={(e) => {
                             e.preventDefault();

@@ -1561,6 +1561,7 @@ export const uk: Messages = {
         study_material_not_found: 'Матеріал не знайдено',
         team_name_invalid: 'Назва команди — від {min} до {max} символів',
         team_name_taken: 'Таку назву вже зайнято',
+        name_reserved: 'Назва не може починатися з {prefix}',
         team_already_member: 'Ви вже в команді',
         team_not_member: 'Ви не в команді',
         arena_finished: 'Ця арена вже закінчилася',

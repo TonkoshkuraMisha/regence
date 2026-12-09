@@ -129,8 +129,11 @@ export const moderationApi = {
     /** The public moderation report for 30 or 365 days; open without sign-in. */
     transparency: (days: TransparencyPeriod) => call<ModerationTransparencyReport>(`/transparency?days=${days}`),
     me: () => call<ModerationMe>('/me'),
-    /** Report on a player or on a game chat message (message_text — a copy of the message). */
-    report: (body: { target: string; kind: 'player' | 'message'; reason: ReportReason; comment?: string; message_text?: string; game_id?: number | null }) =>
+    /**
+     * Report on a player or on a message (message_text — a copy of it) in a game chat (game_id) or a study room
+     * (study_code, task 46.2).
+     */
+    report: (body: { target: string; kind: 'player' | 'message'; reason: ReportReason; comment?: string; message_text?: string; game_id?: number | null; study_code?: string }) =>
         call<{ id: number }>('/reports', {method: 'POST', body: JSON.stringify(body)}),
     /** Translation fix from "translation helper" mode: catalog key, current text and the proposed one. */
     suggestTranslation: (body: { language: string; key: string; current: string; suggestion: string; context: string }) =>
@@ -143,7 +146,7 @@ export const moderationApi = {
     queue: () => call<{ reports: QueueItem[] }>('/queue'),
     summary: () => call<ViolationsSummary>('/summary'),
     metrics: (days: number) => call<ProductMetrics>(`/metrics?days=${days}`),
-    /** Report on a message, post or comment (task 30.3): subject — "dm:12", "post:5", "comment:7". */
+    /** Report on a text (tasks 30.3, 46.2): subject — "dm:12", "post:5", "comment:7", "club:3", "homework:8", "team:4". */
     reportText: (subject: string, reason: ReportReason) =>
         call<{ id: number }>('/reports/text', {method: 'POST', body: JSON.stringify({subject, reason})}),
     /** A decision on a ticket; note - the reason for the audit log (the server requires it for mark_cheater). */
