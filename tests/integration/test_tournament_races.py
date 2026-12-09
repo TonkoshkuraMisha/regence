@@ -171,3 +171,47 @@ async def test_simultaneous_page_views_open_one_round(pg, fake_round_start):
         games = await db.scalar(select(func.count()).select_from(ArenaGame).where(ArenaGame.arena_id == arena_id))
     assert arena.current_round == 1
     assert games == 3
+
+
+async def test_two_devices_starting_one_tournament_game_start_it_once(pg, real_redis, monkeypatch):
+    """
+    Task 45.17 (B-7 of the second cold pass): the first start read started_at, found it empty and wrote it - two devices
+    at once both did, both opened a fair-play session and played the game, and one result was lost. The start now
+    claims the game with one conditional UPDATE: one device starts it, the other gets "already started".
+    """
+    tournament_id, _ = await _round_robin(pg)
+    async with pg() as db:
+        owner_id = (await db.get(Tournament, tournament_id)).owner_id
+        mine = None
+        for game in await tournaments.games_of(db, tournament_id):
+            if game.round == 1 and game.result is None and await _is_players(db, game, owner_id):
+                mine = game
+                break
+        assert mine is not None
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real = tournaments.player_game
+
+    async def gated(db, user, tournament_game_id):
+        played = await real(db, user, tournament_game_id)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), 1.0)
+        except TimeoutError:
+            pass
+        return played
+
+    monkeypatch.setattr(tournaments, "player_game", gated)
+
+    async def start() -> bool:
+        async with pg() as db:
+            return (await tournaments.start_player_game(db, await db.get(User, owner_id), mine.id)).already_started
+
+    assert sorted(await asyncio.gather(start(), start())) == [False, True]
+
+
+async def _is_players(db, game: TournamentGame, user_id: int) -> bool:
+    seats = {p.seat: p.user_id for p in await tournaments.players_of(db, game.tournament_id)}
+    return user_id in (seats.get(game.white_seat), seats.get(game.black_seat))
