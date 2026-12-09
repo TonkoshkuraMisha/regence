@@ -152,7 +152,8 @@ async def test_a_pair_that_cannot_start_keeps_the_players_waiting(client, db_ses
     """
     Task 42.7: both players left the waiting list before the game started, so a refusal (a reservation clash, the
     opponent already in another game) dropped the opponent from it and stopped the presser's search with an error. Now the
-    presser keeps waiting, and the opponent too unless they are the busy one.
+    presser gets "waiting" (their page repeats "Play", which puts them back on the list - task 42.23 found that putting
+    them back on the server left a player both playing and waiting), and the opponent is back on the list unless busy.
     """
     from src.services.matchmaker import MatchmakingError, matchmaker
 
@@ -165,8 +166,7 @@ async def test_a_pair_that_cannot_start_keeps_the_players_waiting(client, db_ses
 
     monkeypatch.setattr(matchmaker, "start_pvp_game", refused)
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
-    expected = {test_user_1.id, test_user_2.id} if opponent_waits else {test_user_2.id}
-    assert await arena.waiting_ids(running.id) == expected
+    assert await arena.waiting_ids(running.id) == ({test_user_1.id} if opponent_waits else set())
 
 
 async def test_the_arena_game_row_exists_before_the_game_goes_live(client, db_session, running, test_user_1,
@@ -217,4 +217,4 @@ async def test_a_real_live_slot_clash_keeps_both_waiting_without_an_error(client
     assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
     response = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2))
     assert response.status_code == 200 and response.json() == {"waiting": True}
-    assert await arena.waiting_ids(running.id) == {test_user_1.id, test_user_2.id}
+    assert await arena.waiting_ids(running.id) == {test_user_1.id}   # the presser's page puts them back on its next repeat

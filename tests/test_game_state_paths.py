@@ -647,3 +647,36 @@ async def test_recording_a_result_reads_redis_before_the_locks_and_replays_off_t
     assert replay_threads == [False]
     await db_session.refresh(game)
     assert "1. e4 {" in game.pgn and "1... e5 {" in game.pgn and '[ECO "C20"]' in game.pgn
+
+
+async def test_a_pending_finish_with_a_broken_end_code_is_recorded_once_not_retried_forever(db_session):
+    """
+    Task 42.17 (external review of 07.12): a pending finish whose hash lost its termination became "unknown", which the
+    outcome registry refuses - InvalidOutcome on every reconciliation pass, every 30 s, forever, with the game stuck in
+    progress. An end the registry refuses is now recorded as an adjudication (logged as an error) and leaves the queue.
+    """
+    white, black = await _db_users(db_session)
+    game = Game(id=8060, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8060, white.id, black.id, 180000, 0)
+    assert await state_manager.claim_game_end(8060, "1-0", "resignation")
+    await state_manager.redis.hdel(state_manager._get_key(8060), "termination")
+    await state_manager.redis.zadd(PENDING_FINISH_KEY, {"8060": 1})
+    assert await state_manager._finish_pending_game(8060) == "finished"
+    await db_session.refresh(game)
+    assert (game.status, game.result, game.termination) == (GameStatus.COMPLETED, "1-0", "adjudication")
+    assert await state_manager.redis.zscore(PENDING_FINISH_KEY, "8060") is None
+
+
+@pytest.mark.parametrize(("result", "termination", "recorded"), [
+    ("1-0", None, ("1-0", "adjudication")),                       # the termination lost
+    (None, "resignation", ("1/2-1/2", "adjudication")),           # the result lost: a draw, logged
+    ("garbage", "checkmate", ("1/2-1/2", "adjudication")),        # a result that is not a finished one
+    ("1/2-1/2", "agreement", ("1/2-1/2", "draw_agreement")),      # a legacy alias is a valid end, not a fallback
+    ("1/2-1/2", gs.FLAG_DRAW_TERMINATION, ("1/2-1/2", gs.FLAG_DRAW_TERMINATION)),   # a flag draw stays itself
+])
+def test_recorded_end_falls_back_only_for_a_pair_the_registry_refuses(result, termination, recorded):
+    """Review of 42.17: the fallback covers the broken pairs and never a valid one (aliases, flag draws)."""
+    assert gs.recorded_end(1, result, termination) == recorded

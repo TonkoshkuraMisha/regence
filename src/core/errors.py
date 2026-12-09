@@ -255,6 +255,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "vacation_days_invalid": "Choose from 1 to {left} days of vacation",
     "correspondence_game_limit": "You already have {max} correspondence games in progress",
     "correspondence_challenge_limit": "You already have {max} challenges waiting — cancel some first",
+    "correspondence_challenge_pending": "Your challenge to this player is still waiting for an answer",
     "challenge_closed": "This player does not accept challenges from you",
     "not_a_player": "Only the players of this game can do that",
     "not_your_turn": "It is not your move",

@@ -1,11 +1,11 @@
-// Fischer Random game against a human (task 21.3 / 21.1): /play/960/live. The 960 rules live only on the server (python-chess in
-// 960, src/services/game_engine.py): // 960 mode, src/services/game_engine.py): the client chess library does not know 960 castling, so here the board only
-// draws the position and relays clicks, as in the game against a bot (Chess960Page). Castling is a click on the king, then on
-// one's own rook; a premove is placed the same way on the opponent's turn (it is sent as soon as it is our turn; the server rejects an impossible one).
-// State arrives over the shared WebSocket (services/gameSocket): match_found (at start and on every
-// reconnect), move_made, game_over, chat, draw and rematch offers (a rematch is the same setup with colours swapped,
-// websockets.create_rematch_game). // websockets.create_rematch_game). The main board (useGameSocket.ts) itself redirects here
-// a game with variant chess960, passing the snapshot in location.state.match. These games are unrated.
+// Fischer Random game against a human (task 21.3 / 21.1): /play/960/live. The 960 rules live only on the server
+// (python-chess in 960 mode, src/services/game_engine.py): the client chess library does not know 960 castling, so here
+// the board only draws the position and relays clicks, as in the game against a bot (Chess960Page). Castling is a click
+// on the king, then on one's own rook; a premove is placed the same way on the opponent's turn (it is sent as soon as it
+// is our turn; the server rejects an impossible one). State arrives over the shared WebSocket (services/gameSocket):
+// match_found (at start and on every reconnect), move_made, game_over, chat, draw and rematch offers (a rematch is the
+// same setup with colours swapped, websockets.create_rematch_game). The main board (useGameSocket.ts) itself redirects
+// here a game with variant chess960, passing the snapshot in location.state.match. These games are unrated.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
@@ -119,7 +119,7 @@ export function Chess960LiveGame() {
     const [drawOffer, setDrawOffer] = useState<'none' | 'incoming' | 'sent' | 'declined'>(
         initial && initial.draw_offer_from !== undefined && initial.draw_offer_from !== null
             && Number(initial.draw_offer_from) === Number(initial.opponent_id) ? 'incoming' : 'none');
-    //     // Rematch after the game ends: the server starts a 960 game with the same setup, colours swap (create_rematch_game).
+    // Rematch after the game ends: the server starts a 960 game with the same setup, colours swap (create_rematch_game).
     const [rematch, setRematch] = useState<'none' | 'sent' | 'incoming' | 'declined'>('none');
     const [now, setNow] = useState(Date.now());
     //     // Game chat is the same as on the main board (gameChat.ts, GameChatPanel); switching games clears the feed.
