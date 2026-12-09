@@ -302,6 +302,11 @@ async def test_draw_offer_flow_and_refusals(duo, monkeypatch):
     socket = await _run(white, [{"action": "decline_draw", "game_id": GID}])
     assert not socket.events("error")
 
+    # Before both players have moved no offer is taken (task 46.6, K-5: the board's button is disabled there too).
+    socket = await _run(white, [{"action": "offer_draw", "game_id": GID}])
+    assert socket.codes() == ["draw_offer_before_moves"]
+    await state_manager.update_game_state(GID, {"state_version": "2"})
+
     # one's own offer cannot be accepted; the opponent declines it
     await _run(white, [{"action": "offer_draw", "game_id": GID}])
     socket = await _run(white, [{"action": "accept_draw", "game_id": GID}])
@@ -328,6 +333,7 @@ async def test_draw_offer_after_game_ended_is_ignored(duo, monkeypatch):
         return None
 
     monkeypatch.setattr(state_manager, "update_if_in_progress", ended)
+    await state_manager.update_game_state(GID, {"state_version": "2"})   # both have moved: the offer gets that far
     socket = await _run(white, [{"action": "offer_draw", "game_id": GID}, {"action": "decline_draw", "game_id": GID}])
     assert not socket.events("draw_offered") and not socket.codes()
 
