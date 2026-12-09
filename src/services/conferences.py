@@ -40,7 +40,7 @@ from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import User
-from src.services import account_state
+from src.services import player_kinds
 from src.services.arena_schedule import CONFERENCE_ZONES
 from src.services.league import season_bounds
 
@@ -176,11 +176,12 @@ def team_scores(rows: Iterable[tuple[str | None, int]]) -> list[JsonObject]:
 
 def _counted(query: Select[Any]) -> Select[Any]:
     """
-    The one rule for whose arena points reach a conference (task 41.5, extended to the Cup and the matches by task 45.3):
-    a player marked for unfair play adds nothing - to the arena's conference table, the season Cup, or a conference
-    match's score and player count. The query must select from ArenaPlayer.
+    The one rule for whose arena points reach a conference (task 41.5, extended to the Cup and the matches by task 45.3,
+    to closed accounts by task 46.1 - player_kinds.standing_players): a player marked for unfair play or a closed
+    account adds nothing - to the arena's conference table, the season Cup, or a conference match's score and player
+    count. The query must select from ArenaPlayer.
     """
-    return query.join(User, User.id == ArenaPlayer.user_id).where(User.is_cheater.is_(False))
+    return query.join(User, User.id == ArenaPlayer.user_id).where(*player_kinds.standing_players())
 
 
 async def arena_table(db: AsyncSession, arena_id: int) -> list[JsonObject]:
@@ -260,7 +261,7 @@ async def players_by_conference(db: AsyncSession) -> dict[str, int]:
     conference is in the answer, with 0 when nobody chose it.
     """
     rows = await db.execute(select(User.country, func.count(User.id)).where(
-        User.country.is_not(None), User.is_cheater.is_(False), *account_state.open_account()).group_by(User.country))
+        User.country.is_not(None), *player_kinds.standing_players()).group_by(User.country))
     counts = dict.fromkeys(CONFERENCE_ZONES, 0)
     for country, count in rows:
         conference = conference_of(country)

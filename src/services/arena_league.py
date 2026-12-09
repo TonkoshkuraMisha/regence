@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer
 from src.models.user import RatingCategory, User
+from src.services import player_kinds
 from src.services.arena_schedule import DAY_PLAN, WEEK_PLAN
 from src.services.league import season_bounds
 from src.services.rating import classify_time_control
@@ -79,8 +80,9 @@ async def league(db: AsyncSession, category: RatingCategory, season: str | None 
             select(ArenaPlayer.user_id, User.username, func.sum(ArenaPlayer.score), func.max(ArenaPlayer.score),
                    func.count(ArenaPlayer.id))
             .join(User, User.id == ArenaPlayer.user_id)
-            # House bots play in arenas but are not in the season league (task 41.36).
-            .where(ArenaPlayer.arena_id.in_(ids), ArenaPlayer.games > 0, User.is_bot.is_(False))
+            # House bots play in arenas but are not in the season league (task 41.36); a cheater or a closed account
+            # leaves it as they leave every other table (task 46.1).
+            .where(ArenaPlayer.arena_id.in_(ids), ArenaPlayer.games > 0, *player_kinds.ranked_players())
             .group_by(ArenaPlayer.user_id, User.username)
         )).all()
         entries = [Entry(uid, name, int(score), int(best), int(count)) for uid, name, score, best, count in rows]

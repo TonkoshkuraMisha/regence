@@ -51,7 +51,7 @@ draw or berserk); the match score is match_view. There are no trophies for a mat
 import logging
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,7 +64,7 @@ from src.models import game_outcome
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule, contact_rules
+from src.services import arena_results, arena_schedule, contact_rules, player_kinds
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
 
@@ -804,15 +804,16 @@ async def ranked(db: AsyncSession, arena_id: int,
     Participants by place: (participant, name, performance). Order: points; on a tie — performance in the arena, then fewer
     games (the same points faster), then the earlier joiner. Games closed without points ("*") do not count towards
     performance. `games` - the finished games when the caller has already read them (results), else they are read here.
-    A player a moderator marked for unfair play (users.is_cheater) is left out of the places (task 41.5): the table, the
-    podium and the awards are computed without them - their games still count for the others' performance.
+    A player a moderator marked for unfair play (users.is_cheater, task 41.5) or a closed account (task 46.1) is left out
+    of the places - the one rule player_kinds.standing_players: the table, the podium and the awards are computed
+    without them; their games still count for the others' performance.
     Used by the results table and by awards (src/services/arena_awards.py).
     """
     everyone = (await db.execute(
-        select(ArenaPlayer, User.username, User.is_cheater).join(User, User.id == ArenaPlayer.user_id)
-        .where(ArenaPlayer.arena_id == arena_id)
+        select(ArenaPlayer, User.username, and_(*player_kinds.standing_players()))
+        .join(User, User.id == ArenaPlayer.user_id).where(ArenaPlayer.arena_id == arena_id)
     )).all()
-    rows = [(p, name) for p, name, cheater in everyone if not cheater]
+    rows = [(p, name) for p, name, standing in everyone if standing]
     rating_of = {p.user_id: p.rating for p, _, _ in everyone}
     results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
     for g in games if games is not None else await _played_games(db, arena_id):
