@@ -2,7 +2,7 @@
 // A bot game snapshot: writing and reading, another player, expiry, corrupted data, the clock after a reload.
 import {beforeEach, describe, expect, it} from 'vitest';
 import {
-    SNAPSHOT_TTL_MS, clearBotGameSnapshot, clocksAfterGap, loadBotGameSnapshot, saveBotGameSnapshot,
+    SNAPSHOT_TTL_MS, botClockStarted, clearBotGameSnapshot, clocksAfterGap, loadBotGameSnapshot, saveBotGameSnapshot,
 } from '../botGameSnapshot';
 
 const BASE = {
@@ -44,6 +44,13 @@ describe('bot game snapshot', () => {
         expect(clocksAfterGap(snap, true, 4000)).toEqual({white: 7000, black: 8000});
         expect(clocksAfterGap(snap, false, 4000)).toEqual({white: 10000, black: 5000});
         expect(clocksAfterGap(snap, true, 99000).white).toBe(0);
+    });
+
+    it("a bot game's clock starts with the player's own first move, not the bot's (task 44.7)", () => {
+        expect(botClockStarted([], 'white')).toBe(false);
+        expect(botClockStarted([{color: 'w'}], 'black')).toBe(false);      // the bot opened
+        expect(botClockStarted([{color: 'w'}, {color: 'b'}], 'black')).toBe(true);
+        expect(botClockStarted([undefined, {color: 'w'}], 'white')).toBe(true);
     });
 
     it('a game on pause: the clock does not decrease on resume', () => {
