@@ -170,3 +170,28 @@ async def test_redis_failure_reads_as_offline(client, token_user_1, test_user_2,
     monkeypatch.setattr(manager.redis, "pipeline", lambda transaction=True: DownPipeline())
     assert statuses(client, token_user_1, "player2")["player2"] == {"status": "offline", "game_id": None}
     assert "unreadable" in caplog.text and "Presence check failed" in caplog.text
+
+
+async def test_the_status_poll_holds_no_db_connection_across_redis(client, token_user_1, test_user_2, frozen_now,
+                                                                   monkeypatch):
+    """
+    Task 45.20 (class 3 of the cold audit): every open page asks for the status dots every few seconds; the read
+    transaction of the request stayed open across the Redis reads. The read now ends first.
+    """
+    from src.services import presence
+
+    order: list[str] = []
+    real_end, real_online = presence.end_reads, manager.online_among
+
+    async def end_reads(db):
+        order.append("end_reads")
+        await real_end(db)
+
+    async def online_among(ids):
+        order.append("redis")
+        return await real_online(ids)
+
+    monkeypatch.setattr(presence, "end_reads", end_reads)
+    monkeypatch.setattr(manager, "online_among", online_among)
+    statuses(client, token_user_1, "player2")
+    assert order == ["end_reads", "redis"]

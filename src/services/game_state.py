@@ -82,7 +82,7 @@ from src.db.redis import redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import PGN_TERMINATION, GameResult, Termination
+from src.models.game_outcome import FINISHED_RESULTS, PGN_TERMINATION, GameResult, InvalidOutcome, Termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.move import Move
 from src.models.user import User
@@ -497,6 +497,23 @@ def recovered_moves_uci(board_fen: str, pgn: str, initial_fen: str | None, plies
     if board.move_stack:
         return " ".join(move.uci() for move in board.move_stack)
     return "" if plies == 0 else None
+
+
+def recorded_end(game_id: int, result: str | None, termination: str | None) -> tuple[str, str]:
+    """
+    The (result, termination) a reconciliation records for a game finished in Redis. A pair the outcome registry refuses
+    - a hash that lost its termination ("unknown"), or a result that is not a finished one - used to raise
+    InvalidOutcome on every pass, every 30 s, forever, with the game stuck in progress (task 42.17). Such a pair is
+    recorded as an adjudication instead: the result is kept when it is a finished one, otherwise a draw; logged as an
+    error with the game id.
+    """
+    try:
+        return str(result), validate_outcome(str(result), termination or "").value
+    except InvalidOutcome:
+        kept = result if result in FINISHED_RESULTS else GameResult.DRAW
+        logger.error("Game %s: the stored end (%r, %r) is not a registered outcome; recorded as an adjudication (%s)",
+                     game_id, result, termination, kept)
+        return str(kept), Termination.ADJUDICATION.value
 
 
 def recorded_pgn(headers: dict[str, str], initial_fen: str | None, line: list[str],
@@ -2128,8 +2145,7 @@ class GameStateManager:
         status = raw.get("status") if raw else None
 
         if status == "completed":
-            result = raw.get("result") or GameResult.DRAW
-            termination = raw.get("termination") or "unknown"
+            result, termination = recorded_end(game_id, raw.get("result"), raw.get("termination"))
             async with AsyncSessionLocal() as db:
                 rating_updates, followup = await self.finish_game_deferred(db, game_id, result, termination=termination)
             # The regular handler did not manage to broadcast the result -- we tell the players ourselves

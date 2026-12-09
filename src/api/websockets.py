@@ -216,19 +216,25 @@ class ActionContext:
     user: User
     db: AsyncSession
 
-    async def send(self, payload: JsonObject) -> None:
-        """A response to the player themselves (to all their tabs); the database connection is released before sending."""
-        await self.release_db()
-        await manager.send_personal_message(payload, self.user.id)
+    async def send(self, payload: JsonObject, *, keep: bool = True) -> None:
+        """
+        A response to the player themselves (to all their tabs); the database connection is released before sending.
+        keep=False - a refusal: the transaction is rolled back instead of committed (release_db).
+        """
+        user_id = self.user.id   # read first: a rollback expires the rows loaded in the session
+        await self.release_db(keep=keep)
+        await manager.send_personal_message(payload, user_id)
 
     async def broadcast(self, game: GameRef, payload: JsonObject) -> None:
         """An event to both players and the spectators of the game; the database connection is released first."""
         await self.release_db()
         await game.broadcast(payload)
 
-    async def release_db(self) -> None:
+    async def release_db(self, keep: bool = True) -> None:
         """
-        Ends the session transaction and returns the connection to the pool before network I/O.
+        Ends the session transaction and returns the connection to the pool before network I/O. keep=False (a refusal:
+        error, reject_move, internal_error) rolls it back instead - whatever a handler changed before it refused is not
+        kept (task 42.17).
 
         Any read opens a transaction that holds the pool connection until the end of the action -
         including while the response goes to a slow client. Writes in services (finish_game,
@@ -237,6 +243,13 @@ class ActionContext:
         is needed again, it opens a new transaction by itself.
         """
         if self.db.in_transaction():
+            if not keep:
+                try:
+                    await self.db.rollback()
+                except SQLAlchemyError as exc:
+                    # A dead connection: the refusal is still sent; the session is closed when the action ends.
+                    logger.error("Action transaction could not be rolled back: %r", exc)
+                return
             try:
                 await self.db.commit()
             except SQLAlchemyError as exc:
@@ -247,9 +260,12 @@ class ActionContext:
                 await self.db.rollback()
 
     async def error(self, code: str, **params: Any) -> None:
-        """An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
-        client."""
-        await self.send({"event": "error", **error_payload(code, **params)})
+        """
+        An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
+        client. It rolls the transaction back (task 42.17), which expires every row loaded in ctx.db: a handler returns
+        right after a refusal and never reads those rows again.
+        """
+        await self.send({"event": "error", **error_payload(code, **params)}, keep=False)
 
     async def reject_move(self, res: JsonObject) -> None:
         """
@@ -259,7 +275,7 @@ class ActionContext:
         await self.send({
             "event": "error", "reason": res["reason"], "message": res["reason"],
             "fen": res.get("fen"), "pgn": res.get("pgn"), "state_version": res.get("state_version"),
-        })
+        }, keep=False)
 
 
 @dataclass
@@ -443,6 +459,13 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
 
     if not await manager.add_spectator(game.game_id, ctx.user.id):
         await ctx.error("spectators_full")      # MAX_SPECTATORS_PER_GAME (task 39.40)
+        return
+    # The child rule once more, now that the viewer is on the list (task 45.20, A-7): a player who turned kid mode on
+    # between the check above and the join had their watchers swept (kid_watchers) before this one was there. Read after
+    # the join, either the sweep saw this spectator or this read sees the kid mode - no window is left.
+    if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        await manager.remove_spectator(game.game_id, ctx.user.id)
+        await ctx.error("spectate_unavailable")
         return
     white_user = await ctx.db.get(User, game.white_id)
     black_user = await ctx.db.get(User, game.black_id)
@@ -710,10 +733,19 @@ async def _claim_abandoned(ctx: ActionContext, data: JsonObject) -> None:
         await followup()
 
 
+# A draw can be offered once both players have moved (the half-moves of the game, its state_version): the board's button
+# is disabled before that, and the server says the same (task 46.6, K-5 - it used to accept an offer at move 0, so a
+# client of its own could offer a draw in a game that may still be aborted).
+DRAW_OFFER_MIN_PLIES = 2
+
+
 @action("offer_draw")
 async def _offer_draw(ctx: ActionContext, data: JsonObject) -> None:
     """Offer a draw: the offer is written to the game state (the draw_offer field) and goes to the opponent."""
     game = await _participant_game(ctx, data, in_progress=True)
+    if int(game.state.get("state_version", 0)) < DRAW_OFFER_MIN_PLIES:
+        await ctx.error("draw_offer_before_moves")
+        return
     # One offer per position: a repeat (or one after a refusal) - only after the next move.
     # Otherwise draw offers turn into a way of harassing the opponent in time trouble.
     version = str(game.state.get("state_version", 0))

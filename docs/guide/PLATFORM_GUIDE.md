@@ -149,8 +149,15 @@ finished game and withdraws a rematch offer still pending.
 
 There are separate ratings for **bullet, blitz, rapid and classical**. The category is set by the estimated game
 length "base + 40 × increment" (boundaries at 3, 8 and 25 minutes). Elo: K = 40 for your first 30 games in a
-category, then 20, and 10 from 2400. Casual games, games with odds, correspondence and bot games do not change these ratings (the
-bot ladder and puzzles have their own ratings).
+category, then 20, and 10 from 2400. Casual games, games with odds, correspondence and casual games against a bot do
+not change these ratings (the bot ladder and puzzles have their own ratings). A tournament game against a bot and an
+arena game against a house bot do change them, like any rated game.
+
+Equal places are decided the same way every time, in each table:
+- the rating leaderboard: more games in the category, then the earlier account;
+- arena places: performance in the arena, then fewer games, then the earlier joiner;
+- the season league: the best single arena, then fewer arenas, then the name;
+- the timed puzzle tables: equal results share a place.
 
 ### 5.3 Bots
 
@@ -330,7 +337,9 @@ support. The link sets a new code; kid mode stays on.
 - The site watches move timing after each game; automation only asks a moderator to look - a moderator decides, with
   a written reason and a right of appeal. If a past opponent is found cheating, the rating you lost to them is given
   back.
-- Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count.
+- Bot games, puzzles and training have their own rules: a hint or a takeback makes a ladder game not count, while in a
+  tournament game the same help (an engine hint, the mentor, analysis, a takeback) is a loss - rated, like every
+  tournament game.
 
 ---
 

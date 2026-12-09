@@ -39,6 +39,10 @@ async def test_win_against_stronger_bot_raises_rating(client, token_user_1, test
     assert record.is_rated is True
     delta = record.white_rating_delta if color == "white" else record.black_rating_delta
     assert delta == after - before
+    # Task 46.7: the change is in the rating ledger too, so the chart and the refunds see it.
+    from src.models.rating_history import RatingHistory
+    entry = (await db_session.execute(select(RatingHistory).where(RatingHistory.game_id == saved["game_id"]))).scalar_one()
+    assert (entry.user_id, entry.kind, entry.rating_before, entry.rating_after) == (test_user_1.id, "game", before, after)
 
 
 async def test_abandoned_game_is_a_rated_loss(client, token_user_1, test_user_1, db_session):

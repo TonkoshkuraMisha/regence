@@ -295,3 +295,18 @@ def test_an_unreachable_broker_never_trips_the_fuse(monkeypatch):
 
     monkeypatch.setattr(redis, "Redis", Down)
     assert tasks.analysis_queue_is_long() is False
+
+
+def test_an_idle_engine_that_died_is_not_handed_out(pool):
+    """
+    Task 42.19 (external review of 07.12): an engine that died while idle in the pool was handed out anyway - the next
+    request failed on it before the pool replaced it. A dead idle engine is closed and the next one (or a new process)
+    is handed out instead.
+    """
+    with pool.acquire() as first:
+        pass
+    first.protocol.returncode = FakeReturncode(True)       # the process died between requests
+    with pool.acquire() as second:
+        assert second is not first
+    assert first.close_called or first.quit_called
+    assert len(pool.spawned) == 2

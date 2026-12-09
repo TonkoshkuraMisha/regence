@@ -47,7 +47,7 @@ ACTIONS and that a moderator decides (users.is_moderator). Routes - src/api/mode
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
@@ -319,6 +319,38 @@ async def queue(db: AsyncSession) -> list[JsonObject]:
     return result
 
 
+def _closed_with(item: Report, action: str) -> list[ColumnElement[bool]]:
+    """
+    The requests one decision closes besides the decided one: for a text, the open requests about the same text; for the
+    cheater mark, the open reviews and appeals of the same player (resolve closes them at its end).
+    """
+    groups: list[ColumnElement[bool]] = []
+    if item.kind in TEXT_KINDS and item.subject:
+        groups.append(and_(Report.subject == item.subject, Report.kind.in_(TEXT_KINDS)))
+    if action in ("mark_cheater", "clear_cheater"):
+        groups.append(and_(Report.target_id == item.target_id, Report.kind.in_(("cheat_review", "appeal"))))
+    return groups
+
+
+async def _lock_decided(db: AsyncSession, report_id: int, action: str) -> Report | None:
+    """
+    Locks the decided request together with every open request the decision will close, in id order, before any other
+    row (task 45.16). Two moderators deciding the same request, or two requests of one group, at once are then checked
+    one after the other: the second finds its request closed instead of applying a decision twice - and, as the
+    independent review of #748 showed, locking the decided request alone made a cycle (each held their own request and
+    the players, then needed the other's request). The players are locked after the requests (the ledger, id order).
+    Returns the decided request read afresh, or None.
+    """
+    item = await db.get(Report, report_id)   # unlocked: only to learn which group the decision closes
+    if item is None:
+        return None
+    groups = _closed_with(item, action)
+    group = or_(Report.id == report_id, and_(Report.status == "open", or_(*groups))) if groups else Report.id == report_id
+    locked = (await db.execute(select(Report).where(group).order_by(Report.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalars().all()
+    return next((row for row in locked if row.id == report_id), None)
+
+
 async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str, note: str | None = None) -> Report:
     """
     A moderator's decision on a request (values - ACTIONS): reject, warn, disable chat, set or remove the
@@ -339,7 +371,7 @@ async def resolve(db: AsyncSession, moderator: User, report_id: int, action: str
     note = " ".join((note or "").split())[:NOTE_MAX] or None
     if action in NOTE_REQUIRED and note is None:
         raise DomainError("moderation_note_required")
-    item = await db.get(Report, report_id)
+    item = await _lock_decided(db, report_id, action)
     if item is None or item.status != "open":
         raise DomainError("report_not_found")
     if (action == "grant_sponsor") != (item.kind == "sponsor_claim") and action != "dismiss":

@@ -369,3 +369,40 @@ def test_sql_category_bounds_match_classification(base_ms, inc_ms):
         and (category_duration_bounds_ms(category)[1] is None or estimated < category_duration_bounds_ms(category)[1])
     ]
     assert matching == [classify_time_control(base_ms, inc_ms)]
+
+
+async def test_rating_history_shows_tournament_bot_games_and_refunds(client, db_session):
+    """
+    Task 46.7 (R-4 of the consistency review of 09.12): a tournament game against a bot changes the player's rating but
+    stores only the player's side (the bot has no rating change), so the chart, which required both sides, never showed
+    it; a refund after a cheater (a "compensation" row of the rating ledger) never appeared either. The chart takes a
+    game where the player's own side is stored, and the refunds of the ledger, in time order.
+    """
+    from src.models.rating_history import RatingHistory
+
+    alice, bob = await _add(db_session, _user("Alice"), _user("Bob"))
+    bot_game, cheat_game = await _add(
+        db_session,
+        _rated(alice, bob, "1-0", day=2, deltas=(9, -9), black_initial_rating=None, black_rating_delta=None),
+        _rated(bob, alice, "1-0", day=1, deltas=(6, -6), white_initial_rating=1506, black_initial_rating=1494),
+    )
+    db_session.add(RatingHistory(game_id=cheat_game.id, user_id=alice.id, kind="compensation", category="blitz",
+                                 rating_before=1509, rating_after=1515, delta=6,
+                                 created_at=datetime(2026, 11, 3, tzinfo=UTC)))
+    await db_session.commit()
+
+    points = client.get(f"{API}/Alice/rating-history?category=blitz").json()["points"]
+    assert [(p["game_id"], p["rating"], p["delta"], p.get("kind")) for p in points] == [
+        (cheat_game.id, 1488, -6, "game"), (bot_game.id, 1509, 9, "game"), (cheat_game.id, 1515, 6, "compensation"),
+    ]
+
+
+async def test_equal_ratings_are_ordered_by_games_then_by_the_earlier_account(client, db_session):
+    """Task 46.6 (R-11): the leaderboard had no second key - equal ratings could swap places between two requests."""
+    first, second, third = await _add(db_session, _user("Early", blitz=1600), _user("Busy", blitz=1600),
+                                      _user("Late", blitz=1600))
+    second.blitz_games_played = 40
+    await db_session.commit()
+    ranks = [(row["rank"], row["username"]) for row in client.get(f"{API}/leaderboard?category=blitz").json()
+             if row["username"] in ("Early", "Busy", "Late")]
+    assert ranks == [(1, "Busy"), (2, "Early"), (3, "Late")]

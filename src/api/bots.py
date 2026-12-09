@@ -49,7 +49,7 @@ from src.models.game_outcome import FINISHED_RESULTS, GameResult, InvalidOutcome
 from src.models.game_outcome import normalize as normalize_termination
 from src.models.game_outcome import validate as validate_outcome
 from src.models.user import User
-from src.services import engine_info, house_bots, move_check, openings, pgn_export, product_metrics
+from src.services import engine_info, house_bots, move_check, openings, pgn_export, product_metrics, rating_ledger
 from src.services import ladder as ladder_service
 from src.services import tournaments as tournament_service
 from src.services.bots import BOT_INSTANCES  # the single registry of bots (src/services/bots/__init__.py)
@@ -1054,6 +1054,9 @@ async def save_bot_game(
             new_game.white_initial_rating, new_game.white_rating_delta = rating_change.before, rating_change.delta
         else:
             new_game.black_initial_rating, new_game.black_rating_delta = rating_change.before, rating_change.delta
+        # The ledger row commits with the tournament result below (task 46.7: every rating change is in the ledger).
+        rating_ledger.record_side(db, new_game.id, current_user.id, rating_change.category, rating_change.before,
+                                  rating_change.delta)
         await tournament_service.record_result(
             db, tournament_game.tournament, tournament_game.game, tournament_result, new_game.id,
         )
