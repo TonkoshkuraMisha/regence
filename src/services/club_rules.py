@@ -19,6 +19,7 @@ import secrets
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.services import civility
+from src.services.moderation import HIDDEN_NAME_PREFIX
 from src.services.themes import THEMES_BY_CODE
 
 # A club name: from NAME_MIN to NAME_MAX characters after collapsing spaces.
@@ -53,10 +54,15 @@ def clean(text: str | None) -> str:
 
 
 def club_name(text: str) -> str:
-    """A cleaned club name; club_name_invalid if its length is out of range, text_flagged if it is offensive."""
+    """
+    A cleaned club name; club_name_invalid if its length is out of range, name_reserved if it starts with the prefix of
+    a name a moderator hid (task 46.2), text_flagged if it is offensive.
+    """
     name = clean(text)
     if not NAME_MIN <= len(name) <= NAME_MAX:
         raise DomainError("club_name_invalid", min=NAME_MIN, max=NAME_MAX)
+    if name.startswith(HIDDEN_NAME_PREFIX):
+        raise DomainError("name_reserved", prefix=HIDDEN_NAME_PREFIX)
     _civil(name)
     return name
 

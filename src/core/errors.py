@@ -166,6 +166,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "study_material_not_found": "Material not found",
     "team_name_invalid": "A team name must be {min} to {max} characters long",
     "team_name_taken": "This team name is already taken",
+    "name_reserved": "A name cannot start with {prefix}",
     "team_already_member": "You are already in a team",
     "team_not_member": "You are not in a team",
     "arena_finished": "This arena is over",

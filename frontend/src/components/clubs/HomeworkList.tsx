@@ -13,16 +13,19 @@ import type {CourseFacts} from '../../services/courseProgress';
 import type {Assignment} from '../../services/clubs';
 import {activityLabel} from '../ProgramsPage';
 import {Button, EmptyState} from '../ui';
+import {TextReportButton} from '../social/Civility';
 
 interface Props {
     assignments: Assignment[];
     /** The viewer's own course facts (a student); null - no checks. */
     facts: CourseFacts | null;
+    /** A student may report a homework's words to a moderator (task 46.2); the coach, its author, may not. */
+    canReport?: boolean;
     /** Given to the coach: deletes a homework. */
     onDelete?: (id: number) => void;
 }
 
-export function HomeworkList({assignments, facts, onDelete}: Props) {
+export function HomeworkList({assignments, facts, onDelete, canReport = false}: Props) {
     const {t, language, dateLocale} = useI18n();
     if (assignments.length === 0) return <EmptyState title={t('clubs.noHomework')}/>;
     return (
@@ -34,6 +37,7 @@ export function HomeworkList({assignments, facts, onDelete}: Props) {
                         <h3 className="font-bold text-amber-200">{assignment.title}</h3>
                         <div className="flex items-center gap-2 text-xs text-boxwood/75">
                             {assignment.due_at && t('clubs.due', {date: new Date(assignment.due_at).toLocaleDateString(dateLocale.code)})}
+                            {canReport && <TextReportButton subject={`homework:${assignment.id}`}/>}
                             {onDelete && (
                                 <Button size="sm" variant="ghost" icon={<Trash2 size={13}/>} aria-label={t('clubs.deleteHomework')}
                                         onClick={() => onDelete(assignment.id)}/>

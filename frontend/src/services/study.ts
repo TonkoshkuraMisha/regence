@@ -42,7 +42,8 @@ export interface StudyRoom {
     /** Grows on every room change: the poll uses it to tell that nothing is new. */
     version: number;
     board: StudyBoard;
-    chat: { from: string; text: string; at: number }[];
+    /** mine: the viewer wrote this line (only the others' lines can be reported, task 46.2). */
+    chat: { from: string; text: string; at: number; mine: boolean }[];
     question: StudyQuestion | null;
     /** Names of those who recently polled the room. */
     participants: string[];

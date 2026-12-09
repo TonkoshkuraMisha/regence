@@ -7,6 +7,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {Shield} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
+import {TextReportButton} from './Civility';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -90,7 +91,9 @@ export function TeamsPage() {
                                 {league.teams.map((team) => (
                                     <tr key={team.id} className={mine?.id === team.id ? 'bg-amber-900/30' : ''}>
                                         <td>{team.place}</td>
-                                        <td>{team.name}</td>
+                                        <td>{team.name}{' '}
+                                            {loggedIn && mine?.id !== team.id && <TextReportButton subject={`team:${team.id}`}/>}
+                                        </td>
                                         <td className="text-right font-mono">{team.members}</td>
                                         <td className="text-right font-bold">{team.points}</td>
                                         <td className="text-right">

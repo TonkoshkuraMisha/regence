@@ -34,7 +34,7 @@ def test_host_board_and_polling(client, token_user_1, token_user_2):
 def test_chat_and_questions(client, token_user_1, token_user_2):
     code = client.post(API, headers=auth(token_user_1)).json()["code"]
     chat = client.post(f"{API}/{code}/chat", json={"text": "  Why   not d4? "}, headers=auth(token_user_2)).json()
-    assert chat["chat"][-1] == {"from": "player2", "text": "Why not d4?", "at": chat["chat"][-1]["at"]}
+    assert chat["chat"][-1] == {"from": "player2", "text": "Why not d4?", "at": chat["chat"][-1]["at"], "mine": True}
 
     bad = client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e5"]}, headers=auth(token_user_1))
     assert bad.json()["detail"]["code"] == "study_bad_question"
