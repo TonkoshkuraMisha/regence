@@ -17,7 +17,7 @@ once, and the deadline of the side to move is checked by a scheduled task (src/s
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -63,7 +63,12 @@ class SimulEntry(Base):
 class CorrespondenceChallenge(Base):
     """An offer of a correspondence game: to a player or open (to_id NULL); accepting it creates the game."""
     __tablename__ = "correspondence_challenges"
-    __table_args__ = (one_of("correspondence_challenges", "color", CHALLENGE_COLORS),)
+    __table_args__ = (
+        one_of("correspondence_challenges", "color", CHALLENGE_COLORS),
+        # One waiting challenge from a player to a given addressee (task 45.17; the database keeps it since 39.57).
+        Index("uq_correspondence_challenges_pair", "from_id", "to_id", unique=True,
+              postgresql_where=text("to_id IS NOT NULL"), sqlite_where=text("to_id IS NOT NULL")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     from_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)

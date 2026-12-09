@@ -6,7 +6,7 @@ rated games between players of different teams (src/services/league.py) - there 
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
@@ -17,10 +17,15 @@ class Team(Base):
     __tablename__ = "teams"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # The team name is player text (not an interface string); unique case-insensitively (checked by the service).
-    name: Mapped[str] = mapped_column(String(30), unique=True)
+    # The team name is player text (not an interface string); unique case-insensitively (uq_teams_name_lower).
+    name: Mapped[str] = mapped_column(String(30))
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# The name is unique case-insensitively in the database (task 39.57): "Rooks" and "rooks" created at once both passed
+# the service's check, and the old case-sensitive key let both in. league.create_team answers team_name_taken.
+Index("uq_teams_name_lower", func.lower(Team.name), unique=True)
 
 
 class TeamMember(Base):

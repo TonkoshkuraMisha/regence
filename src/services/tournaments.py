@@ -154,7 +154,8 @@ async def create_tournament(
     once). Commits itself. open_size - a tournament with a historical field ("Time Machine", 28.1): a round robin or a
     bracket for any number of participants within rules.OPEN_*; cycles - the number of circuits of a round robin. The
     player's own tournaments are created without them: sizes come from SIZES. progress_branch - career stages of the same
-    branch: while one of them runs, a new one cannot start. The field is size - 1 opponents plus the player.
+    branch: while one of them runs, a new one cannot start (checked under the owner's row lock). The field is size - 1
+    opponents plus the player.
     """
     allowed: tuple[int, ...] | range = SIZES[fmt]
     if open_size and fmt == "round_robin":
@@ -169,8 +170,12 @@ async def create_tournament(
     for key in keys:
         if keys.count(key) > 1:
             raise DomainError("tournament_participant_duplicate", participant=key)
-    if progress_branch and await active_in_branch(db, owner.id, progress_branch) is not None:
-        raise DomainError("tournament_active_exists")
+    if progress_branch:
+        # The owner's row is locked until the commit below (task 39.57): two tabs starting a stage of the same branch
+        # both used to find none running and both create one. The second now waits and finds the first.
+        await db.execute(select(User.id).where(User.id == owner.id).with_for_update())
+        if await active_in_branch(db, owner.id, progress_branch) is not None:
+            raise DomainError("tournament_active_exists")
 
     category = classify_time_control(base_time_ms, increment_ms)
     entrants = [_Entrant("user", owner.rating_for(category), user_id=owner.id, order=0)]

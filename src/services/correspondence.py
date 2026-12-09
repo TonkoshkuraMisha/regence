@@ -23,6 +23,10 @@ correspondence_*); the game page also polls. Openness (CLAUDE.md, invariant 7): 
 block between the two players (direct_messages blocks) closes challenges, and a closed account or a bot cannot be
 challenged. Correspondence games are casual (no rating), so the fair-play locks of rated games do not apply to them.
 
+Limits (MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES, one waiting challenge per addressee) are checked under the players'
+row locks (_lock_players, task 39.57), so parallel requests are counted one after another; the unique index
+uq_correspondence_challenges_pair keeps the last one in the database too.
+
 Simul boards (src/services/simuls.py) are rows of the same table with simul_id and no deadline (days_per_move NULL):
 moves, draws and resignation work the same way; they are not in the correspondence lists and limits, their archive
 copy has Site "Regence Simul", and the simul is finished when its last board ends.
@@ -119,6 +123,16 @@ async def _active_games(db: AsyncSession, user_id: int) -> int:
         or_(CorrespondenceGame.white_id == user_id, CorrespondenceGame.black_id == user_id))) or 0
 
 
+async def _lock_players(db: AsyncSession, *user_ids: int) -> None:
+    """
+    Locks the players' rows until the transaction ends (PostgreSQL FOR UPDATE), in id order so two callers never wait
+    for each other crosswise (task 39.57). The limits below are "count, then write": without the lock two requests at
+    once (a double click, two tabs, two acceptors of two challenges of one author) both read the old count and both
+    write, past MAX_ACTIVE_GAMES, MAX_PENDING_CHALLENGES or the one waiting challenge per addressee.
+    """
+    await db.execute(select(User.id).where(User.id.in_(sorted(set(user_ids)))).order_by(User.id).with_for_update())
+
+
 async def _ensure_room(db: AsyncSession, user: User) -> None:
     """The player may start one more game: fewer than MAX_ACTIVE_GAMES in progress."""
     if await _active_games(db, user.id) >= rules.MAX_ACTIVE_GAMES:
@@ -143,6 +157,7 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
     """A challenge to a player by name, or an open one (opponent None); the named player gets a notification."""
     if days not in rules.DAYS_PER_MOVE:
         raise DomainError("correspondence_days_invalid", days=days)
+    await _lock_players(db, author.id)   # the checks below and the insert run one request of the author at a time
     await _ensure_room(db, author)
     pending = await db.scalar(select(func.count()).select_from(CorrespondenceChallenge)
                               .where(CorrespondenceChallenge.from_id == author.id)) or 0
@@ -157,7 +172,8 @@ async def create_challenge(db: AsyncSession, author: User, *, opponent: str | No
             # A child who does not follow the author is unknown to them (task 44.5), not "closed": no existence oracle.
             raise DomainError("player_not_found")
         # One waiting challenge per addressee (task 45.17, B-15): the per-author cap alone let one player fill another's
-        # list with the same invitation.
+        # list with the same invitation. Checked under the author's row lock, and the partial unique index
+        # uq_correspondence_challenges_pair keeps it in the database too (task 39.57).
         if await db.scalar(select(CorrespondenceChallenge.id).where(
                 CorrespondenceChallenge.from_id == author.id, CorrespondenceChallenge.to_id == target.id).limit(1)):
             raise DomainError("correspondence_challenge_pending")
@@ -216,6 +232,9 @@ async def accept(db: AsyncSession, user: User, challenge_id: int) -> JsonObject:
     if author is None or author.is_bot or account_state.is_closed(author):
         raise DomainError("challenge_gone")
     await _ensure_not_blocked(db, author.id, user.id)
+    # Both players' game counts are checked under their row locks: two challenges of one author accepted at once
+    # used to both pass the author's limit (the challenge lock above covers one challenge only).
+    await _lock_players(db, author.id, user.id)
     await _ensure_room(db, user)
     await _ensure_room(db, author)
     white_id, black_id = rules.colors(challenge.color, author.id, user.id)
