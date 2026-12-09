@@ -9,18 +9,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user
+from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
-from src.services import league
+from src.services import kid_mode, league
 
 router = APIRouter(dependencies=[Depends(rate_limit("teams", "RATE_LIMIT_PUZZLES"))])
 
 SEASON = league.SEASON_PATTERN
-_CODES = {"team_not_found": status.HTTP_404_NOT_FOUND, "team_name_invalid": status.HTTP_400_BAD_REQUEST}
+_CODES = {"team_not_found": status.HTTP_404_NOT_FOUND, "team_name_invalid": status.HTTP_400_BAD_REQUEST,
+          "writing_banned": status.HTTP_403_FORBIDDEN}
 
 
 def _http(exc: DomainError) -> HTTPException:
@@ -32,21 +33,25 @@ class TeamCreate(BaseModel):
 
 
 @router.get("/league", response_model=None)
-async def league_table(season: str | None = Query(None, pattern=SEASON), db: AsyncSession = Depends(get_db)) -> JsonObject:
-    return await league.table(db, season)
+async def league_table(season: str | None = Query(None, pattern=SEASON), db: AsyncSession = Depends(get_db),
+                       viewer: User | None = Depends(optional_user)) -> JsonObject:
+    """The team league of a season; a child the viewer may not see is anonymous in it (task 44.5)."""
+    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, await league.table(db, season))
 
 
 @router.get("/mine", response_model=None)
 async def my_team(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     team = await league.team_of(db, user.id)
-    return {"team": await league.team_view(db, team.id) if team else None}
+    return await kid_mode.mask_hidden_players(db, user.id, {"team": await league.team_view(db, team.id) if team else None})
 
 
 @router.get("/{team_id}", response_model=None)
 async def get_team(team_id: int, season: str | None = Query(None, pattern=SEASON),
-                   db: AsyncSession = Depends(get_db)) -> JsonObject:
+                   db: AsyncSession = Depends(get_db), viewer: User | None = Depends(optional_user)) -> JsonObject:
+    """A team's card and roster; a child the viewer may not see is anonymous in the roster (task 44.5)."""
     try:
-        return await league.team_view(db, team_id, season)
+        return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None,
+                                                  await league.team_view(db, team_id, season))
     except DomainError as exc:
         raise _http(exc) from None
 

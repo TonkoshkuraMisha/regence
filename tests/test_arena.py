@@ -125,3 +125,96 @@ def test_list_and_current(client):
     assert arenas and {a["status"] for a in arenas} <= {"running", "closing", "scheduled", "finished"}
     current = client.get(f"{API}/current").json()["arena"]
     assert current is not None and current["status"] in ("running", "closing", "scheduled")
+
+
+async def test_arena_never_pairs_two_players_one_of_whom_blocked_the_other(client, db_session, running, test_user_1,
+                                                                           test_user_2, token_user_1, token_user_2):
+    """
+    Task 42.7 (external review of 07.12): arena.ready paired whoever was waiting, so a player who had blocked another met
+    them on the board (accepting a challenge checks the block). A block is not a ban from the arena - both keep playing,
+    each with somebody else.
+    """
+    from src.models.social import Block
+
+    db_session.add(Block(blocker_id=test_user_1.id, blocked_id=test_user_2.id))
+    await db_session.commit()
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+    assert await arena.waiting_ids(running.id) == {test_user_1.id, test_user_2.id}
+
+
+@pytest.mark.parametrize(("code", "opponent_waits"), [("players_busy", True), ("opponent_in_game", False)])
+async def test_a_pair_that_cannot_start_keeps_the_players_waiting(client, db_session, running, test_user_1, test_user_2,
+                                                                  token_user_1, token_user_2, monkeypatch, code,
+                                                                  opponent_waits):
+    """
+    Task 42.7: both players left the waiting list before the game started, so a refusal (a reservation clash, the
+    opponent already in another game) dropped the opponent from it and stopped the presser's search with an error. Now the
+    presser keeps waiting, and the opponent too unless they are the busy one.
+    """
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+
+    async def refused(*args, **kwargs):
+        raise MatchmakingError(code)
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", refused)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+    expected = {test_user_1.id, test_user_2.id} if opponent_waits else {test_user_2.id}
+    assert await arena.waiting_ids(running.id) == expected
+
+
+async def test_the_arena_game_row_exists_before_the_game_goes_live(client, db_session, running, test_user_1,
+                                                                    token_user_1, token_user_2, monkeypatch):
+    """
+    Task 42.6 (external review of 07.12): the game was committed, made live in Redis and announced (match_found) before
+    its ArenaGame row was written in a second transaction. In that window berserk answered berserk_unavailable and an
+    abort passed (is_arena_game reads the row); had the second commit failed, the game would have been played for no
+    points. Now the row is in the game's own commit: it is there when the Redis state is made.
+    """
+    from src.services import game_state
+    from src.services.matchmaker import matchmaker
+
+    seen: list[bool] = []
+    real_launch = matchmaker._launch
+
+    async def launch(created, *args, **kwargs):
+        async with game_state.AsyncSessionLocal() as other:   # another session: sees only what is committed
+            seen.append(await arena.is_arena_game(other, int(created["game_id"])))
+        return await real_launch(created, *args, **kwargs)
+
+    monkeypatch.setattr(matchmaker, "_launch", launch)
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert "game_id" in client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()
+    assert seen == [True]
+
+
+async def test_a_real_live_slot_clash_keeps_both_waiting_without_an_error(client, db_session, running, test_user_1,
+                                                                          test_user_2, token_user_1, token_user_2):
+    """
+    Review of 42.7: players_busy from the live-slot key comes after a session rollback, which expires every loaded row;
+    reading arena.id or user.id after it in async code raised MissingGreenlet - a 500 instead of "waiting". A real clash:
+    the opponent still holds a live slot of a game in progress that Redis no longer knows.
+    """
+    from src.models.active_game import ActiveGamePlayer
+    from src.models.game import Game, GameStatus
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    stale = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.IN_PROGRESS,
+                 base_time_ms=180_000, increment_ms=0)
+    db_session.add(stale)
+    await db_session.commit()
+    db_session.add(ActiveGamePlayer(user_id=test_user_1.id, game_id=stale.id))
+    await db_session.commit()
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    response = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2))
+    assert response.status_code == 200 and response.json() == {"waiting": True}
+    assert await arena.waiting_ids(running.id) == {test_user_1.id, test_user_2.id}

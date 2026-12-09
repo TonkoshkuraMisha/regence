@@ -4,6 +4,8 @@
 // Once at startup each such key is moved to "regence_…" (if the new one does not exist yet) and removed — the player does not
 // lose settings. Storage errors (private mode, denied access) do not block startup. Called from src/main.tsx.
 
+import {storageArea} from './storage';
+
 /** Old and new storage key prefixes. */
 export const LEGACY_PREFIX = 'michess_';
 export const CURRENT_PREFIX = 'regence_';
@@ -30,11 +32,13 @@ export function migrateStorage(storage: Storage): number {
 
 /** localStorage and sessionStorage; an unavailable storage is skipped. */
 export function migrateLegacyStorage(): void {
-    for (const pick of [() => window.localStorage, () => window.sessionStorage]) {
+    for (const area of ['local', 'session'] as const) {
+        const storage = storageArea(area);
+        if (!storage) continue;   // storage unavailable — nothing to migrate
         try {
-            migrateStorage(pick());
+            migrateStorage(storage);
         } catch {
-            // storage unavailable — nothing to migrate
+            // a write refused midway (quota): the rest stays under its old key until the next visit
         }
     }
 }

@@ -104,7 +104,8 @@ async def test_messages_are_closed_both_ways(client, db_session, test_user_1, te
     assert listing.status_code == 403 and listing.json()["detail"]["code"] == "dm_kid_mode"
     to_kid = client.post(f"/api/v1/messages/with/{test_user_1.username}", headers=auth(token_user_2),
                          json={"body": "hello"})
-    assert to_kid.status_code == 403 and to_kid.json()["detail"]["code"] == "dm_closed"
+    # A stranger does not even learn that the child exists (owner decision 08.12.2026, task 44.5): unknown, not closed.
+    assert to_kid.status_code == 404 and to_kid.json()["detail"]["code"] == "user_not_found"
 
 
 async def test_feed_is_closed_and_a_kids_posts_stay_private(client, db_session, test_user_1, token_user_1):
@@ -115,7 +116,8 @@ async def test_feed_is_closed_and_a_kids_posts_stay_private(client, db_session, 
     post = client.post("/api/v1/feed", headers=auth(token_user_1), json={"body": "hi"})
     assert post.status_code == 403
     # A guest does not see the kid's earlier posts in the profile feed.
-    assert client.get(f"/api/v1/feed/user/{test_user_1.username}").json()["posts"] == []
+    feed = client.get(f"/api/v1/feed/user/{test_user_1.username}")            # unknown to a guest (task 44.5)
+    assert feed.status_code == 404 and feed.json()["detail"]["code"] == "user_not_found"
     # The profile itself is closed to a guest (owner decision 08.12.2026, task 44.5): unknown, like a missing name.
     public = client.get(f"/api/v1/profile/{test_user_1.username}")
     assert public.status_code == 404 and public.json()["detail"]["code"] == "user_not_found"

@@ -5,6 +5,7 @@
 // has ended, so that the new score gets into the table at once.
 
 import {useEffect, useState} from 'react';
+import {playerLabel} from '../PlayerNameLink';
 import {useI18n} from '../../i18n';
 import {puzzlesApi} from '../../services/puzzles';
 import type {LeaderRow, LeaderScope, TimedLeaders as Leaders} from '../../services/puzzles';
@@ -22,11 +23,11 @@ export function TimedLeaders({refreshKey}: { refreshKey: unknown }) {
         return () => { cancelled = true; };
     }, [minutes, scope, refreshKey]);
 
-    const row = (r: LeaderRow) => (
-        <li key={`${r.place}-${r.username}`} data-testid="leader-row" aria-current={r.me ? 'true' : undefined}
+    const row = (r: LeaderRow, index = 0) => (
+        <li key={`${r.place}-${r.username ?? `hidden-${index}`}`} data-testid="leader-row" aria-current={r.me ? 'true' : undefined}
             className={`flex items-center gap-2 px-2 py-0.5 rounded ${r.me ? 'bg-amber-900/50 text-amber-100' : ''}`}>
             <span className="w-6 text-right text-boxwood/70">{r.place}</span>
-            <span className="flex-1 min-w-0 wrap-anywhere">{r.username}</span>
+            <span className="flex-1 min-w-0 wrap-anywhere">{playerLabel(r.username, t)}</span>
             <span className="font-mono">{r.score}</span>
         </li>
     );

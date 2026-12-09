@@ -24,15 +24,19 @@ export function isHiddenPlayer(name: string | null | undefined): boolean {
     return !name || name === UNKNOWN_PGN_NAME;
 }
 
+/** The text of a player's name in a table: "Hidden player", "Unknown player" or the (translated) name - no link. */
+export function playerLabel(name: string | null | undefined, t: ReturnType<typeof useI18n>['t']): string {
+    if (!isHiddenPlayer(name)) return displayPlayerName(name, t);
+    return t(name === UNKNOWN_PGN_NAME ? 'common.unknownPlayer' : 'common.hiddenPlayer');
+}
+
 export function PlayerNameLink({name, className = '', onClick}: {
     name: string | null | undefined; className?: string; onClick?: (event: MouseEvent) => void;
 }) {
     const {t} = useI18n();
     if (isHiddenPlayer(name)) {
         return (
-            <span className={`italic ${NAME_WRAP} ${className}`} data-testid="hidden-player">
-                {t(name === UNKNOWN_PGN_NAME ? 'common.unknownPlayer' : 'common.hiddenPlayer')}
-            </span>
+            <span className={`italic ${NAME_WRAP} ${className}`} data-testid="hidden-player">{playerLabel(name, t)}</span>
         );
     }
     return (

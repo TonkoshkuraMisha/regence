@@ -27,7 +27,8 @@ export interface TeamView {
     name: string;
     season: string;
     points: number;
-    members: { username: string; points: number; owner: boolean }[];
+    /** username null - a child this viewer may not see (task 44.5). */
+    members: { username: string | null; points: number; owner: boolean; hidden?: boolean }[];
 }
 
 /** Request to /api/v1/teams through the shared http.ts wrapper (token, JSON, errors). */

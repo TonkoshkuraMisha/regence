@@ -3,6 +3,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import chess
 import pytest
 from sqlalchemy import func, select
 
@@ -240,3 +241,81 @@ async def test_a_deletion_request_erases_the_long_login_sessions(client, db_sess
     monkeypatch.setattr(auth_sessions, "forget_all", forget_all)
     assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
     assert forgotten == [test_user_1.id]
+
+
+async def test_the_export_does_not_carry_a_held_message_to_its_recipient(client, token_user_1, test_user_1,
+                                                                         test_user_2, db_session):
+    """
+    Task 45.16 (finding C-4 of the second cold pass): a message the insult filter held back is seen only by its sender
+    until a moderator releases it; the recipient's data export used to carry it anyway. The sender's export keeps it.
+    """
+    pair = dm.pair_key(test_user_1.id, test_user_2.id)
+    db_session.add_all([DirectMessage(pair_key=pair, sender_id=test_user_2.id, recipient_id=test_user_1.id,
+                                      body="held insult", held=True),
+                        DirectMessage(pair_key=pair, sender_id=test_user_2.id, recipient_id=test_user_1.id,
+                                      body="a friendly line")])
+    await db_session.commit()
+    received = client.get(f"{API}/export", headers=auth(token_user_1)).json()["direct_messages"]
+    assert [m["body"] for m in received] == ["a friendly line"]
+    sent = await account.export_data(db_session, await db_session.get(User, test_user_2.id))
+    assert {m["body"] for m in sent["direct_messages"]} == {"held insult", "a friendly line"}
+
+
+# --- Task 42.11 (external review of 07.12): what a closing account leaves behind ------------------------------------
+
+async def test_cannot_delete_during_a_correspondence_or_simul_game(client, db_session, test_user_1, token_user_1,
+                                                                   token_user_2):
+    """
+    Only live games blocked the deletion: an opponent was left with a correspondence or simul game against
+    deleted_<id>, which could never be moved again. Such a game is finished or resigned first, as a live one is.
+    """
+    from src.models.correspondence import CorrespondenceGame
+
+    await with_password(db_session, test_user_1)
+    user_id, other = me(client, token_user_1)["id"], me(client, token_user_2)["id"]
+    game = CorrespondenceGame(white_id=other, black_id=user_id, days_per_move=3, fen=chess.STARTING_FEN)
+    db_session.add(game)
+    await db_session.commit()
+    response = client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD})
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "account_in_correspondence"
+    game.status, game.result = "finished", "1-0"
+    await db_session.commit()
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
+
+
+async def test_a_deletion_request_leaves_the_lobby(client, db_session, test_user_1, token_user_1, monkeypatch):
+    """The player's open challenge in the lobby went on after the account closed; now the request withdraws it."""
+    from src.services.matchmaker import matchmaker
+
+    left: list[int] = []
+
+    async def leave_queue(user_id):
+        left.append(int(user_id))
+
+    monkeypatch.setattr(matchmaker, "leave_queue", leave_queue)
+    await with_password(db_session, test_user_1)
+    assert client.post(f"{API}/delete", headers=auth(token_user_1), json={"password": PASSWORD}).status_code == 200
+    assert left == [test_user_1.id]
+
+
+async def test_an_invite_link_of_a_closed_account_cannot_start_a_game(db_session, test_user_1, test_user_2):
+    """A private invite lived 15 minutes after its author closed the account: accepting it started a game they never saw."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    invite = await matchmaker.create_private_invite(test_user_1.id, test_user_1.username, 1500, 180_000, 0)
+    test_user_1.deletion_requested_at = datetime.now(UTC)
+    await db_session.commit()
+    with pytest.raises(MatchmakingError) as refused:
+        await matchmaker.start_game_from_invite(invite["code"], test_user_2.id, db=db_session)
+    assert refused.value.code == "invite_invalid"
+    assert await matchmaker.get_private_invite(invite["code"]) is None   # not put back for anyone else
+
+
+async def test_anonymise_clears_the_roles(db_session, test_user_1):
+    """The moderator role, the verified-coach mark and the translation helper mode went on with deleted_<id>."""
+    test_user_1.is_moderator = True
+    test_user_1.coach_verified_at = datetime.now(UTC)
+    test_user_1.translation_helper = True
+    await db_session.commit()
+    await account.anonymise(db_session, test_user_1)
+    assert (test_user_1.is_moderator, test_user_1.coach_verified_at, test_user_1.translation_helper) == (False, None, False)

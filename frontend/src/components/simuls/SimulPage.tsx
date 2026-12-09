@@ -8,6 +8,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';
 import {Users} from 'lucide-react';
+import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -112,7 +113,7 @@ export function SimulPage() {
                 <Section title={t('simuls.entrants')}>
                     {simul.entrants.length
                         ? <ul className="flex flex-wrap gap-2 mb-3" data-testid="simul-entrants">
-                            {simul.entrants.map((name) => <li key={name ?? ''}><Badge>{name ?? '?'}</Badge></li>)}
+                            {simul.entrants.map((name, index) => <li key={name ?? `hidden-${index}`}><Badge>{playerLabel(name, t)}</Badge></li>)}
                         </ul>
                         : <p className="text-boxwood/80 mb-3">{t('simuls.noEntrants')}</p>}
                     <div className="flex flex-wrap gap-2">

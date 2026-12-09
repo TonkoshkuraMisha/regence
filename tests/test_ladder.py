@@ -255,3 +255,25 @@ async def test_progress_carried_over_from_the_old_ladder_stays(client, db_sessio
 def test_expected_score_and_k_factor():
     assert ladder.expected_score(1500, 1500) == pytest.approx(0.5)
     assert ladder.expected_score(1900, 1500) == pytest.approx(0.909, abs=0.01)
+
+
+def test_a_start_retried_after_a_failure_forfeits_the_abandoned_game_once(client, token_user_1, fake_calibration,
+                                                                         monkeypatch):
+    """
+    Task 45.6 (finding B-4 of the second cold pass): the forfeit used to be committed before the session was replaced,
+    so a start that failed in between (Redis down at open_session) left the old session in place and the next start
+    forfeited the same game again. The session is taken in one step (GETDEL) before the loss is written.
+    """
+    start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "black"}).json()
+    play_ladder_moves(client, token_user_1, start["opponent"], ["e2e4"], "black")
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("redis is down")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ladder, "open_session", broken)
+        failed = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"})
+        assert failed.status_code == 500
+    retried = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    assert retried["forfeited"] is None
+    assert client.get(f"{API}/ladder", headers=auth(token_user_1)).json()["games"] == 1

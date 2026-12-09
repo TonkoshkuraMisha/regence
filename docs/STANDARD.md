@@ -1559,6 +1559,7 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 09.12.2026 | Consistency review (owner request 08.12): four independent area reviewers - the life of a game, ratings and tables, people and communication, the interface and its words - compared how every place handles the same situation | about 40 inconsistencies, 7 questions for the owner | sprint 46: 46.1-46.11 (`docs/reviews/2026-12-09-consistency-review.md`) |
 | 08.12.2026 | Second cold pass, by hand (the scheduled audit of 08.12 did not run): six independent area reviewers over `dev` at `275aa4f8` - the code since the morning review and the areas it read least - plus every check (pytest, vitest, build) | no P0; P1: 16 (9 verified by the lead); about 60 P2 | sprint 45: 45.1-45.22 (`docs/reviews/2026-12-08-cold-review-second-pass.md`) |
 | 08.12.2026 | Full cold review (morning), six independent area reviewers over `dev` at `1d53e9c8` | P0: 1 (branch protection), P1: 13, P2: 31, design: 10 | sprint 43: 43.1-43.17 (`docs/reviews/2026-12-08-full-cold-review.md`) |
 | 07.12.2026 | External review of the core snapshot (9 parts), every claim checked by four independent passes, the P0 by hand, reproduced where possible | 41 confirmed or partly (P0: 5, P1: 11), 9 not confirmed, 2 already recorded (39.41, 39.46) | sprint 42 (top priority, owner decision 07.12): 42.1-42.22 |

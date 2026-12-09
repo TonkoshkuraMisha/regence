@@ -18,6 +18,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage, serverErrorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {gameSocket} from '../../services/gameSocket';
+import {useReleaseHold} from '../../services/releaseCheck';
 import {messagesApi} from '../../services/messages';
 import type {Conversation, DmPolicy, DmSettings, Thread} from '../../services/messages';
 import {AttachmentCard} from './AttachmentCard';
@@ -113,6 +114,8 @@ function ThreadView({username, initialAttach, onChanged}: {
     const [attachOpen, setAttachOpen] = useState(Boolean(initialAttach));
     const [sending, setSending] = useState(false);
     const [hasEarlier, setHasEarlier] = useState(false);
+    // A typed message is not lost to a new release's reload (task 45.9).
+    useReleaseHold(body.trim() !== '' || draft !== null);
     const [flagged, setFlagged] = useState(false);
     const navigate = useNavigate();
     const bottom = useRef<HTMLDivElement>(null);

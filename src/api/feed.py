@@ -57,7 +57,7 @@ async def following_feed(before_id: int | None = Query(None, ge=1), db: AsyncSes
 @router.get("/user/{username}", response_model=None)
 async def user_feed(username: str, before_id: int | None = Query(None, ge=1), db: AsyncSession = Depends(get_db),
                     viewer: User | None = Depends(optional_user)) -> JsonObject:
-    author = await _player(db, username)
+    author = await _player(db, username, viewer)   # a hidden child's feed is unknown (task 44.5)
     return {"posts": await feed.user_feed(db, author, viewer, before_id), "page": feed.PAGE}
 
 

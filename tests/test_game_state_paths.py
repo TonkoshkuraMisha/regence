@@ -7,6 +7,7 @@ the engine is not used. Complements test_game_state.py, test_timeouts_loop.py an
 
 import time
 
+import chess
 import pytest
 from redis.exceptions import WatchError
 
@@ -540,3 +541,109 @@ async def test_a_first_move_after_its_window_is_refused_and_the_game_aborted(db_
     await state_manager.check_timeouts_once(Recorder(), now_ms=int(time.time() * 1000))
     await db_session.refresh(game)
     assert game.status == GameStatus.ABORTED
+
+
+async def test_a_game_recovered_from_the_db_keeps_its_moves_and_finishes_with_a_full_record(db_session):
+    """
+    Task 42.13 (external review of 07.12): after Redis lost a running game the state was rebuilt without moves_uci, and
+    the move telemetry of the game is gone too. A game that then ended without a new move (a draw by agreement, a
+    resignation) was recorded with line=[]: an arena draw counted as an "early draw" with 0 points, and the PGN lost the
+    Seven Tag Roster, the clocks and the ECO. The moves are in games.pgn - the recovery now replays them.
+    """
+    white, black = await _db_users(db_session)
+    played = "e2e4 e7e5 g1f3 b8c6 f1b5 a7a6"
+    board = chess.Board()
+    for uci in played.split():
+        board.push_uci(uci)
+    game = Game(id=8040, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False, board_fen=board.fen(), state_version=6,
+                pgn="1. e4 e5 2. Nf3 Nc6 3. Bb5 a6")
+    db_session.add(game)
+    await db_session.commit()
+
+    state = await state_manager._recover_state_from_db(8040)
+    assert state["moves_uci"] == played
+
+    await state_manager.finish_game(db_session, 8040, "1/2-1/2", termination="agreement")
+    await db_session.refresh(game)
+    assert '[White "' in game.pgn and "3. Bb5 a6" in game.pgn and '[ECO "' in game.pgn
+
+
+async def test_a_recovered_game_with_unreplayable_history_keeps_the_old_fallback(db_session):
+    """A stored PGN that does not lead to the stored position gives no moves_uci: the PGN replay stays the fallback."""
+    white, black = await _db_users(db_session)
+    game = Game(id=8041, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=False, board_fen=chess.Board().fen(), state_version=2,
+                pgn="1. e4 e5")
+    db_session.add(game)
+    await db_session.commit()
+    state = await state_manager._recover_state_from_db(8041)
+    assert "moves_uci" not in state
+
+
+def test_a_start_that_cannot_be_set_up_leaves_the_move_list_unrebuilt():
+    """Review of 42.13: a corrupt initial_fen must not make the whole recovery fail - the list is simply not rebuilt."""
+    assert gs.recovered_moves_uci(chess.Board().fen(), "1. e4", "not a fen", 1) is None
+
+
+async def test_recording_a_result_reads_redis_before_the_locks_and_replays_off_the_event_loop(db_session, monkeypatch):
+    """
+    Task 42.15 (external review of 07.12): _record_finish took FOR UPDATE on the game and both players, then read the
+    Redis state and the move telemetry and replayed the whole game for the PGN on the event loop - network I/O and CPU
+    while three rows were locked (bug classes 1 and 3). Now Redis is read before the first lock, and the replay runs in a
+    worker thread.
+    """
+    import threading
+
+    white, black = await _db_users(db_session)
+    game = Game(id=8050, white_player_id=white.id, black_player_id=black.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180000, increment_ms=0, is_rated=True)
+    db_session.add(game)
+    await db_session.commit()
+    await state_manager.initialize_game(8050, white.id, black.id, 180000, 0)
+    for uci in ("e2e4", "e7e5"):
+        state = await state_manager.get_game_state(8050)
+        await state_manager.process_atomic_move(8050, white.id if uci == "e2e4" else black.id, f"cmd-{uci}", uci,
+                                                int(state["state_version"]))
+
+    order: list[str] = []
+    real_hgetall, real_read, real_get = state_manager.redis.hgetall, state_manager.read_all_moves, db_session.get
+
+    async def hgetall(key):
+        order.append("redis")
+        return await real_hgetall(key)
+
+    async def read_all_moves(game_id):
+        order.append("redis")
+        return await real_read(game_id)
+
+    async def get(model, ident, **kwargs):
+        if kwargs.get("with_for_update"):
+            order.append("lock")
+        return await real_get(model, ident, **kwargs)
+
+    real_commit = db_session.commit
+
+    async def commit():
+        order.append("commit")
+        await real_commit()
+
+    replay_threads: list[bool] = []
+    real_recorded = gs.recorded_pgn
+
+    def recorded(*args, **kwargs):
+        replay_threads.append(threading.current_thread() is threading.main_thread())
+        return real_recorded(*args, **kwargs)
+
+    monkeypatch.setattr(state_manager.redis, "hgetall", hgetall)
+    monkeypatch.setattr(state_manager, "read_all_moves", read_all_moves)
+    monkeypatch.setattr(db_session, "get", get)
+    monkeypatch.setattr(db_session, "commit", commit)
+    monkeypatch.setattr(gs, "recorded_pgn", recorded)
+    await state_manager.finish_game(db_session, 8050, "1-0", termination="resignation")
+    first_lock = order.index("lock")
+    locked = order[first_lock:order.index("commit", first_lock)]   # from the first FOR UPDATE to the commit
+    assert "redis" not in locked, order
+    assert replay_threads == [False]
+    await db_session.refresh(game)
+    assert "1. e4 {" in game.pgn and "1... e5 {" in game.pgn and '[ECO "C20"]' in game.pgn

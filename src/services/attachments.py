@@ -12,17 +12,25 @@ What is checked per kind: game, puzzle, tournament and library game — a record
 puzzles, tournaments, library_games); position — the FEN is readable and the position is possible; achievement — unlocked for
 the author
 (user_achievements); lesson — only the identifier format: lessons live in client files, the server does not store them.
+A record number above the database's integer range is attachment_invalid (public_ids.MAX_NUMERIC_ID).
+
+Kid mode (task 45.1, src/services/kid_mode.py): a card is shown to readers the author does not choose (a feed post is
+public), so a game or tournament card never stores a child's name - the side is null with <side>_hidden (owner_hidden for
+a tournament), and the client shows "Hidden player"; a child's game in progress is attachment_invalid for an author it is
+hidden from (kid_mode.live_game_hidden), as for an unknown game. A card stored earlier, or before its player turned kid
+mode on, still carries the name: hide_children applies kid_mode.hidden_kids for each reader when the cards are shown.
 Callers: src/services/direct_messages.py (kinds MESSAGE_KINDS) and src/services/feed.py (POST_KINDS).
 """
 
 import re
+from collections.abc import Sequence
 
 import chess
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
-from src.core.public_ids import PUBLIC_ID_RE
+from src.core.public_ids import MAX_NUMERIC_ID, PUBLIC_ID_RE
 from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.game import Game
@@ -30,6 +38,7 @@ from src.models.library import LibraryCollection, LibraryGame, LibraryGameCollec
 from src.models.puzzle import Puzzle
 from src.models.tournament import Tournament
 from src.models.user import User
+from src.services import kid_mode
 
 # Card kinds that can be attached to a direct message, and to a feed post (which also allows one's own achievement).
 MESSAGE_KINDS = ("game", "position", "puzzle", "lesson", "tournament", "library")
@@ -63,21 +72,28 @@ def _invalid() -> DomainError:
     return DomainError("attachment_invalid")
 
 
-async def _numeric(db: AsyncSession, kind: str, key: int) -> JsonObject:
+async def _numeric(db: AsyncSession, kind: str, key: int, author: User) -> JsonObject:
     """
     Card for kinds with a record id: a game (player names, result, status), a puzzle (position and rating),
-    a library game (only from a public collection) and a tournament with bots (format, size, status, owner). No record
-    — attachment_invalid.
+    a library game (only from a public collection) and a tournament with bots (format, size, status, owner). No record,
+    a number beyond the integer range, or a child's game in progress hidden from the author — attachment_invalid. A
+    child's name is never stored (module docstring).
     """
+    if key > MAX_NUMERIC_ID:
+        raise _invalid()
     if kind == "game":
         game = await db.get(Game, key)
-        if game is None:
+        if game is None or await kid_mode.live_game_hidden(db, author.id, game):
             raise _invalid()
-        names = await _usernames(db, {game.white_player_id, game.black_player_id})
-        return {"kind": kind, "ref": str(game.id), "public_id": game.public_id,
-                "white": names.get(game.white_player_id),
-                "black": names.get(game.black_player_id), "result": game.result,
-                "status": game.status.value if hasattr(game.status, "value") else str(game.status)}
+        sides = {"white": game.white_player_id, "black": game.black_player_id}
+        names = await _usernames(db, set(sides.values()))
+        kids = await kid_mode.kid_ids(db, sides.values())
+        card: JsonObject = {"kind": kind, "ref": str(game.id), "public_id": game.public_id, "result": game.result,
+                            "status": game.status.value if hasattr(game.status, "value") else str(game.status)}
+        for side, user_id in sides.items():
+            card[side] = None if user_id in kids else names.get(user_id)
+            card[f"{side}_hidden"] = user_id in kids
+        return card
     if kind == "puzzle":
         puzzle = await db.get(Puzzle, key)
         if puzzle is None:
@@ -95,9 +111,10 @@ async def _numeric(db: AsyncSession, kind: str, key: int) -> JsonObject:
     tournament = await db.get(Tournament, key)
     if tournament is None:
         raise _invalid()
-    owner = (await _usernames(db, {tournament.owner_id})).get(tournament.owner_id)
+    owner_hidden = bool(await kid_mode.kid_ids(db, [tournament.owner_id]))
+    owner = None if owner_hidden else (await _usernames(db, {tournament.owner_id})).get(tournament.owner_id)
     return {"kind": kind, "ref": str(tournament.id), "format": tournament.format, "size": tournament.size,
-            "status": tournament.status, "owner": owner, "event_key": tournament.event_key,
+            "status": tournament.status, "owner": owner, "owner_hidden": owner_hidden, "event_key": tournament.event_key,
             "career_stage": tournament.career_stage}
 
 
@@ -117,11 +134,11 @@ async def build_attachment(db: AsyncSession, kind: str, ref: str, *, author: Use
         game_id = await db.scalar(select(Game.id).where(Game.public_id == ref))
         if game_id is None:
             raise _invalid()
-        return await _numeric(db, kind, game_id)
+        return await _numeric(db, kind, game_id, author)
     if kind in ("game", "puzzle", "tournament", "library"):
         if not ref.isdigit():
             raise _invalid()
-        return await _numeric(db, kind, int(ref))
+        return await _numeric(db, kind, int(ref), author)
     if kind == "position":
         try:
             board = chess.Board(ref)
@@ -139,3 +156,48 @@ async def build_attachment(db: AsyncSession, kind: str, ref: str, *, author: Use
     if not LESSON_ID.match(ref):
         raise _invalid()
     return {"kind": kind, "ref": ref}
+
+
+def _record_id(card: JsonObject | None, kind: str) -> int | None:
+    """The record number of a stored card of this kind, or None (another kind, or a reference that is no number)."""
+    if not card or card.get("kind") != kind:
+        return None
+    ref = str(card.get("ref", ""))
+    return int(ref) if ref.isdigit() and int(ref) <= MAX_NUMERIC_ID else None
+
+
+async def hide_children(db: AsyncSession, viewer_id: int | None,
+                        cards: Sequence[JsonObject | None]) -> list[JsonObject | None]:
+    """
+    The stored cards as this reader may see them (task 45.1): in a game card, a side that is a child hidden from the
+    reader (kid_mode.hidden_kids) becomes null with <side>_hidden, unless the reader played that game; in a tournament
+    card, such a child owner becomes null with owner_hidden. Needed for cards stored before the rule and for players who
+    turned kid mode on later. One query per kind and one hidden_kids call for a whole page; the stored cards are not
+    changed. Returns the cards in the same order.
+    """
+    game_ids = {i for i in (_record_id(card, "game") for card in cards) if i is not None}
+    tournament_ids = {i for i in (_record_id(card, "tournament") for card in cards) if i is not None}
+    players: dict[int, tuple[int, int]] = {}
+    if game_ids:
+        rows = await db.execute(select(Game.id, Game.white_player_id, Game.black_player_id).where(Game.id.in_(game_ids)))
+        players = {game_id: (white, black) for game_id, white, black in rows.tuples().all()}
+    owners: dict[int, int] = {}
+    if tournament_ids:
+        rows_t = await db.execute(select(Tournament.id, Tournament.owner_id).where(Tournament.id.in_(tournament_ids)))
+        owners = dict(rows_t.tuples().all())
+    hidden = await kid_mode.hidden_kids(db, viewer_id, {uid for pair in players.values() for uid in pair}
+                                        | set(owners.values()))
+    if not hidden:
+        return list(cards)
+    shown: list[JsonObject | None] = []
+    for card in cards:
+        game_id, tournament_id = _record_id(card, "game"), _record_id(card, "tournament")
+        if card is not None and game_id is not None and game_id in players and viewer_id not in players[game_id]:
+            white, black = players[game_id]
+            for side, user_id in (("white", white), ("black", black)):
+                if user_id in hidden:
+                    card = {**card, side: None, f"{side}_hidden": True}
+        elif card is not None and tournament_id is not None and owners.get(tournament_id) in hidden:
+            card = {**card, "owner": None, "owner_hidden": True}
+        shown.append(card)
+    return shown

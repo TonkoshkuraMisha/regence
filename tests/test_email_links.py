@@ -255,3 +255,14 @@ async def test_the_migration_forgets_child_addresses_bound_before_the_fix(
     assert emails[test_user_1.id] is None and emails[test_user_2.id] == "adult@example.com"
     pending = client.post(f"{API}/email/verify", json={"token": link_token(outbox[-1][2])})
     assert pending.status_code == 400 and pending.json()["detail"]["code"] == "email_link_invalid"
+
+
+def test_the_suite_never_takes_smtp_from_the_developers_env():
+    """
+    Task 45.15: tests/conftest.py empties SMTP_HOST before the settings load, so no test sends a real letter through
+    the SMTP account of a developer's .env (the variable beats the .env file). Without that line this test fails on any
+    host whose .env or environment sets SMTP_HOST.
+    """
+    from src.core.config import settings
+
+    assert settings.SMTP_HOST == ""

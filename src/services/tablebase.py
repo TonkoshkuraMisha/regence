@@ -47,6 +47,9 @@ CACHE_TTL_S = 30 * 24 * 3600
 USER_AGENT = "regence-endgame-trainer"
 # Depth of the fallback calculation: in an endgame of up to seven pieces it is enough to find mate and tell a win from a draw.
 FALLBACK_DEPTH = 18
+# Time cap of the fallback calculation, s (task 45.8): python-chess times out a search only when its Limit has a time, and
+# this one is reachable by guests whenever the online tablebase is slow.
+FALLBACK_TIME_S = 2.0
 # An engine evaluation (centipawns, for the side to move) of at least this is a win, of at most minus this is a loss.
 ENGINE_WIN_CP = 400
 # By absolute value no more than this - a draw. Between ENGINE_DRAW_CP and ENGINE_WIN_CP the verdict is unreliable -
@@ -87,7 +90,7 @@ def _engine_probe(board: chess.Board) -> JsonObject:
     if not path:
         raise EngineUnavailableError("stockfish not found")
     with get_engine_pool(path).acquire() as engine:
-        info = engine.analyse(board, chess.engine.Limit(depth=FALLBACK_DEPTH))
+        info = engine.analyse(board, chess.engine.Limit(depth=FALLBACK_DEPTH, time=FALLBACK_TIME_S))
     if isinstance(info, list):
         info = info[0]
     pv = info.get("pv") or []
@@ -106,7 +109,10 @@ async def probe(board: chess.Board) -> JsonObject:
     if len(board.piece_map()) > MAX_PIECES:
         raise DomainError("tablebase_too_many_pieces", max=MAX_PIECES)
     fen = board.fen()
-    key = f"tablebase:{fen}"
+    # The full-move number does not change a tablebase answer; the half-move clock does (the 50-move rule decides
+    # "cursed" and "maybe" wins), so only the number is left out of the key (task 45.18: every move number was its own
+    # cache entry).
+    key = "tablebase:" + " ".join(fen.split()[:5])
     cached = await redis_module.redis_client.get(key)
     if cached:
         data = json.loads(cached)
