@@ -315,6 +315,20 @@ describe('useGameSocket: game events', () => {
         expect(opts.setGame.mock.calls.at(-1)?.[0].fen().split(' ')[0]).toBe('bqnbrkrn/pppppppp/8/8/4P3/8/PPPP1PPP/BQNBRKRN');
     });
 
+    it('spectate_unavailable while watching: the board leaves the watched game instead of freezing (task 45.19, A-6)', async () => {
+        // The server ends watching (the game is gone, or a child the viewer may not see joined - kid_watchers.py): the
+        // client used to keep the frozen board under the error text, still "watching".
+        const {opts} = mount();
+        await flush();
+        await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
+        opts.setSpectatingGameId.mockClear();
+        opts.setGame.mockClear();
+        await emit('error', {code: 'spectate_unavailable', game_id: 12});
+        expect(opts.setSpectatingGameId).toHaveBeenCalledWith(null);
+        expect(opts.setGame).toHaveBeenCalledTimes(1);
+        expect(opts.setDrawOfferStatus).toHaveBeenCalled();     // the reason stays on screen
+    });
+
     it('chat: a message goes to the feed, a foreign one sounds, one\'s own — no, empty and another game\'s are ignored', async () => {
         const {opts, result} = mount();
         await flush();

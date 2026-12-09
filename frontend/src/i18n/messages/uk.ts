@@ -2801,8 +2801,6 @@ export const uk: Messages = {
         search: 'Знайти гравця',
         searchPlaceholder: 'Ім\'я гравця',
         nobody: 'Нікого не знайшли',
-        online: 'у мережі',
-        offline: 'не в мережі',
         follow: 'Підписатися',
         unfollow: 'Відписатися',
         friends: 'Ви друзі',
