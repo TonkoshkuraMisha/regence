@@ -59,6 +59,15 @@ def test_offsite_copy_takes_wal_and_base_backups_but_not_partial_files():
     assert {"+ regence_*.dump", "+ base/base_*/**", "+ wal/*"} <= set(filters)
     assert filters[-1] == "- *"
     assert "BACKUP_OFFSITE_INTERVAL_MIN:-5" in command
+    # A failed copy reaches the alert webhook too, not only the log (task 42.21).
+    assert "BACKUP_ALERT_WEBHOOK_URL" in command and "--post-data" in command
+
+
+def test_a_restore_drops_the_recovery_settings_of_an_earlier_one():
+    """Task 42.21: appending alone kept an old recovery_target_time from a base taken after an earlier restore."""
+    body = SCRIPT[SCRIPT.index("prepare_recovery() {"):SCRIPT.index("pitr_restore() {")]
+    assert body.index("grep -v -E") < body.index('>> "$data/postgresql.auto.conf"')
+    assert "recovery_target[a-z_]*" in body and "restore_command" in body
 
 
 def test_script_offers_every_mode_deploy_md_names():
