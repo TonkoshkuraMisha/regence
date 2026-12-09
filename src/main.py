@@ -101,6 +101,7 @@ from src.services.connection_manager import manager
 from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, close_all_engine_pools
 from src.services.game_state import state_manager
 from src.services.house_bots import HouseBotRunner
+from src.services.ladder import FairSessionBusyError
 
 setup_logging("api")  # the format, file and record context - src/core/logging_setup.py
 logger = logging.getLogger(__name__)
@@ -210,6 +211,13 @@ def create_app() -> FastAPI:
         # offer, a game import's analysis - never a 500 and never a weaker answer computed without the engine.
         return JSONResponse(status_code=503, content={"detail": error_payload("engine_busy")},
                             headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
+
+    @app.exception_handler(FairSessionBusyError)
+    async def _fair_session_busy(_request: Request, _exc: FairSessionBusyError) -> JSONResponse:
+        # A ladder or tournament session change that kept losing the race (task 39.54): the analysis or bot move is
+        # refused, never served without its "with a hint" mark.
+        return JSONResponse(status_code=503, content={"detail": error_payload("game_session_busy")},
+                            headers={"Retry-After": "1"})
 
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(two_factor.router, prefix=settings.API_V1_STR)
