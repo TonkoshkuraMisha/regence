@@ -1176,6 +1176,7 @@ export const en = {
         kidModeNote: 'Kid mode: quick phrases only.',
         placeholder: 'Write a message…',
         send: 'Send',
+        addEmoji: 'Add {emoji}',
         presets: {
             good_luck: '👋 Good luck!',
             thanks: '🤝 Thanks for the game!',

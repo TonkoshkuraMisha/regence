@@ -15,7 +15,7 @@ import {moderationApi} from '../../services/moderation';
 import {useI18n} from '../../i18n';
 import {QUICK_CHAT_PRESETS} from './types';
 import {useKidMode} from '../../services/kidMode';
-import {CHAT_TEXT_MAX} from './gameChat';
+import {CHAT_EMOJI, CHAT_TEXT_MAX, withEmoji} from './gameChat';
 import type {ChatMessageItem, ChatPresetId} from './types';
 import {showFailure} from '../../services/failures';
 
@@ -132,6 +132,23 @@ export function GameChatPanel({
                 <div className="text-xs text-boxwood/60 italic" data-testid="chat-kid-mode">{t('chat.kidModeNote')}</div>
             )}
 
+            {/* The free space of the wide chat (task 44.3): emoji for the message; a phone uses its own emoji keyboard. */}
+            {fill && !isSpectator && !kidMode && (
+                <div className="hidden xl:flex flex-wrap gap-1" data-testid="chat-emoji">
+                    {CHAT_EMOJI.map((emoji) => (
+                        <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => onChatInputChange(withEmoji(chatInput, emoji))}
+                            aria-label={t('chat.addEmoji', {emoji})}
+                            className="w-8 h-8 rounded bg-black/40 hover:bg-amber-900/50 border border-amber-800/40 text-base leading-none transition cursor-pointer"
+                        >
+                            {emoji}
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {!isSpectator && !kidMode && <form
                 onSubmit={(e) => {
                     e.preventDefault();
@@ -149,11 +166,14 @@ export function GameChatPanel({
                 />
                 <button
                     type="submit"
-                    className="px-3 py-1 bg-amber-700 hover:bg-amber-600 text-amber-100 rounded text-xs font-bold flex items-center justify-center transition cursor-pointer"
+                    className={`px-3 py-1 bg-amber-700 hover:bg-amber-600 text-amber-100 rounded text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${fill ? 'xl:px-4 xl:py-1.5 xl:text-sm' : ''}`}
                     title={t('chat.send')}
                     aria-label={t('chat.send')}
+                    data-testid="chat-send"
                 >
-                    <Send size={13}/>
+                    <Send size={fill ? 15 : 13}/>
+                    {/* The wide chat names the button next to its paper plane (task 44.3). */}
+                    {fill && <span className="hidden xl:inline">{t('chat.send')}</span>}
                 </button>
             </form>}
         </div>

@@ -13,6 +13,17 @@ import type {ChatMessageItem, ChatPresetId} from './types';
 
 /** Length of one's own message, as the server truncates it (raw_text[:140] in src/api/websockets.py). */
 export const CHAT_TEXT_MAX = 140;
+/**
+ * Emoji the wide chat offers under its input (task 44.3, the owner's request of 08.12: the free space under the chat for
+ * emoji and a clear send button). One click adds one to the message being typed; a phone keeps its own emoji keyboard.
+ */
+export const CHAT_EMOJI = ['👍', '👏', '😊', '😮', '😅', '🤝', '🔥', '♟️'] as const;
+
+/** The message with an emoji added at its end, if it still fits CHAT_TEXT_MAX; otherwise the message unchanged. */
+export function withEmoji(text: string, emoji: string): string {
+    const next = text + emoji;
+    return next.length <= CHAT_TEXT_MAX ? next : text;
+}
 /** How many of the latest messages are kept in page memory. */
 export const CHAT_HISTORY = 50;
 
