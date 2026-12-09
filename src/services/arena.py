@@ -586,14 +586,22 @@ async def advance_running_rounds(db: AsyncSession, now: datetime | None = None) 
     Advances every running Swiss and conference match (celery beat, once a minute; task 39.56): a round used to move
     only when a game of it finished or someone opened the arena page, so a round held back by a restart (drain) or a
     round with no game to finish stayed frozen once everyone had left the page. Each arena is decided under its own lock
-    and committed on its own (advance_swiss); returns how many arenas were looked at.
+    and committed on its own (advance_swiss); an arena that fails is rolled back and logged, and the others still move
+    (one broken arena must not starve the rest every minute). Returns how many arenas were looked at.
     """
     now = now or _now()
-    running = (await db.execute(select(Arena).where(
-        Arena.format.in_(ROUND_FORMATS), Arena.finished_at.is_(None), Arena.starts_at <= now))).scalars().all()
-    for item in running:
-        await advance_swiss(db, item, now)
-        await db.commit()
+    # Ids, not rows: a rollback after a failed arena expires every loaded row of the session.
+    running = list((await db.execute(select(Arena.id).where(
+        Arena.format.in_(ROUND_FORMATS), Arena.finished_at.is_(None), Arena.starts_at <= now))).scalars())
+    for arena_id in running:
+        try:
+            item = await db.get(Arena, arena_id, populate_existing=True)   # fresh after a rollback
+            if item is not None:
+                await advance_swiss(db, item, now)
+                await db.commit()
+        except Exception:
+            await db.rollback()
+            logger.exception("arena %s: the round could not be advanced, the next tick retries", arena_id)
     return len(running)
 
 

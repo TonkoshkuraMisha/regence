@@ -558,7 +558,10 @@ async def start_player_game(
         # No fair-play session, no started game (task 39.56): the claim is undone, so the next "Play" starts it afresh
         # with a session instead of answering already_started for a game nothing guards.
         logger.exception("tournament game %s: fair-play session not opened, the start is undone", played.game.id)
-        await db.execute(update(TournamentGame).where(TournamentGame.id == played.game.id).values(started_at=None))
+        # Only this claim is undone: a game another device forfeited meanwhile keeps its result (as abort_unstarted_game).
+        await db.execute(update(TournamentGame).where(
+            TournamentGame.id == played.game.id, TournamentGame.result.is_(None), TournamentGame.started_at.is_not(None))
+            .values(started_at=None))
         await db.commit()
         raise
     return StartResult(played, already_started=False, forfeited=False)

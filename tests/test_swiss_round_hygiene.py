@@ -73,6 +73,23 @@ async def test_the_beat_task_moves_a_round_held_back_by_a_restart(db_session, te
     assert await db_session.scalar(select(ArenaGame.id).where(ArenaGame.arena_id == item.id)) is not None
 
 
+async def test_one_broken_arena_does_not_stop_the_others(db_session, test_user_1, test_user_2, monkeypatch):
+    broken = await _swiss(db_session, [test_user_1, test_user_2])
+    healthy = await _swiss(db_session, [test_user_1, test_user_2])
+    broken_id, healthy_id = broken.id, healthy.id   # plain values: the rollback expires the rows
+    original = arena.advance_swiss
+
+    async def fails_for_the_first(db, item, now=None):
+        if item.id == broken_id:
+            raise RuntimeError("a broken lineup")
+        return await original(db, item, now)
+
+    monkeypatch.setattr(arena, "advance_swiss", fails_for_the_first)
+    assert await arena.advance_running_rounds(db_session) == 2
+    fresh = await db_session.get(Arena, healthy_id, populate_existing=True)
+    assert fresh is not None and fresh.current_round == 1
+
+
 async def test_finished_arenas_are_left_alone(db_session, test_user_1, test_user_2):
     item = await _swiss(db_session, [test_user_1, test_user_2])
     item.finished_at = datetime.now(UTC)
