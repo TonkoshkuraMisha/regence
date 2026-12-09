@@ -3,8 +3,9 @@ The "with a hint" mark of a ladder or tournament game on a real Redis (task 39.5
 analysis request and a bot move request of the same player at once used to read the session, change their copy and
 write the whole session back - the move request, read before the analysis wrote its mark, erased it, and the game
 counted for the ladder and the tournament rating. Now every change is one WATCH/MULTI (ladder._update). A gate holds
-each caller's first read (ladder._watched) until the other has read too (up to GATE_S), so both race on the same
-version; the in-memory Redis of the unit tests cannot prove what a real server's WATCH does.
+each caller's first read (ladder._watched) until the other has read too (up to GATE_S; the test asserts they met), so
+both race on the same version; the in-memory Redis of the unit tests cannot prove what a real server's WATCH does. With
+the write made non-atomic the first test fails (checked by hand on 09.12: one change is lost).
 """
 
 import asyncio
@@ -45,6 +46,7 @@ def gate(monkeypatch):
         return raw
 
     monkeypatch.setattr(ladder, "_watched", gated)
+    return both
 
 
 async def test_a_move_request_racing_an_analysis_keeps_the_hint_mark(real_redis, gate):
@@ -52,6 +54,7 @@ async def test_a_move_request_racing_an_analysis_keeps_the_hint_mark(real_redis,
     board = chess.Board()
     board.push_san("e4")                     # the bot (Black) is asked for its reply: a legal, growing ply
     await asyncio.gather(ladder.note_analysis(PLAYER_ID), ladder.note_bot_move_request(PLAYER_ID, board, RUNG))
+    assert gate.is_set(), "the two reads did not meet: the race was not exercised"
     session = await ladder.get_session(PLAYER_ID)
     assert session is not None
     assert session.assisted == "engine_analysis"
@@ -61,15 +64,15 @@ async def test_a_move_request_racing_an_analysis_keeps_the_hint_mark(real_redis,
 async def test_parallel_requests_never_lose_the_mark_silently(real_redis):
     await ladder.open_session(PLAYER_ID, RUNG, "white")
     board = chess.Board()
-    bot_turns = []
-    for san in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"):
-        board.push_san(san)
-        if board.turn == chess.BLACK:
-            bot_turns.append(board.copy())
-    calls = [ladder.note_bot_move_request(PLAYER_ID, b, RUNG) for b in bot_turns] + [ladder.note_analysis(PLAYER_ID)]
+    board.push_san("e4")
+    # One move request (it cannot be a takeback) and several analyses at once: only an analysis can set the mark.
+    calls = [ladder.note_bot_move_request(PLAYER_ID, board, RUNG)] + [ladder.note_analysis(PLAYER_ID) for _ in range(6)]
     results = await asyncio.gather(*calls, return_exceptions=True)
     # A request that kept losing the race is refused (fail closed), never served without its change.
     assert all(r is None or isinstance(r, ladder.FairSessionBusyError) for r in results)
     session = await ladder.get_session(PLAYER_ID)
     assert session is not None
-    assert isinstance(results[-1], ladder.FairSessionBusyError) or session.assisted is not None
+    if any(r is None for r in results[1:]):
+        assert session.assisted == "engine_analysis"
+    if results[0] is None:
+        assert session.max_ply == 1

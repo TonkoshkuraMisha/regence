@@ -33,6 +33,7 @@ src/services/account.py (erasing progress on account deletion).
 
 import asyncio
 import json
+import logging
 import random
 import time
 from collections.abc import Callable
@@ -241,6 +242,8 @@ async def open_session(
     return session
 
 
+logger = logging.getLogger(__name__)
+
 # How many times a session change is retried when another request of the same player changed the session between the
 # read and the write, and the pause between attempts (seconds, times the attempt number, with jitter).
 UPDATE_ATTEMPTS = 5
@@ -285,6 +288,7 @@ async def _update(user_id: int, scope: Scope, change: Callable[[LadderSession], 
                 return
             except WatchError:
                 await asyncio.sleep(random.uniform(0, UPDATE_BACKOFF_S * (attempt + 1)))  # noqa: S311 - jitter, not a secret
+    logger.warning("fair-play session change lost the race %d times, request refused: %s", UPDATE_ATTEMPTS, key)
     raise FairSessionBusyError(key)
 
 
