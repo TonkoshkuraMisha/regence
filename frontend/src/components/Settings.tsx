@@ -19,6 +19,8 @@ import {
     hasAnalysisAppearance,
     getAnalysisBoardThemeKey,
     setAnalysisAppearance,
+    saveBoardThemeKey,
+    savePieceSetKey,
 } from '../config/boardAppearance';
 import {errorMessage} from '../services/apiErrors';
 import {PAGE_PALETTES, PAGE_PATTERNS, applyPageBackground, getSavedPagePalette, getSavedPagePattern, pageBackgroundStyle} from '../config/pageBackground';
@@ -232,12 +234,12 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
     const selectBoardTheme = (themeId: string) => {
         setBoardThemeKey(themeId);
-        localStorage.setItem('regence_board_theme', themeId);
+        saveBoardThemeKey(themeId);
     };
 
     const selectPieceSet = (setId: string) => {
         setPieceSetKey(setId);
-        localStorage.setItem('regence_piece_set', setId);
+        savePieceSetKey(setId);
         soundEngine.play('move');
     };
 
