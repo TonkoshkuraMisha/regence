@@ -219,6 +219,10 @@ export default function Chessboard() {
     const [activeBot, setActiveBot] = useState<BotOpponentId | null>(null);
     // Bot game pause (friendly only, no ladder or tournament): the clocks stop, the bot does not move, the position is hidden.
     const [botPaused, setBotPaused] = useState(false);
+    // A bot game abort on its way to the server (task 39.59): the button does not send it twice (a double click used to
+    // show a false error) and the board takes no move until the answer. The ref answers a second click in the same tick.
+    const [aborting, setAborting] = useState(false);
+    const abortingRef = useRef(false);
     // Bot tab: historical masters, the opponent workshop or the club ladder.
     const [botsView, setBotsView] = useState<'historical' | 'workshop' | 'ladder'>('historical');
     // Measured strength of historical bots (calibration by matches), if present.
@@ -677,7 +681,7 @@ export default function Chessboard() {
         explicitPromotion?: PromotionPiece,
         isPremoveMove: boolean = false
     ): boolean => {
-        if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused) return false;
+        if (gameOverResult || viewIndex !== -1 || spectatingGameId || botPaused || aborting) return false;
 
         const piece = game.get(from as any);
         const currentTurnColor = game.turn() === 'w' ? 'white' : 'black';
@@ -784,7 +788,7 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, stateVersion, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, coach.onPlayerMove]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, stateVersion, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coach.onPlayerMove]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -895,7 +899,9 @@ export default function Chessboard() {
     // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set).
     const handleAbortGame = () => {
         if (activeBot && !gameId) {
-            if (!canAbortBotGame) return;
+            if (!canAbortBotGame || abortingRef.current) return;
+            abortingRef.current = true;
+            setAborting(true);
             void (async () => {
                 try {
                     // A ladder or tournament game is cancelled on the server too: its session goes, the game stays unplayed.
@@ -906,6 +912,9 @@ export default function Chessboard() {
                 } catch (err) {
                     showFailure()(err);
                     return;
+                } finally {
+                    abortingRef.current = false;
+                    setAborting(false);
                 }
                 setPendingPromotion(null);
                 setPremove(null);
@@ -1104,7 +1113,7 @@ export default function Chessboard() {
             tapClickRef.current = null;
             return;
         }
-        if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused) return;
+        if (viewIndex !== -1 || gameOverResult || spectatingGameId || botPaused || aborting) return;
 
         if (pendingPromotion) {
             setPendingPromotion(null);
@@ -1747,7 +1756,7 @@ export default function Chessboard() {
             blackPlayer={shownBlackPlayer}
             navigate={navigate}
             onAbortGame={handleAbortGame}
-            canAbortBotGame={canAbortBotGame}
+            canAbortBotGame={canAbortBotGame && !aborting}
             onPauseToggle={canPauseBot ? () => setBotPaused((p) => !p) : undefined}
             paused={botPaused}
             onBerserk={canBerserk ? handleBerserk : undefined}

@@ -2,7 +2,7 @@
 // the board, a cached and a requested engine analysis, loading and analysis errors.
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
-import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {MemoryRouter, Route, Routes, useNavigate} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import GameViewer from '../GameViewer';
 import {setLanguage} from '../../i18n';
@@ -434,6 +434,40 @@ describe('GameViewer', () => {
         const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST');
         expect(post?.[0]).toMatch(/\/api\/v1\/analysis\/game\/42$/);
         expect(post?.[1]?.headers).toEqual({Authorization: 'Bearer jwt-abc', 'X-Request-ID': expect.any(String)});
+    });
+
+    it('a late analysis of the previous game does not end the analysis of the next one (task 39.59)', async () => {
+        const pending: Record<string, (response: Response) => void> = {};
+        vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) => {
+            const url = input.toString();
+            if (init?.method === 'POST' && url.includes('/analysis/game/')) {
+                return new Promise<Response>((resolve) => { pending[url.split('/').pop()!] = resolve; });
+            }
+            const pgn = url.endsWith('/pgn');
+            return Promise.resolve({ok: pgn, status: pgn ? 200 : 404, json: async () => ({}),
+                text: async () => (pgn ? FOOLS_MATE_PGN : '')} as Response);
+        }));
+        const analysed = (gameId: number) => ({ok: true, status: 200, json: async () => ({...ANALYSIS, game_id: gameId}),
+            text: async () => ''}) as Response;
+        let go: (path: string) => void = () => undefined;
+        const Navigator = () => { go = useNavigate(); return null; };
+        render(
+            <MemoryRouter initialEntries={['/game/42']}>
+                <Navigator/>
+                <Routes><Route path="/game/:gameId" element={<GameViewer/>}/></Routes>
+            </MemoryRouter>,
+        );
+        const button = () => screen.getByRole('button', {name: /Computer analysis|Analyzing/});
+        fireEvent.click(await screen.findByRole('button', {name: 'Computer analysis'}));
+        await waitFor(() => expect(pending['42']).toBeDefined());
+        act(() => go('/game/43'));
+        await waitFor(() => expect(button()).not.toBeDisabled());       // the next game is not "analysing" game 42
+        fireEvent.click(button());
+        await waitFor(() => expect(pending['43']).toBeDefined());
+        await act(async () => pending['42'](analysed(42)));
+        expect(button()).toBeDisabled();                                // game 43's own analysis is still running
+        await act(async () => pending['43'](analysed(43)));
+        expect((await screen.findAllByText(/31\.4%/)).length).toBeGreaterThan(0);
     });
 
     it('an analysis error is shown by the server text', async () => {
