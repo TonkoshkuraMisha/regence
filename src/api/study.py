@@ -29,7 +29,8 @@ router = APIRouter(dependencies=[Depends(rate_limit("study", "RATE_LIMIT_PUZZLES
 MAX_LESSON_BYTES = 200_000
 MAX_STEPS = 60
 _CODES = {"study_room_not_found": status.HTTP_404_NOT_FOUND, "study_host_only": status.HTTP_403_FORBIDDEN,
-          "chat_kid_mode": status.HTTP_403_FORBIDDEN, "chat_banned": status.HTTP_403_FORBIDDEN}
+          "chat_kid_mode": status.HTTP_403_FORBIDDEN, "chat_banned": status.HTTP_403_FORBIDDEN,
+          "writing_banned": status.HTTP_403_FORBIDDEN}
 
 
 def _shown(user: User, data: JsonObject) -> JsonObject:
@@ -152,6 +153,10 @@ async def chat(code: str, payload: ChatIn, user: User = Depends(get_current_user
 @router.post("/{code}/question", response_model=None)
 async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_user)) -> JsonObject:
     try:
+        # A question is read by the whole room: the same ban and insult filter as the room chat (task 46.9).
+        moderation.ensure_may_write(user)
+        if any(civility.offensive(text) for text in (payload.prompt, *payload.options)):
+            raise DomainError("study_text_flagged")
         return _shown(user, await room.ask(code, user.id, payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from None
