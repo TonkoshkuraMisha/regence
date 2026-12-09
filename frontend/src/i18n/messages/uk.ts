@@ -1640,6 +1640,7 @@ export const uk: Messages = {
         email_link_invalid: 'Посилання недійсне, застаріле або вже використане',
         too_many_emails: 'Забагато листів, спробуйте пізніше',
         account_in_game: 'Спершу дограйте поточну партію, потім видаляйте акаунт',
+        account_in_correspondence: 'Спершу дограйте або здайте заочні партії й партії сеансу, потім видаляйте акаунт',
         account_deletion_pending: 'Цей акаунт буде видалено {delete_after}. До того часу його можна відновити',
         lesson_progress_limit: 'Забагато уроків у процесі (не більше {max})',
         tournament_not_found: 'Турнір не знайдено',

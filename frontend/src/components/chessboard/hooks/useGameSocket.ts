@@ -36,6 +36,7 @@ import type {BotOpponentId} from '../../../config/champions';
 import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
+import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
 
@@ -156,6 +157,26 @@ const NO_BERSERK: BerserkState = {allowed: false, white: false, black: false};
 
 // Berserk fields from a server event (match_found, spectate_started, berserk): berserk_allowed, white_berserk,
 // black_berserk; an absent field means "no".
+/**
+ * The position of a server snapshot (spectate_started, move_made, a refused move) in chess.js: the PGN with its move
+ * history, else the FEN. A Chess960 game gives only its pieces (displayFen) - chess.js refuses Shredder-FEN castling,
+ * and the spectator's handler used to throw half-way (task 42.16). Null when nothing loads: the board keeps its position.
+ */
+export function loadSnapshot(data: {pgn?: string; fen?: string}, chess960: boolean): Chess | null {
+    const attempt = (load: (game: Chess) => void): Chess | null => {
+        const game = new Chess();
+        try {
+            load(game);
+            return game;
+        } catch {
+            return null;
+        }
+    };
+    if (chess960) return data.fen ? attempt((game) => game.load(displayFen(data.fen as string))) : null;
+    const fromPgn = data.pgn ? attempt((game) => game.loadPgn(data.pgn as string)) : null;
+    return fromPgn ?? (data.fen ? attempt((game) => game.load(data.fen as string)) : null);
+}
+
 function berserkFrom(data: any): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
@@ -233,6 +254,8 @@ export function useGameSocket({
 
     // WebSocket handlers outlive a single render, so current values are read from refs.
     const spectatingRef = useRef<number | null>(spectatingGameId);
+    // Whether the watched game is a Chess960 one (spectate_started variant): its positions load without castling (42.16).
+    const spectatingChess960Ref = useRef(false);
     useEffect(() => {
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
@@ -405,28 +428,10 @@ export function useGameSocket({
         if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
         moveStartTime.current = Date.now();
 
-        const nextGame = new Chess();
-        let loaded = false;
+        // One's own Chess960 game runs on its own page, so a 960 position here is a watched game (task 42.16).
+        const nextGame = loadSnapshot(data, spectatingRef.current !== null && spectatingChess960Ref.current);
 
-        if (data.pgn) {
-            try {
-                nextGame.loadPgn(data.pgn);
-                loaded = true;
-            } catch {
-                loaded = false;
-            }
-        }
-
-        if (!loaded && data.fen) {
-            try {
-                nextGame.load(data.fen);
-                loaded = true;
-            } catch {
-                loaded = false;
-            }
-        }
-
-        if (loaded) {
+        if (nextGame) {
             const newHistory = nextGame.history({verbose: true});
             const lastSan = data.san || (newHistory.length > 0 ? newHistory[newHistory.length - 1].san : '');
             setGame(nextGame);
@@ -592,16 +597,8 @@ export function useGameSocket({
             setWhiteTimeMs(data.white_time_ms ?? data.base_time_ms ?? 180000);
             setBlackTimeMs(data.black_time_ms ?? data.base_time_ms ?? 180000);
 
-            const restored = new Chess();
-            if (data.pgn) {
-                try {
-                    restored.loadPgn(data.pgn);
-                } catch {
-                    if (data.fen) restored.load(data.fen);
-                }
-            } else if (data.fen) {
-                restored.load(data.fen);
-            }
+            spectatingChess960Ref.current = data.variant === 'chess960';
+            const restored = loadSnapshot(data, spectatingChess960Ref.current) ?? new Chess();
             setGame(restored);
             setHistory(restored.history({verbose: true}));
             setViewIndex(-1);
@@ -654,17 +651,8 @@ export function useGameSocket({
             }
             clearPremove();
             playAudio('illegal');
-            if (data.pgn || data.fen) {
-                const syncedGame = new Chess();
-                if (data.pgn) {
-                    try {
-                        syncedGame.loadPgn(data.pgn);
-                    } catch {
-                        if (data.fen) syncedGame.load(data.fen);
-                    }
-                } else if (data.fen) {
-                    syncedGame.load(data.fen);
-                }
+            const syncedGame = loadSnapshot(data, false);
+            if (syncedGame) {
                 setGame(syncedGame);
                 setHistory(syncedGame.history({verbose: true}));
             }

@@ -313,6 +313,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "no_rematch_offer": "There is no rematch offer to accept",
     # --- tournaments ---------------------------------------------------------------------------------------
     "account_in_game": "Finish your current game before deleting the account",
+    "account_in_correspondence": "Finish or resign your correspondence and simul games before deleting the account",
     "account_deletion_pending": "This account is scheduled for deletion on {delete_after}. You can restore it until then",
     "email_taken": "This e-mail is already linked to another account",
     "email_undeliverable": "Letters to this e-mail do not arrive - the mail server refused them. Use another address",

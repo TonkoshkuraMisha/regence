@@ -59,11 +59,12 @@ from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule
+from src.services import arena_results, arena_schedule, contact_rules
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
 
@@ -88,6 +89,10 @@ REMIND_BEFORE = timedelta(minutes=5)
 # How many seconds the waiting-for-a-pair marker lives: the client repeats "Play", and a player who left drops out of waiting
 # by themselves.
 WAIT_TTL_S = 120
+# Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
+# opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
+RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
+OPPONENT_BUSY = "opponent_in_game"
 # Formats that run in rounds (rather than "play while time lasts"): they have their own end (finished_at) and no "fire".
 ROUND_FORMATS = ("swiss", "match")
 
@@ -240,6 +245,11 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
         raise DomainError("arena_pairing_closed")
     from src.services import conferences
 
+    # One join at a time per arena family (task 42.8): the root row lock serialises the "first non-full division or a new
+    # one" choice and the "already a participant" check, so two joins on a full division open two numbered divisions and
+    # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
+    # or - for an existing entry or a refusal - the end of the request's session.
+    await db.execute(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update())
     if arena.format == "match":
         existing_player = await _player(db, arena.id, user.id)
         if existing_player:
@@ -339,10 +349,13 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     a game of this arena in progress (another player formed the pair and the page still repeats the request) — its id, without
     new waiting:
     otherwise the next player to press "Play" would be paired with a busy player. partners limits whom the player may be
-    paired with (a house bot is sent to one person or one bot, task 41.36); None - anyone waiting.
+    paired with (a house bot is sent to one person or one bot, task 41.36); None - anyone waiting. Two players with a
+    block between them are never paired, and a pair whose start is refused for the moment (RETRY_PAIRING_CODES) leaves
+    both waiting, the busy opponent excepted (task 42.7). Swiss and match rounds (advance_swiss) pair by the standings
+    and do not look at blocks: a round is not a choice of opponent, and skipping a pairing would break it.
     """
     from src.services.connection_manager import manager
-    from src.services.matchmaker import matchmaker
+    from src.services.matchmaker import MatchmakingError, matchmaker
 
     now = _now()
     if arena.format != "arena" or now < as_utc(arena.starts_at) or now >= as_utc(arena.ends_at):
@@ -359,6 +372,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
     others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
+    # A block (either way) is not a ban from the arena: the two simply are not paired (task 42.7, as for a challenge).
+    blocked = await contact_rules.blocked_among(db, user.id, others)
+    others = [uid for uid in others if uid not in blocked]
     if not others:
         return {"waiting": True}
     players = {p.user_id: p for p in (await db.execute(
@@ -377,13 +393,33 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     white, black = (user.id, opponent_id)
     if await _whites(db, arena.id, user.id) > await _whites(db, arena.id, opponent_id):
         white, black = black, white
-    await leave_waiting(arena.id, user.id)
-    await leave_waiting(arena.id, opponent_id)
-    started = await matchmaker.start_pvp_game(white, black, arena.base_time_ms, arena.increment_ms,
-                                              connection_manager=manager, db=db, initiator_id=user.id, is_rated=True,
-                                              arena=_game_marker(arena))
-    db.add(ArenaGame(arena_id=arena.id, game_id=started["game_id"], white_id=white, black_id=black))
-    await db.commit()
+    # Plain values from here on: a refused start (players_busy from the live-slot key) rolls the session back, which
+    # expires every loaded row - reading arena.id or user.id after it would be a lazy load, MissingGreenlet in async code
+    # (review of 42.7).
+    arena_id, user_id, wait_key = arena.id, user.id, _wait_key(arena.id)
+    opponent_since = await redis_module.redis_client.hget(wait_key, str(opponent_id))
+    await leave_waiting(arena_id, user_id)
+    await leave_waiting(arena_id, opponent_id)
+
+    def arena_row(session: AsyncSession, game_id: int) -> None:
+        # In the game's own commit (task 42.6): before, the row followed in a second transaction, after the game was
+        # live and announced - berserk was refused and an abort passed in that window, and a failed second commit left a
+        # game played for no points.
+        session.add(ArenaGame(arena_id=arena_id, game_id=game_id, white_id=white, black_id=black))
+
+    try:
+        started = await matchmaker.start_pvp_game(white, black, arena.base_time_ms, arena.increment_ms,
+                                                  connection_manager=manager, db=db, initiator_id=user_id, is_rated=True,
+                                                  arena=_game_marker(arena), record=arena_row)
+    except MatchmakingError as exc:
+        # The pair did not start (task 42.7): the opponent goes back to the list with their own time, unless they are
+        # the one in another game; on a refusal about the moment the presser keeps waiting instead of seeing an error.
+        if exc.code != OPPONENT_BUSY and opponent_since is not None:
+            await redis_module.redis_client.hset(wait_key, mapping={str(opponent_id): opponent_since})
+        if exc.code not in RETRY_PAIRING_CODES:
+            raise
+        await redis_module.redis_client.hset(wait_key, mapping={str(user_id): str(_now().timestamp())})
+        return {"waiting": True}
     return {"game_id": started["game_id"]}
 
 
@@ -846,13 +882,17 @@ async def has_reminder(db: AsyncSession, arena_id: int, user_id: int) -> bool:
 
 
 async def set_reminder(db: AsyncSession, arena: Arena, user_id: int, on: bool) -> bool:
-    """'Remind me' / 'do not remind'. Can be enabled only before the arena starts. Returns whether the reminder is on."""
+    """
+    'Remind me' / 'do not remind'. Can be enabled only before the arena starts. Returns whether the reminder is on.
+    Written without "check, then write" (task 42.8): an INSERT that keeps an existing row, so a double click gives one
+    reminder instead of a unique-key error; turning it off deletes whatever is there.
+    """
     if on and status(arena) != "scheduled":
         raise DomainError("arena_reminder_too_late")
-    exists = await has_reminder(db, arena.id, user_id)
-    if on and not exists:
-        db.add(ArenaReminder(arena_id=arena.id, user_id=user_id))
-    elif not on and exists:
+    if on:
+        await db.execute(dialect_insert(db, ArenaReminder).values(arena_id=arena.id, user_id=user_id)
+                         .on_conflict_do_nothing(index_elements=["arena_id", "user_id"]))
+    else:
         await db.execute(delete(ArenaReminder).where(
             ArenaReminder.arena_id == arena.id, ArenaReminder.user_id == user_id))
     await db.commit()
@@ -863,7 +903,9 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
     """
     Notifications to those who asked for a reminder: the arena starts within REMIND_BEFORE (or is already running — if
     the scheduled task was late) and has not ended yet. Each one — once (marker arena_reminders.sent_at). Returns
-    the number sent. Without commit: the calling task does it (src/worker/tasks.py).
+    the number sent. The reminders are claimed under a row lock (SKIP LOCKED: a second run takes others), marked and
+    stored as notifications in one commit, and only then delivered live (task 42.8): delivering before the commit meant
+    a failed commit rolled sent_at back after the messages had gone, and the next run sent them again.
     """
     from src.services import notifications
 
@@ -872,14 +914,18 @@ async def send_reminders(db: AsyncSession, now: datetime | None = None) -> int:
         select(ArenaReminder, Arena).join(Arena, Arena.id == ArenaReminder.arena_id)
         .where(ArenaReminder.sent_at.is_(None), Arena.starts_at <= now + REMIND_BEFORE, Arena.ends_at > now)
         .order_by(ArenaReminder.id)
+        .with_for_update(of=ArenaReminder, skip_locked=True)
     )).all()
-    sent = 0
+    outgoing: list[tuple[int, JsonObject]] = []
     for reminder, arena in rows:
         reminder.sent_at = now
-        notification = await notifications.record(db, reminder.user_id, "arena_reminder", {
+        # commit=False: one commit for every claimed row - a commit per notification would release the other rows'
+        # locks while their sent_at is still empty, and a second run would send them too (review of 42.8).
+        outgoing.append((reminder.user_id, await notifications.record(db, reminder.user_id, "arena_reminder", {
             "arena_id": arena.id, "base_time_ms": arena.base_time_ms, "increment_ms": arena.increment_ms,
             "starts_at": as_utc(arena.starts_at).isoformat(),
-        })
-        await notifications.deliver(reminder.user_id, notification)
-        sent += 1
-    return sent
+        }, commit=False)))
+    await db.commit()
+    for user_id, notification in outgoing:
+        await notifications.deliver(user_id, notification)
+    return len(outgoing)
