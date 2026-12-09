@@ -668,3 +668,15 @@ async def test_a_pending_finish_with_a_broken_end_code_is_recorded_once_not_retr
     await db_session.refresh(game)
     assert (game.status, game.result, game.termination) == (GameStatus.COMPLETED, "1-0", "adjudication")
     assert await state_manager.redis.zscore(PENDING_FINISH_KEY, "8060") is None
+
+
+@pytest.mark.parametrize(("result", "termination", "recorded"), [
+    ("1-0", None, ("1-0", "adjudication")),                       # the termination lost
+    (None, "resignation", ("1/2-1/2", "adjudication")),           # the result lost: a draw, logged
+    ("garbage", "checkmate", ("1/2-1/2", "adjudication")),        # a result that is not a finished one
+    ("1/2-1/2", "agreement", ("1/2-1/2", "draw_agreement")),      # a legacy alias is a valid end, not a fallback
+    ("1/2-1/2", gs.FLAG_DRAW_TERMINATION, ("1/2-1/2", gs.FLAG_DRAW_TERMINATION)),   # a flag draw stays itself
+])
+def test_recorded_end_falls_back_only_for_a_pair_the_registry_refuses(result, termination, recorded):
+    """Review of 42.17: the fallback covers the broken pairs and never a valid one (aliases, flag draws)."""
+    assert gs.recorded_end(1, result, termination) == recorded

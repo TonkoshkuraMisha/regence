@@ -244,7 +244,11 @@ class ActionContext:
         """
         if self.db.in_transaction():
             if not keep:
-                await self.db.rollback()
+                try:
+                    await self.db.rollback()
+                except SQLAlchemyError as exc:
+                    # A dead connection: the refusal is still sent; the session is closed when the action ends.
+                    logger.error("Action transaction could not be rolled back: %r", exc)
                 return
             try:
                 await self.db.commit()
@@ -256,8 +260,11 @@ class ActionContext:
                 await self.db.rollback()
 
     async def error(self, code: str, **params: Any) -> None:
-        """An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
-        client."""
+        """
+        An action refusal: a code from the registry src/core/errors.py and parameters - the text is assembled by the
+        client. It rolls the transaction back (task 42.17), which expires every row loaded in ctx.db: a handler returns
+        right after a refusal and never reads those rows again.
+        """
         await self.send({"event": "error", **error_payload(code, **params)}, keep=False)
 
     async def reject_move(self, res: JsonObject) -> None:
