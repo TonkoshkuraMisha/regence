@@ -161,6 +161,24 @@ def test_position_analysis_voids_the_game(client, token_user_1, fake_calibration
     assert not outcome["counted"] and outcome["reason"] == "engine_analysis"
 
 
+def test_analysis_that_cannot_mark_the_session_is_refused(client, token_user_1, fake_calibration, monkeypatch):
+    """
+    A session change that keeps losing the race (task 39.54) refuses the analysis with 503 game_session_busy: the help
+    is never served without its mark - the fair-play check fails closed.
+    """
+    from redis.exceptions import WatchError
+
+    client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"})
+
+    async def always_raced(pipe, key):
+        raise WatchError(key)
+
+    monkeypatch.setattr(ladder, "_watched", always_raced)
+    monkeypatch.setattr(ladder, "UPDATE_BACKOFF_S", 0)
+    refused = client.post("/api/v1/analysis/position", headers=auth(token_user_1), json={"moves": ["e2e4"]})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (503, "game_session_busy")
+
+
 def test_takeback_voids_the_game(client, token_user_1, fake_calibration):
     start = client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"}).json()
     opponent = start["opponent"]

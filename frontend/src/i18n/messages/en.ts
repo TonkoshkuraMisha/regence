@@ -1421,6 +1421,7 @@ export const en = {
         invalid_message: 'Invalid {field} in the {action} message — please reload the page',
         password_hashing_busy: 'The server is busy, please try again in a few seconds',
         engine_busy: 'The engine is busy — please try again in a few seconds',
+        game_session_busy: 'The game is busy — please try again',
         engine_rate_limited: 'Too many engine requests — please try again in {retry_after} s',
         daily_limit_reached: 'The free daily limit ({limit}) is used up — it renews in {hours} h',
         engine_locked_in_game: 'Engine analysis and hints are unavailable while you are playing a person',
