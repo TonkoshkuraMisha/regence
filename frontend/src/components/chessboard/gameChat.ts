@@ -45,19 +45,28 @@ export function chatHistoryFrom(data: { messages?: unknown }): ChatMessageItem[]
     return list.map((raw) => chatItemFrom(raw as Parameters<typeof chatItemFrom>[0])).filter((item): item is ChatMessageItem => item !== null);
 }
 
+/** One message's identity: the server stamps it once, and the live event and the history carry the same stamp. */
+const chatKey = (item: ChatMessageItem) => `${item.sender}|${item.timestamp}|${item.text}|${item.preset ?? ''}`;
+
 /**
  * The server's history merged with the feed already on the page: each message once (the same sender, time, text and
  * phrase), in time order, the last CHAT_HISTORY. A live message that came while the history was on its way is kept.
  */
 export function mergeChat(current: ChatMessageItem[], history: ChatMessageItem[]): ChatMessageItem[] {
-    const key = (item: ChatMessageItem) => `${item.sender}|${item.timestamp}|${item.text}|${item.preset ?? ''}`;
     const byKey = new Map<string, ChatMessageItem>();
-    for (const item of [...history, ...current]) byKey.set(key(item), item);
+    for (const item of [...history, ...current]) byKey.set(chatKey(item), item);
     return [...byKey.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-CHAT_HISTORY);
 }
 
-/** Append a message to the feed, keeping the last CHAT_HISTORY. */
-export const appendChat = (list: ChatMessageItem[], item: ChatMessageItem) => [...list.slice(-(CHAT_HISTORY - 1)), item];
+/**
+ * Append a live message to the feed, keeping the last CHAT_HISTORY. A message already there is not added again (task
+ * 39.59): the history asked for on opening the game may already hold a message whose live event arrives after it.
+ */
+export function appendChat(list: ChatMessageItem[], item: ChatMessageItem): ChatMessageItem[] {
+    const key = chatKey(item);
+    if (list.some((existing) => chatKey(existing) === key)) return list;
+    return [...list.slice(-(CHAT_HISTORY - 1)), item];
+}
 
 /** Send one's own text to the game chat; an empty one is not sent. Returns whether the message was sent. */
 export function sendChatText(gameId: number, text: string): boolean {

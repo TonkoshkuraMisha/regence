@@ -4,7 +4,7 @@
 
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {chatHistoryFrom, mergeChat, useGameChat} from '../gameChat';
+import {appendChat, chatHistoryFrom, mergeChat, useGameChat} from '../gameChat';
 import {gameSocket} from '../../../services/gameSocket';
 
 afterEach(() => vi.restoreAllMocks());
@@ -34,5 +34,24 @@ describe('the game chat after a reload', () => {
         expect(result.current.messages).toEqual([HELLO, LUCK]);
         act(() => handlers.chat_history({game_id: 7, messages: [LATE]}));     // another game's history: ignored
         expect(result.current.messages).toEqual([HELLO, LUCK]);
+    });
+
+    it('a live message the history already holds is not shown twice (task 39.59)', () => {
+        const handlers: Record<string, (data: unknown) => void> = {};
+        vi.spyOn(gameSocket, 'on').mockImplementation(((event: string, handler: (data: unknown) => void) => {
+            handlers[event] = handler;
+        }) as typeof gameSocket.on);
+        vi.spyOn(gameSocket, 'off').mockImplementation((() => undefined) as typeof gameSocket.off);
+        vi.spyOn(gameSocket, 'send').mockImplementation(() => undefined);
+
+        const {result} = renderHook(() => useGameChat(42));
+        // The server kept LATE, answered the history with it, and only then the live event of LATE reached this page.
+        act(() => handlers.chat_history({game_id: 42, messages: [HELLO, LATE]}));
+        act(() => handlers.chat_message({game_id: 42, ...LATE}));
+        expect(result.current.messages).toEqual([HELLO, LATE]);
+        // The same words said again are a new message (a new server stamp).
+        act(() => handlers.chat_message({game_id: 42, ...LATE, timestamp: 31}));
+        expect(result.current.messages).toHaveLength(3);
+        expect(appendChat([HELLO], HELLO)).toEqual([HELLO]);
     });
 });

@@ -209,6 +209,7 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
 
     const clearOverlay = useCallback(() => {
         epoch.advance();
+        setAdviceLoading(false);      // a hint still on its way is for the old position: it no longer loads anything shown
         setExplanation(null);
         setAdvice(null);
         setHintStep(0);
@@ -312,14 +313,17 @@ export function useCoachMode(playerRating: number): UseCoachModeResult {
                 setError(await readApiError(res));
             }
         } catch {
-            setError({key: 'coachMode.unavailable'});
+            if (epoch.current() === mine) setError({key: 'coachMode.unavailable'});
         } finally {
-            setAdviceLoading(false);
+            // Only a hint for the current position ends the indicator (task 39.59): a late answer for the previous one
+            // used to clear the flag of the hint asked for after the move.
+            if (epoch.current() === mine) setAdviceLoading(false);
         }
     }, [epoch]);
 
     const reset = useCallback(() => {
         epoch.advance();
+        setAdviceLoading(false);
         updatePending(null);
         setExplanation(null);
         setAdvice(null);
