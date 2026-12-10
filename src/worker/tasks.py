@@ -8,7 +8,7 @@ Celery background tasks.
   (src/services/bots/memory.py, record_rival_errors). analyze_imported_game - review and puzzles for a game from another site.
 * simulate_tournament_game - a bot-vs-bot game in a tournament; after it the next games are queued.
 * workout_reminders, arena_reminders, arena_rounds, arena_awards, legends_week_start, bot_selfplay, archive_move_telemetry,
-  review_cheater_flags - scheduled (the schedule is src/worker/celery_app.py).
+  review_cheater_flags, index_missed_positions - scheduled (the schedule is src/worker/celery_app.py).
 * send_web_push - a system notification to the player's subscribed browsers (task 24.2, src/services/web_push.py),
   queued when a notification is delivered.
 
@@ -95,6 +95,7 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
                 await position_index.index_by_id(db, game_id)
             except Exception:
                 await db.rollback()
+                # Not lost: the hourly sweep (index_missed_positions) indexes it again (task 45.20, F-1).
                 logger.exception("Position indexing failed for game %s", game_id)
             report = await analysis_service.analyze_full_game(db, game_id, force=False)
             # Puzzles from the player's mistakes (task 13.5) - from the ready review; a failure here does not cancel the
@@ -363,6 +364,27 @@ def archive_move_telemetry() -> int:
     if archived:
         logger.info("Move telemetry archived for %s games", archived)
     return archived
+
+
+async def _index_missed_positions_async() -> tuple[int, int]:
+    engine = create_async_engine(_task_database_url(), poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            return await position_index.index_missed(db)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="index_missed_positions", ignore_result=True)
+def index_missed_positions() -> int:
+    """
+    Finished games the analysis task did not lay out into the position index (it failed or was lost) - indexed now
+    (src/services/position_index.py, index_missed; task 45.20, F-1); on the celery beat schedule once an hour.
+    """
+    indexed, failed = _run(_index_missed_positions_async())
+    if indexed or failed:
+        logger.info("Position index sweep: %s games indexed, %s failed", indexed, failed)
+    return indexed
 
 
 async def _review_flags_async() -> int:

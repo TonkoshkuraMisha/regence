@@ -3,7 +3,10 @@
 Position index (task 16.1). Finding a position by scanning PGNs in a query is impossible - so for each finished
 game the first MAX_PLIES plies are laid out into tables: position_stats (position + move -> White wins / draws /
 Black wins) and position_games (position -> games). A game is indexed once (games.positions_indexed): the archive by
-the script scripts/build_position_index.py, new games by a Celery task on completion (src/worker/tasks.py).
+the script scripts/build_position_index.py, new games by a Celery task on completion (src/worker/tasks.py). A game that
+task did not index - it failed or was lost - is caught by the hourly sweep index_missed (task 45.20, F-1: a failure used
+to be logged and the explorer undercounted for good). Indexing by id locks the game row, so the task and the sweep never
+count one game twice.
 
 Not indexed: unfinished ones and ones without a result, tournament simulations (bots among themselves would skew the
 statistics), games from a custom position (FEN header).
@@ -20,13 +23,15 @@ occur in the opening.
 """
 
 import io
+import logging
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 import chess
 import chess.pgn
 import chess.polyglot
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.dialect import dialect_insert
@@ -34,6 +39,13 @@ from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.library import LibraryGame
 from src.models.position import PositionGame, PositionLibraryGame, PositionStat
+
+logger = logging.getLogger(__name__)
+
+# The sweep leaves a game finished less than this ago to the analysis task, its regular path (index_missed).
+SWEEP_GRACE = timedelta(hours=1)
+# At most this many games per sweep: a backlog after an outage drains over a few runs, not in one long task.
+SWEEP_BATCH = 500
 
 MAX_PLIES = 30  # how many first plies of a game go into the index (15 moves): there are no statistics deeper
 # Game result -> increment to the counters (White wins, draws, Black wins). Another result ("*") is not indexed.
@@ -68,7 +80,8 @@ def plies_of(pgn: str) -> tuple[str, list[tuple[int, str, int]]] | None:
 
 async def index_game(db: AsyncSession, game: Game) -> bool:
     """
-    Adds a game to the index (without commit). True - added; a repeated call changes nothing. A finished game
+    Adds a game to the index (without commit). True - added; a repeated call changes nothing. The caller holds the game
+    row's lock and a fresh copy of it (index_by_id), or two indexers could both read "not indexed". A finished game
     that cannot be indexed (custom position, no result, no moves) is still marked
     games.positions_indexed so as not to return to it. In position_games the first ply at which the
     position occurred in the game is recorded.
@@ -83,9 +96,11 @@ async def index_game(db: AsyncSession, game: Game) -> bool:
     white, draw, black = RESULTS[result]
     # A move from a position is counted once per game, even if the position was repeated.
     moves = Counter((key, uci) for key, uci, _ in plies)
+    # In key order, not ply order: two games that pass the same positions in another order would otherwise lock the
+    # shared rows in opposite orders and deadlock (review of #793).
     stats = dialect_insert(db, PositionStat).values([
         {"position_hash": key, "move_uci": uci, "white_wins": white, "draws": draw, "black_wins": black}
-        for key, uci in moves
+        for key, uci in sorted(moves)
     ])
     excluded = stats.excluded
     await db.execute(stats.on_conflict_do_update(
@@ -134,13 +149,44 @@ async def games_through(db: AsyncSession, board: chess.Board, limit: int = 20) -
 
 
 async def index_by_id(db: AsyncSession, game_id: int) -> bool:
-    """Indexes a game by number and commits - for the background task after a game finishes."""
-    game = await db.get(Game, game_id)
+    """
+    Indexes a game by number and commits - for the background task after a game finishes and for the sweep. The game
+    row is locked (FOR NO KEY UPDATE) and read fresh: of two indexers of one game - a repeated analysis task, the sweep -
+    the second waits, then sees positions_indexed and adds nothing.
+    """
+    game = await db.scalar(select(Game).where(Game.id == game_id).with_for_update(key_share=True)
+                           .execution_options(populate_existing=True))
     if game is None:
+        await db.rollback()
         return False
     added = await index_game(db, game)
     await db.commit()
     return added
+
+
+async def index_missed(db: AsyncSession, now: datetime | None = None, limit: int = SWEEP_BATCH) -> tuple[int, int]:
+    """
+    Indexes the finished games the analysis task left out (task 45.20, F-1): finished before now - SWEEP_GRACE (or with
+    no finish time - older rows), not simulations, with moves, positions_indexed still false. Each game in its own short
+    transaction; a failure of one is logged and the others go on. Returns (indexed, failed).
+    """
+    cutoff = (now or datetime.now(UTC)) - SWEEP_GRACE
+    ids = list((await db.execute(
+        select(Game.id).where(
+            Game.status == GameStatus.COMPLETED, Game.positions_indexed.is_(False), Game.is_simulation.is_(False),
+            Game.pgn.is_not(None), Game.pgn != "", or_(Game.finished_at.is_(None), Game.finished_at < cutoff),
+        ).order_by(Game.id).limit(limit)
+    )).scalars())
+    await db.rollback()   # the list is plain ids: no transaction stays open between the games
+    indexed = failed = 0
+    for game_id in ids:
+        try:
+            indexed += await index_by_id(db, game_id)
+        except Exception:
+            await db.rollback()
+            failed += 1
+            logger.exception("Position indexing sweep failed for game %s", game_id)
+    return indexed, failed
 
 
 def library_plies(moves: str) -> dict[int, int]:
