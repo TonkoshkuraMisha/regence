@@ -1141,7 +1141,7 @@ The gaps cluster in five places:
 | One active game per player, atomically | 🟡 | Redis `SET NX` reservation; no DB constraint |
 | Double accept → one game | ✅ | first `DELETE` wins; tested on real Redis |
 | Colour from an injected RNG | 🟡 | module-level `random.random()` |
-| Swiss by FIDE Dutch or verified against it | ✅ | a recorded simplification (ADR-010): own backtracking pairer, repeats only as a last resort |
+| Swiss by FIDE Dutch or verified against it | ✅ | Dutch criteria in their order through a maximum weight matching (ADR-010, task 47.3); not certified against an endorsed engine |
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
 | Idempotent round generation | ✅ | row lock plus database keys: `uq_tournament_games_slot`, one game per player per Swiss round in `arena_games` (35.19) |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
@@ -1362,7 +1362,18 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   strict check off again.
 
 #### ADR-010: Swiss pairing is a recorded simplification, not FIDE Dutch
-- **Status:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
+- **Status:** superseded on 10.12.2026 by the revision below (task 47.3): custom tournaments of the owner's decision of
+  10.12.2026 bring Swiss fields of up to 256 players - the review trigger of this ADR.
+- **Revision (10.12.2026, task 47.3):** `swiss_pairing.py` - every possible pair is an edge weighted by the Dutch
+  criteria in their order (no rematch, no two equal absolute colour preferences, the smallest score differences, no
+  float in the same direction twice, colour preferences, S1 against S2 and the floater order), and the heaviest perfect
+  matching (Edmonds' blossom, NetworkX, BSD-3-Clause) is the round; colours by C.04.3 E (preference strengths, the
+  alternation from the last differing round). Polynomial: about 3 s for 256 players, run in a thread; a site Swiss
+  division holds 256 (`arena.SWISS_DIVISION_SIZE`). Trade-off kept: it follows the Dutch criteria, it is not certified
+  bit for bit against an endorsed engine, so pairings are not for FIDE rating. Tests: `tests/test_swiss_pairing.py`
+  (a round worked out by the rules, whole tournaments of 8-100 players: no rematch, colours never three in a row or two
+  apart).
+- **Status of the first version:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
 - **Context:** Swiss events here are short and small: daily arena Swisses of 5 rounds and bot tournaments of 6 or 8
   players (4 or 5 rounds, `tournament_rules.SWISS_ROUNDS`). Their pairings are not submitted for FIDE rating.
 - **Alternatives:** the FIDE Dutch system (C.04.3) through an external engine (bbpPairings or JaVaFo) - a second

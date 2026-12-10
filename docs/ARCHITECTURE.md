@@ -356,7 +356,9 @@ For each section: what it does → files → where the data comes from → how i
 ### 4.8. Arenas between humans and conferences
 
 - **What.** Timed tournaments: a player plays game after game against whoever is also waiting. A win is 2 points, a
-  draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds.
+  draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
+  pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
+  a thread; a Swiss division holds 256 players.
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.

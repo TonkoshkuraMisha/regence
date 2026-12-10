@@ -168,61 +168,16 @@ def swiss_standings(seats: list[int], games: list[GameRecord]) -> list[Standing]
     ]
 
 
-def _colors(a: int, b: int, games: list[GameRecord]) -> tuple[int, int]:
-    """White goes to whoever has fewer whites (whites minus blacks); on a tie - whoever played Black last game,
-    then the higher seed."""
-    def balance(seat: int) -> int:
-        return sum(1 if g.white == seat else -1 for g in games if seat in (g.white, g.black))
-
-    def last_white(seat: int) -> bool | None:
-        own = [g for g in games if seat in (g.white, g.black)]
-        return own[-1].white == seat if own else None
-
-    if balance(a) != balance(b):
-        return (a, b) if balance(a) < balance(b) else (b, a)
-    if last_white(a) is not None and last_white(a) != last_white(b):
-        return (b, a) if last_white(a) else (a, b)
-    return (a, b) if a < b else (b, a)
-
-
 def swiss_pairings(seats: list[int], games: list[GameRecord]) -> list[tuple[int, int]]:
     """
-    Pairs of the next round (white, black). The first round - the upper half of the seeding against the lower (1-4, 2-5,
-    3-6), colours alternate by board. Then by points: each, starting from the leader, gets the nearest opponent in the
-    table they have not played yet (backtracking guarantees that pairs are found for everybody); if it is impossible
-    without repeats - a repeat is allowed. A deliberate simplification of the FIDE Dutch system, recorded as ADR-010 in
-    docs/STANDARD.md.
+    Pairs of the next round (White, Black), by board, for an even field: by the criteria of the FIDE Dutch system
+    through a maximum weight matching (swiss_pairing.py, task 47.3, ADR-010). Round one is the top half of the seeding
+    against the bottom half (1-5, 2-6...), colours alternating by board. games are in the order they were played.
     """
-    ordered = sorted(seats)
-    if not games:
-        half = len(ordered) // 2
-        pairs = []
-        for board, (high, low) in enumerate(zip(ordered[:half], ordered[half:], strict=True)):
-            pairs.append((high, low) if board % 2 == 0 else (low, high))
-        return pairs
-    points = _points(seats, games)
-    ranking = sorted(seats, key=lambda s: (-points[s], s))
-    played = {frozenset((g.white, g.black)) for g in games}
+    from src.services import swiss_pairing
 
-    def search(rest: list[int], allow_repeat: bool) -> list[tuple[int, int]] | None:
-        """
-        Backtracking: splits the participants into pairs. allow_repeat allows repeat meetings - when pairs
-        cannot be made without them.
-        """
-        if not rest:
-            return []
-        first = rest[0]
-        for opponent in rest[1:]:
-            if not allow_repeat and frozenset((first, opponent)) in played:
-                continue
-            tail = search([s for s in rest[1:] if s != opponent], allow_repeat)
-            if tail is not None:
-                return [(first, opponent), *tail]
-        return None
-
-    found = search(ranking, False) or search(ranking, True)
-    assert found is not None
-    return [_colors(a, b, games) for a, b in found]
+    played = [swiss_pairing.Played(g.white, g.black, _score(g, g.white)) for g in games]
+    return swiss_pairing.pair_round(seats, played)
 
 
 # --- Knockout ------------------------------------------------------------------------------------
