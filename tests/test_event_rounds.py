@@ -371,3 +371,44 @@ async def test_a_site_swiss_keeps_its_rules_after_two_no_shows(db_session, field
         await state_manager.clear_game_state(game.game_id)
     absent = await _entry(db_session, row.id, field[0].id)
     assert (absent.missed_in_row, absent.withdrawn_at) == (2, None)
+
+
+async def test_a_withdrawn_requester_gets_no_half_point_and_the_request_lapses(client, db_session, field,
+                                                                               token_user_1):
+    event = _announce(client, token_user_1)
+    tokens = [create_user_token(u) for u in field]
+    for token in tokens:
+        client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    row = await _start(db_session, event)
+    client.post(f"{API}/{event['id']}/skip", headers=auth(tokens[0]))          # round 2
+    client.post(f"{API}/{event['id']}/leave", headers=auth(tokens[0]))
+    before = (await _entry(db_session, row.id, field[0].id)).score
+    await _finish_round(db_session, row)
+    entry = await _entry(db_session, row.id, field[0].id)
+    assert row.current_round == 2 and (entry.score, entry.requested_byes) == (before, 0)
+    assert client.get(f"{API}/{event['id']}", headers=auth(tokens[0])).json()["me"]["skip_round"] is None
+
+
+async def test_no_pause_after_the_last_round(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, round_gap_s=300, rounds=3)
+    for user in field[:2]:
+        client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(user)))
+    row = await _start(db_session, event)
+    row.current_round = 3                       # the last round has been played
+    for game in (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == row.id))).scalars():
+        game.result = "1/2-1/2"
+    await db_session.commit()
+    await arena.advance_swiss(db_session, row)
+    assert row.finished_at is not None and row.next_round_at is None
+
+
+async def test_coming_back_after_two_no_shows_starts_the_count_again(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, late_rounds=3)
+    token = create_user_token(field[0])
+    client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    entry = await _entry(db_session, event["arena"]["id"], field[0].id)
+    entry.missed_in_row, entry.withdrawn_at = 2, datetime.now(UTC)
+    await db_session.commit()
+    assert client.post(f"{API}/{event['id']}/join", headers=auth(token)).json()["me"]["withdrawn"] is False
+    entry = await _entry(db_session, event["arena"]["id"], field[0].id)
+    assert entry.missed_in_row == 0

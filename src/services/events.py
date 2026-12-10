@@ -226,6 +226,7 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
         event.checkin_minutes > 0 and player.checked_in_at is None and now >= as_utc(row.starts_at))
     if changed:
         player.withdrawn_at = None
+        player.missed_in_row = 0             # back by choice: the no-shows that withdrew them start again from zero
         if event.checkin_minutes and now >= as_utc(row.starts_at):
             player.checked_in_at = player.checked_in_at or now
         await db.commit()
@@ -272,6 +273,8 @@ async def skip(db: AsyncSession, event_id: int, user: User, wanted: bool) -> Jso
                                .execution_options(populate_existing=True))).scalar_one_or_none()
     if player is None:
         raise DomainError("arena_not_joined")
+    if player.skip_round is not None and player.skip_round <= row.current_round:
+        player.skip_round = None             # a request whose round passed without granting it (not paired then)
     if wanted:
         if row.format != "swiss" or row.finished_at is not None:
             raise DomainError("event_skip_closed")
@@ -344,7 +347,8 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
                  "needs_code": event.audience == "code" and not (joined or organizer),
                  "checked_in": entry is not None and entry.checked_in_at is not None,
                  "withdrawn": withdrawn,
-                 "skip_round": entry.skip_round if entry is not None else None,
+                 "skip_round": entry.skip_round if entry is not None and (entry.skip_round or 0) > row.current_round
+                 else None,
                  "requested_byes": entry.requested_byes if entry is not None else 0,
                  "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
     if admitted or joined:

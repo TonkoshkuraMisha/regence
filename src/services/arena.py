@@ -725,6 +725,8 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         return
     if await _round_in_progress(db, arena):
         return
+    if arena.next_round_at is not None and now < as_utc(arena.next_round_at):
+        return  # a custom Swiss's pause (task 47.4b): no lock while it runs; cleared only under the lock below
     from src.services import drain
     if await drain.is_draining():
         return  # the round waits until the restart is over (task 35.10); the beat task advance_running_rounds resumes it
@@ -773,7 +775,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     arena.current_round += 1
     seat_of = {p.user_id: i + 1 for i, p in enumerate(players)}
     user_of = {seat: uid for uid, seat in seat_of.items()}
-    # A round a player asked to sit out (task 47.4b): half a point, no game, and not the odd field's bye either.
+    # A round a player asked to sit out (task 47.4b): half a point, no game, and not the odd field's bye either. If the
+    # rest is a single player, they get the odd bye (a full point) - as when one of two opponents is absent. A bye of
+    # either kind is not a game, so it neither adds to nor resets the no-shows in a row (missed_in_row counts games).
     for sitting in [p for p in pairable if p.skip_round == arena.current_round]:
         sitting.score += points(0.5, 0)
         sitting.games += 1
