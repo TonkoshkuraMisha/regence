@@ -137,3 +137,9 @@ async def test_a_waiting_child_sees_no_club_tournament_and_a_started_one_cannot_
     await db_session.commit()
     late = client.post(f"{API}/{club_one['id']}/cancel", headers=auth(token_user_1))
     assert late.json()["detail"]["code"] == "event_cancel_closed"
+
+
+
+def test_the_arena_page_names_its_custom_tournament(client, token_user_1):
+    event = _announce(client, token_user_1)
+    assert client.get(f"/api/v1/arenas/{event['arena']['id']}").json()["event_id"] == event["id"]

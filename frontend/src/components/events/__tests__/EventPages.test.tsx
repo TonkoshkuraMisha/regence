@@ -1,0 +1,103 @@
+// Custom tournament pages (task 47.5b): the list's tabs, the page's actions as the card allows them - entering with the
+// code of a code tournament, check-in, a requested bye, the organiser's code and cancel - and the arena page sending a
+// player of a custom tournament to the tournament's page instead of its own "Join".
+import {fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {setToken} from '../../../services/authToken';
+import {EventPage, EventsPage} from '../EventPages';
+import {ArenaPage} from '../../arena/ArenaPages';
+
+const START = new Date(Date.now() + 2 * 3600_000).toISOString();
+const ARENA = {id: 40, schedule_key: null, format: 'swiss', rounds: 5, current_round: 0, base_time_ms: 180000, increment_ms: 2000,
+    starts_at: START, ends_at: START, status: 'scheduled'};
+const ME = {joined: false, organizer: false, may_enter: true, needs_code: false, checked_in: false, withdrawn: false,
+    checkin_open: false, skip_round: null, requested_byes: 0};
+const CARD = {id: 7, title: 'Club Friday', description: '', audience: 'open', max_players: 16, players: 3, organizer_id: 1,
+    organizer: 'coach', checkin_minutes: 0, late_rounds: 2, round_gap_s: 0, next_round_at: null, cancelled: false,
+    arena: ARENA, me: ME};
+
+type Reply = {path: string; method: string; body: unknown};
+
+function serve(answer: (call: Reply) => unknown) {
+    const calls: Reply[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+        const call = {path: String(url).replace(/^.*\/api\/v1/, ''), method: init.method ?? 'GET',
+            body: init.body ? JSON.parse(String(init.body)) : undefined};
+        calls.push(call);
+        return {ok: true, status: 200, json: async () => answer(call)} as Response;
+    }));
+    return calls;
+}
+
+function at(path: string) {
+    return render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/events" element={<EventsPage/>}/>
+                <Route path="/events/:eventId" element={<EventPage/>}/>
+                <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+beforeEach(() => setToken('jwt'));
+afterEach(() => {
+    setToken(null);
+    vi.unstubAllGlobals();
+});
+
+describe('custom tournament pages', () => {
+    it('the list asks for each tab', async () => {
+        const calls = serve(() => ({events: [CARD]}));
+        at('/events');
+        expect(await screen.findByTestId('event-7')).toHaveTextContent('Club Friday');
+        fireEvent.click(screen.getByTestId('events-tab-for_me'));
+        await waitFor(() => expect(calls.map((c) => c.path)).toContain('/events?scope=for_me'));
+    });
+
+    it('a code tournament asks for the code and sends it', async () => {
+        const calls = serve((call) => (call.method === 'POST'
+            ? {...CARD, me: {...ME, joined: true, may_enter: false}} : {...CARD, audience: 'code', me: {...ME, needs_code: true}}));
+        at('/events/7');
+        fireEvent.change(await screen.findByTestId('event-code'), {target: {value: 'ab12cd34'}});
+        fireEvent.click(screen.getByTestId('event-join'));
+        await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject(
+            {path: '/events/7/join', body: {code: 'ab12cd34'}}));
+        expect(await screen.findByTestId('event-leave')).toBeInTheDocument();
+    });
+
+    it('a joined player confirms presence and asks to sit out a round', async () => {
+        const joined = {...ME, joined: true, may_enter: false, checkin_open: true};
+        const calls = serve((call) => {
+            if (call.path.endsWith('/check-in')) return {...CARD, me: {...joined, checked_in: true}};
+            if (call.path.endsWith('/skip')) return {...CARD, me: {...joined, checked_in: true, skip_round: 1}};
+            return {...CARD, checkin_minutes: 10, me: joined};
+        });
+        at('/events/7');
+        fireEvent.click(await screen.findByTestId('event-checkin'));
+        expect(await screen.findByTestId('event-checked-in')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('event-skip'));
+        expect(await screen.findByTestId('event-skipping')).toHaveTextContent('1');
+        expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/events/7/check-in', '/events/7/skip']);
+    });
+
+    it('the organiser sees the code to share and cancels', async () => {
+        const calls = serve((call) => (call.method === 'POST' ? {...CARD, cancelled: true}
+            : {...CARD, audience: 'code', entry_code: 'AB12CD34', me: {...ME, organizer: true, joined: true, may_enter: false}}));
+        at('/events/7');
+        expect(await screen.findByTestId('event-entry-code')).toHaveTextContent('AB12CD34');
+        fireEvent.click(screen.getByTestId('event-cancel'));
+        expect(await screen.findByTestId('event-cancelled')).toBeInTheDocument();
+        expect(calls.some((c) => c.path === '/events/7/cancel')).toBe(true);
+    });
+
+    it('the arena page of a custom tournament sends the player to the tournament page', async () => {
+        serve(() => ({...ARENA, standings: [], conferences: [], me: {joined: false, waiting: false, current_game_id: null},
+            event_id: 7}));
+        at('/arenas/40');
+        expect(await screen.findByTestId('arena-event-link')).toHaveAttribute('href', '/events/7');
+        expect(screen.queryByTestId('arena-join')).toBeNull();
+    });
+});
