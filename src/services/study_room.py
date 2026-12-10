@@ -4,7 +4,8 @@ Joint review and a lesson with a coach (task 17.3). The room lives in Redis (TTL
 change): the host changes the board (position, moves, arrows, highlights, a "ghost" piece), asks a question (a move or a choice
 of options, with a timer); participants poll the state once a second (if the version has not changed - the reply is empty),
 write in the chat and answer the question. Texts in the room are human input (chat, the host's question), there are no
-interface strings here.
+interface strings here. An answer is never text: a choice's index or a legal UCI move on the room's board
+(_answer_fits, task 39.62), otherwise study_bad_answer.
 
 Data: the Redis key study:<code> (room JSON) and the hash study:<code>:seen (who polled when), nothing is written to the
 database. Every change is one WATCH/MULTI on the room (_mutate, task 39.15): a participant's write no longer wipes the
@@ -16,6 +17,7 @@ moderator's chat ban and the insult filter to the room chat.
 import asyncio
 import json
 import random
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -33,6 +35,8 @@ ROOM_TTL_S = 6 * 3600
 CHAT_KEEP = 50
 # Limit on the length of a message and question text, characters.
 MAX_TEXT = 300
+# The shape of a move answer (task 39.62): from-square, to-square and an optional promotion piece.
+UCI_MOVE = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?")
 # Limits on the number of arrows and highlighted squares on the board; the excess is dropped.
 MAX_ARROWS = 24
 MAX_HIGHLIGHTS = 32
@@ -285,9 +289,23 @@ async def answer(code: str, user_id: int, username: str, value: str | int) -> Js
             raise DomainError("study_question_closed")
         if str(user_id) in room["answers"] or user_id == room["host_id"]:
             raise DomainError("study_question_closed")
+        if not _answer_fits(room, question, value):
+            raise DomainError("study_bad_answer")
         correct = (value in question["correct"]) if question["kind"] == "move" else (value == question["correct"])
         room["answers"][str(user_id)] = {"name": username, "answer": value, "correct": bool(correct), "at": time.time()}
     return await _changed(code, user_id, change)
+
+
+def _answer_fits(room: JsonObject, question: JsonObject, value: str | int) -> bool:
+    """
+    An answer is a choice's index or a legal move on the room's board in UCI - never free text (cold audit 10.12, task
+    39.62: any string of any length used to be stored and shown to the host, who may be a child, past every filter).
+    """
+    if question["kind"] == "choice":
+        return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(question.get("options", []))
+    if not isinstance(value, str) or not UCI_MOVE.fullmatch(value):
+        return False
+    return chess.Move.from_uci(value) in chess.Board(room["board"]["fen"]).legal_moves
 
 
 async def reveal(code: str, user_id: int) -> JsonObject:

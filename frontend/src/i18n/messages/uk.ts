@@ -1557,6 +1557,7 @@ export const uk: Messages = {
         study_busy: 'Кімната зараз зайнята - спробуйте ще раз',
         feature_paused: 'Ця частина сайту ненадовго призупинена - спробуйте трохи згодом',
         study_bad_question: 'У питанні потрібні правильні відповіді',
+        study_bad_answer: 'Оберіть один із варіантів або зробіть хід на дошці',
         study_question_closed: 'Питання закрите',
         study_bad_material: 'В уроці потрібно від 1 до {max} кроків',
         study_material_not_found: 'Матеріал не знайдено',

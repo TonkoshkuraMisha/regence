@@ -3,14 +3,15 @@
 Joint review and a coaching session (task 17.3): the room (src/services/study_room.py) and the club materials.
 
 Kid mode (src/services/kid_mode.py): a kid sees the board, the arrows and the coach's questions, but the room chat is
-neither shown to them (an empty list) nor open for writing (chat_kid_mode).
+neither shown to them (an empty list) nor open for writing (chat_kid_mode); a kid host asks a move question without a
+prompt or options, since those are text the room reads (task 39.62).
 """
 
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,7 +68,8 @@ class QuestionIn(BaseModel):
 
 
 class AnswerIn(BaseModel):
-    answer: str | int
+    # A choice's index or a UCI move - the service checks it against the question and the board (task 39.62).
+    answer: StrictInt | Annotated[str, Field(max_length=5)]
 
 
 class MaterialIn(BaseModel):
@@ -155,6 +157,9 @@ async def ask(code: str, payload: QuestionIn, user: User = Depends(get_current_u
     try:
         # A question is read by the whole room: the same ban and insult filter as the room chat (task 46.9).
         moderation.ensure_may_write(user)
+        if payload.prompt.strip() or payload.options:
+            # A child writes no text others read (task 39.62, like the room chat): a move question without a prompt only.
+            kid_mode.ensure_not_kid(user, "chat_kid_mode")
         if any(civility.offensive(text) for text in (payload.prompt, *payload.options)):
             raise DomainError("study_text_flagged")
         return _shown(user, await room.ask(code, user.id, payload.model_dump()))
