@@ -113,3 +113,33 @@ async def test_polling_never_rewrites_the_room():
     await study_room.poll(code, 3, "watcher", 0)
     assert await study_room._load(code) == before
     assert (await study_room.poll(code, 1, "host", 0))["participants"] == ["host", "watcher"]
+
+
+async def test_an_answer_is_an_option_or_a_move_never_text(client, db_session, test_user_1, token_user_1, token_user_2):
+    """
+    Task 39.62 (cold audit 10.12): an answer used to be any string of any length, stored and shown to the host (who may
+    be a child) past every filter. Now it is a choice's index or a legal UCI move on the room's board.
+    """
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e4"]}, headers=auth(token_user_1))
+    for bad in ("you are stupid", "e2e5", 3, "x" * 300):
+        refused = client.post(f"{API}/{code}/answer", json={"answer": bad}, headers=auth(token_user_2))
+        assert refused.status_code in (400, 422), bad
+        if refused.status_code == 400:
+            assert refused.json()["detail"]["code"] == "study_bad_answer"
+    assert client.post(f"{API}/{code}/answer", json={"answer": "e2e4"}, headers=auth(token_user_2)).status_code == 200
+
+    client.post(f"{API}/{code}/question", json={"kind": "choice", "options": ["Fork", "Pin"], "correct": 1},
+                headers=auth(token_user_1))
+    for bad in (2, -1, "Pin", True):
+        refused = client.post(f"{API}/{code}/answer", json={"answer": bad}, headers=auth(token_user_2))
+        assert refused.status_code in (400, 422), bad
+
+    # A child host asks a move question, but writes no text the room reads.
+    test_user_1.kid_mode = True
+    await db_session.commit()
+    texted = client.post(f"{API}/{code}/question", json={"kind": "move", "prompt": "Find it", "correct": ["e2e4"]},
+                         headers=auth(token_user_1))
+    assert texted.json()["detail"]["code"] == "chat_kid_mode"
+    plain = client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e4"]}, headers=auth(token_user_1))
+    assert plain.status_code == 200

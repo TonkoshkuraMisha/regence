@@ -1523,6 +1523,7 @@ export const en = {
         study_busy: 'The room is busy right now - try again',
         feature_paused: 'This part of the site is paused for a short while - please try again later',
         study_bad_question: 'The question needs correct answers',
+        study_bad_answer: 'Pick one of the options or make a move on the board',
         study_question_closed: 'The question is closed',
         study_bad_material: 'A lesson needs 1 to {max} steps',
         study_material_not_found: 'Material not found',
