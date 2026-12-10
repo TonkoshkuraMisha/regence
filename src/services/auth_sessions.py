@@ -34,6 +34,7 @@ from typing import Any
 
 from fastapi import Response
 from redis.exceptions import RedisError, WatchError
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -314,13 +315,18 @@ async def forget_all(user_id: int) -> None:
 async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     """
     Revoke every token of the player: token_version goes up (access and refresh tokens of the old version stop
-    working), their open WebSockets are closed and the device list is emptied. Used by "log out everywhere", a password
+    working), their push subscriptions are deleted in the same commit, their open WebSockets are closed and the device
+    list is emptied. Used by "log out everywhere", a password
     change and turning two-step sign-in on (task 39.4); the caller gives the current client a new session if it should
     stay signed in.
     """
+    from src.models.push import PushSubscription
     from src.services.connection_manager import manager
 
     user.token_version = (user.token_version or 0) + 1
+    # The browsers' push subscriptions go too (cold audit 10.12, task 39.63): a device signed out everywhere, or
+    # after a password change because of a leak, used to keep receiving the player's notifications.
+    await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
     await db.commit()
     await manager.revoke_sessions(user.id)
     await forget_all(user.id)

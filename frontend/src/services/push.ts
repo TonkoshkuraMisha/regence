@@ -51,6 +51,23 @@ export async function currentSubscription(win: Window = window): Promise<PushSub
     return registration.pushManager.getSubscription();
 }
 
+/**
+ * Logging out on this device (cold audit 10.12, task 39.63): the browser drops its subscription at the push service, so
+ * nothing more is delivered here; the server deletes its row on the next send (the push service answers 410). No call
+ * to our server - it would need the token the logout is clearing - and no waiting on a service worker that may not be
+ * registered (getRegistration, not ready). Never throws: a logout must not fail because of push.
+ */
+export async function dropPushSubscription(win: Window = window): Promise<void> {
+    if (!pushSupported(win)) return;
+    try {
+        const registration = await win.navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        await subscription?.unsubscribe();
+    } catch {
+        // nothing to undo: without a subscription there is nothing to deliver to
+    }
+}
+
 /** Store the templates of the current language for the service worker (on turning on and on a language change). */
 export async function storeTemplates(t: (key: MessageKey) => string, win: Window = window): Promise<void> {
     const cache = await win.caches.open(PUSH_CACHE);

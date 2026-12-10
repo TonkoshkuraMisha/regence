@@ -157,3 +157,21 @@ def test_every_push_kind_has_a_client_template():
     block = re.search(r"PUSH_TEXTS[^=]*= \{(.*?)\n\};", source, re.S)
     assert block is not None
     assert set(re.findall(r"^    ([a-z_]+): \{", block.group(1), re.M)) == set(web_push.PUSH_KINDS)
+
+
+async def test_signing_out_everywhere_drops_the_push_subscriptions(client, push_on, token_user_1, token_user_2,
+                                                                    test_user_1, db_session):
+    """
+    Task 39.63 (cold audit 10.12): "log out everywhere" and a password change (both auth_sessions.revoke_everywhere) used to
+    leave the player's browsers subscribed, so a device signed out after a leak kept receiving the notifications.
+    Another player's subscription stays.
+    """
+    mine = {"endpoint": ENDPOINT, "keys": KEYS}
+    theirs = {"endpoint": ENDPOINT + "-other", "keys": KEYS}
+    assert client.post(f"{API}/subscriptions", json=mine, headers=_auth(token_user_1)).status_code == 204
+    assert client.post(f"{API}/subscriptions", json=theirs, headers=_auth(token_user_2)).status_code == 204
+
+    assert client.post("/api/v1/auth/logout-all", headers=_auth(token_user_1)).status_code == 204
+    db_session.expire_all()
+    left = (await db_session.execute(select(PushSubscription.endpoint))).scalars().all()
+    assert left == [theirs["endpoint"]]
