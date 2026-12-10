@@ -16,6 +16,7 @@ from src.core.security import create_user_token
 from src.models.arena import Arena, ArenaGame, ArenaPlayer
 from src.models.user import User
 from src.services import arena, event_rules
+from src.services.game_state import release_live_slots, state_manager
 
 API = "/api/v1/events"
 
@@ -253,3 +254,120 @@ async def test_the_lobby_does_not_pair_a_waiting_player_who_left(db_session, fie
     await db_session.commit()
     assert await arena.ready(db_session, row, field[1]) == {"waiting": True}
     assert field[0].id not in await arena.waiting_ids(row.id)
+
+
+# --- task 47.4b: requested byes, no-shows in a row, the pause between rounds ---------------------------------------
+
+def test_the_skip_rules():
+    assert event_rules.check_skip(current_round=0, rounds=5, granted=0, pending=False) == 1
+    assert event_rules.check_skip(current_round=2, rounds=5, granted=1, pending=False) == 3
+    assert event_rules.check_skip(current_round=2, rounds=5, granted=2, pending=True) == 3     # a repeat
+    for current, granted in ((5, 0), (2, 2)):
+        with pytest.raises(DomainError) as refused:
+            event_rules.check_skip(current_round=current, rounds=5, granted=granted, pending=False)
+        assert refused.value.code == ("event_skip_closed" if current == 5 else "event_byes_used")
+
+
+async def _entry(db_session, arena_id: int, user_id: int) -> ArenaPlayer:
+    return await db_session.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == arena_id,
+                                                            ArenaPlayer.user_id == user_id)
+                                   .execution_options(populate_existing=True))
+
+
+async def test_a_requested_bye_is_half_a_point_and_no_game(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1)
+    tokens = [create_user_token(u) for u in field]
+    for token in tokens:
+        client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    asked = client.post(f"{API}/{event['id']}/skip", headers=auth(tokens[0]))
+    assert asked.status_code == 200 and asked.json()["me"]["skip_round"] == 1
+    row = await _start(db_session, event)
+    sitting = await _entry(db_session, row.id, field[0].id)
+    assert field[0].id not in await _paired(db_session, row.id, 1)
+    assert (sitting.score, sitting.requested_byes, sitting.byes, sitting.skip_round) == (1, 1, 0, None)
+    # Taken back before its round, a request costs nothing.
+    client.post(f"{API}/{event['id']}/skip", headers=auth(tokens[1]))
+    assert client.delete(f"{API}/{event['id']}/skip", headers=auth(tokens[1])).json()["me"]["skip_round"] is None
+
+
+async def test_at_most_two_requested_byes(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1)
+    token = create_user_token(field[0])
+    client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    entry = await _entry(db_session, event["arena"]["id"], field[0].id)
+    entry.requested_byes = 2
+    await db_session.commit()
+    refused = client.post(f"{API}/{event['id']}/skip", headers=auth(token))
+    assert (refused.status_code, _code(refused), refused.json()["detail"]["params"]) == (409, "event_byes_used",
+                                                                                         {"max": 2})
+
+
+async def test_two_no_shows_in_a_row_withdraw_a_player_of_a_custom_tournament(client, db_session, field,
+                                                                              token_user_1):
+    event = _announce(client, token_user_1)
+    for user in field[:2]:
+        client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(user)))
+    row = await _start(db_session, event)
+    for rnd in (1, 2):
+        game = await db_session.scalar(select(ArenaGame).where(ArenaGame.arena_id == row.id, ArenaGame.round == rnd))
+        absent_side = "white" if game.white_id == field[0].id else "black"
+        assert await arena.on_game_aborted(db_session, game.game_id, absent_side), (rnd, game.result, game.game_id)
+        await db_session.commit()
+        await release_live_slots(db_session, game.game_id)       # the players are free, as after a real abort
+        await db_session.commit()
+        await state_manager.clear_game_state(game.game_id)
+        if rnd == 1:
+            assert (await _entry(db_session, row.id, field[0].id)).withdrawn_at is None
+            await arena.advance_swiss(db_session, row)
+            await db_session.commit()
+    absent = await _entry(db_session, row.id, field[0].id)
+    present = await _entry(db_session, row.id, field[1].id)
+    assert (absent.missed_in_row, absent.withdrawn_at is not None) == (2, True)
+    assert (present.missed_in_row, present.withdrawn_at) == (0, None)
+
+
+async def test_the_pause_between_rounds(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, round_gap_s=300)
+    for user in field[:2]:
+        client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(user)))
+    row = await _start(db_session, event)
+    for game in (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == row.id))).scalars():
+        game.result = "1/2-1/2"
+    await db_session.commit()
+    played_at = datetime.now(UTC)
+    await arena.advance_swiss(db_session, row, now=played_at)
+    await db_session.commit()
+    assert row.current_round == 1 and row.next_round_at is not None
+    await arena.advance_swiss(db_session, row, now=played_at + timedelta(seconds=299))
+    assert row.current_round == 1
+    await arena.advance_swiss(db_session, row, now=played_at + timedelta(seconds=301))
+    await db_session.commit()
+    assert row.current_round == 2 and row.next_round_at is None
+
+
+def test_an_arena_has_no_pause_between_rounds(client, token_user_1):
+    start = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+    refused = client.post(API, json={"format": "arena", "title": "Club Friday", "base_time_ms": 180_000,
+                                     "starts_at": start, "max_players": 8, "minutes": 30, "round_gap_s": 60},
+                          headers=auth(token_user_1))
+    assert (_code(refused), refused.json()["detail"]["params"]) == ("event_round_gap_invalid", {"max": 0})
+
+
+async def test_a_site_swiss_keeps_its_rules_after_two_no_shows(db_session, field):
+    now = datetime.now(UTC)
+    row = Arena(base_time_ms=180_000, increment_ms=2_000, format="swiss", rounds=3,
+                starts_at=now - timedelta(minutes=1), ends_at=now + timedelta(hours=2))
+    db_session.add(row)
+    await db_session.commit()
+    for user in field[:2]:
+        await arena.join(db_session, row, user)
+    for rnd in (1, 2):
+        await arena.advance_swiss(db_session, row)
+        await db_session.commit()
+        game = await db_session.scalar(select(ArenaGame).where(ArenaGame.arena_id == row.id, ArenaGame.round == rnd))
+        await arena.on_game_aborted(db_session, game.game_id, "white" if game.white_id == field[0].id else "black")
+        await release_live_slots(db_session, game.game_id)
+        await db_session.commit()
+        await state_manager.clear_game_state(game.game_id)
+    absent = await _entry(db_session, row.id, field[0].id)
+    assert (absent.missed_in_row, absent.withdrawn_at) == (2, None)

@@ -68,7 +68,7 @@ from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.event import Event
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule, contact_rules, player_kinds
+from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
 from src.services.tournament_rules import GameRecord
@@ -554,7 +554,7 @@ async def on_game_aborted(db: AsyncSession, game_id: int, no_show: str | None) -
     if no_show in ("white", "black"):
         # A win by no-show has no berserk bonus: there was no risk at the board.
         winner = GameResult.BLACK_WINS if no_show == "white" else GameResult.WHITE_WINS
-        return await on_game_finished(db, game_id, winner, berserk_bonus=False)
+        return await on_game_finished(db, game_id, winner, berserk_bonus=False, no_show=no_show)
     game = await _locked_game(db, game_id)
     if game is None or game.result is not None:
         return False
@@ -575,7 +575,7 @@ async def _locked_game(db: AsyncSession, game_id: int) -> ArenaGame | None:
 
 
 async def on_game_finished(db: AsyncSession, game_id: int, result: str, termination: str | None = None,
-                           plies: int | None = None, berserk_bonus: bool = True) -> bool:
+                           plies: int | None = None, berserk_bonus: bool = True, no_show: str | None = None) -> bool:
     """
     An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
     counted.
@@ -614,11 +614,21 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
         setattr(game, f"{color}_points", earned)
         player.score += earned
         player.games += 1
+        # No-shows in a row (task 47.4b): the side that never moved adds one, any game played resets it.
+        player.missed_in_row = player.missed_in_row + 1 if color == no_show else 0
         if score == 1.0:
             player.wins += 1
             player.streak += 1
         else:
             player.streak = 0
+    # A custom tournament withdraws a player after NO_SHOWS_TO_WITHDRAW no-shows in a row (task 47.4b): an absent
+    # player would keep costing an opponent a real game every round. Site arenas keep their own rules.
+    absent = [p for p in players.values()
+              if p.missed_in_row >= event_rules.NO_SHOWS_TO_WITHDRAW and p.withdrawn_at is None]
+    root = (arena.parent_id or arena.id) if arena is not None else game.arena_id
+    if absent and await db.scalar(select(Event.id).where(Event.arena_id == root)):
+        for player in absent:
+            player.withdrawn_at = _now()
     return True
 
 
@@ -717,9 +727,18 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     # (a late entrant or a returning player is marked present when entering, events.join). If fewer than two
     # confirmed before round one, presence is unknown rather than absent: everyone who entered is paired (and marked
     # present) instead of the tournament ending with no game.
+    event = await db.scalar(select(Event).where(Event.arena_id == arena.id))
+    # A custom Swiss's pause between rounds (task 47.4b): a played round first sets the moment, the round opens after it.
+    if event is not None and event.round_gap_s and 0 < arena.current_round < arena.rounds:
+        if arena.next_round_at is None:
+            arena.next_round_at = now + timedelta(seconds=event.round_gap_s)
+            return
+        if now < as_utc(arena.next_round_at):
+            return
+        arena.next_round_at = None
     standing = await pairable_ids(db, [p.user_id for p in players])
     pairable = [p for p in players if p.user_id in standing and p.withdrawn_at is None]
-    if await db.scalar(select(Event.checkin_minutes).where(Event.arena_id == arena.id)):
+    if event is not None and event.checkin_minutes:
         present = [p for p in pairable if p.checked_in_at is not None]
         if arena.current_round == 0 and len(present) < 2:
             for p in pairable:
@@ -732,6 +751,13 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     arena.current_round += 1
     seat_of = {p.user_id: i + 1 for i, p in enumerate(players)}
     user_of = {seat: uid for uid, seat in seat_of.items()}
+    # A round a player asked to sit out (task 47.4b): half a point, no game, and not the odd field's bye either.
+    for sitting in [p for p in pairable if p.skip_round == arena.current_round]:
+        sitting.score += points(0.5, 0)
+        sitting.games += 1
+        sitting.requested_byes += 1
+        sitting.skip_round = None
+        pairable.remove(sitting)
     if len(pairable) % 2:
         # The bye goes to the lowest by points among those who have not had one yet (with equal points — the lower by seeding);
         # if everyone has had it — the last by seeding.

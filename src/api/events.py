@@ -37,7 +37,8 @@ _CODES = {
     "event_cancelled": status.HTTP_409_CONFLICT, "arena_finished": status.HTTP_409_CONFLICT,
     "arena_pairing_closed": status.HTTP_409_CONFLICT, "event_late_entry_closed": status.HTTP_409_CONFLICT,
     "event_checkin_closed": status.HTTP_409_CONFLICT, "arena_not_joined": status.HTTP_409_CONFLICT,
-    "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS,
+    "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS, "event_skip_closed": status.HTTP_409_CONFLICT,
+    "event_byes_used": status.HTTP_409_CONFLICT, "event_withdrawn": status.HTTP_409_CONFLICT,
 }
 
 
@@ -61,6 +62,7 @@ class EventIn(BaseModel):
     invites: list[Annotated[str, Field(max_length=64)]] = Field([], max_length=max(event_rules.FORMAT_MAX_PLAYERS.values()))
     checkin_minutes: int = Field(0, ge=0)
     late_rounds: int | None = Field(None, ge=0)
+    round_gap_s: int = Field(0, ge=0)
 
 
 class JoinIn(BaseModel):
@@ -115,5 +117,24 @@ async def leave(event_id: int, user: User = Depends(get_current_user),
     """Leave a tournament: before the start the seat is freed, after it no new pairing (task 47.4)."""
     try:
         return await service.leave(db, event_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/skip", response_model=None)
+async def skip(event_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Sit out the next round of a Swiss for half a point (task 47.4b)."""
+    try:
+        return await service.skip(db, event_id, user, True)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.delete("/{event_id}/skip", response_model=None)
+async def unskip(event_id: int, user: User = Depends(get_current_user),
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Take back the request to sit out the next round."""
+    try:
+        return await service.skip(db, event_id, user, False)
     except DomainError as exc:
         raise _http(exc) from exc
