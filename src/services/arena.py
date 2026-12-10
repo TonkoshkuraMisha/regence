@@ -109,9 +109,10 @@ def _now() -> datetime:
 def site_arena() -> ColumnElement[bool]:
     """
     The condition "an arena of the site itself" (schedule, divisions, one-off), not one a custom tournament runs in
-    (sprint 47, src/services/events.py): those have their own list and stay out of the site's arena lists.
+    (sprint 47, src/services/events.py) nor a division of one (it has the tournament's arena as parent_id): those have
+    their own list and stay out of the site's arena lists, league and trophies.
     """
-    return ~select(Event.id).where(Event.arena_id == Arena.id).exists()
+    return ~select(Event.id).where(Event.arena_id == func.coalesce(Arena.parent_id, Arena.id)).exists()
 
 
 def game_length(arena: Arena) -> timedelta:

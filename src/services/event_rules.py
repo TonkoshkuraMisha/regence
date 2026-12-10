@@ -35,7 +35,8 @@ START_WITHIN = timedelta(days=90)
 # The name and the description of a tournament, characters.
 TITLE_LENGTH = (3, 60)
 DESCRIPTION_MAX = 1000
-# New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too.
+# New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too. Counted from
+# the tournaments created (cancelled ones too), so a refused attempt does not use up the day.
 CREATED_PER_DAY = 10
 
 
@@ -83,19 +84,23 @@ def max_players(games_played: int, event_format: str) -> int:
     return cap if own is None else min(cap, own)
 
 
-def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: datetime) -> None:
+def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: datetime, created_today: int = 0) -> None:
     """
     Refuses a tournament the organiser may not announce, with the bound in the parameters: event_limit (as many ahead as
-    the level allows), event_players_invalid, event_start_invalid, event_length_invalid (arena), event_rounds_invalid
-    (Swiss), event_title_invalid. upcoming is the organiser's tournaments ahead, counted under their lock.
+    the level allows), event_daily_limit (CREATED_PER_DAY), event_players_invalid, event_start_invalid (also a start
+    without a time zone - it would be read as UTC and silently shift by the client's offset), event_length_invalid
+    (arena), event_rounds_invalid (Swiss), event_title_invalid. upcoming and created_today are the organiser's
+    tournaments ahead and created in the last day, counted under their lock - refusals do not use up the day.
     """
     allowed = level(games_played).upcoming
     if upcoming >= allowed:
         raise DomainError("event_limit", max=allowed)
+    if created_today >= CREATED_PER_DAY:
+        raise DomainError("event_daily_limit", max=CREATED_PER_DAY)
     top = max_players(games_played, spec.format)
     if not MIN_PLAYERS <= spec.max_players <= top:
         raise DomainError("event_players_invalid", min=MIN_PLAYERS, max=top)
-    if not now + START_LEAD <= spec.starts_at <= now + START_WITHIN:
+    if spec.starts_at.tzinfo is None or not now + START_LEAD <= spec.starts_at <= now + START_WITHIN:
         raise DomainError("event_start_invalid", minutes=int(START_LEAD.total_seconds() // 60),
                           days=START_WITHIN.days)
     if spec.format == "arena" and not ARENA_MINUTES[0] <= spec.minutes <= ARENA_MINUTES[1]:

@@ -140,3 +140,64 @@ async def test_a_custom_tournament_stays_out_of_the_site_arena_list(client, db_s
     assert made["arena"]["id"] not in listed
     own = await db_session.get(Arena, made["arena"]["id"])
     assert own is not None and await db_session.scalar(select(arena.site_arena()).where(Arena.id == own.id)) is False
+
+
+# --- the independent review of #796 -------------------------------------------------------------------------------
+
+def test_a_start_without_a_time_zone_is_refused():
+    # Read as UTC it would silently shift by the client's offset.
+    assert refusal(spec=spec(starts_at=(NOW + timedelta(hours=2)).replace(tzinfo=None)))[0] == "event_start_invalid"
+
+
+def test_the_daily_limit_counts_tournaments_created():
+    event_rules.check_new_event(spec(), games_played=0, upcoming=0, now=NOW, created_today=9)
+    assert refusal(created_today=10) == ("event_daily_limit", {"max": 10})
+
+
+async def test_refused_attempts_do_not_use_up_the_day(client, events_on, token_user_1):
+    for _ in range(event_rules.CREATED_PER_DAY + 1):
+        assert client.post(API, json=_body(max_players=99), headers=auth(token_user_1)).status_code == 400
+    assert client.post(API, json=_body(), headers=auth(token_user_1)).status_code == 201
+
+
+async def test_a_swiss_counts_ahead_until_its_last_round_not_its_estimate(db_session, events_on, test_user_1):
+    from src.services import events
+    now = datetime.now(UTC)
+    made = await events.create(db_session, test_user_1, spec(starts_at=now + timedelta(hours=1)))
+    row = await db_session.get(Arena, made["arena"]["id"])
+    later = row.ends_at + timedelta(hours=1)          # past the estimate, the last round still running
+    assert await events._upcoming(db_session, test_user_1.id, later) == 1
+    row.finished_at = now + timedelta(hours=2)        # finished early
+    await db_session.commit()
+    assert await events._upcoming(db_session, test_user_1.id, now + timedelta(hours=2)) == 0
+
+
+async def _finished_arena(db_session, user, *, custom: bool, parent: Arena | None = None) -> Arena:
+    from src.models.arena import ArenaPlayer
+    now = datetime.now(UTC)
+    row = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(hours=2),
+                ends_at=now - timedelta(hours=1), parent_id=parent.id if parent else None,
+                division=2 if parent else 1)
+    db_session.add(row)
+    await db_session.flush()
+    if custom:
+        db_session.add(Event(arena_id=row.id, organizer_id=user.id, title="Friends", max_players=2))
+    db_session.add(ArenaPlayer(arena_id=row.id, user_id=user.id, score=8, games=4, rating=1500))
+    await db_session.commit()
+    return row
+
+
+async def test_a_custom_tournament_gives_no_site_trophies_and_no_league_points(db_session, test_user_1):
+    from src.services import arena_awards, arena_league
+    await _finished_arena(db_session, test_user_1, custom=True)
+    assert await arena_awards.award_finished(db_session) == 0
+    assert (await arena_league.league(db_session, "blitz", user_id=test_user_1.id))["me"] is None
+    await _finished_arena(db_session, test_user_1, custom=False)
+    assert await arena_awards.award_finished(db_session) == 1
+    assert (await arena_league.league(db_session, "blitz", user_id=test_user_1.id))["me"] is not None
+
+
+async def test_a_division_of_a_custom_tournament_is_not_a_site_arena(db_session, test_user_1):
+    root = await _finished_arena(db_session, test_user_1, custom=True)
+    division = await _finished_arena(db_session, test_user_1, custom=False, parent=root)
+    assert await db_session.scalar(select(arena.site_arena()).where(Arena.id == division.id)) is False

@@ -13,14 +13,13 @@ pairing and rounds (47.3, 47.4) and the wizard (47.5).
 """
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
-from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena
 from src.models.event import Event
@@ -45,10 +44,21 @@ def ensure_enabled() -> None:
 
 
 async def _upcoming(db: AsyncSession, organizer_id: int, now: datetime) -> int:
-    """The organiser's tournaments ahead or running: not cancelled, the announced end not reached."""
+    """
+    The organiser's tournaments ahead or running, not cancelled: an arena until its end, a round tournament until its
+    last round is played (finished_at) - its announced end is only an estimate, it may run over or finish early.
+    """
+    not_over = or_(and_(Arena.format.in_(arena.ROUND_FORMATS), Arena.finished_at.is_(None)),
+                   and_(Arena.format.not_in(arena.ROUND_FORMATS), Arena.ends_at > now))
     return int(await db.scalar(
         select(func.count()).select_from(Event).join(Arena, Arena.id == Event.arena_id)
-        .where(Event.organizer_id == organizer_id, Event.cancelled_at.is_(None), Arena.ends_at > now)) or 0)
+        .where(Event.organizer_id == organizer_id, Event.cancelled_at.is_(None), not_over)) or 0)
+
+
+async def _created_since(db: AsyncSession, organizer_id: int, since: datetime) -> int:
+    """The organiser's tournaments created since the moment, cancelled ones too (the daily limit)."""
+    return int(await db.scalar(select(func.count()).select_from(Event).where(
+        Event.organizer_id == organizer_id, Event.created_at >= since)) or 0)
 
 
 async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
@@ -56,23 +66,25 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     """
     Announce a tournament. Refusals: events_off, event_fair_play (the fair-play flag), writing_banned (a communication
     ban - the name and description are read by others), text_flagged, invalid_time_control and the codes of
-    event_rules.check_new_event.
+    event_rules.check_new_event (the limits of tournaments ahead and created in a day among them).
     """
     ensure_enabled()
     now = now or _now()
+    # The organiser's row is locked until the commit and read afresh: two announcements at once each counted the
+    # tournaments ahead without the other and both passed the limit, and a fair-play flag or a ban set a moment ago
+    # must count. FOR NO KEY UPDATE leaves the foreign-key checks of other tables free.
+    organizer = (await db.execute(select(User).where(User.id == organizer.id).with_for_update(key_share=True)
+                                  .execution_options(populate_existing=True))).scalar_one()
     if organizer.is_cheater:
         raise DomainError("event_fair_play")
     moderation.ensure_may_write(organizer)
     base_ms, inc_ms = matchmaker.validate_time_control(spec.base_time_ms, spec.increment_ms)
     title = club_rules.clean(spec.title)
     description = club_rules.free_text(spec.description, event_rules.DESCRIPTION_MAX)
-    club_rules.free_text(title, event_rules.TITLE_LENGTH[1])
-    # The organiser's row is locked until the commit: two announcements at once each counted the tournaments ahead
-    # without the other and both passed the limit. FOR NO KEY UPDATE leaves the foreign-key checks of other tables free.
-    await db.execute(select(User.id).where(User.id == organizer.id).with_for_update(key_share=True))
-    spec = replace(spec, title=title, description=description, base_time_ms=base_ms, increment_ms=inc_ms,
-                   starts_at=as_utc(spec.starts_at))
-    event_rules.check_new_event(spec, games_played(organizer), await _upcoming(db, organizer.id, now), now)
+    club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_flagged) of the name
+    spec = replace(spec, title=title, description=description, base_time_ms=base_ms, increment_ms=inc_ms)
+    event_rules.check_new_event(spec, games_played(organizer), await _upcoming(db, organizer.id, now), now,
+                                await _created_since(db, organizer.id, now - timedelta(days=1)))
     row = Arena(schedule_key=None, base_time_ms=base_ms, increment_ms=inc_ms, starts_at=spec.starts_at,
                 format=spec.format, rounds=spec.rounds if spec.format == "swiss" else 0)
     row.ends_at = event_rules.ends_at(spec, arena.game_length(row))
