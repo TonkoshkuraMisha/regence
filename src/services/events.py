@@ -23,14 +23,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.core.types import JsonObject
-from src.models.arena import Arena, ArenaPlayer
+from src.models.arena import Arena, ArenaPlayer, ArenaReminder
 from src.models.club import Club
 from src.models.event import Event, EventInvite
 from src.models.user import User
@@ -214,11 +214,19 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
     refusal = AUDIENCE_CHECKS[event.audience][1]
     if refusal is not None and not await _may_enter(db, event, user, code):
         raise refusal()
-    if row.format == "swiss" and not event_rules.late_entry_open(row.current_round, event.late_rounds):
+    swiss = row.format == "swiss"
+    if swiss and not event_rules.late_entry_open(row.current_round, event.late_rounds):
         raise DomainError("event_late_entry_closed", round=event.late_rounds)
-    player = await arena.join(db, row, user, admitted=True)
-    if player.withdrawn_at is not None:      # back after leaving, while entry is still open: paired again
+    player = await arena.join(db, row, user, admitted=True, late_rounds=event.late_rounds if swiss else None)
+    now = _now()
+    # Back after leaving, while entry is still open: paired again. Entering after the start is being here: with
+    # check-in, a late entrant or one who missed it counts as present from the next round.
+    changed = player.withdrawn_at is not None or (
+        event.checkin_minutes > 0 and player.checked_in_at is None and now >= as_utc(row.starts_at))
+    if changed:
         player.withdrawn_at = None
+        if event.checkin_minutes and now >= as_utc(row.starts_at):
+            player.checked_in_at = player.checked_in_at or now
         await db.commit()
     return await view(db, event.id, user)
 
@@ -254,14 +262,26 @@ async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | Non
     leaves them out - and keeps the results so far.
     """
     now = now or _now()
-    event, row, player = await _joined(db, event_id, user)
-    if now < as_utc(row.starts_at):
-        await db.execute(select(Arena.id).where(Arena.id == row.id).with_for_update())
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    # The arena row first, then the entry - the order of advance_swiss, so the two never wait on each other in a
+    # circle; under the lock the round is read again: a round opened a moment ago seats this player, who then withdraws
+    # instead of being deleted with a game in play.
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                         ArenaPlayer.user_id == user.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    if now < as_utc(row.starts_at) and row.current_round == 0:
+        await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id == row.id,
+                                                     ArenaReminder.user_id == user.id))
         await db.delete(player)
     else:
         player.withdrawn_at = player.withdrawn_at or now
-        await arena.leave_waiting(row.id, user.id)
     await db.commit()
+    await arena.leave_waiting(row.id, user.id)       # Redis after the commit: no row lock held across the network
     return await view(db, event.id, user, now)
 
 
@@ -286,10 +306,13 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
                   and (row.format != "swiss" or event_rules.late_entry_open(row.current_round, event.late_rounds)))
     organizer = viewer.id == event.organizer_id
     joined = entry is not None
-    out["me"] = {"joined": joined, "may_enter": entry_open and not joined and admitted and players < event.max_players,
+    withdrawn = entry is not None and entry.withdrawn_at is not None
+    returning = withdrawn and entry_open         # a player who left may come back while entry is open
+    out["me"] = {"joined": joined, "may_enter": returning or (entry_open and not joined and admitted
+                                                            and players < event.max_players),
                  "needs_code": event.audience == "code" and not (joined or organizer),
                  "checked_in": entry is not None and entry.checked_in_at is not None,
-                 "withdrawn": entry is not None and entry.withdrawn_at is not None,
+                 "withdrawn": withdrawn,
                  "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
     if admitted or joined:
         out["audience_ref"] = event.audience_ref
