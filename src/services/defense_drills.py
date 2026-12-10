@@ -25,9 +25,8 @@ Progress is by the themes find_the_threat / blunder_check, the exercise stage by
 
 Where it is stored: exercises -- the defense_drills table (loaded from the sample file, import_drills); progress --
 theme_progress; the exercise the player is solving now -- Redis defense:session:{user_id} (lives SESSION_TTL_S),
-recently served ones -- the list defense:recent:{user_id} (RECENT_KEPT entries, RECENT_TTL_S). The correct moves, the threat and the refutations are not sent to
-the client before the
-answer (public_view).
+recently served ones -- the list defense:recent:{user_id} (RECENT_KEPT entries, RECENT_TTL_S). The correct moves, the
+threat and the refutations are not sent to the client before the answer (public_view).
 """
 
 import csv
