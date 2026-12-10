@@ -23,7 +23,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -31,10 +31,22 @@ from src.core.errors import DomainError
 from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer, ArenaReminder
-from src.models.club import Club
+from src.models.club import Club, ClubMember
 from src.models.event import Event, EventInvite
+from src.models.team import TeamMember
 from src.models.user import User
-from src.services import account_state, arena, club_rules, clubs, event_rules, league, matchmaker, moderation
+from src.services import (
+    account_state,
+    arena,
+    club_rules,
+    clubs,
+    event_rules,
+    kid_mode,
+    league,
+    matchmaker,
+    moderation,
+    notifications,
+)
 
 
 def _now() -> datetime:
@@ -89,6 +101,12 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
         raise DomainError("event_fair_play")
     moderation.ensure_may_write(organizer)
     base_ms, inc_ms = matchmaker.validate_time_control(spec.base_time_ms, spec.increment_ms)
+    if kid_mode.is_kid(organizer):
+        # A child organises without free text (owner decision of 10.12.2026, section 15.4): no description, and the
+        # name is the server's - the nickname and the control, words in no language - whatever the client sent.
+        if spec.description.strip():
+            raise DomainError("event_kid_mode_text")
+        spec = replace(spec, title=kid_title(organizer.username, base_ms, inc_ms))
     title = club_rules.clean(spec.title)
     description = club_rules.free_text(spec.description, event_rules.DESCRIPTION_MAX)
     club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_flagged) of the name
@@ -112,7 +130,107 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     await db.flush()
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
     await db.commit()
+    await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title})
     return await view(db, event.id, organizer, now)
+
+
+def kid_title(username: str, base_ms: int, inc_ms: int) -> str:
+    """The name of a child's tournament: "<nickname> 3+2" (minutes, seconds of increment), cut to the name's limit."""
+    control = f"{base_ms / 60_000:g}+{inc_ms // 1000}"
+    return f"{username[:event_rules.TITLE_LENGTH[1] - len(control) - 1]} {control}"
+
+
+async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject) -> None:
+    """
+    The same notification to many players (an invitation list, a cancelled tournament's field): every row is recorded
+    and committed first, then delivered - the network is never awaited with the database work open.
+    """
+    if not user_ids:
+        return
+    sent = [(user_id, await notifications.record(db, user_id, kind, payload, commit=False)) for user_id in user_ids]
+    await db.commit()
+    for user_id, notification in sent:
+        await notifications.deliver(user_id, notification)
+
+
+async def cancel(db: AsyncSession, event_id: int, organizer: User, now: datetime | None = None) -> JsonObject:
+    """
+    The organiser cancels a tournament before its start (task 47.5): no entry or pairing any more - the arena's last
+    start and its end are set to the start, a Swiss is marked finished - and every player who entered is told
+    (event_cancelled). Refusals: event_organizer_only, event_cancel_closed (started or cancelled already).
+    """
+    ensure_enabled()
+    now = now or _now()
+    event, row = await _event(db, event_id)
+    if event.organizer_id != organizer.id:
+        raise DomainError("event_organizer_only")
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    if event.cancelled_at is not None or now >= as_utc(row.starts_at) or row.current_round > 0:
+        raise DomainError("event_cancel_closed")
+    event.cancelled_at = now
+    row.ends_at = row.starts_at
+    row.finished_at = now
+    entered = list((await db.execute(select(ArenaPlayer.user_id).where(ArenaPlayer.arena_id == row.id))).scalars())
+    await db.commit()
+    await _notify(db, [uid for uid in entered if uid != organizer.id], "event_cancelled",
+                  {"event_id": event.id, "title": event.title})
+    return await view(db, event.id, organizer, now)
+
+
+# --- lists (task 47.5) --------------------------------------------------------------------------------------------
+
+# How many tournaments one list shows; how long a finished one stays in "mine".
+LIST_SIZE = 50
+MINE_KEEP = timedelta(days=30)
+# The lists a player can ask for: "open" - anyone may enter; "for_me" - the clubs, teams and invitations that let the
+# player in; "mine" - organised or entered. A code tournament is never listed but to its organiser and players.
+SCOPES = ("open", "for_me", "mine")
+
+
+def _not_over(now: datetime) -> ColumnElement[bool]:
+    """A tournament still ahead or running (the same rule as _upcoming), not cancelled."""
+    return and_(Event.cancelled_at.is_(None),
+                or_(and_(Arena.format.in_(arena.ROUND_FORMATS), Arena.finished_at.is_(None)),
+                    and_(Arena.format.not_in(arena.ROUND_FORMATS), Arena.ends_at > now)))
+
+
+async def listing(db: AsyncSession, scope: str, viewer: User | None, now: datetime | None = None) -> JsonObject:
+    """A list of tournament cards (without the viewer's own fields), the nearest start first ("mine": newest first)."""
+    ensure_enabled()
+    now = now or _now()
+    query = select(Event, Arena).join(Arena, Arena.id == Event.arena_id)
+    if scope == "open":
+        query = query.where(Event.audience == "open", _not_over(now)).order_by(Arena.starts_at, Event.id)
+    elif viewer is None:
+        return {"events": []}
+    elif scope == "for_me":
+        clubs_in = select(ClubMember.club_id).where(ClubMember.user_id == viewer.id, ClubMember.pending_guardian.is_(False))
+        coached = select(Club.id).where(Club.coach_id == viewer.id)
+        teams_in = select(TeamMember.team_id).where(TeamMember.user_id == viewer.id)
+        invited = select(EventInvite.event_id).where(EventInvite.user_id == viewer.id)
+        query = query.where(_not_over(now), or_(
+            and_(Event.audience == "club", or_(Event.audience_ref.in_(clubs_in), Event.audience_ref.in_(coached))),
+            and_(Event.audience == "team", Event.audience_ref.in_(teams_in)),
+            and_(Event.audience == "invited", Event.id.in_(invited)))).order_by(Arena.starts_at, Event.id)
+    else:
+        entered = select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == viewer.id)
+        query = query.where(or_(Event.organizer_id == viewer.id, Event.arena_id.in_(entered)),
+                            Arena.starts_at > now - MINE_KEEP).order_by(Arena.starts_at.desc(), Event.id.desc())
+    rows = (await db.execute(query.limit(LIST_SIZE))).tuples().all()
+    players, unfinished = await arena.counts(db, [row.id for _, row in rows])
+    names = await _organizer_names(db, [event.organizer_id for event, _ in rows])
+    cards = [_view(event, row, now, None, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
+                   organizer=names.get(event.organizer_id or 0)) for event, row in rows]
+    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, {"events": cards},
+                                              name_keys=("organizer",))
+
+
+async def _organizer_names(db: AsyncSession, ids: list[int | None]) -> dict[int, str]:
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    return dict((await db.execute(select(User.id, User.username).where(User.id.in_(wanted)))).tuples().all())
 
 
 async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.EventSpec) -> int:
@@ -319,7 +437,7 @@ async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | Non
 
 
 def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_games: int = 0, players: int = 0,
-          entry: ArenaPlayer | None = None, admitted: bool = False) -> JsonObject:
+          entry: ArenaPlayer | None = None, admitted: bool = False, organizer: str | None = None) -> JsonObject:
     """
     The tournament card: its own fields and its arena's (format, control, start, end, status). For a signed-in viewer:
     joined; may_enter - "Enter" would work now (the audience lets them in, the tournament is not cancelled, full or
@@ -330,6 +448,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
     out: JsonObject = {
         "id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
         "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
+        "organizer": organizer,
         "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds, "round_gap_s": event.round_gap_s,
         "next_round_at": as_utc(row.next_round_at).isoformat() if row.next_round_at else None,
         "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
@@ -338,13 +457,13 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
     entry_open = (event.cancelled_at is None and not viewer.is_cheater and out["arena"]["status"] != "finished"
                   and (row.format != "arena" or now < arena.last_start(row))
                   and (row.format != "swiss" or event_rules.late_entry_open(row.current_round, event.late_rounds)))
-    organizer = viewer.id == event.organizer_id
+    is_organizer = viewer.id == event.organizer_id
     joined = entry is not None
     withdrawn = entry is not None and entry.withdrawn_at is not None
     returning = withdrawn and entry_open         # a player who left may come back while entry is open
     out["me"] = {"joined": joined, "may_enter": returning or (entry_open and not joined and admitted
                                                             and players < event.max_players),
-                 "needs_code": event.audience == "code" and not (joined or organizer),
+                 "needs_code": event.audience == "code" and not (joined or is_organizer),
                  "checked_in": entry is not None and entry.checked_in_at is not None,
                  "withdrawn": withdrawn,
                  "skip_round": entry.skip_round if entry is not None and (entry.skip_round or 0) > row.current_round
@@ -353,7 +472,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
                  "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
     if admitted or joined:
         out["audience_ref"] = event.audience_ref
-    if organizer:
+    if is_organizer:
         out["entry_code"] = event.entry_code
     return out
 
@@ -370,5 +489,7 @@ async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now:
         entry = await db.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
                                                           ArenaPlayer.user_id == viewer.id))
         admitted = await _may_enter(db, event, viewer, None)
-    return _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
-                 entry=entry, admitted=admitted)
+    names = await _organizer_names(db, [event.organizer_id])
+    card = _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
+                 entry=entry, admitted=admitted, organizer=names.get(event.organizer_id or 0))
+    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, card, name_keys=("organizer",))

@@ -693,9 +693,14 @@ For each section: what it does → files → where the data comes from → how i
   two), withdrawal after two no-shows in a row (`arena_players.missed_in_row`, custom tournaments only), and the
   organiser's pause between rounds (`events.round_gap_s` up to 30 minutes; `arenas.next_round_at`, opened by the
   minute's beat task).
+- **Lists and the organiser** (task 47.5a): `GET /events?scope=open|for_me|mine` (open - anyone may enter; for_me -
+  the club, team and invitation tournaments that let the viewer in, never a code one; mine - organised or entered,
+  30 days back); `POST /events/{id}/cancel` before the start. Notifications `event_invite` and `event_cancelled`
+  (push too) carry the title only. The organiser's name is masked like any hidden child's; a child organises without
+  free text - no description, the name is the server's ("<nickname> 3+2").
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `event_rounds`, `integration/test_event_races`.
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.
 
 ## 5. Background and scheduled tasks
 

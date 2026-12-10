@@ -30,12 +30,13 @@ logger = logging.getLogger(__name__)
 # games (task 17.2: a challenge, an accepted challenge, the opponent's move, a draw offer, the end; task 35.19: a
 # reminder of the running deadline), the start of a simul the player joined, coaching clubs (task 25.3: a student
 # joined - to the coach, a new homework - to the students), a moderator's decision against the player with its reason
-# (moderation_action, DSA) and the fair-play flag set or removed, with the reason (fair_play_flag, task 36.5). A new
+# (moderation_action, DSA) and the fair-play flag set or removed, with the reason (fair_play_flag, task 36.5), custom
+# tournaments (sprint 47: an invitation, a tournament the organiser cancelled - to its players). A new
 # kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``).
 KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_reminder", "post_comment",
          "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
          "correspondence_move", "correspondence_draw", "correspondence_over", "correspondence_reminder", "simul_started",
-         "club_joined", "club_assignment", "moderation_action", "fair_play_flag")
+         "club_joined", "club_assignment", "moderation_action", "fair_play_flag", "event_invite", "event_cancelled")
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
 
 

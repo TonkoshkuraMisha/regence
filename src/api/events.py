@@ -8,7 +8,7 @@ CUSTOM_EVENTS_ENABLED until stage 1 is complete (events_off, 404).
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,8 @@ _CODES = {
     "event_checkin_closed": status.HTTP_409_CONFLICT, "arena_not_joined": status.HTTP_409_CONFLICT,
     "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS, "event_skip_closed": status.HTTP_409_CONFLICT,
     "event_byes_used": status.HTTP_409_CONFLICT, "event_withdrawn": status.HTTP_409_CONFLICT,
+    "event_organizer_only": status.HTTP_403_FORBIDDEN, "event_kid_mode_text": status.HTTP_403_FORBIDDEN,
+    "event_cancel_closed": status.HTTP_409_CONFLICT,
 }
 
 
@@ -77,6 +79,26 @@ async def create(payload: EventIn, user: User = Depends(get_current_user),
     try:
         fields = payload.model_dump()
         return await service.create(db, user, event_rules.EventSpec(**{**fields, "invites": tuple(fields["invites"])}))
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("", response_model=None)
+async def listing(scope: Literal["open", "for_me", "mine"] = Query("open"), user: User | None = Depends(optional_user),
+                  db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Tournament cards (task 47.5): open to anyone, the ones that let the viewer in, or the viewer's own."""
+    try:
+        return await service.listing(db, scope, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/cancel", response_model=None)
+async def cancel(event_id: int, user: User = Depends(get_current_user),
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The organiser cancels the tournament before its start; its players are told (task 47.5)."""
+    try:
+        return await service.cancel(db, event_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
 
