@@ -148,3 +148,16 @@ def test_the_sweep_is_scheduled_on_the_analysis_queue():
 
     assert "index_missed_positions" in {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
     assert celery_app.conf.task_routes["index_missed_positions"] == {"queue": "analysis"}
+
+
+def test_only_the_locked_path_indexes_a_game():
+    # Review of #793: the archive script called index_game on rows read earlier, without the lock, while the hourly
+    # sweep could index the same game - counted twice. Every caller goes through index_by_id now.
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    callers = sorted(
+        str(path.relative_to(root)) for folder in ("src", "scripts") for path in (root / folder).rglob("*.py")
+        if re.search(r"\bindex_game\(", path.read_text(encoding="utf-8"))
+    )
+    assert callers == [str(Path("src/services/position_index.py"))]

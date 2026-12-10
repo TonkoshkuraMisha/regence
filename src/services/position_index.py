@@ -80,7 +80,8 @@ def plies_of(pgn: str) -> tuple[str, list[tuple[int, str, int]]] | None:
 
 async def index_game(db: AsyncSession, game: Game) -> bool:
     """
-    Adds a game to the index (without commit). True - added; a repeated call changes nothing. A finished game
+    Adds a game to the index (without commit). True - added; a repeated call changes nothing. The caller holds the game
+    row's lock and a fresh copy of it (index_by_id), or two indexers could both read "not indexed". A finished game
     that cannot be indexed (custom position, no result, no moves) is still marked
     games.positions_indexed so as not to return to it. In position_games the first ply at which the
     position occurred in the game is recorded.
@@ -95,9 +96,11 @@ async def index_game(db: AsyncSession, game: Game) -> bool:
     white, draw, black = RESULTS[result]
     # A move from a position is counted once per game, even if the position was repeated.
     moves = Counter((key, uci) for key, uci, _ in plies)
+    # In key order, not ply order: two games that pass the same positions in another order would otherwise lock the
+    # shared rows in opposite orders and deadlock (review of #793).
     stats = dialect_insert(db, PositionStat).values([
         {"position_hash": key, "move_uci": uci, "white_wins": white, "draws": draw, "black_wins": black}
-        for key, uci in moves
+        for key, uci in sorted(moves)
     ])
     excluded = stats.excluded
     await db.execute(stats.on_conflict_do_update(

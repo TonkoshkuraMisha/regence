@@ -24,7 +24,7 @@ async def main(batch: int) -> None:
 
     from src.core.config import settings
     from src.models.game import Game, GameStatus
-    from src.services.position_index import index_game
+    from src.services.position_index import index_by_id
 
     engine = create_async_engine(settings.async_database_url, poolclass=NullPool)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -35,16 +35,18 @@ async def main(batch: int) -> None:
         done = added = 0
         last_id = 0
         while True:
-            games = (await db.execute(
-                select(Game).where(pending, Game.id > last_id).order_by(Game.id).limit(batch)
-            )).scalars().all()
-            if not games:
+            ids = list((await db.execute(
+                select(Game.id).where(pending, Game.id > last_id).order_by(Game.id).limit(batch)
+            )).scalars())
+            await db.rollback()
+            if not ids:
                 break
-            for game in games:
-                added += await index_game(db, game)
-            await db.commit()
-            last_id = games[-1].id
-            done += len(games)
+            # One game per locked transaction (index_by_id), like the hourly sweep index_missed_positions that may drain
+            # the same backlog at the same time: a game is never counted twice (task 45.20, review of #793).
+            for game_id in ids:
+                added += await index_by_id(db, game_id)
+            last_id = ids[-1]
+            done += len(ids)
             print(f"{done}/{total} games, {added} in the index ({time.monotonic() - started:.0f} s)", flush=True)
     await engine.dispose()
 
