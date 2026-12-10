@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from src.models.game_outcome import GameResult
+from src.services import swiss_pairing
 
 Result = Literal[GameResult.WHITE_WINS, GameResult.BLACK_WINS, GameResult.DRAW]
 Stage = Literal["main", "rematch", "armageddon"]
@@ -168,16 +169,16 @@ def swiss_standings(seats: list[int], games: list[GameRecord]) -> list[Standing]
     ]
 
 
-def swiss_pairings(seats: list[int], games: list[GameRecord]) -> list[tuple[int, int]]:
+def swiss_pairings(seats: list[int], games: list[GameRecord],
+                   standing: dict[int, float] | None = None) -> list[tuple[int, int]]:
     """
     Pairs of the next round (White, Black), by board, for an even field: by the criteria of the FIDE Dutch system
     through a maximum weight matching (swiss_pairing.py, task 47.3, ADR-010). Round one is the top half of the seeding
-    against the bottom half (1-5, 2-6...), colours alternating by board. games are in the order they were played.
+    against the bottom half (1-5, 2-6...), colours alternating by board. games are in the order they were played;
+    standing - the real points per seat when byes or left-out games make them differ from the games (the arena).
     """
-    from src.services import swiss_pairing
-
     played = [swiss_pairing.Played(g.white, g.black, _score(g, g.white)) for g in games]
-    return swiss_pairing.pair_round(seats, played)
+    return swiss_pairing.pair_round(seats, played, standing)
 
 
 # --- Knockout ------------------------------------------------------------------------------------

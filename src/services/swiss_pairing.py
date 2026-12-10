@@ -8,11 +8,13 @@ players, exponential when a late round of a big field has few repeat-free pairin
 edge of a graph whose weight encodes the Dutch criteria in their order of priority, and the heaviest perfect matching
 (Edmonds' blossom algorithm, networkx.max_weight_matching, polynomial: about 3 s for 256 players) is the round. The same
 idea is used by established pairing programs; the result follows the criteria below in their order, but it is not
-certified bit for bit against a FIDE-endorsed engine.
+certified bit for bit against a FIDE-endorsed engine. Also left out: a bye counted as a downfloat, and the float rules
+that look two rounds back.
 
 The criteria, from the strongest (PENALTIES, a smaller total is better):
 1. no rematch (C.04.3 C1) - allowed only if no perfect matching exists without one (tiny fields, late rounds);
-2. no two players with the same absolute colour preference meet (C3);
+2. no two players with the same absolute colour preference meet (C3; its exception for the last round's topscorers is
+   left out - they get the same weight as anybody, which can only cost a slightly larger score gap at the very top);
 3. the smallest score differences inside pairs - the sum of their squares, so pairs stay in their score group and a
    floater meets the nearest group;
 4. no player floats in the same direction twice in a row (a player paired down last round is not paired down again, one
@@ -84,8 +86,12 @@ class Played:
     white_score: float
 
 
-def entrants(seats: list[int], games: list[Played]) -> dict[int, Entrant]:
-    """The players of the round from the games so far, replayed in order (the floats need the scores before each game)."""
+def entrants(seats: list[int], games: list[Played], standing: dict[int, float] | None = None) -> dict[int, Entrant]:
+    """
+    The players of the round from the games so far, replayed in order (the floats need the scores before each game).
+    standing - the players' real points when the games alone do not tell them: a bye, or a game against a player no
+    longer paired (flagged, withdrawn), whose game is left out of the replay but whose point the winner keeps.
+    """
     people = {seat: Entrant(seat) for seat in seats}
     for game in games:
         white, black = people.get(game.white), people.get(game.black)
@@ -100,6 +106,9 @@ def entrants(seats: list[int], games: list[Played]) -> dict[int, Entrant]:
         black.points += 1 - game.white_score
         white.last_float = (before_black > before_white) - (before_black < before_white)
         black.last_float = (before_white > before_black) - (before_white < before_black)
+    for seat, points in (standing or {}).items():
+        if seat in people:
+            people[seat].points = points
     return people
 
 
@@ -174,14 +183,15 @@ def _colours(a: Entrant, b: Entrant, board: int) -> tuple[int, int]:
     return (a.seat, b.seat) if board % 2 == 0 else (b.seat, a.seat)
 
 
-def pair_round(seats: list[int], games: list[Played]) -> list[tuple[int, int]]:
+def pair_round(seats: list[int], games: list[Played],
+               standing: dict[int, float] | None = None) -> list[tuple[int, int]]:
     """
     The pairs (White, Black) of the next round for an even number of seats, by board: the highest score first. The bye
-    of an odd field is decided before (arena.py, the lowest-scored player without one).
+    of an odd field is decided before (arena.py, the lowest-scored player without one); standing - see entrants.
     """
     if len(seats) % 2:
         raise ValueError("an odd field needs its bye decided first")
-    people = entrants(seats, games)
+    people = entrants(seats, games, standing)
     ranked = _ranking(people)
     ranks = _group_ranks(ranked)
     place = {person.seat: index for index, person in enumerate(ranked)}

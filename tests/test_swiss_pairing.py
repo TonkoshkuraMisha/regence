@@ -55,16 +55,21 @@ def test_each_level_outweighs_everything_below_it():
         assert weights[level] > below
 
 
-def test_a_player_floated_down_is_not_floated_down_again():
-    # Before round 3: 1 has 2 points; 2, 3, 4 have 1; 5 has 1; 6 has 0. 1 floated down in round 2 (it met 3 on 1 v 0).
-    # Group {1} must float again, but now the nearest group has players who did not float up last round: still the
-    # pairing keeps everyone paired without rematches.
-    games = [Played(1, 4, 1), Played(5, 2, 0), Played(3, 6, 1),
-             Played(3, 1, 0), Played(2, 6, 1), Played(4, 5, 0.5)]
-    pairs = sp.pair_round(list(range(1, 7)), games)
-    met = {frozenset((g.white, g.black)) for g in games}
-    assert all(frozenset(p) not in met for p in pairs)
-    assert sorted(itertools.chain(*pairs)) == list(range(1, 7))
+def test_a_repeated_float_direction_costs_on_its_own_level():
+    # The upper player floated down last round, the lower one floated up: each repeat of a direction is one penalty,
+    # weighed below the score gap and above the colours (C.04.3 float rules).
+    upper = Entrant(1, points=2, colours=["w", "b"], last_float=-1)
+    lower = Entrant(2, points=1, colours=["b", "w"], last_float=+1)
+    ranks = {1: (0, 1), 2: (0, 1)}
+    assert sp._penalties(upper, lower, ranks)[3] == 2
+    fresh = Entrant(3, points=1, colours=["b", "w"], last_float=0)
+    assert sp._penalties(upper, fresh, {1: (0, 1), 3: (0, 1)})[3] == 1
+
+
+def test_the_one_repeat_free_pairing_is_found_even_when_unnatural():
+    # Rounds 1-2 met 1-3, 2-4, 1-2, 3-4: the only pairing without a rematch is 1-4, 2-3 - not the S1-S2 order.
+    games = [Played(1, 3, 0.5), Played(2, 4, 0.5), Played(2, 1, 0.5), Played(4, 3, 0.5)]
+    assert {frozenset(p) for p in sp.pair_round([1, 2, 3, 4], games)} == {frozenset((1, 4)), frozenset((2, 3))}
 
 
 def test_a_rematch_only_when_nothing_else_is_possible():
@@ -72,6 +77,13 @@ def test_a_rematch_only_when_nothing_else_is_possible():
     games = [Played(1, 2, 1), Played(3, 4, 1), Played(1, 3, 0.5), Played(2, 4, 0.5), Played(1, 4, 1), Played(2, 3, 0)]
     pairs = sp.pair_round([1, 2, 3, 4], games)
     assert sorted(itertools.chain(*pairs)) == [1, 2, 3, 4]
+
+
+def test_the_real_standing_counts_a_bye_and_a_win_over_a_dropped_player():
+    # 3 beat a player who is no longer paired (the game is left out) and 4 had a bye: by the games alone all four have
+    # nothing, by the table 3 and 4 have a point - they meet each other, not the natural 1-3, 2-4.
+    pairs = sp.pair_round([1, 2, 3, 4], [], standing={1: 0.0, 2: 0.0, 3: 1.0, 4: 1.0})
+    assert frozenset((3, 4)) in {frozenset(p) for p in pairs}
 
 
 def _simulate(players: int, rounds: int, seed: int) -> list[list[tuple[int, int]]]:
@@ -115,9 +127,9 @@ def test_a_round_of_256_players_is_quick_enough():
     # The largest custom Swiss (event_rules.FORMAT_MAX_PLAYERS); the round runs in a thread off the event loop.
     rng = random.Random(5)
     seats = list(range(1, 257))
-    games = []
-    for pairs in (sp.pair_round(seats, []),):
-        games += [Played(w, b, rng.choice((1.0, 0.5, 0.0))) for w, b in pairs]
+    games: list[Played] = []
+    for _ in range(3):                                      # a later round: groups thin, rematches to avoid
+        games += [Played(w, b, rng.choice((1.0, 0.5, 0.0))) for w, b in sp.pair_round(seats, games)]
     started = time.perf_counter()
     assert len(sp.pair_round(seats, games)) == 128
     assert time.perf_counter() - started < 30

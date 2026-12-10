@@ -699,9 +699,13 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     # Only played games between pairable players feed the pairing (as with the bye before): a win over a player flagged
     # since weighs nothing in the order of pairs - the pairs stay valid; the table keeps its own points (arena_results).
     records = pairing_records(games, seat_of, seats)
-    # The matching is CPU work (about 3 s for a full division, task 47.3): a thread keeps the event loop - live games,
-    # clocks - running meanwhile; the arena row stays locked, so nobody else opens this round.
-    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records)
+    # The real points of the table (a Swiss win is 2 arena points): a bye and a game against a player no longer pairable
+    # count, though neither is a record of the replay (task 47.3).
+    table_points = {seat_of[p.user_id]: p.score / points(1.0, 0) for p in pairable}
+    # The matching is CPU work (about 3 s for a full division of 256, task 47.3). In a thread the event loop keeps
+    # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
+    # the arena row stays locked, so nobody else opens this round.
+    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points)
     prepared = [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
                 for white_seat, black_seat in pairs]
     await _launch_round(db, arena, prepared)
