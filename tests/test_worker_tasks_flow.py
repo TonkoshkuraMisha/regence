@@ -238,3 +238,30 @@ def test_arena_awards(monkeypatch, count):
 def test_task_database_url_comes_from_settings(monkeypatch):
     monkeypatch.undo()
     assert tasks._task_database_url() == tasks.settings.async_database_url
+
+
+def test_a_failed_puzzle_extraction_leaves_a_usable_session(monkeypatch, task_db):
+    """
+    D-15 (cold review 08.12, task 45.18): a flush that failed in the puzzle step left the session waiting for a rollback,
+    and the next step (the rival errors of a historical bot) failed on it too. The task undoes it before going on.
+    """
+    from sqlalchemy import select
+
+    from src.models.puzzle import PersonalPuzzle
+
+    reached: list[str] = []
+
+    async def failing_puzzles(db, game_id):
+        db.add(PersonalPuzzle())           # no required fields: the flush fails as a lost race or a bad row would
+        await db.flush()
+
+    async def rivals(db, game_id):
+        await db.execute(select(1))        # PendingRollbackError here before the fix
+        reached.append("rival")
+
+    monkeypatch.setattr(tasks.position_index, "index_by_id", _recorder([], "index"))
+    monkeypatch.setattr(tasks.analysis_service, "analyze_full_game", _recorder([], "analyze", result={"moves": []}))
+    monkeypatch.setattr(tasks.personal_puzzles, "extract_for_game", failing_puzzles)
+    monkeypatch.setattr(tasks.bot_memory, "record_rival_errors", rivals)
+    assert tasks.analyze_game_task(5) == {"moves": []}
+    assert reached == ["rival"]
