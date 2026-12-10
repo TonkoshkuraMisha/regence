@@ -39,6 +39,11 @@ class Event(Base):
     audience_ref: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # The entry code of the "code" audience (club_rules.new_code); the organiser sees it on the card and shares it.
     entry_code: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # Check-in (task 47.4): minutes before the start when presence is confirmed; 0 - none, everyone who entered plays.
+    checkin_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A Swiss takes new players while its current round is at most this one (0 - only before the start); they are paired
+    # from the next round with the points they have.
+    late_rounds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # The participant cap the organiser chose, within the organiser's level (event_rules.max_players).
     max_players: Mapped[int] = mapped_column(Integer)
     # The organiser cancelled it before the start; a cancelled tournament takes no entries and no longer counts towards

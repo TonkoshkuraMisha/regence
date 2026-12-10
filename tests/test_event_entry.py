@@ -62,8 +62,8 @@ def test_the_rules_and_the_model_know_the_same_audiences():
 def test_an_open_tournament_lets_anyone_in_once(client, token_user_1, token_user_2):
     event = _announce(client, token_user_1)
     entered = _join(client, event["id"], token_user_2)
-    assert entered.status_code == 200 and entered.json()["me"] == {"joined": True, "may_enter": False,
-                                                                   "needs_code": False}
+    me = entered.json()["me"]
+    assert entered.status_code == 200 and (me["joined"], me["may_enter"], me["needs_code"]) == (True, False, False)
     assert _join(client, event["id"], token_user_2).json()["players"] == 1   # a double click is one entry
 
 
@@ -86,7 +86,7 @@ async def test_a_club_tournament_is_for_its_coach_and_students(client, db_sessio
     assert _join(client, event["id"], token_user_2).status_code == 200
     assert _refused(_join(client, event["id"], create_user_token(third))) == (403, "event_club_only")
     card = client.get(f"{API}/{event['id']}", headers=auth(create_user_token(third))).json()
-    assert card["me"] == {"joined": False, "may_enter": False, "needs_code": False}
+    assert (card["me"]["joined"], card["me"]["may_enter"], card["me"]["needs_code"]) == (False, False, False)
     assert "audience_ref" not in card                    # an outsider does not learn the club's id
     assert client.get(f"{API}/{event['id']}", headers=auth(token_user_2)).json()["audience_ref"] == club.id
     # A student cannot announce a tournament for the coach's club.

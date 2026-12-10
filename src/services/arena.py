@@ -429,6 +429,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     me = await _player(db, arena.id, user.id)
     if me is None:
         raise DomainError("arena_not_joined")
+    if me.withdrawn_at is not None:      # left a custom tournament (task 47.4): no new game
+        await leave_waiting(arena.id, user.id)
+        raise DomainError("event_withdrawn")
     try:
         # Flagged after joining (task 39.55): no new game, and the waiting line forgets them. A closed account does not
         # get here - its sessions are revoked when deletion is requested (task 42.11); a waiting one is dropped below.
@@ -718,9 +721,12 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     if arena.format == "match":
         await _advance_match(db, arena, players, now)
         return
-    # Seats stay by the whole field (the order of the table); only those pairable_ids allows get a game or the bye.
+    # Seats stay by the whole field (the order of the table); only those pairable_ids allows get a game or the bye -
+    # and of a custom tournament (task 47.4) not one who left it, nor in round one one who did not check in.
     standing = await pairable_ids(db, [p.user_id for p in players])
-    pairable = [p for p in players if p.user_id in standing]
+    checkin = await db.scalar(select(Event.checkin_minutes).where(Event.arena_id == arena.id)) or 0
+    pairable = [p for p in players if p.user_id in standing and p.withdrawn_at is None
+                and not (checkin and arena.current_round == 0 and p.checked_in_at is None)]
     if arena.current_round >= arena.rounds or len(pairable) < 2:
         arena.finished_at = now
         return

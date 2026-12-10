@@ -685,9 +685,14 @@ For each section: what it does → files → where the data comes from → how i
   (`event_full`); the site's `/arenas/{id}/join` refuses a custom tournament (`event_entry_only`).
   The card tells a signed-in viewer `joined`, `may_enter` (entering would work now) and `needs_code`; the club or team
   id only to those the audience lets in, the code only to the organiser.
+- **Rounds of a custom Swiss** (task 47.4a): optional check-in (`checkin_minutes` before the start; round one pairs only
+  those who confirmed, `POST /events/{id}/check-in`), late entry while the current round is at most `late_rounds`
+  (default half the rounds; paired from the next round), leaving (`POST /events/{id}/leave`): before the start the seat
+  is freed, after it `arena_players.withdrawn_at` - no new pairing, the results stay; entering again while entry is open
+  brings the player back.
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `integration/test_event_races`.
+- **Tests.** `events`, `event_entry`, `event_rounds`, `integration/test_event_races`.
 
 ## 5. Background and scheduled tasks
 

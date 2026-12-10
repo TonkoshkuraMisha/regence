@@ -81,6 +81,11 @@ class ArenaPlayer(Base):
     rating: Mapped[int] = mapped_column(Integer)
     # Swiss: bye rounds with an odd number of players (each gets at most one).
     byes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Custom tournaments (task 47.4, src/services/events.py): the moment the player confirmed presence before the start
+    # (a tournament with check-in pairs only them in round one) and the moment they left after the start (no new
+    # pairings; the results stay in the table). Site arenas never set them.
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The player's conference at the moment of joining (33.6): their points go to its standings; empty - no country is set in
     # the profile.
     conference: Mapped[str | None] = mapped_column(String(16), nullable=True)
