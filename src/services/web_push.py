@@ -127,6 +127,15 @@ async def subscribe(db: AsyncSession, user: User, *, endpoint: str, p256dh: str,
     await db.commit()
 
 
+async def forget_all(db: AsyncSession, user_id: int) -> None:
+    """
+    Delete every subscription of the player, without a commit: the caller commits it together with the token revocation
+    (task 39.63) - "log out everywhere", a password change or reset, two-step sign-in, a deletion request. A device
+    signed out that way must receive no more of the player's notifications.
+    """
+    await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user_id))
+
+
 async def unsubscribe(db: AsyncSession, user: User, endpoint: str) -> None:
     """Forget the player's subscription of this browser (turning push off in the settings)."""
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id,

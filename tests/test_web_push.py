@@ -175,3 +175,36 @@ async def test_signing_out_everywhere_drops_the_push_subscriptions(client, push_
     db_session.expire_all()
     left = (await db_session.execute(select(PushSubscription.endpoint))).scalars().all()
     assert left == [theirs["endpoint"]]
+
+
+async def test_a_password_reset_and_a_deletion_request_drop_the_push_subscriptions(push_on, test_user_1, db_session):
+    """
+    Independent review of #783: a reset by e-mail link and a deletion request revoke the tokens on their own path, not
+    through revoke_everywhere; they drop the subscriptions too (web_push.forget_all), so no signed-out device - even
+    during the deletion grace period - receives the player's notifications.
+    """
+    from src.models.user import User
+    from src.services import email_links
+
+    user_id = test_user_1.id
+
+    async def player() -> User:
+        found = await db_session.get(User, user_id, populate_existing=True)
+        assert found is not None
+        return found
+
+    async def subscriptions() -> int:
+        return len((await db_session.execute(select(PushSubscription.id))).scalars().all())
+
+    await web_push.subscribe(db_session, await player(), endpoint=ENDPOINT, **KEYS)
+    owner = await player()
+    owner.email = "owner@example.com"
+    await db_session.commit()
+    token = await email_links._issue(db_session, await player(), email_links.RESET, "owner@example.com", 3600)
+    await db_session.commit()
+    await email_links.confirm_reset(db_session, token, "a-brand-new-secret-77")
+    assert await subscriptions() == 0
+
+    await web_push.subscribe(db_session, await player(), endpoint=ENDPOINT, **KEYS)
+    await account.request_deletion(db_session, await player())
+    assert await subscriptions() == 0

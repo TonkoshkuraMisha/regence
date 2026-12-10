@@ -200,6 +200,10 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
         raise ApiError(400, "email_link_invalid")
     user.hashed_password = hashed
     user.token_version = (user.token_version or 0) + 1
+    # A reset after a leak signs every device out - their push subscriptions too (task 39.63).
+    from src.services import web_push
+
+    await web_push.forget_all(db, user.id)
     # The player's other reset links are no longer valid.
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user.id, EmailToken.purpose == RESET, EmailToken.used_at.is_(None),
