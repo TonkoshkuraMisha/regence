@@ -89,7 +89,8 @@ def _forget_worker_process(pid: int | None = None, **_: Any) -> None:
 
 ANALYSIS_QUEUE = "analysis"
 SIMULATION_QUEUE = "simulation"
-# Letters and Web Push (task 39.22): short network calls with no engine, on their own light worker.
+# Letters and Web Push (task 39.22) and the minute-sharp arena tasks (39.66): short work with no engine, on their own
+# light worker.
 NOTIFY_QUEUE = "notify"
 # Every queue a task can be routed to: each needs a worker in production and in development (tests/test_celery_queues.py),
 # and each is measured (regence_celery_queue_length) and shown by scripts/site_switches.py status.
@@ -129,11 +130,13 @@ celery_app.conf.update(
         "analyze_imported_game": {"queue": ANALYSIS_QUEUE},
         "simulate_tournament_game": {"queue": SIMULATION_QUEUE},
         "workout_reminders": {"queue": ANALYSIS_QUEUE},
-        "arena_reminders": {"queue": ANALYSIS_QUEUE},
+        # Minute-sharp arena work (task 39.66, cold audit 10.12): a round that starts or a reminder before the start
+        # must not wait behind Stockfish reviews in the analysis queue.
+        "arena_reminders": {"queue": NOTIFY_QUEUE},
         "archive_move_telemetry": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
-        "arena_rounds": {"queue": ANALYSIS_QUEUE},
+        "arena_rounds": {"queue": NOTIFY_QUEUE},
         "import_subscriptions": {"queue": ANALYSIS_QUEUE},
         # Task 39.22: what a player waits for does not queue behind engine work.
         "send_web_push": {"queue": NOTIFY_QUEUE},
