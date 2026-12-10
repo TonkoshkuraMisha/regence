@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.db.session import end_reads
 from src.models.push import PushSubscription
 from src.models.user import User
@@ -113,18 +114,23 @@ def _check(endpoint: str, p256dh: str, auth: str) -> None:
 
 
 async def subscribe(db: AsyncSession, user: User, *, endpoint: str, p256dh: str, auth: str) -> None:
-    """Store (or move to this player) a browser's subscription; beyond MAX_SUBSCRIPTIONS the oldest one goes."""
+    """
+    Store (or move to this player) a browser's subscription; beyond MAX_SUBSCRIPTIONS the oldest one goes. Safe to call
+    twice at once: one upsert on the endpoint, the player's row locked while the subscriptions are counted.
+    """
     if not settings.WEB_PUSH_PRIVATE_KEY:
         raise DomainError("push_off")
     _check(endpoint, p256dh, auth)
-    row = await db.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
-    if row is None:
-        db.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth))
-    else:
-        row.user_id, row.p256dh, row.auth = user.id, p256dh, auth
-    await db.flush()
-    ids = (await db.execute(select(PushSubscription.id).where(PushSubscription.user_id == user.id)
-                            .order_by(PushSubscription.id.desc()))).scalars().all()
+    # The player's row is locked until the commit (task 39.65): two new browsers at once each counted only its own row,
+    # and the player kept MAX_SUBSCRIPTIONS + 1. FOR NO KEY UPDATE does not block the foreign-key checks of other tables.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+    # One upsert on the unique endpoint (task 39.65): "look it up, then add" made a double click - or one browser
+    # signing in as two players at once - a 500 on push_subscriptions_endpoint_key.
+    insert = dialect_insert(db, PushSubscription).values(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth)
+    await db.execute(insert.on_conflict_do_update(
+        index_elements=["endpoint"],
+        set_={"user_id": insert.excluded.user_id, "p256dh": insert.excluded.p256dh, "auth": insert.excluded.auth}))
+    ids = await _newest_first(db, user.id)
     if len(ids) > MAX_SUBSCRIPTIONS:
         await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(ids[MAX_SUBSCRIPTIONS:])))
     await db.commit()
@@ -137,6 +143,12 @@ async def forget_all(db: AsyncSession, user_id: int) -> None:
     signed out that way must receive no more of the player's notifications.
     """
     await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user_id))
+
+
+async def _newest_first(db: AsyncSession, user_id: int) -> list[int]:
+    """The ids of the player's subscriptions, the newest first."""
+    return list((await db.execute(select(PushSubscription.id).where(PushSubscription.user_id == user_id)
+                                  .order_by(PushSubscription.id.desc()))).scalars().all())
 
 
 async def unsubscribe(db: AsyncSession, user: User, endpoint: str) -> None:
