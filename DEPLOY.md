@@ -320,8 +320,34 @@ Redis loss restarts the mover's clock at that moment. The log line `Server outag
 
 ## 6. Monitoring
 
-**At launch, before Prometheus** (cold audit 06.12, task 39.36): the stack has no Prometheus or Alertmanager of its own,
-so the alerts in `ops/prometheus/alerts.yml` fire only once one scrapes the server. Until then two alarms must exist:
+**Grafana Cloud: metrics, logs and alerts (owner decision 09.12.2026).** Logs used to live only in the containers, and
+`docker compose logs` lost them on every deploy (a reload report of 09.12 could not be read back); the alert rules had
+no Prometheus to run them. The agent `alloy` (Grafana Alloy, `ops/alloy/config.alloy`) now sends three things to a
+free Grafana Cloud stack: the metrics of `api:8000` and the three workers (`:9101`), the host's CPU, memory and disk
+(job `node`), and the backend's JSON log lines - already masked by `src/core/privacy_scrub.py`; nginx lines with the
+players' IP addresses, PostgreSQL and Redis stay on the server. It reads Docker's log files and the host's `/proc` and
+`/sys` read-only, not the Docker socket, and is limited to 0.25 CPU and 256 MB. Setup, once:
+
+1. Grafana Cloud: create a stack in the **EU** region (players' log lines stay in the EU). On its page note the
+   Prometheus "Remote Write Endpoint" and "Username", and Loki's URL (append `/loki/api/v1/push`) and "User".
+2. Administration -> Access policies: a policy `regence-agent` with `metrics:write` and `logs:write`, a token of it in
+   a file outside the repository (`chmod 600`); a second policy `regence-rules` with `rules:read` and `rules:write`,
+   its token in another file.
+3. In `.env`: `COMPOSE_PROFILES=observability`, the four `GRAFANA_CLOUD_*` addresses and users,
+   `GRAFANA_CLOUD_TOKEN_FILE` and `GRAFANA_CLOUD_RULES_TOKEN_FILE` (the file paths), then `docker compose up -d`.
+4. `bash scripts/deploy/load_alert_rules.sh` - the rules of `ops/prometheus/alerts.yml` go into the namespace `regence`
+   (rerun it after every change of the file). Alerting -> Contact points: an e-mail or Telegram receiver; the default
+   notification policy sends every alert there.
+5. Explore -> Loki: `{component="api"} |= "client_error"` finds the page error reports; `| json | game_id="20767"`
+   follows one game. A service account token (Viewer) in `GRAFANA_SERVICE_ACCOUNT_TOKEN` and the stack address in
+   `GRAFANA_URL` on the developer's machine let the Grafana MCP server of `.mcp.json` query the same data.
+
+The agent checks: `docker compose logs alloy` (no "error" lines; "connection refused" means a wrong address), and in
+Grafana Cloud `up{job="regence"}` is 1 for four targets.
+
+**At launch, before Prometheus** (cold audit 06.12, task 39.36; still true until the Grafana Cloud setup above is done):
+the stack has no Prometheus or Alertmanager of its own, so the alerts in `ops/prometheus/alerts.yml` fire only once one
+scrapes the server. Until then two alarms must exist:
 an outside uptime check (any free monitor, every minute) on `https://regence.club/health/ready` (UptimeRobot since
 06.12.2026; the free plan checks every 5 minutes, so an outage shorter than that may pass unreported), and
 `BACKUP_ALERT_WEBHOOK_URL` in `.env` for failed backups (section 5).
@@ -342,8 +368,10 @@ The container console is rotated by the Docker driver (5 files of 20 MB). Analys
 The chain for a complaint: find the `client_error`, take `related_request_ids` and analyze each number with the same script.
 `LOG_FILE` (optional) writes a json file with rotation — in development `start_dev.ps1` sets it (`logs/`).
 
-**Errors — Sentry.** Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
-GlitchTip) and restart `api` and `worker`. Sentry receives unhandled exceptions and everything that
+**Errors — Sentry** (owner decision 09.12.2026: sentry.io, the free plan, EU data region; two projects - `regence-api`
+(Python) and `regence-web` (React)). Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
+GlitchTip) and restart `api` and `worker`. The Sentry MCP server of `.mcp.json` (sign-in by browser, no token in the
+repository) lets the developer read the same issues. Sentry receives unhandled exceptions and everything that
 is logged as an error: failures of WS actions, of the timeout loop, of background analysis. Cookies, authorization
 headers, request bodies and IPs are not sent; the user is only a numeric id, and e-mail addresses, IPs, tokens and
 link tokens are masked in every message, stack and breadcrumb (`src/core/privacy_scrub.py`, on the page

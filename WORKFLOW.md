@@ -370,6 +370,25 @@ goes only to GitHub:
 
 ---
 
+## 6. Tools of the development (owner decision of 09.12.2026)
+
+The project works with these tools; a session uses them before guessing.
+
+- **Production errors - Sentry** (sentry.io, projects `regence-api` and `regence-web`, DEPLOY.md section 6). The Sentry
+  MCP server is in `.mcp.json` (sign-in in the browser on first use). A player's report ("the page reloaded", "my
+  move vanished") starts with the issue and its breadcrumbs there, then the request ids in the logs.
+- **Logs, metrics and alerts - Grafana Cloud** (the agent `alloy`, DEPLOY.md section 6). Logs survive a deploy; Loki
+  answers `{component="api"} |= "client_error"` or `| json | game_id="…"`. The Grafana MCP server of `.mcp.json`
+  runs in Docker and needs `GRAFANA_URL` and `GRAFANA_SERVICE_ACCOUNT_TOKEN` (a Viewer service account) in the
+  developer's environment - set them once per machine, never in the repository.
+- **Visible changes - the UI stand** (`frontend/scripts/ui-stand.mjs`, rule 9 of `CLAUDE.md`): build the old and the
+  new client, run the stand on both at the owner's window (1536x704, 125%) and put the two screenshots and the
+  measured boxes in the pull request. It needs no server: the API and the WebSocket are replaced.
+- **Reviews** - the `code-review` and `security-review` skills are the independent review of risk areas (rule 7);
+  their findings are answered in the pull request.
+- **The daily cold audit** runs as a scheduled cloud routine (section 5); when the latest audit pull request is older
+  than 24 hours, the session runs it by hand and checks why the routine did not.
+
 ## regence client
 
 A single-page application: React 19, TypeScript, Vite 6, Tailwind CSS v4. The overall project structure is in

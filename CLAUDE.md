@@ -39,6 +39,9 @@
 - Do not re-read a file you already read in this session unless it changed.
 - Do not print whole files in answers; show only changed fragments.
 - Tests: first targeted (the needed file/test); full run only before the commit.
+- Tools (owner decision of 09.12.2026, `WORKFLOW.md` section 6): production errors - Sentry, logs and metrics -
+  Grafana Cloud (both as MCP servers in `.mcp.json`); a visible change - before/after screenshots from the UI stand
+  `frontend/scripts/ui-stand.mjs` in the pull request.
 - Do not edit this `CLAUDE.md` in the middle of a session unless asked (it resets the prompt cache).
 
 **GitHub is the only shelf (owner decision of 02.12.2026 — always, without being reminded).** The owner works from three
