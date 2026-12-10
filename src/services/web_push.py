@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 # Every kind here has a text template on the client (services/pushTexts.ts, checked by tests/test_web_push.py).
 PUSH_KINDS = ("correspondence_challenge", "correspondence_accepted", "correspondence_move", "correspondence_draw",
               "correspondence_over", "correspondence_reminder", "simul_started", "club_assignment", "club_joined",
-              "post_comment")
+              "post_comment", "event_invite", "event_cancelled")
 # How many browsers one player may subscribe; a new one beyond it replaces the oldest.
 MAX_SUBSCRIPTIONS = 10
 # How long a push service keeps an undelivered message (seconds): a correspondence move is still news a day later.

@@ -24,6 +24,9 @@ export const PUSH_TEXTS: Record<string, PushText> = {
     club_assignment: {key: 'social.notify.clubAssignment', params: {club: 'club', title: 'title'}, link: '/clubs/{club_id}'},
     club_joined: {key: 'social.notify.clubJoined', params: {username: 'username', club: 'club'}, link: '/clubs/{club_id}'},
     post_comment: {key: 'social.notify.postComment', params: {from: 'from'}, link: '/feed/post/{post_id}'},
+    // Custom tournaments (sprint 47): the title only - an organiser's name could be a hidden child's.
+    event_invite: {key: 'social.notify.eventInvite', params: {title: 'title'}, link: '/events/{event_id}'},
+    event_cancelled: {key: 'social.notify.eventCancelled', params: {title: 'title'}, link: '/events/{event_id}'},
 };
 
 const FIELD = /\{(\w+)\}/g;
