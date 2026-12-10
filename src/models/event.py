@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
 
-# Who may enter (src/services/event_rules.py, AUDIENCES): "open" - any registered player. Clubs, teams, invitation lists
+# Who may enter: "open" - any registered player. Clubs, teams, invitation lists
 # and entry codes come with task 47.2.
 EVENT_AUDIENCES = ("open",)
 
@@ -32,7 +32,7 @@ class Event(Base):
     title: Mapped[str] = mapped_column(String(60))
     description: Mapped[str] = mapped_column(String(1000), default="", server_default="")
     audience: Mapped[str] = mapped_column(String(16), default="open", server_default="open")
-    # The participant cap the organiser chose, within the organiser's level (event_rules.creation_limits).
+    # The participant cap the organiser chose, within the organiser's level (event_rules.max_players).
     max_players: Mapped[int] = mapped_column(Integer)
     # The organiser cancelled it before the start; a cancelled tournament takes no entries and no longer counts towards
     # the organiser's limit of upcoming tournaments.

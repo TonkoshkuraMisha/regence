@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import DAY_S, enforce_rate_limit, rate_limit
+from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -19,13 +19,15 @@ from src.models.user import User
 from src.services import event_rules
 from src.services import events as service
 
+# The per-minute request limit shared by the light section routes (clubs use the same setting); the daily limit of new
+# tournaments is event_rules.CREATED_PER_DAY, counted from the tournaments themselves.
 router = APIRouter(dependencies=[Depends(rate_limit("events", "RATE_LIMIT_PUZZLES", code="rate_limited"))])
 
 # HTTP statuses of the service refusals; the rest are 400 (a setting out of its bounds).
 _CODES = {
     "events_off": status.HTTP_404_NOT_FOUND, "event_not_found": status.HTTP_404_NOT_FOUND,
     "event_fair_play": status.HTTP_403_FORBIDDEN, "writing_banned": status.HTTP_403_FORBIDDEN,
-    "event_limit": status.HTTP_409_CONFLICT,
+    "event_limit": status.HTTP_409_CONFLICT, "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 
@@ -51,8 +53,6 @@ async def create(payload: EventIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Announce a tournament (task 47.1): at most event_rules.CREATED_PER_DAY a day, whatever the level."""
     try:
-        service.ensure_enabled()
-        await enforce_rate_limit("events_created", str(user.id), event_rules.CREATED_PER_DAY, DAY_S, "rate_limited")
         return await service.create(db, user, event_rules.EventSpec(**payload.model_dump()))
     except DomainError as exc:
         raise _http(exc) from exc

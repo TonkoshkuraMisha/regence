@@ -668,11 +668,12 @@ For each section: what it does → files → where the data comes from → how i
   off, `/events` answers `events_off`.
 - **How.** An `events` row (organiser, name, description, audience, participant cap) over an arena row of its own: the
   games, clocks, points and Swiss rounds are the arena engine's (4.8). The site's schedule only touches arenas with a
-  schedule key, and the site's arena lists leave custom ones out (`arena.site_arena()`).
+  schedule key; the site's arena lists, the monthly league and the site's trophies leave custom ones and their
+  divisions out (`arena.site_arena()`).
 - **Who may organise** (`event_rules.py`, pure rules): anyone without the fair-play flag; the limits grow with the games
   played (rated games plus club-ladder games): 0-19 games - one tournament ahead, 16 players; 20-199 - three, 64;
-  200+ - five, the format's cap (arena 500, Swiss 256); at most 10 new tournaments a day. The organiser's row is locked
-  while the tournaments ahead are counted (`tests/integration/test_event_races.py`).
+  200+ - five, the format's cap (arena 500, Swiss 256); at most 10 new tournaments a day (counted from the tournaments
+  created, so a refusal does not use up the day). The organiser's row is locked and read afresh while they are counted (`tests/integration/test_event_races.py`).
 - **Files.** `src/models/event.py`, `src/services/event_rules.py`, `src/services/events.py`, `src/api/events.py`.
 - **Tests.** `events`, `integration/test_event_races`.
 

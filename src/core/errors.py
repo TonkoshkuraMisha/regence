@@ -182,6 +182,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "events_off": "Custom tournaments are not available yet",
     "event_not_found": "Tournament not found",
     "event_fair_play": "Tournaments cannot be organised while your account is flagged by the fair-play system",
+    "event_daily_limit": "At most {max} new tournaments a day — try again tomorrow",
     "event_limit": "You can have at most {max} tournaments ahead at once — play more games to organise more",
     "event_players_invalid": "A tournament you organise can have from {min} to {max} players",
     "event_start_invalid": "The start must be at least {minutes} minutes from now and within {days} days",
