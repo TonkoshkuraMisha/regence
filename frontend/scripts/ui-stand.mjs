@@ -1,0 +1,80 @@
+// --- FILE: frontend/scripts/ui-stand.mjs ---
+// The UI stand (owner rule 9 "never worse than before": a visible change is compared by eye before it ships). It opens
+// the built client (`npm run build && npx vite preview`) in Chromium with the API and the WebSocket replaced, puts a
+// live game with a person and a chat on the board and saves a screenshot plus the measured boxes of the side column,
+// the chat panel and its feed - no server, database or second player is needed. Run it on the old and the new build
+// and put both pictures in the pull request.
+//
+//   npx vite preview --host 127.0.0.1 --port 4173 --strictPort    (in one shell)
+//   node scripts/ui-stand.mjs --out ../shots/after --tab chat      (in another; --tab moves|chat)
+//
+// Options: --base (default http://127.0.0.1:4173), --width/--height (CSS px, default the owner's window 1536x704),
+// --scale (device pixel ratio, default 1.25), --lang (uk|en, default uk), --wait (ms after opening the tab, default 4000:
+// past the three-second start notice). The replaced answers are the minimum the game page reads at start
+// (auth refresh, the profile, my-active, the lobby lists); every other API call gets an empty object.
+import {mkdirSync, writeFileSync} from 'node:fs';
+import {parseArgs} from 'node:util';
+import {chromium} from '@playwright/test';
+
+const {values: opt} = parseArgs({options: {
+    base: {type: 'string', default: 'http://127.0.0.1:4173'},
+    out: {type: 'string', default: 'ui-stand'},
+    tab: {type: 'string', default: 'chat'},
+    width: {type: 'string', default: '1536'},
+    height: {type: 'string', default: '704'},
+    scale: {type: 'string', default: '1.25'},
+    lang: {type: 'string', default: 'uk'},
+    wait: {type: 'string', default: '4000'},
+}});
+
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const TOKEN = `${b64({alg: 'HS256', typ: 'JWT'})}.${b64({sub: '1', exp: 9999999999})}.stand`;
+const ME = {id: 1, username: 'KarpovMisha356', blitz_rating: 1379, bullet_rating: 1200, rapid_rating: 1200,
+    classical_rating: 1200, kid_mode: false};
+const GAME = {active: true, game_id: 77, color: 'white', state_version: 10, is_rated: true, fen: '',
+    pgn: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7',
+    white_username: 'KarpovMisha356', white_rating: 1379, black_username: 'Kosh_from_Vorlon', black_rating: 1345,
+    white_time_ms: 162000, black_time_ms: 137000, base_time_ms: 180000, increment_ms: 2000, opponent_id: 2};
+const LINES = ['Привіт', 'Як твої справи?', 'в мене все нормально а у вас', 'Теж добре, дякую', 'Цікаве відкриття',
+    'Так, іспанка', 'Давно її граю', 'А я вчуся', 'Гарний хід', 'Дякую!', 'Скільки в тебе часу?', 'Майже три хвилини',
+    'У мене менше', 'Удачі!'];
+const HISTORY = LINES.map((text, i) => ({sender: i % 2 ? GAME.white_username : GAME.black_username, text,
+    timestamp: 1796848000000 + i * 1000}));
+
+const browser = await chromium.launch();
+const context = await browser.newContext({viewport: {width: Number(opt.width), height: Number(opt.height)},
+    deviceScaleFactor: Number(opt.scale)});
+const page = await context.newPage();
+await page.addInitScript((lang) => localStorage.setItem('regence_language', lang), opt.lang);
+await page.route('**/api/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    const answers = {
+        '/auth/refresh': {access_token: TOKEN}, '/auth/ws-ticket': {ticket: 'stand'}, '/profile/me': ME,
+        '/profile/games/my-active': GAME, '/profile/matchmaking/queue': [], '/profile/games/live': [],
+    };
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(answers[path] ?? {})});
+});
+await page.routeWebSocket(/\/ws\//, (ws) => {
+    ws.onMessage((raw) => {
+        if (JSON.parse(String(raw)).action === 'chat_history') {
+            ws.send(JSON.stringify({event: 'chat_history', game_id: GAME.game_id, messages: HISTORY}));
+        }
+    });
+});
+await page.goto(`${opt.base}/`);
+await page.locator('[data-square="e4"] img').waitFor({timeout: 20000});
+await page.getByTestId(`side-tab-${opt.tab}`).click();
+await page.waitForTimeout(Number(opt.wait));
+
+mkdirSync(opt.out, {recursive: true});
+await page.screenshot({path: `${opt.out}/page.png`});
+const box = (selector) => page.locator(selector).first().boundingBox().catch(() => null);
+const report = {
+    window: {width: Number(opt.width), height: Number(opt.height), scale: Number(opt.scale)},
+    sideColumn: await box('[data-testid="side-column"]'),
+    chatPanel: await box('[data-testid="game-chat-panel"]'),
+    chatFeed: await box('[data-testid="game-chat-feed"]'),
+};
+writeFileSync(`${opt.out}/boxes.json`, JSON.stringify(report, null, 2));
+console.log(JSON.stringify(report));
+await browser.close();

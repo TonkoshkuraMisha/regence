@@ -281,13 +281,50 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # The observability agent (owner decision 09.12.2026, DEPLOY.md section 6 "Grafana Cloud"): metrics of the API, the
+  # workers and the host, and the backend's JSON log lines, sent to Grafana Cloud - they outlive a deploy, which used to
+  # erase `docker compose logs`. Only with COMPOSE_PROFILES=observability in .env; the site never depends on it. It reads
+  # Docker's log files and the host's /proc and /sys read-only (no Docker socket); the config is ops/alloy/config.alloy.
+  alloy:
+    image: grafana/alloy:v1.9.2@sha256:5039cc7a3cbde07120e757decc40f8f55f82c9bd0db45892a8b0e0c9a3371f4b
+    profiles: ["observability"]
+    # --disable-reporting: no anonymous usage statistics to Grafana (only what the config sends leaves the server).
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy", "--disable-reporting"]
+    # Root inside the container only to read Docker's log files (root-owned 0640); every host path is mounted read-only.
+    user: "0:0"
+    environment:
+      GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL:-}
+      GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER:-}
+      GRAFANA_CLOUD_LOKI_URL: ${GRAFANA_CLOUD_LOKI_URL:-}
+      GRAFANA_CLOUD_LOKI_USER: ${GRAFANA_CLOUD_LOKI_USER:-}
+      ALLOY_INSTANCE: ${ALLOY_INSTANCE:-regence-1}
+    secrets:
+      - grafana_cloud_token
+    volumes:
+      - ./ops/alloy:/etc/alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      # The host's root for the disk usage of the filesystem collector (the disk once filled up with WAL, review 2,
+      # C-11). Read-only, no Docker socket and no privileges: the agent can read the host but not change it.
+      - /:/host/root:ro,rslave
+      - /run/udev/data:/run/udev/data:ro   # disk names for the diskstats collector
+      - alloy_data:/var/lib/alloy
+    cpus: 0.25
+    mem_limit: 256m
+    restart: unless-stopped
+
 # The source-map upload token (Sentry -> Settings -> Auth Tokens, scopes project:releases and org:read) lives in a file outside
 # the repository: SENTRY_AUTH_TOKEN_FILE=/path/to/file. If unset - an empty file, source maps are not produced.
 secrets:
   sentry_auth_token:
     file: ${SENTRY_AUTH_TOKEN_FILE:-./frontend/sentry_token.empty}
+  # The Grafana Cloud access policy token of the agent (scopes metrics:write, logs:write), a file outside the repository.
+  grafana_cloud_token:
+    file: ${GRAFANA_CLOUD_TOKEN_FILE:-./ops/alloy/token.empty}
 
 volumes:
   postgres_data:
   redis_data:
   web_previous_assets:
+  alloy_data:
