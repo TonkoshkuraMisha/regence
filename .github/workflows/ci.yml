@@ -233,7 +233,7 @@ jobs:
           ls offsite-remote/regence_*.dump
           $offsite check
           sudo touch -d '40 days ago' offsite-remote/regence_*.dump
-          ! $offsite check
+          if $offsite check; then echo "the retention check missed a file older than the rule"; exit 1; fi
 
       # A running arena for the arena E2E scenario (frontend/e2e/social-arena.e2e.ts): the schedule may not put
       # an arena in place for the duration of the run, so we create a one-off one and pass its number to the scenario.

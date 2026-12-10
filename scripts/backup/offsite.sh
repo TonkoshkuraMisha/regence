@@ -50,6 +50,9 @@ copy_once() {
 }
 
 check_retention() {
+    case "$KEEP_DAYS" in
+        ''|*[!0-9]*) alert "BACKUP_OFFSITE_KEEP_DAYS is not a number of days ($KEEP_DAYS): the retention was not checked"; return 1 ;;
+    esac
     [ "$KEEP_DAYS" -gt 0 ] || return 0
     limit=$((KEEP_DAYS + SLACK_DAYS))
     if ! old="$(rclone lsf -R --files-only --min-age "${limit}d" "$DEST")"; then

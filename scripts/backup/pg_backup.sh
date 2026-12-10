@@ -102,7 +102,7 @@ verify_latest() {
                     || ' games=' || (SELECT count(*) FROM games)")" || status=1
         # A snapshot of an empty database restores fine and is useless (task 45.20, F-8): a schema without a single
         # player means pg_dump read the wrong database or the data was gone before the snapshot.
-        users="$(psql -At -d "$CHECK_DB" -c "SELECT count(*) FROM users")" || status=1
+        users="$(psql -At -d "$CHECK_DB" -c "SELECT count(*) FROM users")" || { status=1; reason="could not be read"; }
         if [ "$status" -eq 0 ] && [ "${users:-0}" -lt 1 ]; then
             status=1
             reason="holds no players (revision $summary)"
