@@ -7,6 +7,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {
     checkForNewRelease, currentEntry, entryOf, isNewer, resetReleaseCheckForTests, setGameInProgress, useReleaseHold,
 } from '../releaseCheck';
+import {getBreadcrumbs} from '../breadcrumbs';
 
 const OLD = '/assets/index-BglcL_q0.js';
 const NEW = '/assets/index-Cs9VotWi.js';
@@ -38,6 +39,8 @@ describe('releaseCheck', () => {
         const reload = vi.fn();
         await checkForNewRelease(async () => html(NEW), reload);
         expect(reload).toHaveBeenCalledTimes(1);
+        // The new page's "reload" report says why (task 39.60).
+        expect(getBreadcrumbs().at(-1)).toMatchObject({kind: 'reload', name: `new release ${NEW}`});
     });
 
     it('the same release, or no network, changes nothing', async () => {

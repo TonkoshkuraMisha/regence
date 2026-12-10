@@ -4,6 +4,7 @@
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {RELOAD_GUARD_MS, isStaleChunkError, reloadForNewRelease} from '../staleBundle';
+import {getBreadcrumbs} from '../breadcrumbs';
 
 afterEach(() => sessionStorage.clear());
 
@@ -28,5 +29,6 @@ describe('staleBundle', () => {
         expect(reloadForNewRelease(t0 + RELOAD_GUARD_MS - 1, reload)).toBe(false);
         expect(reloadForNewRelease(t0 + RELOAD_GUARD_MS, reload)).toBe(true);
         expect(reload).toHaveBeenCalledTimes(2);
+        expect(getBreadcrumbs().at(-1)).toMatchObject({kind: 'reload', name: 'stale chunk of an old release'});   // 39.60
     });
 });

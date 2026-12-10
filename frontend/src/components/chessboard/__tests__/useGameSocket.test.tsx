@@ -141,6 +141,15 @@ describe('useGameSocket: game events', () => {
         expect(result.current.berserk.allowed).toBe(true);
     });
 
+    it('a game already in progress put on a fresh page does not sound like a new start (task 39.60)', async () => {
+        // After a page reload the game is new to this page; its moves say it is not a new game (owner report 09.12).
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4 e5 2. Nf3 Nc6', fen: undefined, draw_offer_from: null});
+        expect(opts.setGameId).toHaveBeenCalledWith(5);
+        expect(opts.playAudio).not.toHaveBeenCalledWith('start');
+    });
+
     it('match_found: a Fischer game goes to its own page, a snapshot without game_id is ignored', async () => {
         const {opts} = mount();
         await flush();
