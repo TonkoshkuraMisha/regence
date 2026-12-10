@@ -694,7 +694,9 @@ For each section: what it does → files → where the data comes from → how i
   the club, team and invitation tournaments that let the viewer in, never a code one; mine - organised or entered,
   30 days back); `POST /events/{id}/cancel` before the start. Notifications `event_invite` and `event_cancelled`
   (push too) carry the title only. The organiser's name is masked like any hidden child's; a child organises without
-  free text - no description, the name is the server's ("<nickname> 3+2").
+  free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
+  hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
+  under its root lock.
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
 - **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.

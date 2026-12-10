@@ -103,10 +103,11 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     base_ms, inc_ms = matchmaker.validate_time_control(spec.base_time_ms, spec.increment_ms)
     if kid_mode.is_kid(organizer):
         # A child organises without free text (owner decision of 10.12.2026, section 15.4): no description, and the
-        # name is the server's - the nickname and the control, words in no language - whatever the client sent.
+        # name is the server's - a chess sign and the control, words in no language and never the child's nickname
+        # (a hidden child's name must not reach strangers through the title) - whatever the client sent.
         if spec.description.strip():
             raise DomainError("event_kid_mode_text")
-        spec = replace(spec, title=kid_title(organizer.username, base_ms, inc_ms))
+        spec = replace(spec, title=kid_title(base_ms, inc_ms))
     title = club_rules.clean(spec.title)
     description = club_rules.free_text(spec.description, event_rules.DESCRIPTION_MAX)
     club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_flagged) of the name
@@ -134,10 +135,21 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     return await view(db, event.id, organizer, now)
 
 
-def kid_title(username: str, base_ms: int, inc_ms: int) -> str:
-    """The name of a child's tournament: "<nickname> 3+2" (minutes, seconds of increment), cut to the name's limit."""
-    control = f"{base_ms / 60_000:g}+{inc_ms // 1000}"
-    return f"{username[:event_rules.TITLE_LENGTH[1] - len(control) - 1]} {control}"
+# The sign that starts a child's tournament name (kid_title): a chess knight, the same in every language.
+KID_TITLE_SIGN = "♞"
+
+
+def kid_title(base_ms: int, inc_ms: int) -> str:
+    """The name of a child's tournament: the sign and the control ("♞ 3+2", minutes and seconds of increment)."""
+    return f"{KID_TITLE_SIGN} {base_ms / 60_000:g}+{inc_ms // 1000}"
+
+
+def _hide_masked_ids(payload: JsonObject) -> JsonObject:
+    """A card whose organiser's name was masked (a hidden child) loses the organiser's id too: an id links tables."""
+    for card in payload.get("events", [payload]):
+        if card.get("organizer_hidden"):
+            card["organizer_id"] = None
+    return payload
 
 
 async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject) -> None:
@@ -166,12 +178,15 @@ async def cancel(db: AsyncSession, event_id: int, organizer: User, now: datetime
         raise DomainError("event_organizer_only")
     row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
                             .execution_options(populate_existing=True))).scalar_one()
-    if event.cancelled_at is not None or now >= as_utc(row.starts_at) or row.current_round > 0:
+    await db.refresh(event)          # read again under the lock: a cancel a moment ago counts
+    closed = event.cancelled_at is not None or row.finished_at is not None or row.current_round > 0
+    if closed or now >= as_utc(row.starts_at):
         raise DomainError("event_cancel_closed")
     event.cancelled_at = now
     row.ends_at = row.starts_at
     row.finished_at = now
-    entered = list((await db.execute(select(ArenaPlayer.user_id).where(ArenaPlayer.arena_id == row.id))).scalars())
+    entered = list((await db.execute(select(ArenaPlayer.user_id).where(
+        ArenaPlayer.arena_id == row.id, ArenaPlayer.withdrawn_at.is_(None)))).scalars())
     await db.commit()
     await _notify(db, [uid for uid in entered if uid != organizer.id], "event_cancelled",
                   {"event_id": event.id, "title": event.title})
@@ -222,8 +237,8 @@ async def listing(db: AsyncSession, scope: str, viewer: User | None, now: dateti
     names = await _organizer_names(db, [event.organizer_id for event, _ in rows])
     cards = [_view(event, row, now, None, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
                    organizer=names.get(event.organizer_id or 0)) for event, row in rows]
-    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, {"events": cards},
-                                              name_keys=("organizer",))
+    return _hide_masked_ids(await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, {"events": cards},
+                                                               name_keys=("organizer",)))
 
 
 async def _organizer_names(db: AsyncSession, ids: list[int | None]) -> dict[int, str]:
@@ -461,7 +476,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
     joined = entry is not None
     withdrawn = entry is not None and entry.withdrawn_at is not None
     returning = withdrawn and entry_open         # a player who left may come back while entry is open
-    out["me"] = {"joined": joined, "may_enter": returning or (entry_open and not joined and admitted
+    out["me"] = {"joined": joined, "organizer": is_organizer, "may_enter": returning or (entry_open and not joined and admitted
                                                             and players < event.max_players),
                  "needs_code": event.audience == "code" and not (joined or is_organizer),
                  "checked_in": entry is not None and entry.checked_in_at is not None,
@@ -492,4 +507,5 @@ async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now:
     names = await _organizer_names(db, [event.organizer_id])
     card = _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
                  entry=entry, admitted=admitted, organizer=names.get(event.organizer_id or 0))
-    return await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, card, name_keys=("organizer",))
+    return _hide_masked_ids(await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, card,
+                                                               name_keys=("organizer",)))

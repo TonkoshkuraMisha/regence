@@ -289,6 +289,10 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         ArenaPlayer.arena_id.in_(family_ids), ArenaPlayer.user_id == user.id))
     if existing:
         return existing
+    # Finished or cancelled a moment ago (a custom tournament's cancel sets finished_at, task 47.5), read under the lock.
+    if await db.scalar(select(Arena.finished_at).where(Arena.id == family[0].id)
+                       .execution_options(populate_existing=True)) is not None:
+        raise DomainError("arena_finished")
     # A custom Swiss's late entry (task 47.4), read again under the root lock: a round opened a moment ago counts.
     if late_rounds is not None and (await db.scalar(select(Arena.current_round).where(
             Arena.id == family[0].id).execution_options(populate_existing=True)) or 0) > late_rounds:
