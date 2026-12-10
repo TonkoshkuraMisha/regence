@@ -106,7 +106,8 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
                   audience=spec.audience, max_players=spec.max_players,
                   audience_ref=spec.audience_ref if spec.audience in ("club", "team") else None,
                   entry_code=club_rules.new_code() if spec.audience == "code" else None,
-                  checkin_minutes=spec.checkin_minutes, late_rounds=event_rules.late_rounds(spec))
+                  checkin_minutes=spec.checkin_minutes, late_rounds=event_rules.late_rounds(spec),
+                  round_gap_s=spec.round_gap_s)
     db.add(event)
     await db.flush()
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
@@ -255,6 +256,35 @@ async def check_in(db: AsyncSession, event_id: int, user: User, now: datetime | 
     return await view(db, event.id, user, now)
 
 
+async def skip(db: AsyncSession, event_id: int, user: User, wanted: bool) -> JsonObject:
+    """
+    Ask to sit out the next round of a Swiss for half a point (task 47.4b), or take the request back. Under the arena
+    row, then the entry - the order of advance_swiss - so a request and the round's opening never cross: the request
+    names the round that is next at that moment. Refusals: event_skip_closed (an arena, or no round left),
+    event_byes_used, event_withdrawn, arena_not_joined.
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                         ArenaPlayer.user_id == user.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    if wanted:
+        if row.format != "swiss" or row.finished_at is not None:
+            raise DomainError("event_skip_closed")
+        if player.withdrawn_at is not None:
+            raise DomainError("event_withdrawn")
+        player.skip_round = event_rules.check_skip(row.current_round, row.rounds, player.requested_byes,
+                                                   player.skip_round is not None)
+    else:
+        player.skip_round = None
+    await db.commit()
+    return await view(db, event.id, user)
+
+
 async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | None = None) -> JsonObject:
     """
     Leave a tournament. Before the start the entry is removed and the seat freed (under the arena's root lock, as join
@@ -297,7 +327,8 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
     out: JsonObject = {
         "id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
         "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
-        "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds,
+        "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds, "round_gap_s": event.round_gap_s,
+        "next_round_at": as_utc(row.next_round_at).isoformat() if row.next_round_at else None,
         "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
     if viewer is None:
         return out
@@ -313,6 +344,8 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
                  "needs_code": event.audience == "code" and not (joined or organizer),
                  "checked_in": entry is not None and entry.checked_in_at is not None,
                  "withdrawn": withdrawn,
+                 "skip_round": entry.skip_round if entry is not None else None,
+                 "requested_byes": entry.requested_byes if entry is not None else 0,
                  "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
     if admitted or joined:
         out["audience_ref"] = event.audience_ref

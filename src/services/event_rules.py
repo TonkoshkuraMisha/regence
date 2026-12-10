@@ -43,6 +43,12 @@ AUDIENCES = ("open", "club", "team", "invited", "code")
 COACH_GAMES = 20
 # Check-in (task 47.4): how many minutes before the start presence may be confirmed; 0 - no check-in.
 CHECKIN_MINUTES = (0, 60)
+# The pause between a Swiss's rounds (task 47.4b), seconds: up to half an hour.
+ROUND_GAP_S = (0, 1800)
+# Rounds a player may ask to sit out, half a point each (task 47.4b; FIDE events commonly allow one or two).
+REQUESTED_BYES = 2
+# No-shows in a row that withdraw a player from a custom tournament (task 47.4b).
+NO_SHOWS_TO_WITHDRAW = 2
 # New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too. Counted from
 # the tournaments created (cancelled ones too), so a refused attempt does not use up the day.
 CREATED_PER_DAY = 10
@@ -83,6 +89,8 @@ class EventSpec:
     # (None - the default, half its rounds).
     checkin_minutes: int = 0
     late_rounds: int | None = None
+    # Task 47.4b: the pause between a Swiss's rounds, seconds.
+    round_gap_s: int = 0
 
 
 def level(games_played: int) -> Level:
@@ -132,6 +140,22 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
         raise DomainError("event_checkin_invalid", max=most)
     if spec.format == "swiss" and spec.late_rounds is not None and not 0 <= spec.late_rounds < spec.rounds:
         raise DomainError("event_late_rounds_invalid", max=spec.rounds - 1)
+    gap_most = ROUND_GAP_S[1] if spec.format == "swiss" else 0
+    if not ROUND_GAP_S[0] <= spec.round_gap_s <= gap_most:
+        raise DomainError("event_round_gap_invalid", max=gap_most // 60)
+
+
+def check_skip(current_round: int, rounds: int, granted: int, pending: bool) -> int:
+    """
+    The round a player asking to sit out would skip - the next one - or a refusal: event_skip_closed when no round is
+    left to skip, event_byes_used when the requested byes are spent (a pending request counts).
+    """
+    wanted = current_round + 1
+    if wanted > rounds:
+        raise DomainError("event_skip_closed")
+    if granted + (0 if pending else 1) > REQUESTED_BYES:
+        raise DomainError("event_byes_used", max=REQUESTED_BYES)
+    return wanted
 
 
 def late_rounds(spec: EventSpec) -> int:

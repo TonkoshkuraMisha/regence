@@ -689,7 +689,10 @@ For each section: what it does → files → where the data comes from → how i
   those who confirmed, `POST /events/{id}/check-in`), late entry while the current round is at most `late_rounds`
   (default half the rounds; paired from the next round), leaving (`POST /events/{id}/leave`): before the start the seat
   is freed, after it `arena_players.withdrawn_at` - no new pairing, the results stay; entering again while entry is open
-  brings the player back.
+  brings the player back. Task 47.4b: a requested bye (`POST /events/{id}/skip`, the next round, half a point, at most
+  two), withdrawal after two no-shows in a row (`arena_players.missed_in_row`, custom tournaments only), and the
+  organiser's pause between rounds (`events.round_gap_s` up to 30 minutes; `arenas.next_round_at`, opened by the
+  minute's beat task).
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
 - **Tests.** `events`, `event_entry`, `event_rounds`, `integration/test_event_races`.

@@ -44,6 +44,9 @@ class Event(Base):
     # A Swiss takes new players while its current round is at most this one (0 - only before the start); they are paired
     # from the next round with the points they have.
     late_rounds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A Swiss's pause between rounds, seconds (task 47.4b): the next round opens this long after the last game of the
+    # previous one (checked by the minute's beat task, so up to a minute later); 0 - at once.
+    round_gap_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # The participant cap the organiser chose, within the organiser's level (event_rules.max_players).
     max_players: Mapped[int] = mapped_column(Integer)
     # The organiser cancelled it before the start; a cancelled tournament takes no entries and no longer counts towards
