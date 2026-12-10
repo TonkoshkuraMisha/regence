@@ -117,9 +117,12 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
    setting, external source). If you change behaviour, fix the description in the same pull request. Comments are in
    **English**; they must not contain player-facing strings, but rule 1 also applies to `assert` and exception
    messages.
-7. **Openness (owner decision of 17.11.2026):** no splitting of players by strength. Any registered player may enter
-   any tournament and any arena; any player may challenge any other. Do not add rating or game-count thresholds or
-   "only for peers" tournaments. The only restriction is fair play (the `is_cheater` flag). Pairing by closeness of
+7. **Openness (owner decisions of 17.11.2026 and 10.12.2026):** no splitting of players by strength. Public tournaments
+   and every arena of the site's schedule are open to any registered player; any player may challenge any other. An
+   organiser of a custom tournament may limit entry by membership (club, team), invitation or entry code - never by
+   rating, strength or game count. Do not add rating or game-count thresholds or "only for peers" tournaments. The only
+   restriction is fair play (the `is_cheater` flag). Forbid as little as possible: whatever can be done without a ban is
+   allowed (owner, 10.12.2026). Pairing by closeness of
    points and rating inside an arena and the own rating range of a player challenge are not a ban but an order of
    choice.
 
@@ -201,7 +204,7 @@ The reviews of 03.12 found defects that green tests and task-by-task work had le
 
 1. **Feature freeze, then all features, then launch.** No new features, only defects, proof and operations, until
    the defects of the reviews are closed and the existing features are proved (sprint 40 in `ToDo.md`). Only the owner
-   lifts the freeze, by name. The owner confirmed (03.12.2026): the launch needs **all** features - the remaining ones
+   lifts the freeze, by name (lifted 10.12.2026 for custom tournaments, sprint 47). The owner confirmed (03.12.2026): the launch needs **all** features - the remaining ones
    are built after the freeze under these same rules - and every item of the launch gate (`docs/STANDARD.md`, "Launch
    readiness gate") green.
 2. **Risk areas need a mini-spec and a failure test first.** Live game, clocks, rating, auth and sessions, kids and
