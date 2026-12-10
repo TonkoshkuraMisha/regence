@@ -9,7 +9,7 @@ import chess
 
 from src.services.bots import BOT_INSTANCES
 from src.services.bots.base import Candidates
-from src.services.bots.repetition import REPETITION_AVOID_CP, avoid_repetition, position_key
+from src.services.bots.repetition import REPETITION_AVOID_CP, avoid_repetition, position_key, substitute_reference
 
 # White is a queen up; Qd8+ and Qd7 both win.
 FEN = "7k/8/8/8/8/8/8/3Q2K1 w - - 0 60"
@@ -57,3 +57,17 @@ def test_a_move_request_with_the_game_positions_avoids_the_repetition(client, mo
 def test_the_positions_are_bounded(client):
     too_many = client.post("/api/v1/bots/move", json={"bot_id": "morphy", "fen": FEN, "seen_positions": [FEN] * 121})
     assert too_many.status_code == 422
+
+
+def test_a_dropped_reference_is_replaced_by_the_closest_kept_move():
+    """
+    D-12 (cold review 08.12, task 45.18): when the reference move itself repeated a position and was dropped, the bot
+    chose with no reference - at full strength. The kept move closest to the reference's evaluation takes its place.
+    """
+    strong, middle, weak = (chess.Move.from_uci(uci) for uci in ("d1h5", "d1d7", "d1d6"))
+    scores = {CHECK: 900.0, strong: 1200.0, middle: 880.0, weak: 600.0}
+    kept = {strong: 1200.0, middle: 880.0, weak: 600.0}            # CHECK, the reference, was dropped
+    assert substitute_reference(CHECK, scores, kept) == middle
+    assert substitute_reference(middle, scores, kept) == middle     # a kept reference stays
+    assert substitute_reference(None, scores, kept) is None         # no engine: no reference
+    assert substitute_reference(CHECK, scores, {}) is None

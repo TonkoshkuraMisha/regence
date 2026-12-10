@@ -46,3 +46,20 @@ def avoid_repetition(
         if not repeats and cp >= threshold:
             fresh[move] = cp
     return fresh or scores
+
+
+def substitute_reference(
+        reference: chess.Move | None, scores: dict[chess.Move, float], kept: dict[chess.Move, float],
+) -> chess.Move | None:
+    """
+    The reference move after avoid_repetition (cold review 08.12, D-12, task 45.18): when the reference itself brought a
+    seen position back and was dropped, the bot used to choose with no reference at all - at full strength. The kept
+    candidate whose evaluation is closest to the dropped reference's takes its place (on a tie the weaker one), so the
+    strength window stays where the bot's level put it.
+    """
+    if reference is None or reference in kept:
+        return reference
+    if reference not in scores or not kept:
+        return None
+    target = scores[reference]
+    return min(kept, key=lambda move: (abs(kept[move] - target), kept[move]))

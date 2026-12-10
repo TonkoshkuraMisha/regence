@@ -104,6 +104,9 @@ async def _prewarm_game_analysis_async(game_id: int) -> JsonObject:
             except EngineBusyError:
                 raise
             except Exception:
+                # The session is undone before the next step (cold review 08.12, D-15, task 45.18): a failed flush or
+                # commit here left it unusable, and the rival-errors step below failed on it too.
+                await db.rollback()
                 logger.exception("Personal puzzles extraction failed for game %s", game_id)
             # Where the opponent of a historical bot makes mistakes (32.2) - from the same review; a failure does not cancel
             # the review.
