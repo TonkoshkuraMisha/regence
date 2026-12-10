@@ -12,7 +12,8 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 | `worker-simulation` | Celery, `simulation` queue: bot-vs-bot games in tournaments, bot self-play | — |
 | `worker-notify` | Celery, `notify` queue: letters and Web Push, never behind game analysis (task 39.22) | — |
 | `beat`    | Celery beat: scheduled tasks (section 8c); exactly one process per stack | —            |
-| `migrate` | one-shot: applies Alembic migrations and loads puzzles before api and worker start | — |
+| `migrate` | one-shot: applies Alembic migrations before api and worker start | — |
+| `puzzles` | one-shot after `migrate`: loads the puzzle database and defence drills; nothing waits for it | — |
 | `db`      | PostgreSQL 16                                                      | —            |
 | `redis`   | Redis 7.4 with AOF (game state, queues, limits, Celery broker)     | —            |
 | `backup`  | scheduled `pg_dump` into `BACKUP_DIR`, deletion of old copies       | —            |
@@ -144,7 +145,9 @@ player sees "the server restarts soon", the running games finish - then the rest
 - Risky changes ship behind feature flags (`src/core/feature_flags.py`): `FEATURES_OFF=<name>` in `.env` and
   `up -d` switch one off without a new release.
 
-Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted.
+Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted. The puzzle
+import (`puzzles`) runs after it, beside the started site: `docker compose ps -a puzzles` shows `Exited (0)` when it
+succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
 
 > The release from sprint 7 changes the token format: all users will log in again once.
 
