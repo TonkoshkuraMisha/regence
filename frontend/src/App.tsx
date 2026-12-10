@@ -42,6 +42,7 @@ import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import {showFailure} from './services/failures';
 import {FailureToasts} from './components/ui/FailureToasts';
+import {dropPushSubscription} from './services/push';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -361,6 +362,7 @@ export default function App() {
     );
 
     const handleLogout = () => {
+        void dropPushSubscription();   // this device stops receiving the player's notifications (task 39.63)
         void auth.logout();
         setIsProfileOpen(false);
         navigate('/');

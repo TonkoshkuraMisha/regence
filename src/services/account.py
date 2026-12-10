@@ -421,6 +421,9 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     requested = now or datetime.now(UTC)
     user.deletion_requested_at = requested
     user.token_version = (user.token_version or 0) + 1
+    # The closed account's devices get no more notifications during the grace period (task 39.63); a restore lets the
+    # player turn push on again.
+    await web_push.forget_all(db, user.id)
     await db.commit()
 
     # Fair-play sessions (ladder, tournament) and open WebSockets.
