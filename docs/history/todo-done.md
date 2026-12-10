@@ -3895,6 +3895,10 @@ WATCH/MULTI по наявному хешу, як `set_rematch_offer`: якщо `
 перезавантаження тепер у сліді подій (`releaseCheck` — «new release …», `staleBundle` — «stale chunk …»), тож звіт
 `reload` нової сторінки каже, хто перезавантажив. Тести: `useGameSocket.test.tsx`, `releaseCheck.test.ts`,
 `staleBundle.test.ts`.
+### Таск 39.61. Celery-таски більше не беруть Redis із закритого циклу подій (10.12.2026)
+Холодний аудит 10.12: другий таск процесу воркера падав на спільному `redis_client` («Event loop is closed»), тож
+`arena_rounds` комітив тур без запуску партій. `tasks._run` закриває пул Redis у своєму ж циклі, усі таски — через нього
+(сторож `test_celery_signatures.py`); тест `tests/integration/test_worker_redis_loops.py` на справжньому Redis.
 ### Таск 39.55. Позначений шахрай більше не отримує партій посеред арени (09.12.2026)
 Холодний аудит 09.12: `check_entry` діяв лише на вступ, тож позначений після вступу грав далі. `arena.pairable_ids` —
 те саме правило, що й таблиці (`player_kinds.standing_players`: відкритий акаунт без позначки): `ready` відмовляє

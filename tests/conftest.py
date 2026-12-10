@@ -182,10 +182,18 @@ class MockBatchPipeline:
         return [await getattr(self.redis, name)(*args, **kwargs) for name, args, kwargs in commands]
 
 
+class MockConnectionPool:
+    """The pool of the mock: nothing to drop (src/worker/tasks._run disconnects the real one after every task)."""
+
+    async def disconnect(self):
+        return None
+
+
 class MockAsyncRedis:
     """High-performance asynchronous in-memory Redis mock for tests."""
 
     def __init__(self):
+        self.connection_pool = MockConnectionPool()
         self.store = {}
         self.sets = {}
         self.lists = {}

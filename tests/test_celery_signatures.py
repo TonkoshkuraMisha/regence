@@ -38,3 +38,20 @@ def test_signal_handlers_signatures_evaluate():
     assert len(ours) == len(SIGNALS)
     for handler in ours:
         inspect.signature(handler, annotation_format=inspect.Format.VALUE)
+
+
+def test_every_task_runs_through_run():
+    """
+    Task 39.61 (cold audit 10.12): a task that calls asyncio.run itself leaves the shared Redis client's connections bound
+    to its closed loop, and the next task of the worker process fails with "Event loop is closed". Only tasks._run may
+    open a loop - it drops those connections first.
+    """
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(src.worker.tasks.__file__).read_text(encoding="utf-8"))
+    direct = [node.lineno for node in ast.walk(tree)
+              if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "run"
+              and isinstance(node.func.value, ast.Name) and node.func.value.id == "asyncio"]
+    run_def = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_run")
+    assert all(run_def.lineno <= line <= (run_def.end_lineno or 0) for line in direct), direct
