@@ -1120,7 +1120,7 @@ The gaps cluster in five places:
 | Spectator delay for tournament games | ❌ | not found |
 | WS Origin check | ❌ | auth by one-time ticket only |
 | Connection cap per account / IP | ❌ | not found |
-| Backpressure for slow sockets | ❌ | sequential `await ws.send_text` (`connection_manager.py:293-298`) |
+| Backpressure for slow sockets | ✅ | every send is bounded by `WS_SEND_TIMEOUT_S` (`connection_manager.py`; updated 11.12.2026 - the other file:line references of this table date from #398) |
 | Heartbeat ping/pong with RTT | ❌ | presence heartbeat only |
 | Durable write before ack | ❌ | best-effort DB sync after the Redis commit; Redis AOF (`appendonly yes`, default fsync every second) is the real safety net |
 | Transactional outbox | 🟡 | `PENDING_FINISH_KEY` + `reconcile_unfinished_games` every 30 s substitutes for game ends |
@@ -1174,7 +1174,7 @@ The gaps cluster in five places:
 | Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |
 | 2FA for moderators | ❌ | `is_moderator` is a plain flag |
 | Rate limiting | ✅/🟡 | broad coverage; fails open when Redis is down |
-| CSP, HSTS, CORS | ✅ | strict CSP; HSTS 30 days without preload |
+| CSP, HSTS, CORS | ✅ | strict CSP; HSTS one year with subdomains, without preload (`frontend/nginx.conf`) |
 | Secret scanning, pip-audit, npm audit, SAST in CI | ❌ | not in `ci.yml` |
 | Least-privilege DB roles | ❌ | one role for app and migrations |
 | Logs without PII | ✅ | JSON logs with request/game ids; IP retention not documented |
@@ -1475,7 +1475,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
-| TD-10 | Base images pinned by tag, not digest; images built on the server, no staging | audit | not planned (one server, ADR-008) |
+| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned (one server, ADR-008) |
 | TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |

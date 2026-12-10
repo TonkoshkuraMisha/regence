@@ -78,7 +78,7 @@ the latest test errors (error text only) and the next step. Drop: full test and 
 that were read, intermediate diffs, rejected options.
 
 ## 1. Stack and running checks (save output tokens!)
-- Backend: Python 3.14, FastAPI, SQLAlchemy 2.0 (asyncpg), Redis 7.4, Celery, python-chess, Stockfish 19.
+- Backend: Python 3.14, FastAPI, SQLAlchemy 2.0 (asyncpg), Redis 7.4, Celery, python-chess, Stockfish (production - the Debian package of the image, 17.x; development - the release `start_dev.ps1` downloads).
 - Frontend: React 19, TypeScript, Vite 6, Tailwind CSS v4, chess.js, Vitest, Playwright.
 - Check commands (ALWAYS quiet, so the context is not flooded):
   - Environment: `uv sync` (Python 3.14 from `.python-version`, packages strictly from `uv.lock`); run the commands
@@ -147,7 +147,7 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
   design — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
 - **Communication:** `src/services/notifications.py`, `direct_messages.py`, `feed.py`, `attachments.py`,
   `civility.py`, `moderation.py`, `league.py` (teams), `study_room.py`; frontend `components/social/`.
-- **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation`, beat
+- **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation` / `notify`, beat
   schedule), enqueueing from the API — `src/services/task_dispatch.py`.
 - **PvP and WebSocket:** `src/api/websockets.py`, `src/services/game_state.py` (atomic moves in Redis, clocks and
   lag quota, `game_deadlines`, `reconcile_unfinished_games`), `matchmaker.py`, `connection_manager.py`, `rating.py`,
