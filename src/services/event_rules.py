@@ -134,8 +134,13 @@ def check_audience(spec: EventSpec, invites_cap: int) -> None:
     """
     if spec.audience not in AUDIENCES or (spec.audience in ("club", "team") and spec.audience_ref is None):
         raise DomainError("event_audience_invalid")
-    if spec.audience == "invited" and not 1 <= len(set(spec.invites)) <= invites_cap:
+    if spec.audience == "invited" and not 1 <= len(invite_names(spec.invites)) <= invites_cap:
         raise DomainError("event_invites_invalid", max=invites_cap)
+
+
+def invite_names(names: tuple[str, ...]) -> dict[str, str]:
+    """The invited usernames as typed (trimmed), keyed by their lower case: blanks and case repeats count once."""
+    return {name.strip().lower(): name.strip() for name in names if name.strip()}
 
 
 def ends_at(spec: EventSpec, game_length: timedelta) -> datetime:
