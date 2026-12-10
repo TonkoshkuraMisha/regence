@@ -1,16 +1,18 @@
 """
-Custom tournaments (sprint 47; concept - docs/owner-decisions/README.md, section 15): announcing one and its card.
-The route validates the input and the daily limit; the rules are src/services/event_rules.py, the course
-src/services/events.py. Behind CUSTOM_EVENTS_ENABLED until stage 1 is complete (events_off, 404).
+Custom tournaments (sprint 47; concept - docs/owner-decisions/README.md, section 15): announcing one, its card and
+entering it (task 47.2: by the audience - a club, a team, an invitation list or an entry code). The routes validate the
+input; the rules are src/services/event_rules.py, the course src/services/events.py. Behind
+CUSTOM_EVENTS_ENABLED until stage 1 is complete (events_off, 404).
 """
 
 from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user
+from src.api.deps import get_current_user, optional_user
 from src.api.rate_limit import rate_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
@@ -27,7 +29,13 @@ router = APIRouter(dependencies=[Depends(rate_limit("events", "RATE_LIMIT_PUZZLE
 _CODES = {
     "events_off": status.HTTP_404_NOT_FOUND, "event_not_found": status.HTTP_404_NOT_FOUND,
     "event_fair_play": status.HTTP_403_FORBIDDEN, "writing_banned": status.HTTP_403_FORBIDDEN,
-    "event_limit": status.HTTP_409_CONFLICT, "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS,
+    "event_limit": status.HTTP_409_CONFLICT, "club_not_found": status.HTTP_404_NOT_FOUND,
+    "club_coach_only": status.HTTP_403_FORBIDDEN, "event_team_only": status.HTTP_403_FORBIDDEN,
+    "event_club_only": status.HTTP_403_FORBIDDEN, "event_invite_only": status.HTTP_403_FORBIDDEN,
+    "event_code_invalid": status.HTTP_403_FORBIDDEN,
+    "arena_fair_play": status.HTTP_403_FORBIDDEN, "event_full": status.HTTP_409_CONFLICT,
+    "event_cancelled": status.HTTP_409_CONFLICT, "arena_finished": status.HTTP_409_CONFLICT,
+    "arena_pairing_closed": status.HTTP_409_CONFLICT, "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 
@@ -46,6 +54,14 @@ class EventIn(BaseModel):
     max_players: int = Field(..., ge=0)
     minutes: int = Field(0, ge=0)
     rounds: int = Field(0, ge=0)
+    audience: Literal["open", "club", "team", "invited", "code"] = "open"
+    audience_ref: int | None = None
+    invites: list[Annotated[str, Field(max_length=64)]] = Field([], max_length=max(event_rules.FORMAT_MAX_PLAYERS.values()))
+
+
+class JoinIn(BaseModel):
+    """Entering: the code of an "code" tournament (the others need none)."""
+    code: str | None = Field(None, max_length=32)
 
 
 @router.post("", response_model=None, status_code=status.HTTP_201_CREATED)
@@ -53,15 +69,27 @@ async def create(payload: EventIn, user: User = Depends(get_current_user),
                  db: AsyncSession = Depends(get_db)) -> JsonObject:
     """Announce a tournament (task 47.1): at most event_rules.CREATED_PER_DAY a day, whatever the level."""
     try:
-        return await service.create(db, user, event_rules.EventSpec(**payload.model_dump()))
+        fields = payload.model_dump()
+        return await service.create(db, user, event_rules.EventSpec(**{**fields, "invites": tuple(fields["invites"])}))
     except DomainError as exc:
         raise _http(exc) from exc
 
 
 @router.get("/{event_id}", response_model=None)
-async def card(event_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
-    """The card of a tournament, open to guests too (who may enter is task 47.2)."""
+async def card(event_id: int, user: User | None = Depends(optional_user),
+               db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The card of a tournament, open to guests too; a signed-in viewer also learns whether they may enter."""
     try:
-        return await service.view(db, event_id)
+        return await service.view(db, event_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/join", response_model=None)
+async def join(event_id: int, payload: JoinIn | None = None, user: User = Depends(get_current_user),
+               db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Enter a tournament its audience lets in (task 47.2)."""
+    try:
+        return await service.join(db, event_id, user, payload.code if payload else None)
     except DomainError as exc:
         raise _http(exc) from exc

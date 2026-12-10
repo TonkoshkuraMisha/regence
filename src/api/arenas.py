@@ -35,7 +35,8 @@ router = APIRouter()
 RECENT = timedelta(hours=6)
 # HTTP statuses for service refusal codes; all other refusals are 409 (conflict with the arena state).
 _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": status.HTTP_403_FORBIDDEN,
-          "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN}
+          "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
+          "event_entry_only": status.HTTP_403_FORBIDDEN}
 
 
 def _http(exc: DomainError) -> HTTPException:

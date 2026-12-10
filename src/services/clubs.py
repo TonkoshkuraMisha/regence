@@ -104,6 +104,12 @@ async def _inside(db: AsyncSession, club: Club, viewer: User | None) -> bool:
     return member is not None and not member.pending_guardian
 
 
+async def is_inside(db: AsyncSession, club_id: int, viewer: User) -> bool:
+    """Whether the player is the coach or a confirmed student of the club (a custom tournament's club audience)."""
+    club = await db.get(Club, club_id)
+    return club is not None and await _inside(db, club, viewer)
+
+
 async def _visible(db: AsyncSession, club_id: int, viewer: User) -> Club:
     """The club if the viewer is its coach or student; otherwise club_not_found (others do not learn it exists)."""
     club = await _club(db, club_id)

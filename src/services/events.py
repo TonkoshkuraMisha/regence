@@ -7,11 +7,19 @@ after a restart. The site's schedule (arena.ensure_schedule) touches only arenas
 tournament's arena is never removed or duplicated by it, and the site's arena lists leave it out (src/api/arenas.py).
 
 Creation (task 47.1): the rules and the organiser's limits are src/services/event_rules.py. The organiser's row is
-locked until the commit, so two announcements at once cannot both pass the limit of tournaments ahead. The whole
-feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until stage 1 is complete: entry by audience (47.2), the
-pairing and rounds (47.3, 47.4) and the wizard (47.5).
+locked until the commit, so two announcements at once cannot both pass the limit of tournaments ahead.
+
+Entry (task 47.2): the audience says who may enter - anyone, a club's coach and students, a league team, the invited
+players or whoever has the entry code (AUDIENCE_CHECKS; never by strength, CLAUDE.md rule 7); the organiser always may.
+The arena is then joined through arena.join(admitted=True): the participant cap is counted under the arena's row lock,
+and the site's own join route refuses a custom tournament (event_entry_only), so the audience cannot be bypassed.
+
+The whole feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until stage 1 is complete: the pairing and
+rounds (47.3, 47.4) and the wizard (47.5).
 """
 
+import secrets
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -21,10 +29,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.models.arena import Arena
-from src.models.event import Event
+from src.models.arena import Arena, ArenaPlayer
+from src.models.club import Club
+from src.models.event import Event, EventInvite
 from src.models.user import User
-from src.services import arena, club_rules, event_rules, matchmaker, moderation
+from src.services import account_state, arena, club_rules, clubs, event_rules, league, matchmaker, moderation
 
 
 def _now() -> datetime:
@@ -83,36 +92,155 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     description = club_rules.free_text(spec.description, event_rules.DESCRIPTION_MAX)
     club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_flagged) of the name
     spec = replace(spec, title=title, description=description, base_time_ms=base_ms, increment_ms=inc_ms)
-    event_rules.check_new_event(spec, games_played(organizer), await _upcoming(db, organizer.id, now), now,
+    games = await _organiser_games(db, organizer, spec)
+    event_rules.check_new_event(spec, games, await _upcoming(db, organizer.id, now), now,
                                 await _created_since(db, organizer.id, now - timedelta(days=1)))
+    invited = await _invited_ids(db, spec.invites, organizer.id) if spec.audience == "invited" else []
     row = Arena(schedule_key=None, base_time_ms=base_ms, increment_ms=inc_ms, starts_at=spec.starts_at,
                 format=spec.format, rounds=spec.rounds if spec.format == "swiss" else 0)
     row.ends_at = event_rules.ends_at(spec, arena.game_length(row))
     db.add(row)
     await db.flush()
     event = Event(arena_id=row.id, organizer_id=organizer.id, title=title, description=description,
-                  audience="open", max_players=spec.max_players)
+                  audience=spec.audience, max_players=spec.max_players,
+                  audience_ref=spec.audience_ref if spec.audience in ("club", "team") else None,
+                  entry_code=club_rules.new_code() if spec.audience == "code" else None)
     db.add(event)
+    await db.flush()
+    db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
     await db.commit()
-    return _view(event, row, now)
+    return await view(db, event.id, organizer, now)
 
 
-def _view(event: Event, row: Arena, now: datetime, open_games: int = 0, players: int = 0) -> JsonObject:
-    """The tournament card: its own fields and its arena's (format, control, start, end, status)."""
-    return {"id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
-            "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
-            "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
+async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.EventSpec) -> int:
+    """
+    The games that set the organiser's level, after the audience's own conditions: a club tournament is announced by
+    the club's coach (club_coach_only), who has at least event_rules.COACH_GAMES; a team tournament by a member of the
+    team (event_team_only).
+    """
+    games = games_played(organizer)
+    if spec.audience == "club" and spec.audience_ref is not None:
+        club = await db.get(Club, spec.audience_ref)
+        if club is None:
+            raise DomainError("club_not_found")
+        if club.coach_id != organizer.id:
+            raise DomainError("club_coach_only")
+        games = max(games, event_rules.COACH_GAMES)
+    if spec.audience == "team":
+        team = await league.team_of(db, organizer.id)
+        if team is None or team.id != spec.audience_ref:
+            raise DomainError("event_team_only")
+    return games
 
 
-async def view(db: AsyncSession, event_id: int, now: datetime | None = None) -> JsonObject:
+async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: int) -> list[int]:
+    """The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing."""
+    wanted = {name.strip().lower(): name.strip() for name in names if name.strip()}
+    found = dict((await db.execute(select(func.lower(User.username), User.id).where(
+        func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
+    missing = [shown for low, shown in wanted.items() if low not in found]
+    if missing:
+        raise DomainError("event_invite_unknown", name=missing[0])
+    return sorted(user_id for user_id in set(found.values()) if user_id != organizer_id)
+
+
+# --- entry (task 47.2) --------------------------------------------------------------------------------------------
+
+AudienceCheck = Callable[[AsyncSession, Event, User, str | None], Awaitable[bool]]
+
+
+async def _anyone(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return True
+
+
+async def _in_club(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return event.audience_ref is not None and await clubs.is_inside(db, event.audience_ref, user)
+
+
+async def _in_team(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    team = await league.team_of(db, user.id)
+    return team is not None and team.id == event.audience_ref
+
+
+async def _is_invited(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return await db.scalar(select(EventInvite.id).where(EventInvite.event_id == event.id,
+                                                        EventInvite.user_id == user.id)) is not None
+
+
+async def _has_code(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return (event.entry_code is not None and code is not None
+            and secrets.compare_digest(club_rules.normal_code(code), event.entry_code))
+
+
+# Each audience: the check and the refusal of a player it leaves out (None - it leaves nobody out). A new audience is
+# one entry here, one in event_rules.AUDIENCES and in the model's tuple (with a migration of the check constraint).
+AUDIENCE_CHECKS: dict[str, tuple[AudienceCheck, Callable[[], DomainError] | None]] = {
+    "open": (_anyone, None),
+    "club": (_in_club, lambda: DomainError("event_club_only")),
+    "team": (_in_team, lambda: DomainError("event_team_only")),
+    "invited": (_is_invited, lambda: DomainError("event_invite_only")),
+    "code": (_has_code, lambda: DomainError("event_code_invalid")),
+}
+
+
+async def _may_enter(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    check, _ = AUDIENCE_CHECKS[event.audience]
+    return user.id == event.organizer_id or await check(db, event, user, code)
+
+
+async def _event(db: AsyncSession, event_id: int) -> tuple[Event, Arena]:
+    event = await db.get(Event, event_id)
+    row = await db.get(Arena, event.arena_id) if event is not None else None
+    if event is None or row is None:
+        raise DomainError("event_not_found")
+    return event, row
+
+
+async def join(db: AsyncSession, event_id: int, user: User, code: str | None = None) -> JsonObject:
+    """
+    Enter a tournament: the audience's check (its refusal code), then the arena's own admission - fair play, a
+    finished arena, the last start - and the cap (event_full); event_cancelled for a cancelled one. A repeat returns
+    the same entry.
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    if event.cancelled_at is not None:
+        raise DomainError("event_cancelled")
+    refusal = AUDIENCE_CHECKS[event.audience][1]
+    if refusal is not None and not await _may_enter(db, event, user, code):
+        raise refusal()
+    await arena.join(db, row, user, admitted=True)
+    return await view(db, event.id, user)
+
+
+def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_games: int = 0, players: int = 0,
+          joined: bool = False, may_enter: bool = False) -> JsonObject:
+    """
+    The tournament card: its own fields and its arena's (format, control, start, end, status); for a signed-in viewer
+    whether they have entered and may enter; the entry code only for the organiser.
+    """
+    out: JsonObject = {
+        "id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
+        "audience_ref": event.audience_ref, "max_players": event.max_players, "players": players,
+        "organizer_id": event.organizer_id, "cancelled": event.cancelled_at is not None,
+        "arena": arena.view(row, now, open_games)}
+    if viewer is not None:
+        out["me"] = {"joined": joined, "may_enter": may_enter}
+        if viewer.id == event.organizer_id:
+            out["entry_code"] = event.entry_code
+    return out
+
+
+async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now: datetime | None = None) -> JsonObject:
     """The card of a tournament; event_not_found if there is none."""
     ensure_enabled()
     now = now or _now()
-    event = await db.get(Event, event_id)
-    if event is None:
-        raise DomainError("event_not_found")
-    row = await db.get(Arena, event.arena_id)
-    if row is None:
-        raise DomainError("event_not_found")
+    event, row = await _event(db, event_id)
     players, unfinished = await arena.counts(db, [row.id])
-    return _view(event, row, now, unfinished.get(row.id, 0), players.get(row.id, 0))
+    joined = may_enter = False
+    if viewer is not None:
+        joined = await db.scalar(select(ArenaPlayer.id).where(ArenaPlayer.arena_id == row.id,
+                                                              ArenaPlayer.user_id == viewer.id)) is not None
+        may_enter = joined or await _may_enter(db, event, viewer, None)
+    return _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
+                 joined=joined, may_enter=may_enter)
