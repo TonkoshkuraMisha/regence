@@ -115,3 +115,45 @@ async def test_two_players_racing_for_the_last_seat_one_gets_it(pg, monkeypatch)
     assert sorted(await asyncio.gather(enter(first), enter(second)), key=str) == [None, "event_full"]
     async with pg() as db:
         assert await db.scalar(select(func.count()).select_from(ArenaPlayer)) == 2
+
+
+async def test_leaving_at_the_start_never_deletes_a_seated_player(pg, monkeypatch):
+    """
+    Task 47.4a: a player leaves just as round one opens. leave takes the arena row before the entry (the order of
+    advance_swiss) and reads the round again under it: either the entry is deleted before the round is seated, or the
+    player is seated and withdraws - never a round-one game whose player row is gone (its points would be lost).
+    """
+    from src.models.arena import Arena, ArenaGame, ArenaPlayer
+    from src.services import arena
+
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    async with pg() as db:
+        people = [User(username=f"ev_start_{i}", hashed_password="pw") for i in range(4)]
+        db.add_all(people)
+        await db.commit()
+        ids = [p.id for p in people]
+        made = await events.create(db, await db.get(User, ids[0]), event_rules.EventSpec(
+            format="swiss", title="At the start", description="", base_time_ms=180_000, increment_ms=2_000,
+            starts_at=datetime.now(UTC) + timedelta(hours=1), max_players=8, rounds=3))
+        for user_id in ids:
+            await events.join(db, made["id"], await db.get(User, user_id))
+        arena_id = made["arena"]["id"]
+        start = (await db.get(Arena, arena_id)).starts_at
+
+    async def leave() -> None:
+        async with pg() as db:
+            await events.leave(db, made["id"], await db.get(User, ids[3]), now=start - timedelta(seconds=1))
+
+    async def open_round() -> None:
+        async with pg() as db:
+            await arena.advance_swiss(db, await db.get(Arena, arena_id), now=start + timedelta(seconds=1))
+            await db.commit()
+
+    # The dangerous order, made certain: the round opens first, then the leave decided "before the start" arrives.
+    await asyncio.wait_for(open_round(), 20)
+    await asyncio.wait_for(leave(), 20)
+    async with pg() as db:
+        seated = {uid for g in (await db.execute(select(ArenaGame).where(ArenaGame.arena_id == arena_id))).scalars()
+                  for uid in (g.white_id, g.black_id)}
+        entries = set((await db.execute(select(ArenaPlayer.user_id).where(ArenaPlayer.arena_id == arena_id))).scalars())
+    assert seated <= entries

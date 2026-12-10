@@ -261,7 +261,8 @@ async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, i
         ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
 
 
-async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False) -> ArenaPlayer:
+async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False,
+               late_rounds: int | None = None) -> ArenaPlayer:
     """
     Joining an arena: admission, then the first non-full division (or a new one). Already a participant of any division — their
     record, without
@@ -298,6 +299,10 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
         ArenaPlayer.arena_id.in_(family_ids), ArenaPlayer.user_id == user.id))
     if existing:
         return existing
+    # A custom Swiss's late entry (task 47.4), read again under the root lock: a round opened a moment ago counts.
+    if late_rounds is not None and (await db.scalar(select(Arena.current_round).where(
+            Arena.id == family[0].id).execution_options(populate_existing=True)) or 0) > late_rounds:
+        raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
     counts = await _family_counts(db, family_ids)
     size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
@@ -458,6 +463,13 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     players = {p.user_id: p for p in (await db.execute(
         select(ArenaPlayer).where(ArenaPlayer.arena_id == arena.id, ArenaPlayer.user_id.in_(others))
     )).scalars()}
+    # One who left a custom tournament (task 47.4) while still in the waiting line is not paired and leaves it.
+    for uid in [uid for uid, p in players.items() if p.withdrawn_at is not None]:
+        await leave_waiting(arena.id, uid)
+        players.pop(uid)
+    others = [uid for uid in others if uid in players]
+    if not others:
+        return {"waiting": True}
     last = await _last_opponent(db, arena.id, user.id)
 
     def distance(uid: int) -> tuple[int, int, int]:
@@ -687,7 +699,8 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     Advances a Swiss or a conference match (without commit): after the start — the first round; a round is played — the next
     one or
     the end. Fewer than two participants at the start (for a match — no boards) — the tournament ends without games.
-    Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55).
+    Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55). In a custom
+    tournament (task 47.4) a player who left gets neither, nor, with check-in, one who never confirmed presence.
 
     Atomicity: when a round ends simultaneously on many boards, all who finished games and
     open pages try to advance it. The decision is taken under a lock on the arena row (SELECT ... FOR UPDATE), and the whole
@@ -722,11 +735,19 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         await _advance_match(db, arena, players, now)
         return
     # Seats stay by the whole field (the order of the table); only those pairable_ids allows get a game or the bye -
-    # and of a custom tournament (task 47.4) not one who left it, nor in round one one who did not check in.
+    # and of a custom tournament (task 47.4) not one who left it, nor, with check-in, one who never confirmed presence
+    # (a late entrant or a returning player is marked present when entering, events.join). If fewer than two
+    # confirmed before round one, presence is unknown rather than absent: everyone who entered is paired (and marked
+    # present) instead of the tournament ending with no game.
     standing = await pairable_ids(db, [p.user_id for p in players])
-    checkin = await db.scalar(select(Event.checkin_minutes).where(Event.arena_id == arena.id)) or 0
-    pairable = [p for p in players if p.user_id in standing and p.withdrawn_at is None
-                and not (checkin and arena.current_round == 0 and p.checked_in_at is None)]
+    pairable = [p for p in players if p.user_id in standing and p.withdrawn_at is None]
+    if await db.scalar(select(Event.checkin_minutes).where(Event.arena_id == arena.id)):
+        present = [p for p in pairable if p.checked_in_at is not None]
+        if arena.current_round == 0 and len(present) < 2:
+            for p in pairable:
+                p.checked_in_at = now
+            present = pairable
+        pairable = present
     if arena.current_round >= arena.rounds or len(pairable) < 2:
         arena.finished_at = now
         return

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.security import create_user_token
-from src.models.arena import Arena, ArenaGame
+from src.models.arena import Arena, ArenaGame, ArenaPlayer
 from src.models.user import User
 from src.services import arena, event_rules
 
@@ -165,6 +165,10 @@ async def test_a_player_who_left_is_not_paired_and_may_come_back(client, db_sess
     await db_session.refresh(row)
     second = await _paired(db_session, row.id, 2)
     assert row.current_round == 2 and len(second) == 2 and field[3].id not in second   # three left: a pair and a bye
+    leaver = await db_session.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                              ArenaPlayer.user_id == field[3].id))
+    assert leaver.byes == 0                                                      # nor the bye
+    assert client.get(f"{API}/{event['id']}", headers=auth(tokens[3])).json()["me"]["may_enter"] is True
     back = client.post(f"{API}/{event['id']}/join", headers=auth(tokens[3]))
     assert back.status_code == 200 and back.json()["me"]["withdrawn"] is False
 
@@ -181,3 +185,71 @@ async def test_an_arena_lobby_refuses_a_player_who_left(db_session, field):
     with pytest.raises(DomainError) as refused:
         await arena.ready(db_session, row, field[0])
     assert refused.value.code == "event_withdrawn"
+
+
+
+async def _finish_round(db_session, row: Arena) -> None:
+    for game in (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == row.id,
+                                                                  ArenaGame.result.is_(None)))).scalars():
+        game.result = "1/2-1/2"
+    await db_session.commit()
+    await arena.advance_swiss(db_session, row)
+    await db_session.commit()
+    await db_session.refresh(row)
+
+
+async def test_with_checkin_a_player_who_never_confirmed_gets_no_later_round_or_bye(client, db_session, field,
+                                                                                  token_user_1):
+    event = _announce(client, token_user_1, checkin_minutes=15)
+    tokens = [create_user_token(u) for u in field]
+    for token in tokens:
+        client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    for token in tokens[:3]:
+        client.post(f"{API}/{event['id']}/check-in", headers=auth(token))
+    row = await _start(db_session, event)
+    await _finish_round(db_session, row)
+    absent = await db_session.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                              ArenaPlayer.user_id == field[3].id))
+    assert row.current_round == 2 and field[3].id not in await _paired(db_session, row.id, 2) and absent.byes == 0
+    # Entering again after the start is being here: from the next round on.
+    back = client.post(f"{API}/{event['id']}/join", headers=auth(tokens[3]))
+    assert back.json()["me"]["checked_in"] is True
+
+
+async def test_fewer_than_two_confirmed_pairs_everyone_who_entered(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, checkin_minutes=15)
+    tokens = [create_user_token(u) for u in field]
+    for token in tokens:
+        client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    client.post(f"{API}/{event['id']}/check-in", headers=auth(tokens[0]))
+    row = await _start(db_session, event)
+    assert row.finished_at is None and await _paired(db_session, row.id, 1) == {u.id for u in field}
+
+
+async def test_a_late_entrant_is_paired_from_the_next_round(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, late_rounds=1)
+    for user in field[:2]:
+        client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(user)))
+    row = await _start(db_session, event)
+    assert client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(field[2]))).status_code == 200
+    await _finish_round(db_session, row)
+    late = await db_session.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                            ArenaPlayer.user_id == field[2].id))
+    assert row.current_round == 2 and (field[2].id in await _paired(db_session, row.id, 2) or late.byes == 1)
+
+
+async def test_the_lobby_does_not_pair_a_waiting_player_who_left(db_session, field):
+    now = datetime.now(UTC)
+    row = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=5),
+                ends_at=now + timedelta(minutes=55))
+    db_session.add(row)
+    await db_session.commit()
+    for user in field[:2]:
+        await arena.join(db_session, row, user)
+    assert await arena.ready(db_session, row, field[0]) == {"waiting": True}
+    gone = await db_session.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                            ArenaPlayer.user_id == field[0].id))
+    gone.withdrawn_at = now
+    await db_session.commit()
+    assert await arena.ready(db_session, row, field[1]) == {"waiting": True}
+    assert field[0].id not in await arena.waiting_ids(row.id)
