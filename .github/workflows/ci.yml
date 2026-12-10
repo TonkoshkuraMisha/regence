@@ -196,6 +196,10 @@ jobs:
             "from src.services.bots.base import resolve_stockfish_path as r; assert r(), 'no stockfish'; print(r())"
           docker compose -f docker-compose.prod.yml ps worker | grep -q "Up"
           docker compose -f docker-compose.prod.yml ps worker-notify | grep -q "Up"   # letters and Web Push (39.22)
+          # The puzzle import runs beside the site, nothing waits for it (45.20); it still has to succeed.
+          docker compose -f docker-compose.prod.yml wait puzzles
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose -f docker-compose.prod.yml ps -a -q puzzles)")" = "0"
+          docker compose -f docker-compose.prod.yml exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) > 0 FROM puzzles"' | grep -qx t
           # Metrics: inside the compose network they are served (sum over uvicorn processes), from outside through nginx - they are not.
           docker compose -f docker-compose.prod.yml exec -T api python -c "import urllib.request as u; b = u.urlopen('http://127.0.0.1:8000/metrics').read().decode(); assert 'route=\"/api/v1/auth/login\"' in b, b[:3000]"
           if curl -fsS http://localhost:8080/metrics | grep -q "regence_"; then

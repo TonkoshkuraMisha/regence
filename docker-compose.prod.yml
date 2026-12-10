@@ -83,15 +83,27 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # One-off service: applies migrations before the API and workers start and loads the puzzle database (re-running is safe).
+  # One-off service: applies migrations before the API and workers start (re-running is safe).
   migrate:
     <<: *backend
     # After the migrations the application and read-only roles get their rights on every table (scripts/db_roles.py).
-    command: ["sh", "-c", "alembic upgrade head && python -m scripts.db_roles && python -m scripts.import_puzzles"]
+    command: ["sh", "-c", "alembic upgrade head && python -m scripts.db_roles"]
     restart: "no"
     depends_on:
       db:
         condition: service_healthy
+
+  # One-off service: loads the puzzle database and the defence drills after the migrations (re-running is safe: loaded
+  # rows are skipped). Nothing waits for it (task 45.20, cold review 08.12): it used to be the last step of `migrate`,
+  # so a failed import - a bad row, a full disk - stopped the API and the workers from starting, the whole site down
+  # for content the site works without. A failure now shows as this container's exit code (DEPLOY.md, section 3).
+  puzzles:
+    <<: *backend
+    command: ["python", "-m", "scripts.import_puzzles"]
+    restart: "no"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   api:
     <<: *backend
