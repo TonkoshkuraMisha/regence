@@ -54,7 +54,7 @@ import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,7 @@ from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
+from src.models.event import Event
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import arena_results, arena_schedule, contact_rules, player_kinds
@@ -103,6 +104,14 @@ ROUND_FORMATS = ("swiss", "match")
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def site_arena() -> ColumnElement[bool]:
+    """
+    The condition "an arena of the site itself" (schedule, divisions, one-off), not one a custom tournament runs in
+    (sprint 47, src/services/events.py): those have their own list and stay out of the site's arena lists.
+    """
+    return ~select(Event.id).where(Event.arena_id == Arena.id).exists()
 
 
 def game_length(arena: Arena) -> timedelta:

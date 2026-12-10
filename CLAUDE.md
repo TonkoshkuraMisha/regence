@@ -138,7 +138,8 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
 - **Puzzles and trainers:** `src/services/puzzles.py`, `personal_puzzles.py`, `defense_drills.py`,
   `drill_generator.py`, `generated_drills.py`, `mate_patterns.py`.
 - **Tournaments and ladder:** `src/services/tournaments.py`, `tournament_rules.py`, `tournament_simulation.py`
-  (Celery queue `simulation`), `tournament_career.py`, `time_machine.py`, `ladder.py`.
+  (Celery queue `simulation`), `tournament_career.py`, `time_machine.py`, `ladder.py`; custom tournaments any player
+  organises (sprint 47) - `src/services/events.py`, `event_rules.py` (over an arena row, `src/api/events.py`).
 - **Arenas and conferences:** `src/services/arena.py` (rules, points, berserk, reminders), `arena_schedule.py`
   (schedule by conference), `conferences.py` (countries, standings, Cup), `src/api/arenas.py`,
   `src/api/conferences.py`; frontend `components/arena/`, `services/arenas.ts`, `services/conferences.ts`. The
