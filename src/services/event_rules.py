@@ -41,6 +41,8 @@ AUDIENCES = ("open", "club", "team", "invited", "code")
 # The coach of a club organising for the club has at least the second level whatever their own games (15.4): the club
 # already vouches for its coach.
 COACH_GAMES = 20
+# Check-in (task 47.4): how many minutes before the start presence may be confirmed; 0 - no check-in.
+CHECKIN_MINUTES = (0, 60)
 # New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too. Counted from
 # the tournaments created (cancelled ones too), so a refused attempt does not use up the day.
 CREATED_PER_DAY = 10
@@ -77,6 +79,10 @@ class EventSpec:
     audience: str = "open"
     audience_ref: int | None = None
     invites: tuple[str, ...] = ()
+    # Task 47.4: check-in minutes before the start (0 - none) and the last round a Swiss still takes new players
+    # (None - the default, half its rounds).
+    checkin_minutes: int = 0
+    late_rounds: int | None = None
 
 
 def level(games_played: int) -> Level:
@@ -120,6 +126,30 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
     if not TITLE_LENGTH[0] <= len(spec.title) <= TITLE_LENGTH[1]:
         raise DomainError("event_title_invalid", min=TITLE_LENGTH[0], max=TITLE_LENGTH[1])
     check_audience(spec, max_invites(games_played))
+    # An arena has no rounds to seat: its players press "Play" themselves, so check-in is a Swiss setting.
+    most = CHECKIN_MINUTES[1] if spec.format == "swiss" else 0
+    if not CHECKIN_MINUTES[0] <= spec.checkin_minutes <= most:
+        raise DomainError("event_checkin_invalid", max=most)
+    if spec.format == "swiss" and spec.late_rounds is not None and not 0 <= spec.late_rounds < spec.rounds:
+        raise DomainError("event_late_rounds_invalid", max=spec.rounds - 1)
+
+
+def late_rounds(spec: EventSpec) -> int:
+    """The last round a Swiss takes new players: the organiser's choice or half its rounds; an arena - none (it has its
+    own last start)."""
+    if spec.format != "swiss":
+        return 0
+    return spec.rounds // 2 if spec.late_rounds is None else spec.late_rounds
+
+
+def checkin_open(starts_at: datetime, checkin_minutes: int, now: datetime) -> bool:
+    """Presence may be confirmed: check-in is on and the moment is in the minutes before the start."""
+    return checkin_minutes > 0 and starts_at - timedelta(minutes=checkin_minutes) <= now < starts_at
+
+
+def late_entry_open(current_round: int, last_round: int) -> bool:
+    """A started Swiss still takes a new player: its current round is at most the last round that takes them."""
+    return current_round <= last_round
 
 
 def max_invites(games_played: int) -> int:

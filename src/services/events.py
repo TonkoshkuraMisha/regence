@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer
 from src.models.club import Club
@@ -104,7 +105,8 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     event = Event(arena_id=row.id, organizer_id=organizer.id, title=title, description=description,
                   audience=spec.audience, max_players=spec.max_players,
                   audience_ref=spec.audience_ref if spec.audience in ("club", "team") else None,
-                  entry_code=club_rules.new_code() if spec.audience == "code" else None)
+                  entry_code=club_rules.new_code() if spec.audience == "code" else None,
+                  checkin_minutes=spec.checkin_minutes, late_rounds=event_rules.late_rounds(spec))
     db.add(event)
     await db.flush()
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
@@ -212,12 +214,59 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
     refusal = AUDIENCE_CHECKS[event.audience][1]
     if refusal is not None and not await _may_enter(db, event, user, code):
         raise refusal()
-    await arena.join(db, row, user, admitted=True)
+    if row.format == "swiss" and not event_rules.late_entry_open(row.current_round, event.late_rounds):
+        raise DomainError("event_late_entry_closed", round=event.late_rounds)
+    player = await arena.join(db, row, user, admitted=True)
+    if player.withdrawn_at is not None:      # back after leaving, while entry is still open: paired again
+        player.withdrawn_at = None
+        await db.commit()
     return await view(db, event.id, user)
 
 
+async def _joined(db: AsyncSession, event_id: int, user: User) -> tuple[Event, Arena, ArenaPlayer]:
+    """The tournament, its arena and the player's entry (arena_not_joined without one) - the entry under a row lock."""
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                         ArenaPlayer.user_id == user.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    return event, row, player
+
+
+async def check_in(db: AsyncSession, event_id: int, user: User, now: datetime | None = None) -> JsonObject:
+    """Confirm presence in the minutes before the start (event_checkin_closed outside them); a repeat changes nothing."""
+    now = now or _now()
+    event, row, player = await _joined(db, event_id, user)
+    if not event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now):
+        raise DomainError("event_checkin_closed")
+    if player.checked_in_at is None:
+        player.checked_in_at = now
+        await db.commit()
+    return await view(db, event.id, user, now)
+
+
+async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | None = None) -> JsonObject:
+    """
+    Leave a tournament. Before the start the entry is removed and the seat freed (under the arena's root lock, as join
+    counts the cap under it); after the start the player gets no new pairing - the lobby refuses them, a Swiss round
+    leaves them out - and keeps the results so far.
+    """
+    now = now or _now()
+    event, row, player = await _joined(db, event_id, user)
+    if now < as_utc(row.starts_at):
+        await db.execute(select(Arena.id).where(Arena.id == row.id).with_for_update())
+        await db.delete(player)
+    else:
+        player.withdrawn_at = player.withdrawn_at or now
+        await arena.leave_waiting(row.id, user.id)
+    await db.commit()
+    return await view(db, event.id, user, now)
+
+
 def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_games: int = 0, players: int = 0,
-          joined: bool = False, admitted: bool = False) -> JsonObject:
+          entry: ArenaPlayer | None = None, admitted: bool = False) -> JsonObject:
     """
     The tournament card: its own fields and its arena's (format, control, start, end, status). For a signed-in viewer:
     joined; may_enter - "Enter" would work now (the audience lets them in, the tournament is not cancelled, full or
@@ -228,14 +277,20 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
     out: JsonObject = {
         "id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
         "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
+        "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds,
         "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
     if viewer is None:
         return out
     entry_open = (event.cancelled_at is None and not viewer.is_cheater and out["arena"]["status"] != "finished"
-                  and (row.format != "arena" or now < arena.last_start(row)))
+                  and (row.format != "arena" or now < arena.last_start(row))
+                  and (row.format != "swiss" or event_rules.late_entry_open(row.current_round, event.late_rounds)))
     organizer = viewer.id == event.organizer_id
+    joined = entry is not None
     out["me"] = {"joined": joined, "may_enter": entry_open and not joined and admitted and players < event.max_players,
-                 "needs_code": event.audience == "code" and not (joined or organizer)}
+                 "needs_code": event.audience == "code" and not (joined or organizer),
+                 "checked_in": entry is not None and entry.checked_in_at is not None,
+                 "withdrawn": entry is not None and entry.withdrawn_at is not None,
+                 "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
     if admitted or joined:
         out["audience_ref"] = event.audience_ref
     if organizer:
@@ -249,10 +304,11 @@ async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now:
     now = now or _now()
     event, row = await _event(db, event_id)
     players, unfinished = await arena.counts(db, [row.id])
-    joined = admitted = False
+    entry: ArenaPlayer | None = None
+    admitted = False
     if viewer is not None:
-        joined = await db.scalar(select(ArenaPlayer.id).where(ArenaPlayer.arena_id == row.id,
-                                                              ArenaPlayer.user_id == viewer.id)) is not None
+        entry = await db.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                          ArenaPlayer.user_id == viewer.id))
         admitted = await _may_enter(db, event, viewer, None)
     return _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
-                 joined=joined, admitted=admitted)
+                 entry=entry, admitted=admitted)

@@ -1,0 +1,183 @@
+"""
+A custom Swiss's own round rules, task 47.4a: check-in before the start (round one pairs only those who confirmed),
+late entry up to a round of the organiser's choice (paired from the next round), leaving - before the start the seat
+is freed, after it no new pairing while the results stay - and coming back while entry is open. Over HTTP plus the
+round itself (arena.advance_swiss); the rules are src/services/event_rules.py, the course src/services/events.py.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from src.core.config import settings
+from src.core.errors import DomainError
+from src.core.security import create_user_token
+from src.models.arena import Arena, ArenaGame
+from src.models.user import User
+from src.services import arena, event_rules
+
+API = "/api/v1/events"
+
+
+def auth(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture(autouse=True)
+def events_on(monkeypatch):
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+
+
+@pytest.fixture
+async def field(db_session) -> list[User]:
+    users = [User(username=f"swiss{i}", hashed_password="x") for i in range(4)]
+    db_session.add_all(users)
+    await db_session.commit()
+    return users
+
+
+def _announce(client, token: str, **changes) -> dict:
+    start = datetime.now(UTC) + timedelta(minutes=10)
+    body = {"format": "swiss", "title": "Club Friday", "base_time_ms": 180_000, "increment_ms": 2_000,
+            "starts_at": start.isoformat(), "max_players": 16, "rounds": 5, **changes}
+    made = client.post(API, json=body, headers=auth(token))
+    assert made.status_code == 201, made.text
+    return made.json()
+
+
+def _code(response) -> str:
+    return response.json()["detail"]["code"]
+
+
+async def _start(db_session, event: dict) -> Arena:
+    """Move the tournament's start into the past and open round one, as the beat task does."""
+    row = await db_session.get(Arena, event["arena"]["id"])
+    row.starts_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db_session.commit()
+    await arena.advance_swiss(db_session, row)
+    await db_session.commit()
+    await db_session.refresh(row)
+    return row
+
+
+async def _paired(db_session, arena_id: int, rnd: int) -> set[int]:
+    games = (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == arena_id,
+                                                              ArenaGame.round == rnd))).scalars()
+    return {uid for g in games for uid in (g.white_id, g.black_id)}
+
+
+# --- pure rules ---------------------------------------------------------------------------------------------------
+
+def test_the_late_entry_default_is_half_the_rounds_and_arenas_have_none():
+    spec = event_rules.EventSpec(format="swiss", title="x" * 5, description="", base_time_ms=1, increment_ms=0,
+                                 starts_at=datetime.now(UTC), max_players=8, rounds=7)
+    assert event_rules.late_rounds(spec) == 3
+    assert event_rules.late_rounds(event_rules.EventSpec(**{**spec.__dict__, "late_rounds": 0})) == 0
+    assert event_rules.late_rounds(event_rules.EventSpec(**{**spec.__dict__, "format": "arena"})) == 0
+
+
+def test_the_checkin_window():
+    start = datetime(2026, 12, 11, 19, 0, tzinfo=UTC)
+    assert not event_rules.checkin_open(start, 15, start - timedelta(minutes=16))
+    assert event_rules.checkin_open(start, 15, start - timedelta(minutes=15))
+    assert not event_rules.checkin_open(start, 15, start)
+    assert not event_rules.checkin_open(start, 0, start - timedelta(minutes=1))
+
+
+def test_the_settings_are_bounded(client, token_user_1):
+    start = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
+    base = {"title": "Club Friday", "base_time_ms": 180_000, "starts_at": start, "max_players": 8}
+    too_long = client.post(API, json={**base, "format": "swiss", "rounds": 5, "checkin_minutes": 61},
+                           headers=auth(token_user_1))
+    assert (_code(too_long), too_long.json()["detail"]["params"]) == ("event_checkin_invalid", {"max": 60})
+    arena_checkin = client.post(API, json={**base, "format": "arena", "minutes": 30, "checkin_minutes": 5},
+                                headers=auth(token_user_1))
+    assert arena_checkin.json()["detail"]["params"] == {"max": 0}
+    late = client.post(API, json={**base, "format": "swiss", "rounds": 5, "late_rounds": 5}, headers=auth(token_user_1))
+    assert (_code(late), late.json()["detail"]["params"]) == ("event_late_rounds_invalid", {"max": 4})
+
+
+# --- the client's path and the round --------------------------------------------------------------------------------
+
+async def test_round_one_pairs_only_those_who_checked_in(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, checkin_minutes=15)
+    tokens = [create_user_token(u) for u in field]
+    for token in tokens:
+        assert client.post(f"{API}/{event['id']}/join", headers=auth(token)).status_code == 200
+    for token in tokens[:2]:
+        checked = client.post(f"{API}/{event['id']}/check-in", headers=auth(token))
+        assert checked.status_code == 200 and checked.json()["me"]["checked_in"] is True
+    row = await _start(db_session, event)
+    assert await _paired(db_session, row.id, 1) == {field[0].id, field[1].id}
+    late = client.post(f"{API}/{event['id']}/check-in", headers=auth(tokens[2]))
+    assert (late.status_code, _code(late)) == (409, "event_checkin_closed")
+
+
+async def test_without_checkin_everyone_who_entered_plays(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1)
+    for user in field:
+        client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(user)))
+    refused = client.post(f"{API}/{event['id']}/check-in", headers=auth(create_user_token(field[0])))
+    assert _code(refused) == "event_checkin_closed"
+    row = await _start(db_session, event)
+    assert await _paired(db_session, row.id, 1) == {u.id for u in field}
+
+
+async def test_late_entry_until_the_chosen_round(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, late_rounds=1)
+    for user in field[:2]:
+        client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(user)))
+    row = await _start(db_session, event)
+    assert row.current_round == 1
+    assert client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(field[2]))).status_code == 200
+    row.current_round = 2
+    await db_session.commit()
+    closed = client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(field[3])))
+    assert (closed.status_code, _code(closed), closed.json()["detail"]["params"]) == (
+        409, "event_late_entry_closed", {"round": 1})
+
+
+async def test_leaving_before_the_start_frees_the_seat(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, max_players=2)
+    first, second, third = (create_user_token(u) for u in field[:3])
+    for token in (first, second):
+        assert client.post(f"{API}/{event['id']}/join", headers=auth(token)).status_code == 200
+    assert _code(client.post(f"{API}/{event['id']}/join", headers=auth(third))) == "event_full"
+    left = client.post(f"{API}/{event['id']}/leave", headers=auth(second))
+    assert left.status_code == 200 and left.json()["me"]["joined"] is False
+    assert client.post(f"{API}/{event['id']}/join", headers=auth(third)).status_code == 200
+
+
+async def test_a_player_who_left_is_not_paired_and_may_come_back(client, db_session, field, token_user_1):
+    event = _announce(client, token_user_1, late_rounds=2)
+    tokens = [create_user_token(u) for u in field]
+    for token in tokens:
+        client.post(f"{API}/{event['id']}/join", headers=auth(token))
+    row = await _start(db_session, event)
+    left = client.post(f"{API}/{event['id']}/leave", headers=auth(tokens[3]))
+    assert left.json()["me"]["withdrawn"] is True and left.json()["players"] == 4     # the results stay
+    for game in (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == row.id))).scalars():
+        game.result = "1/2-1/2"
+    await db_session.commit()
+    await arena.advance_swiss(db_session, row)
+    await db_session.commit()
+    await db_session.refresh(row)
+    second = await _paired(db_session, row.id, 2)
+    assert row.current_round == 2 and len(second) == 2 and field[3].id not in second   # three left: a pair and a bye
+    back = client.post(f"{API}/{event['id']}/join", headers=auth(tokens[3]))
+    assert back.status_code == 200 and back.json()["me"]["withdrawn"] is False
+
+
+async def test_an_arena_lobby_refuses_a_player_who_left(db_session, field):
+    from src.models.arena import ArenaPlayer
+    now = datetime.now(UTC)
+    row = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=5),
+                ends_at=now + timedelta(minutes=55))
+    db_session.add(row)
+    await db_session.flush()
+    db_session.add(ArenaPlayer(arena_id=row.id, user_id=field[0].id, rating=1500, withdrawn_at=now))
+    await db_session.commit()
+    with pytest.raises(DomainError) as refused:
+        await arena.ready(db_session, row, field[0])
+    assert refused.value.code == "event_withdrawn"

@@ -35,7 +35,9 @@ _CODES = {
     "event_code_invalid": status.HTTP_403_FORBIDDEN,
     "arena_fair_play": status.HTTP_403_FORBIDDEN, "event_full": status.HTTP_409_CONFLICT,
     "event_cancelled": status.HTTP_409_CONFLICT, "arena_finished": status.HTTP_409_CONFLICT,
-    "arena_pairing_closed": status.HTTP_409_CONFLICT, "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS,
+    "arena_pairing_closed": status.HTTP_409_CONFLICT, "event_late_entry_closed": status.HTTP_409_CONFLICT,
+    "event_checkin_closed": status.HTTP_409_CONFLICT, "arena_not_joined": status.HTTP_409_CONFLICT,
+    "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS,
 }
 
 
@@ -57,6 +59,8 @@ class EventIn(BaseModel):
     audience: Literal["open", "club", "team", "invited", "code"] = "open"
     audience_ref: int | None = None
     invites: list[Annotated[str, Field(max_length=64)]] = Field([], max_length=max(event_rules.FORMAT_MAX_PLAYERS.values()))
+    checkin_minutes: int = Field(0, ge=0)
+    late_rounds: int | None = Field(None, ge=0)
 
 
 class JoinIn(BaseModel):
@@ -91,5 +95,25 @@ async def join(event_id: int, payload: JoinIn | None = None, user: User = Depend
     """Enter a tournament its audience lets in (task 47.2)."""
     try:
         return await service.join(db, event_id, user, payload.code if payload else None)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/check-in", response_model=None)
+async def check_in(event_id: int, user: User = Depends(get_current_user),
+                   db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Confirm presence before the start of a tournament with check-in (task 47.4)."""
+    try:
+        return await service.check_in(db, event_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/leave", response_model=None)
+async def leave(event_id: int, user: User = Depends(get_current_user),
+                db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """Leave a tournament: before the start the seat is freed, after it no new pairing (task 47.4)."""
+    try:
+        return await service.leave(db, event_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
