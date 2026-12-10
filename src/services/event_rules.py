@@ -35,6 +35,12 @@ START_WITHIN = timedelta(days=90)
 # The name and the description of a tournament, characters.
 TITLE_LENGTH = (3, 60)
 DESCRIPTION_MAX = 1000
+# Who may enter (src/models/event.py, EVENT_AUDIENCES - the same tuple, checked by tests/test_events.py). Membership,
+# invitation or a code - never rating or strength (CLAUDE.md, rule 7, owner decision of 10.12.2026).
+AUDIENCES = ("open", "club", "team", "invited", "code")
+# The coach of a club organising for the club has at least the second level whatever their own games (15.4): the club
+# already vouches for its coach.
+COACH_GAMES = 20
 # New tournaments a day per organiser, whatever the level: a cancel-and-create loop is a spam channel too. Counted from
 # the tournaments created (cancelled ones too), so a refused attempt does not use up the day.
 CREATED_PER_DAY = 10
@@ -67,6 +73,10 @@ class EventSpec:
     max_players: int
     minutes: int = 0
     rounds: int = 0
+    # Who may enter (task 47.2): one of AUDIENCES; audience_ref - the club or the team; invites - the invited usernames.
+    audience: str = "open"
+    audience_ref: int | None = None
+    invites: tuple[str, ...] = ()
 
 
 def level(games_played: int) -> Level:
@@ -109,6 +119,23 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
         raise DomainError("event_rounds_invalid", min=SWISS_ROUNDS[0], max=SWISS_ROUNDS[1])
     if not TITLE_LENGTH[0] <= len(spec.title) <= TITLE_LENGTH[1]:
         raise DomainError("event_title_invalid", min=TITLE_LENGTH[0], max=TITLE_LENGTH[1])
+    check_audience(spec, max_invites(games_played))
+
+
+def max_invites(games_played: int) -> int:
+    """How many players one invitation list may hold: the level's player cap (the largest format's at the top level)."""
+    return level(games_played).max_players or max(FORMAT_MAX_PLAYERS.values())
+
+
+def check_audience(spec: EventSpec, invites_cap: int) -> None:
+    """
+    event_audience_invalid - a club or team audience without its club or team; event_invites_invalid - an invitation
+    list that is empty or longer than the level allows.
+    """
+    if spec.audience not in AUDIENCES or (spec.audience in ("club", "team") and spec.audience_ref is None):
+        raise DomainError("event_audience_invalid")
+    if spec.audience == "invited" and not 1 <= len(set(spec.invites)) <= invites_cap:
+        raise DomainError("event_invites_invalid", max=invites_cap)
 
 
 def ends_at(spec: EventSpec, game_length: timedelta) -> datetime:

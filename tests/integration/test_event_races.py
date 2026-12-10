@@ -67,3 +67,51 @@ async def test_two_announcements_at_once_keep_the_newcomers_limit(pg, monkeypatc
     assert sorted(await asyncio.gather(announce(), announce()), key=str) == [None, "event_limit"]
     async with pg() as db:
         assert await db.scalar(select(func.count()).select_from(Event)) == 1
+
+
+async def test_two_players_racing_for_the_last_seat_one_gets_it(pg, monkeypatch):
+    """
+    Task 47.2: the participant cap is counted under the arena's root row lock (arena.join), so two players entering
+    the last seat at once cannot both get it. A gate after the count makes the race certain without the lock.
+    """
+    from src.models.arena import ArenaPlayer
+    from src.services import arena
+
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    async with pg() as db:
+        players = [User(username=f"ev_seat_{i}", hashed_password="pw") for i in range(3)]
+        db.add_all(players)
+        await db.commit()
+        organizer_id, first, second = (p.id for p in players)
+        made = await events.create(db, await db.get(User, organizer_id), event_rules.EventSpec(
+            format="swiss", title="Last seat", description="", base_time_ms=180_000, increment_ms=2_000,
+            starts_at=datetime.now(UTC) + timedelta(hours=2), max_players=2, rounds=5))
+        await events.join(db, made["id"], await db.get(User, organizer_id))
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real_counts = arena._family_counts
+
+    async def counted_then_gated(db, family_ids):
+        found = await real_counts(db, family_ids)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return found
+
+    monkeypatch.setattr(arena, "_family_counts", counted_then_gated)
+
+    async def enter(user_id: int) -> str | None:
+        async with pg() as db:
+            try:
+                await events.join(db, made["id"], await db.get(User, user_id))
+            except DomainError as error:
+                return error.code
+        return None
+
+    assert sorted(await asyncio.gather(enter(first), enter(second)), key=str) == [None, "event_full"]
+    async with pg() as db:
+        assert await db.scalar(select(func.count()).select_from(ArenaPlayer)) == 2

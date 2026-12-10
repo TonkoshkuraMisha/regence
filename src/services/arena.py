@@ -245,12 +245,22 @@ async def divisions(db: AsyncSession, arena: Arena) -> list[Arena]:
         (Arena.id == root_id) | (Arena.parent_id == root_id)).order_by(Arena.division))).scalars().all())
 
 
-async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
+async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, int]:
+    """The number of participants of each division of an arena family."""
+    return dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
+        ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
+
+
+async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False) -> ArenaPlayer:
     """
     Joining an arena: admission, then the first non-full division (or a new one). Already a participant of any division — their
     record, without
     re-checking admission. A finished arena — arena_finished, an arena after the "last start" —
     arena_pairing_closed. The participant record stores the category rating and the conference at the time of joining.
+
+    A custom tournament's arena (sprint 47) is entered only through events.join, which checks the audience and passes
+    admitted=True (event_entry_only otherwise): it has no divisions - its organiser's cap (events.max_players) is counted
+    under the same root lock, so two players racing for the last seat cannot both get it (event_full).
     """
     now = _now()
     if status(arena, now) == "finished":
@@ -264,6 +274,9 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
     # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
     # or - for an existing entry or a refusal - the end of the request's session.
     await db.execute(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update())
+    cap = await db.scalar(select(Event.max_players).where(Event.arena_id == (arena.parent_id or arena.id)))
+    if cap is not None and not admitted:
+        raise DomainError("event_entry_only")
     if arena.format == "match":
         existing_player = await _player(db, arena.id, user.id)
         if existing_player:
@@ -276,9 +289,12 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
     if existing:
         return existing
     check_entry(user)
-    counts = dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
-        ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
+    counts = await _family_counts(db, family_ids)
     target = next((a for a in family if counts.get(a.id, 0) < DIVISION_SIZE), None)
+    if cap is not None:
+        if counts.get(family[0].id, 0) >= cap:
+            raise DomainError("event_full", max=cap)
+        target = family[0]
     if target is None:
         root = family[0]
         target = Arena(schedule_key=None, base_time_ms=root.base_time_ms, increment_ms=root.increment_ms,

@@ -74,7 +74,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
-| Custom tournaments (sprint 47) | `events` | `events.py` |
+| Custom tournaments (sprint 47) | `events`, `event_invites` | `events.py` |
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
@@ -674,8 +674,15 @@ For each section: what it does → files → where the data comes from → how i
   played (rated games plus club-ladder games): 0-19 games - one tournament ahead, 16 players; 20-199 - three, 64;
   200+ - five, the format's cap (arena 500, Swiss 256); at most 10 new tournaments a day (counted from the tournaments
   created, so a refusal does not use up the day). The organiser's row is locked and read afresh while they are counted (`tests/integration/test_event_races.py`).
-- **Files.** `src/models/event.py`, `src/services/event_rules.py`, `src/services/events.py`, `src/api/events.py`.
-- **Tests.** `events`, `integration/test_event_races`.
+- **Who may enter** (task 47.2, `events.AUDIENCE_CHECKS`): open - anyone; club - its coach and confirmed students
+  (a club tournament is announced by the coach, who gets at least the second level); team - the league team's members;
+  invited - the players of `event_invites` (usernames, up to the level's cap); code - whoever gives `entry_code`. Never
+  by strength (rule 7); the organiser always may; the fair-play flag still refuses. `POST /events/{id}/join` checks the
+  audience and joins the arena with `admitted=True`: no divisions, the cap counted under the arena's root lock
+  (`event_full`); the site's `/arenas/{id}/join` refuses a custom tournament (`event_entry_only`).
+- **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
+  `src/api/events.py`.
+- **Tests.** `events`, `event_entry`, `integration/test_event_races`.
 
 ## 5. Background and scheduled tasks
 
