@@ -248,7 +248,7 @@ The `backup` service takes a DB snapshot immediately at start and then every `BA
 on the same disk will not survive the loss of the disk or the server.
 
 **Restore verification runs by itself:** after a snapshot the `backup` service, once every `BACKUP_VERIFY_EVERY_DAYS` days (7;
-0 — disabled), restores the latest snapshot into a temporary database. A snapshot or verification failure is written to the log as an
+0 — disabled), restores the latest snapshot into a temporary database; a snapshot without a single player counts as failed (task 45.20). A snapshot or verification failure is written to the log as an
 `ERROR` line and sent by POST request to `BACKUP_ALERT_WEBHOOK_URL`, if set (the receiver can be anything: Slack, a bridge to Telegram,
 a monitoring service).
 
@@ -258,9 +258,13 @@ a monitoring service).
 
 The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
 for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
-minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files); deletion of old snapshots in the storage is configured by the storage's
-own policy - keep at least `BACKUP_KEEP_DAYS` days of `base/` and `wal/`. A storage account and keys are needed —
-that is on the owner.
+minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files;
+`scripts/backup/offsite.sh`). Old files are deleted by the storage's own **lifecycle rule**, set to
+`BACKUP_OFFSITE_KEEP_DAYS` days (30; at least `BACKUP_KEEP_DAYS`, so `base/` and its `wal/` age out together) - not by the
+server: its key needs only the rights to list and write, so a compromised server cannot wipe its own off-server copy.
+Once a day the service lists the storage, and files older than `BACKUP_OFFSITE_KEEP_DAYS` + 2 days (a missing or broken
+rule - the copy would grow forever) are an `ERROR` line and an alert (task 45.20). A storage account, the key and the
+lifecycle rule are on the owner.
 
     # a snapshot right now (for example, before an update with migrations)
     docker compose run --rm --no-deps backup once
