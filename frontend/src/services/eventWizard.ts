@@ -67,8 +67,40 @@ export function initialState(now: Date = new Date()): WizardState {
     };
 }
 
+/** A preset replaces every setting it is about and resets the round settings it does not name (no stale values). */
 export function applyPreset(state: WizardState, preset: Preset): WizardState {
-    return {...state, ...preset.state};
+    return {...state, checkinMinutes: 0, lateRounds: null, roundGapMinutes: 0, ...preset.state};
+}
+
+/** A whole number from an input, within the bounds the input shows (a cleared field is the lower bound). */
+export function wholeNumber(value: string, low: number, high: number = Number.MAX_SAFE_INTEGER): number {
+    const parsed = Math.trunc(Number(value));
+    return Number.isFinite(parsed) ? Math.min(high, Math.max(low, parsed)) : low;
+}
+
+/** The start is a real moment (a cleared date field is not). */
+export function startValid(state: WizardState): boolean {
+    return !Number.isNaN(new Date(state.startsAtLocal).getTime());
+}
+
+/** The step to go back to for a refusal of the server, so the player sees what to fix; review - for any other code. */
+const STEP_OF_CODE: Record<string, Step> = {
+    event_title_invalid: 'event', event_start_invalid: 'event', text_flagged: 'event', event_kid_mode_text: 'event',
+    writing_banned: 'event',
+    event_players_invalid: 'players', event_invites_invalid: 'players', event_invite_unknown: 'players',
+    event_audience_invalid: 'players', event_checkin_invalid: 'players', event_late_rounds_invalid: 'players',
+    club_coach_only: 'players', club_not_found: 'players', event_team_only: 'players',
+    event_rounds_invalid: 'format', event_length_invalid: 'format', event_round_gap_invalid: 'format',
+    invalid_time_control: 'control',
+};
+export function stepOf(code: string | undefined): Step {
+    return (code && STEP_OF_CODE[code]) || 'review';
+}
+
+/** The server's code of a shown refusal (its catalog key is serverErrors.<code>); undefined for any other message. */
+export function refusalCode(message: { key?: string } | { text: string }): string | undefined {
+    const key = 'key' in message ? message.key : undefined;
+    return key?.startsWith('serverErrors.') ? key.slice('serverErrors.'.length) : undefined;
 }
 
 /** The category of a control by the expected game length - the same rule as the server's classify_time_control. */
@@ -98,24 +130,29 @@ export function inviteNames(text: string): string[] {
     });
 }
 
-/** The request body of POST /events; the start goes as ISO with the zone (a naive time is refused by the server). */
-export function buildBody(state: WizardState): EventBody {
+/**
+ * The request body of POST /events; the start goes as ISO with the zone (a naive time is refused by the server), so the
+ * caller checks startValid first. Counts are whole numbers; late entry never reaches past the last round but one. A
+ * child sends no description (the server would refuse it; the field is hidden in kid mode).
+ */
+export function buildBody(state: WizardState, kid = false): EventBody {
     const swiss = state.format === 'swiss';
+    const rounds = Math.trunc(state.rounds);
     return {
         format: state.format,
         title: state.title.trim(),
-        description: state.description.trim(),
+        description: kid ? '' : state.description.trim(),
         base_time_ms: Math.round(state.baseMinutes * 60_000),
         increment_ms: Math.round(state.incrementSeconds * 1000),
         starts_at: new Date(state.startsAtLocal).toISOString(),
-        max_players: state.maxPlayers,
-        minutes: swiss ? 0 : state.minutes,
-        rounds: swiss ? state.rounds : 0,
+        max_players: Math.trunc(state.maxPlayers),
+        minutes: swiss ? 0 : Math.trunc(state.minutes),
+        rounds: swiss ? rounds : 0,
         audience: state.audience,
         audience_ref: state.audience === 'club' || state.audience === 'team' ? state.audienceRef : null,
         invites: state.audience === 'invited' ? inviteNames(state.invites) : [],
-        checkin_minutes: swiss ? state.checkinMinutes : 0,
-        late_rounds: swiss ? state.lateRounds : null,
-        round_gap_s: swiss ? state.roundGapMinutes * 60 : 0,
+        checkin_minutes: swiss ? Math.trunc(state.checkinMinutes) : 0,
+        late_rounds: swiss && state.lateRounds !== null ? Math.max(0, Math.min(Math.trunc(state.lateRounds), rounds - 1)) : null,
+        round_gap_s: swiss ? Math.round(state.roundGapMinutes * 60) : 0,
     };
 }

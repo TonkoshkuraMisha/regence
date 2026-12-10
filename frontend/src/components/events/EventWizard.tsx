@@ -16,7 +16,8 @@ import type {ClubCard} from '../../services/clubs';
 import {eventsApi} from '../../services/events';
 import type {EventAudience} from '../../services/events';
 import {
-    applyPreset, buildBody, categoryOf, CONTROLS, estimatedMinutes, initialState, inviteNames, PRESETS, STEPS,
+    applyPreset, buildBody, categoryOf, CONTROLS, estimatedMinutes, initialState, inviteNames, PRESETS, refusalCode, startValid, stepOf,
+    STEPS, wholeNumber,
 } from '../../services/eventWizard';
 import type {ControlCategory, Step, WizardState} from '../../services/eventWizard';
 import {useKidMode} from '../../services/kidMode';
@@ -27,7 +28,7 @@ const AUDIENCES: readonly EventAudience[] = ['open', 'club', 'team', 'invited', 
 const field = 'px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark text-boxwood-light';
 
 export function EventWizard() {
-    const {t} = useI18n();
+    const {t, tp} = useI18n();
     const kid = useKidMode();
     const navigate = useNavigate();
     const [state, setState] = useState<WizardState>(() => initialState());
@@ -44,12 +45,19 @@ export function EventWizard() {
 
     const index = STEPS.indexOf(step);
     const category = categoryOf(state.baseMinutes, state.incrementSeconds);
+    const [busy, setBusy] = useState(false);
+    const canPublish = startValid(state) && !busy;
     const publish = () => {
+        if (!canPublish) return;
         setError(null);
-        eventsApi.create(buildBody(state)).then((made) => navigate(`/events/${made.id}`))
-            .catch((err) => setError(errorMessage(err, 'common.networkError')));
+        setBusy(true);
+        eventsApi.create(buildBody(state, kid)).then((made) => navigate(`/events/${made.id}`)).catch((err) => {
+            const shown = errorMessage(err, 'common.networkError');
+            setError(shown);
+            // Back to the step the refusal is about, so the player sees what to fix (the message stays on top).
+            setStep(stepOf(refusalCode(shown)));
+        }).finally(() => setBusy(false));
     };
-    const number = (value: string) => Math.max(0, Number(value) || 0);
 
     return (
         <div className="w-full max-w-2xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="event-wizard">
@@ -63,7 +71,8 @@ export function EventWizard() {
                     </button>
                 ))}
             </section>
-            <ol className="flex flex-wrap gap-2 text-sm">
+            {error && <p role="alert" className="text-sm text-rose-300" data-testid="wizard-error">{renderUiMessage(error, t)}</p>}
+            <nav aria-label={t('events.wizard.stepsLabel')}><ol className="flex flex-wrap gap-2 text-sm">
                 {STEPS.map((s, i) => (
                     <li key={s}>
                         <button type="button" onClick={() => setStep(s)} aria-current={s === step ? 'step' : undefined}
@@ -72,7 +81,7 @@ export function EventWizard() {
                         </button>
                     </li>
                 ))}
-            </ol>
+            </ol></nav>
 
             {step === 'event' && (
                 <div className="flex flex-col gap-3">
@@ -111,7 +120,8 @@ export function EventWizard() {
                         ))}
                     </fieldset>
                     {state.audience === 'club' && clubs.length > 1 && (
-                        <select value={state.audienceRef ?? ''} onChange={(e) => set({audienceRef: Number(e.target.value)})} className={field}>
+                        <select value={state.audienceRef ?? ''} onChange={(e) => set({audienceRef: Number(e.target.value)})} className={field}
+                                aria-label={t('events.wizard.clubLabel')}>
                             {clubs.map((club) => <option key={club.id} value={club.id}>{club.name}</option>)}
                         </select>
                     )}
@@ -123,19 +133,19 @@ export function EventWizard() {
                         </label>
                     )}
                     <label className="flex flex-col gap-1">{t('events.wizard.maxPlayers')}
-                        <input type="number" min={2} value={state.maxPlayers} onChange={(e) => set({maxPlayers: number(e.target.value)})}
+                        <input type="number" min={2} value={state.maxPlayers} onChange={(e) => set({maxPlayers: wholeNumber(e.target.value, 2, 500)})}
                                data-testid="wizard-max" className={field}/>
                     </label>
                     {state.format === 'swiss' && (
                         <>
                             <label className="flex flex-col gap-1">{t('events.wizard.checkin')}
                                 <input type="number" min={0} max={60} value={state.checkinMinutes}
-                                       onChange={(e) => set({checkinMinutes: number(e.target.value)})} className={field}/>
+                                       onChange={(e) => set({checkinMinutes: wholeNumber(e.target.value, 0, 60)})} className={field}/>
                             </label>
                             <label className="flex flex-col gap-1">{t('events.wizard.late')}
                                 <input type="number" min={0} max={Math.max(0, state.rounds - 1)}
                                        value={state.lateRounds ?? Math.floor(state.rounds / 2)}
-                                       onChange={(e) => set({lateRounds: number(e.target.value)})} className={field}/>
+                                       onChange={(e) => set({lateRounds: wholeNumber(e.target.value, 0, Math.max(0, state.rounds - 1))})} className={field}/>
                             </label>
                         </>
                     )}
@@ -145,6 +155,7 @@ export function EventWizard() {
             {step === 'format' && (
                 <div className="flex flex-col gap-3">
                     <fieldset className="flex flex-col gap-1">
+                        <legend className="sr-only">{t('events.wizard.formatLabel')}</legend>
                         {(['swiss', 'arena'] as const).map((format) => (
                             <label key={format} className="flex items-start gap-2">
                                 <input type="radio" name="format" checked={state.format === format} onChange={() => set({format})}
@@ -156,17 +167,17 @@ export function EventWizard() {
                     {state.format === 'swiss' ? (
                         <>
                             <label className="flex flex-col gap-1">{t('events.wizard.rounds')}
-                                <input type="number" min={3} max={15} value={state.rounds} onChange={(e) => set({rounds: number(e.target.value)})}
+                                <input type="number" min={3} max={15} value={state.rounds} onChange={(e) => set({rounds: wholeNumber(e.target.value, 3, 15)})}
                                        data-testid="wizard-rounds" className={field}/>
                             </label>
                             <label className="flex flex-col gap-1">{t('events.wizard.gap')}
                                 <input type="number" min={0} max={30} value={state.roundGapMinutes}
-                                       onChange={(e) => set({roundGapMinutes: number(e.target.value)})} className={field}/>
+                                       onChange={(e) => set({roundGapMinutes: wholeNumber(e.target.value, 0, 30)})} className={field}/>
                             </label>
                         </>
                     ) : (
                         <label className="flex flex-col gap-1">{t('events.wizard.length')}
-                            <input type="number" min={20} max={180} value={state.minutes} onChange={(e) => set({minutes: number(e.target.value)})}
+                            <input type="number" min={20} max={180} value={state.minutes} onChange={(e) => set({minutes: wholeNumber(e.target.value, 20, 180)})}
                                    data-testid="wizard-minutes" className={field}/>
                         </label>
                     )}
@@ -191,11 +202,11 @@ export function EventWizard() {
                     <div className="flex flex-wrap items-end gap-2">
                         <label className="flex flex-col gap-1">{t('events.wizard.baseMinutes')}
                             <input type="number" min={0.5} step={0.5} value={state.baseMinutes}
-                                   onChange={(e) => set({baseMinutes: Math.max(0, Number(e.target.value) || 0)})} className={field}/>
+                                   onChange={(e) => set({baseMinutes: Math.max(0.5, Math.round((Number(e.target.value) || 0) * 2) / 2)})} className={field}/>
                         </label>
                         <label className="flex flex-col gap-1">{t('events.wizard.increment')}
                             <input type="number" min={0} max={60} value={state.incrementSeconds}
-                                   onChange={(e) => set({incrementSeconds: number(e.target.value)})} className={field}/>
+                                   onChange={(e) => set({incrementSeconds: wholeNumber(e.target.value, 0, 60)})} className={field}/>
                         </label>
                     </div>
                     <p className="text-sm text-boxwood/80" data-testid="wizard-category">{t('events.wizard.categoryIs', {category: t(`events.categories.${category}`)})}</p>
@@ -205,14 +216,14 @@ export function EventWizard() {
             {step === 'review' && (
                 <div className="flex flex-col gap-2" data-testid="wizard-review">
                     <p>{t(state.format === 'swiss' ? 'events.wizard.summarySwiss' : 'events.wizard.summaryArena', {
-                        rounds: state.rounds, minutes: state.minutes, control: `${state.baseMinutes}+${state.incrementSeconds}`,
+                        rounds: tp('events.rounds', state.rounds), minutes: state.minutes, control: `${state.baseMinutes}+${state.incrementSeconds}`,
                         category: t(`events.categories.${category}`), players: state.maxPlayers,
                         audience: t(`events.audiences.${state.audience}`), length: estimatedMinutes(state),
                     })}</p>
-                    <p className="text-sm text-boxwood/80">{new Date(state.startsAtLocal).toLocaleString()}</p>
-                    {error && <p role="alert" className="text-sm text-rose-300" data-testid="wizard-error">{renderUiMessage(error, t)}</p>}
-                    <button type="button" onClick={publish} data-testid="wizard-publish"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('events.wizard.publish')}</button>
+                    {startValid(state) && <p className="text-sm text-boxwood/80">{new Date(state.startsAtLocal).toLocaleString()}</p>}
+                    {!startValid(state) && <p className="text-sm text-rose-300" data-testid="wizard-bad-start">{t('events.wizard.badStart')}</p>}
+                    <button type="button" onClick={publish} disabled={!canPublish} data-testid="wizard-publish"
+                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold disabled:opacity-50">{t('events.wizard.publish')}</button>
                 </div>
             )}
 

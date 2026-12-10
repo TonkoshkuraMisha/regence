@@ -101,3 +101,36 @@ describe('custom tournament pages', () => {
         expect(screen.queryByTestId('arena-join')).toBeNull();
     });
 });
+
+
+describe('custom tournament pages after their review', () => {
+    it('an unknown address says so and offers the way back', async () => {
+        serve(() => ({}));
+        at('/events/abc');
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(screen.getByRole('link')).toHaveAttribute('href', '/events');
+    });
+
+    it('a double click sends one request', async () => {
+        let release: (value: unknown) => void = () => undefined;
+        const calls: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+            calls.push(`${init.method ?? 'GET'} ${String(url)}`);
+            if (init.method === 'POST') await new Promise((resolve) => { release = resolve; });
+            return {ok: true, status: 200, json: async () => CARD} as Response;
+        }));
+        at('/events/7');
+        const join = await screen.findByTestId('event-join');
+        fireEvent.click(join);
+        fireEvent.click(join);
+        release(undefined);
+        await waitFor(() => expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1));
+    });
+
+    it('the list shows loading, not "nothing here", before its answer', async () => {
+        serve(() => ({events: []}));
+        at('/events');
+        expect(screen.getByTestId('events-loading')).toBeInTheDocument();
+        expect(await screen.findByTestId('events-empty')).toBeInTheDocument();
+    });
+});

@@ -1,7 +1,11 @@
 // The tournament wizard's rules (task 47.5b, services/eventWizard.ts): presets, the request body for a Swiss and an
 // arena, the invitation list, the control category (the server's classify_time_control rule) and the estimated length.
 import {describe, expect, it} from 'vitest';
-import {applyPreset, buildBody, categoryOf, estimatedMinutes, initialState, inviteNames, PRESETS} from '../eventWizard';
+import {makeI18n} from '../../i18n';
+import {
+    applyPreset, buildBody, categoryOf, estimatedMinutes, initialState, inviteNames, PRESETS, refusalCode, startValid, stepOf,
+    wholeNumber,
+} from '../eventWizard';
 
 const NOW = new Date('2026-12-11T10:02:00');
 
@@ -42,5 +46,39 @@ describe('the tournament wizard', () => {
         expect(estimatedMinutes({...initialState(NOW), format: 'arena', minutes: 60})).toBe(60);
         // 5 rounds of a 3+2 game (2 x (180 + 80) s = 8 2/3 min) and 4 pauses of 2 min.
         expect(estimatedMinutes({...initialState(NOW), rounds: 5, roundGapMinutes: 2})).toBe(51);
+    });
+});
+
+
+describe('the wizard after its review', () => {
+    it('whole numbers within the shown bounds', () => {
+        expect([wholeNumber('2.7', 3, 15), wholeNumber('', 2, 500), wholeNumber('900', 2, 500), wholeNumber('7', 3, 15)])
+            .toEqual([3, 2, 500, 7]);
+    });
+
+    it('a preset leaves no stale round settings, and late entry never passes the last round but one', () => {
+        const stale = {...initialState(NOW), lateRounds: 6, roundGapMinutes: 9, checkinMinutes: 30};
+        const cup = applyPreset(stale, PRESETS.find((p) => p.key === 'rapidSwiss')!);
+        expect([cup.lateRounds, cup.roundGapMinutes, cup.checkinMinutes]).toEqual([null, 0, 0]);
+        expect(buildBody({...initialState(NOW), rounds: 3, lateRounds: 6}).late_rounds).toBe(2);
+        expect(buildBody({...initialState(NOW), maxPlayers: 16.6, roundGapMinutes: 0.01}).max_players).toBe(16);
+    });
+
+    it('a child sends no description; a cleared start is not valid', () => {
+        expect(buildBody({...initialState(NOW), description: 'typed before kid mode'}, true).description).toBe('');
+        expect(startValid({...initialState(NOW), startsAtLocal: ''})).toBe(false);
+        expect(startValid(initialState(NOW))).toBe(true);
+    });
+
+    it('a refusal leads back to the step it is about', () => {
+        expect(stepOf(refusalCode({key: 'serverErrors.event_rounds_invalid'}))).toBe('format');
+        expect(stepOf(refusalCode({key: 'serverErrors.event_title_invalid'}))).toBe('event');
+        expect(stepOf(refusalCode({key: 'serverErrors.event_invite_unknown'}))).toBe('players');
+        expect(stepOf(refusalCode({key: 'common.networkError'}))).toBe('review');
+    });
+
+    it('rounds agree with their number in Ukrainian', () => {
+        const uk = makeI18n('uk');
+        expect([1, 3, 5, 11, 22].map((n) => uk.tp('events.rounds', n))).toEqual(['1 тур', '3 тури', '5 турів', '11 турів', '22 тури']);
     });
 });
