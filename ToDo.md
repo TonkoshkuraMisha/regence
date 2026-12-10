@@ -2226,6 +2226,8 @@ Redis з двома паралельними відновленнями.
 команди унікальна з урахуванням регістру (`src/models/team.py:21`), а перевірка — без (`league.create_team`): паралельні
 «Rooks» і «rooks» обидві проходять — унікальний індекс на `lower(name)`. Кожне — інтеграційний тест із двома викликами.
 
+Ще 10.12: ліміт клубів тренера (`clubs.create`, `MAX_CLUBS_COACHED`) — той самий клас: тепер замок рядка тренера;
+тест у `tests/integration/test_club_races.py` (падає без замка).
 ### - [x] Таск 39.58. P2: дрібне з холодного аудиту 09.12 (сервер)
 `src/services/game_import.py:306` — `read_games` для chess.com синхронно в `async` (45.12 переніс лише lichess і
 `import_pgn`) — `asyncio.to_thread`. `src/services/anticheat.py:260-274` — сигнал «рушій з тієї самої IP» рахує запити, а не
