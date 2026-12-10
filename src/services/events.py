@@ -135,13 +135,16 @@ async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.
 
 async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: int) -> list[int]:
     """The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing."""
-    wanted = {name.strip().lower(): name.strip() for name in names if name.strip()}
+    wanted = event_rules.invite_names(names)
     found = dict((await db.execute(select(func.lower(User.username), User.id).where(
         func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
     missing = [shown for low, shown in wanted.items() if low not in found]
     if missing:
         raise DomainError("event_invite_unknown", name=missing[0])
-    return sorted(user_id for user_id in set(found.values()) if user_id != organizer_id)
+    invited = sorted(user_id for user_id in set(found.values()) if user_id != organizer_id)
+    if not invited:  # only the organiser on the list: an invitation tournament nobody else could enter
+        raise DomainError("event_invites_invalid", max=len(names))
+    return invited
 
 
 # --- entry (task 47.2) --------------------------------------------------------------------------------------------
@@ -214,20 +217,29 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
 
 
 def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_games: int = 0, players: int = 0,
-          joined: bool = False, may_enter: bool = False) -> JsonObject:
+          joined: bool = False, admitted: bool = False) -> JsonObject:
     """
-    The tournament card: its own fields and its arena's (format, control, start, end, status); for a signed-in viewer
-    whether they have entered and may enter; the entry code only for the organiser.
+    The tournament card: its own fields and its arena's (format, control, start, end, status). For a signed-in viewer:
+    joined; may_enter - "Enter" would work now (the audience lets them in, the tournament is not cancelled, full or
+    closed, no fair-play flag); needs_code - the audience is a code they have not given yet (the client asks for it).
+    The club or team id only for those the audience lets in (others do not learn a private club's id), the entry code
+    only for the organiser.
     """
     out: JsonObject = {
         "id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
-        "audience_ref": event.audience_ref, "max_players": event.max_players, "players": players,
-        "organizer_id": event.organizer_id, "cancelled": event.cancelled_at is not None,
-        "arena": arena.view(row, now, open_games)}
-    if viewer is not None:
-        out["me"] = {"joined": joined, "may_enter": may_enter}
-        if viewer.id == event.organizer_id:
-            out["entry_code"] = event.entry_code
+        "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
+        "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
+    if viewer is None:
+        return out
+    entry_open = (event.cancelled_at is None and not viewer.is_cheater and out["arena"]["status"] != "finished"
+                  and (row.format != "arena" or now < arena.last_start(row)))
+    organizer = viewer.id == event.organizer_id
+    out["me"] = {"joined": joined, "may_enter": entry_open and not joined and admitted and players < event.max_players,
+                 "needs_code": event.audience == "code" and not (joined or organizer)}
+    if admitted or joined:
+        out["audience_ref"] = event.audience_ref
+    if organizer:
+        out["entry_code"] = event.entry_code
     return out
 
 
@@ -237,10 +249,10 @@ async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now:
     now = now or _now()
     event, row = await _event(db, event_id)
     players, unfinished = await arena.counts(db, [row.id])
-    joined = may_enter = False
+    joined = admitted = False
     if viewer is not None:
         joined = await db.scalar(select(ArenaPlayer.id).where(ArenaPlayer.arena_id == row.id,
                                                               ArenaPlayer.user_id == viewer.id)) is not None
-        may_enter = joined or await _may_enter(db, event, viewer, None)
+        admitted = await _may_enter(db, event, viewer, None)
     return _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
-                 joined=joined, may_enter=may_enter)
+                 joined=joined, admitted=admitted)

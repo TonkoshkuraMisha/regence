@@ -62,7 +62,8 @@ def test_the_rules_and_the_model_know_the_same_audiences():
 def test_an_open_tournament_lets_anyone_in_once(client, token_user_1, token_user_2):
     event = _announce(client, token_user_1)
     entered = _join(client, event["id"], token_user_2)
-    assert entered.status_code == 200 and entered.json()["me"] == {"joined": True, "may_enter": True}
+    assert entered.status_code == 200 and entered.json()["me"] == {"joined": True, "may_enter": False,
+                                                                   "needs_code": False}
     assert _join(client, event["id"], token_user_2).json()["players"] == 1   # a double click is one entry
 
 
@@ -85,7 +86,9 @@ async def test_a_club_tournament_is_for_its_coach_and_students(client, db_sessio
     assert _join(client, event["id"], token_user_2).status_code == 200
     assert _refused(_join(client, event["id"], create_user_token(third))) == (403, "event_club_only")
     card = client.get(f"{API}/{event['id']}", headers=auth(create_user_token(third))).json()
-    assert card["me"] == {"joined": False, "may_enter": False}
+    assert card["me"] == {"joined": False, "may_enter": False, "needs_code": False}
+    assert "audience_ref" not in card                    # an outsider does not learn the club's id
+    assert client.get(f"{API}/{event['id']}", headers=auth(token_user_2)).json()["audience_ref"] == club.id
     # A student cannot announce a tournament for the coach's club.
     start = (datetime.now(UTC) + timedelta(hours=3)).isoformat()
     refused = client.post(API, json={"format": "arena", "title": "Mine", "base_time_ms": 60_000, "minutes": 30,
@@ -160,3 +163,28 @@ async def test_a_flagged_player_is_refused_even_when_invited(client, db_session,
     test_user_2.is_cheater = True
     await db_session.commit()
     assert _refused(_join(client, event["id"], token_user_2)) == (403, "arena_fair_play")
+
+
+
+def test_a_list_of_blanks_or_only_the_organiser_invites_nobody(client, test_user_1, token_user_1):
+    start = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    body = {"format": "swiss", "title": "Niche cup", "base_time_ms": 180_000, "starts_at": start, "max_players": 8,
+            "rounds": 5, "audience": "invited"}
+    for names in ([" ", ""], ["player1"], ["PLAYER1", "player1"]):
+        refused = client.post(API, json={**body, "invites": names}, headers=auth(token_user_1))
+        assert _refused(refused) == (400, "event_invites_invalid"), names
+
+
+async def test_the_card_says_whether_entering_would_work_now(client, db_session, test_user_2, third, token_user_1,
+                                                             token_user_2):
+    event = _announce(client, token_user_1, max_players=2)
+    assert client.get(f"{API}/{event['id']}", headers=auth(token_user_2)).json()["me"]["may_enter"] is True
+    test_user_2.is_cheater = True
+    await db_session.commit()
+    assert client.get(f"{API}/{event['id']}", headers=auth(token_user_2)).json()["me"]["may_enter"] is False
+    assert _join(client, event["id"], token_user_1).status_code == 200
+    assert _join(client, event["id"], create_user_token(third)).status_code == 200
+    full = client.get(f"{API}/{event['id']}", headers=auth(token_user_1)).json()
+    assert full["players"] == 2 and full["me"]["may_enter"] is False
+    coded = _announce(client, create_user_token(third), audience="code")
+    assert client.get(f"{API}/{coded['id']}", headers=auth(token_user_1)).json()["me"]["needs_code"] is True

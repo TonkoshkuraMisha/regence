@@ -683,6 +683,8 @@ For each section: what it does → files → where the data comes from → how i
   by strength (rule 7); the organiser always may; the fair-play flag still refuses. `POST /events/{id}/join` checks the
   audience and joins the arena with `admitted=True`: no divisions, the cap counted under the arena's root lock
   (`event_full`); the site's `/arenas/{id}/join` refuses a custom tournament (`event_entry_only`).
+  The card tells a signed-in viewer `joined`, `may_enter` (entering would work now) and `needs_code`; the club or team
+  id only to those the audience lets in, the code only to the organiser.
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
 - **Tests.** `events`, `event_entry`, `integration/test_event_races`.

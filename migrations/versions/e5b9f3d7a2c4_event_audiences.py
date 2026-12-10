@@ -43,6 +43,8 @@ def downgrade() -> None:
     op.drop_table('event_invites')
     op.drop_column('events', 'entry_code')
     op.drop_column('events', 'audience_ref')
-    op.execute("DELETE FROM events WHERE audience <> 'open'")
+    # A closed tournament cannot stay as "open", and its arena without the events row would become a site arena anyone
+    # joins: the arena goes, and with it (ON DELETE CASCADE) its event, players and games.
+    op.execute("DELETE FROM arenas WHERE id IN (SELECT arena_id FROM events WHERE audience <> 'open')")
     op.drop_constraint('ck_events_audience', 'events', type_='check')
     op.create_check_constraint('ck_events_audience', 'events', "audience IN ('open')")
