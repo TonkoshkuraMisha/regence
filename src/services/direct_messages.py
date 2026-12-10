@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.models.social import Block, DirectMessage, Follow, HiddenConversation
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, player_marks
@@ -235,12 +236,10 @@ async def hide_conversation(db: AsyncSession, me: User, other: User) -> None:
     last = await db.scalar(select(func.max(DirectMessage.id)).where(DirectMessage.pair_key == pair_key(me.id, other.id)))
     if last is None:
         return
-    row = await db.scalar(select(HiddenConversation).where(HiddenConversation.user_id == me.id,
-                                                           HiddenConversation.other_id == other.id))
-    if row is None:
-        db.add(HiddenConversation(user_id=me.id, other_id=other.id, up_to_id=last))
-    else:
-        row.up_to_id = last
+    # One upsert (task 39.65): two hides at once both found no row and the second failed on uq_hidden_conversation.
+    insert = dialect_insert(db, HiddenConversation).values(user_id=me.id, other_id=other.id, up_to_id=last)
+    await db.execute(insert.on_conflict_do_update(index_elements=["user_id", "other_id"],
+                                                  set_={"up_to_id": insert.excluded.up_to_id}))
     await db.flush()
     await mark_read(db, me, other)
 
@@ -248,9 +247,10 @@ async def block(db: AsyncSession, me: User, other: User) -> None:
     """Adds other to my block list (a repeat call changes nothing); myself -- refusal cannot_block_self."""
     if me.id == other.id:
         raise DomainError("cannot_block_self")
-    if not await is_blocked(db, me.id, other.id):
-        db.add(Block(blocker_id=me.id, blocked_id=other.id))
-        await db.commit()
+    # One INSERT that keeps an existing row (task 39.65): "check, then add" made a double click a 500 on uq_block_pair.
+    await db.execute(dialect_insert(db, Block).values(blocker_id=me.id, blocked_id=other.id)
+                     .on_conflict_do_nothing(index_elements=["blocker_id", "blocked_id"]))
+    await db.commit()
 
 
 async def unblock(db: AsyncSession, me: User, other: User) -> None:

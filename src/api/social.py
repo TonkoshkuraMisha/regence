@@ -17,6 +17,7 @@ from src.api.deps import get_current_user
 from src.api.rate_limit import enforce_rate_limit, rate_limit
 from src.core.errors import ApiError
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.db.session import get_db
 from src.models.social import Follow
 from src.models.user import User
@@ -108,10 +109,10 @@ async def follow(username: str, db: AsyncSession = Depends(get_db), user: User =
     target = await _player(db, username, user)
     if target.id == user.id:
         raise ApiError(400, "cannot_follow_self")
-    exists = await db.scalar(select(Follow.id).where(Follow.follower_id == user.id, Follow.followee_id == target.id))
-    if exists is None:
-        db.add(Follow(follower_id=user.id, followee_id=target.id))
-        await db.commit()
+    # One INSERT that keeps an existing row (task 39.65): a double click used to be a 500 on uq_follow_pair.
+    await db.execute(dialect_insert(db, Follow).values(follower_id=user.id, followee_id=target.id)
+                     .on_conflict_do_nothing(index_elements=["follower_id", "followee_id"]))
+    await db.commit()
     return await relation(username, db, user)
 
 
