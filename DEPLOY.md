@@ -6,7 +6,7 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 
 | Service   | What it does                                                      | Exposed      |
 |-----------|-------------------------------------------------------------------|--------------|
-| `web`     | nginx: frontend static files, proxy for `/api/` and WebSocket, CSP, per-address limit on login and password reset | port 80      |
+| `web`     | nginx: frontend static files (gzip), proxy for `/api/` (60 s per request) and WebSocket (1 h), CSP, per-address limit on login and password reset | port 80      |
 | `api`     | FastAPI (uvicorn, `WEB_CONCURRENCY` processes)                     | —            |
 | `worker`  | Celery, `analysis` queue: background analysis of finished games     | —            |
 | `worker-simulation` | Celery, `simulation` queue: bot-vs-bot games in tournaments, bot self-play | — |
