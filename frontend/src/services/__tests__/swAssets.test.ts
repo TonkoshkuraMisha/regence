@@ -32,14 +32,15 @@ function loadWorker(cached: Record<string, string>) {
 }
 
 async function get(handlers: Record<string, Handler>, path: string): Promise<{body: string; behind: Promise<unknown>}> {
-    let answer: Promise<Response> = Promise.reject(new Error('not handled'));
-    let behind: Promise<unknown> = Promise.resolve();
+    // No pre-rejected promise here: one never awaited is an unhandled rejection that fails the whole Vitest run.
+    const event: {answer?: Promise<Response>; behind: Promise<unknown>} = {behind: Promise.resolve()};
     handlers.fetch({
         request: new Request(`https://regence.club${path}`),
-        respondWith: (p: Promise<Response>) => { answer = p; },
-        waitUntil: (p: Promise<unknown>) => { behind = p; },
+        respondWith: (p: Promise<Response>) => { event.answer = p; },
+        waitUntil: (p: Promise<unknown>) => { event.behind = p; },
     });
-    return {body: await (await answer).text(), behind};
+    if (!event.answer) throw new Error(`the worker did not answer ${path}`);
+    return {body: await (await event.answer).text(), behind: event.behind};
 }
 
 afterEach(() => vi.unstubAllGlobals());
