@@ -88,6 +88,10 @@ const PrivacyPage = lazy(() => import('./components/PrivacyPage').then((m) => ({
 const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
 const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
 const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
+// Custom tournaments (sprint 47): no menu link until stage 1 is switched on (CUSTOM_EVENTS_ENABLED); the routes answer.
+const EventsPage = lazy(() => import('./components/events/EventPages').then((m) => ({default: m.EventsPage})));
+const EventPage = lazy(() => import('./components/events/EventPages').then((m) => ({default: m.EventPage})));
+const EventWizard = lazy(() => import('./components/events/EventWizard').then((m) => ({default: m.EventWizard})));
 const ConferencesPage = lazy(() => import('./components/arena/ConferencesPage').then((m) => ({default: m.ConferencesPage})));
 const TeamsPage = lazy(() => import('./components/social/TeamsPage').then((m) => ({default: m.TeamsPage})));
 const StudyLobby = lazy(() => import('./components/study/StudyPages').then((m) => ({default: m.StudyLobby})));
@@ -608,6 +612,9 @@ export default function App() {
                         <Route path="/simuls" element={<SimulsPage/>}/>
                         <Route path="/simuls/:id" element={<SimulPage/>}/>
                         <Route path="/arenas/:arenaId" element={<ArenaPage/>}/>
+                        <Route path="/events" element={<EventsPage/>}/>
+                        <Route path="/events/new" element={<EventWizard/>}/>
+                        <Route path="/events/:eventId" element={<EventPage/>}/>
                         <Route path="/conferences" element={<ConferencesPage/>}/>
                         <Route path="/teams" element={<TeamsPage/>}/>
                         <Route path="/clubs" element={<ClubsPage/>}/>

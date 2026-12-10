@@ -1,0 +1,90 @@
+// --- FILE: frontend/src/services/events.ts ---
+// Custom tournaments any player organises (sprint 47; concept - docs/owner-decisions/README.md, section 15): the card,
+// the lists, announcing, entering, check-in, a requested bye, leaving and cancelling. All requests go to /api/v1/events
+// (routes in src/api/events.py); who may enter, the limits and the rounds are the server's (src/services/events.py,
+// event_rules.py) - the client only shows. The games and the table are the tournament's arena page (/arenas/:id).
+
+import type {ArenaInfo} from './arenas';
+import {apiRequest} from './http';
+
+/** Who may enter: anyone, a club, a league team, the invited players, whoever has the code (never by strength). */
+export type EventAudience = 'open' | 'club' | 'team' | 'invited' | 'code';
+export type EventFormat = 'arena' | 'swiss';
+export type EventScope = 'open' | 'for_me' | 'mine';
+
+/** The viewer's own state on a card (signed in only). */
+export interface EventMe {
+    joined: boolean;
+    organizer: boolean;
+    /** Entering would work now (audience, cap, not cancelled or closed); a player who left may come back. */
+    may_enter: boolean;
+    /** The audience is a code the viewer has not given yet - the page asks for it. */
+    needs_code: boolean;
+    checked_in: boolean;
+    withdrawn: boolean;
+    checkin_open: boolean;
+    /** The round the viewer asked to sit out; null - none pending. */
+    skip_round: number | null;
+    requested_byes: number;
+}
+
+/** A tournament card as the server builds it (events._view). */
+export interface EventCard {
+    id: number;
+    title: string;
+    description: string;
+    audience: EventAudience;
+    /** The club or team of the audience - only for those it lets in. */
+    audience_ref?: number | null;
+    max_players: number;
+    players: number;
+    /** null - the organiser is a child this viewer may not see (or an erased account). */
+    organizer_id: number | null;
+    organizer: string | null;
+    organizer_hidden?: boolean;
+    checkin_minutes: number;
+    late_rounds: number;
+    round_gap_s: number;
+    next_round_at: string | null;
+    cancelled: boolean;
+    arena: ArenaInfo;
+    me?: EventMe;
+    /** The organiser only: the code to share. */
+    entry_code?: string | null;
+}
+
+/** A new tournament, as POST /events takes it (src/api/events.py, EventIn). */
+export interface EventBody {
+    format: EventFormat;
+    title: string;
+    description: string;
+    base_time_ms: number;
+    increment_ms: number;
+    starts_at: string;
+    max_players: number;
+    minutes: number;
+    rounds: number;
+    audience: EventAudience;
+    audience_ref: number | null;
+    invites: string[];
+    checkin_minutes: number;
+    late_rounds: number | null;
+    round_gap_s: number;
+}
+
+const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/events${path}`, init);
+const post = <T>(path: string, body?: unknown) =>
+    call<T>(path, {method: 'POST', ...(body === undefined ? {} : {body: JSON.stringify(body)})});
+
+/** Event endpoints; list and get are open without sign-in, the rest need it. */
+export const eventsApi = {
+    list: (scope: EventScope) => call<{ events: EventCard[] }>(`?scope=${scope}`),
+    get: (id: number) => call<EventCard>(`/${id}`),
+    create: (body: EventBody) => post<EventCard>('', body),
+    join: (id: number, code?: string) => post<EventCard>(`/${id}/join`, code ? {code} : undefined),
+    checkIn: (id: number) => post<EventCard>(`/${id}/check-in`),
+    skip: (id: number) => post<EventCard>(`/${id}/skip`),
+    unskip: (id: number) => call<EventCard>(`/${id}/skip`, {method: 'DELETE'}),
+    leave: (id: number) => post<EventCard>(`/${id}/leave`),
+    cancel: (id: number) => post<EventCard>(`/${id}/cancel`),
+};

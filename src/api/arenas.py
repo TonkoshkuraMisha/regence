@@ -140,7 +140,9 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
-            "match": await service.match_view(db, arena) if arena.format == "match" else None}
+            "match": await service.match_view(db, arena) if arena.format == "match" else None,
+            # The custom tournament this arena runs (sprint 47): entered from its own page, /events/{id}.
+            "event_id": await service.event_of(db, arena)}
     # A child the viewer may not see stays in the table and on the boards, anonymous (task 44.5).
     return await kid_mode.mask_hidden_players(db, user_id, page)
 

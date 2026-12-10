@@ -700,6 +700,11 @@ For each section: what it does → files → where the data comes from → how i
   free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
   hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
   under its root lock.
+- **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
+  event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
+  - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code and cancel). The games and
+  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). No menu link
+  until the flag is on. `frontend/src/components/events/`, `services/events.ts`, `services/eventWizard.ts`.
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
 - **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.

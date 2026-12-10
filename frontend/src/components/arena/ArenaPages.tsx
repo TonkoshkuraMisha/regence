@@ -205,7 +205,11 @@ export function ArenaPage() {
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {getToken() && arena.status !== 'finished' && (
                 <div className="flex flex-wrap items-center gap-3">
-                    {!arena.me?.joined && (arena.format !== 'match' || arena.match?.entry_open) && (
+                    {!arena.me?.joined && arena.event_id && (
+                        <Link to={`/events/${arena.event_id}`} data-testid="arena-event-link"
+                              className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('events.enterHere')}</Link>
+                    )}
+                    {!arena.me?.joined && !arena.event_id && (arena.format !== 'match' || arena.match?.entry_open) && (
                         <button type="button" onClick={() => void join()} data-testid="arena-join"
                                 className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.join')}</button>
                     )}

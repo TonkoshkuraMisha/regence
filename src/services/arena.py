@@ -125,6 +125,11 @@ def site_arena() -> ColumnElement[bool]:
     return ~select(Event.id).where(Event.arena_id == func.coalesce(Arena.parent_id, Arena.id)).exists()
 
 
+async def event_of(db: AsyncSession, arena: Arena) -> int | None:
+    """The custom tournament (sprint 47) this arena - or the arena it is a division of - runs; None for a site arena."""
+    return await db.scalar(select(Event.id).where(Event.arena_id == (arena.parent_id or arena.id)))
+
+
 def game_length(arena: Arena) -> timedelta:
     """How long a game of the arena's time control lasts: both players spend base and increment on GAME_MOVES moves."""
     return timedelta(milliseconds=2 * (arena.base_time_ms + GAME_MOVES * arena.increment_ms))
