@@ -24,10 +24,12 @@ contact the push services may use (src/core/config.py, DEPLOY.md 8g). Table push
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 from urllib.parse import urlparse
@@ -41,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.push import PushSubscription
 from src.models.user import User
 
@@ -149,9 +152,17 @@ def message(notification: JsonObject) -> str:
                        "payload": notification.get("payload") or {}}, ensure_ascii=False)
 
 
-def _send(subscription: PushSubscription, data: str) -> None:
-    webpush(subscription_info={"endpoint": subscription.endpoint,
-                               "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth}},
+@dataclass(frozen=True)
+class Target:
+    """One subscription as plain values, read before the sending starts: no database object outlives its transaction."""
+    id: int
+    endpoint: str
+    p256dh: str
+    auth: str
+
+
+def _send(target: Target, data: str) -> None:
+    webpush(subscription_info={"endpoint": target.endpoint, "keys": {"p256dh": target.p256dh, "auth": target.auth}},
             data=data, vapid_private_key=settings.WEB_PUSH_PRIVATE_KEY,
             vapid_claims={"sub": settings.WEB_PUSH_SUBJECT}, ttl=TTL_S, timeout=SEND_TIMEOUT_S)
 
@@ -161,33 +172,41 @@ def _status(exc: WebPushException) -> int | None:
     return getattr(response, "status_code", None)
 
 
+async def _deliver(target: Target, data: str, user_id: int, sender: Callable[[Target, str], None]) -> str:
+    """One browser: "sent", "gone" (the push service forgot it, or its endpoint is not a push service) or "failed"."""
+    if not endpoint_allowed(target.endpoint):  # stored before the push-service check (task 39.17)
+        return "gone"
+    try:
+        await asyncio.to_thread(sender, target, data)
+        return "sent"
+    except WebPushException as exc:
+        if _status(exc) in GONE_STATUSES:
+            return "gone"
+        logger.warning("Web push to user %s failed: %s", user_id, exc)
+        return "failed"
+
+
 async def send(db: AsyncSession, user_id: int, notification: JsonObject,
-               sender: Callable[[PushSubscription, str], None] = _send) -> int:
+               sender: Callable[[Target, str], None] = _send) -> int:
     """
-    Send the notification to every subscription of the player (called by the Celery task, so the blocking request is
-    fine here); returns how many push services accepted it. Gone subscriptions and ones whose endpoint is not a push
-    service (endpoint_allowed) are deleted, other failures are logged.
+    Send the notification to every subscription of the player; returns how many push services accepted it. Gone
+    subscriptions and ones whose endpoint is not a push service (endpoint_allowed) are deleted, other failures are
+    logged. The subscriptions are read first and the transaction ends before any request (cold audit 10.12, task 39.64:
+    up to MAX_SUBSCRIPTIONS x SEND_TIMEOUT_S with a database connection held); the requests run side by side in threads
+    (pywebpush blocks), and the gone rows are deleted in a short transaction of their own.
     """
     if not wanted(notification):
         return 0
     rows = (await db.execute(select(PushSubscription).where(PushSubscription.user_id == user_id))).scalars().all()
-    data, sent, gone = message(notification), 0, []
-    for row in rows:
-        if not endpoint_allowed(row.endpoint):  # stored before the push-service check (task 39.17)
-            gone.append(row.id)
-            continue
-        try:
-            sender(row, data)
-            sent += 1
-        except WebPushException as exc:
-            if _status(exc) in GONE_STATUSES:
-                gone.append(row.id)
-            else:
-                logger.warning("Web push to user %s failed: %s", user_id, exc)
+    targets = [Target(row.id, row.endpoint, row.p256dh, row.auth) for row in rows]
+    await end_reads(db)
+    data = message(notification)
+    outcomes = await asyncio.gather(*(_deliver(target, data, user_id, sender) for target in targets))
+    gone = [target.id for target, outcome in zip(targets, outcomes, strict=True) if outcome == "gone"]
     if gone:
         await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
         await db.commit()
-    return sent
+    return outcomes.count("sent")
 
 
 async def export(db: AsyncSession, user: User) -> list[JsonObject]:
