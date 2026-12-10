@@ -33,8 +33,8 @@ prometheus.scrape "regence" {
     {"__address__" = "worker-notify:9101", "service" = "worker-notify"},
   ]
   job_name        = "regence"
-  scrape_interval = coalesce(sys.env("ALLOY_SCRAPE_INTERVAL"), "30s")
-  forward_to      = [prometheus.relabel.instance.receiver]
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.server.receiver]
 }
 
 prometheus.exporter.unix "host" {
@@ -42,19 +42,34 @@ prometheus.exporter.unix "host" {
   sysfs_path     = "/host/sys"
   rootfs_path    = "/host/root"
   set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "netdev"]
+
+  // Docker makes a veth and a bridge per container: they would multiply the series for nothing.
+  netdev {
+    device_exclude = "^(veth.*|br-.*|docker.*|lo)$"
+  }
+
+  disk {
+    device_exclude = "^(ram|loop|fd|sr|dm-)[0-9]+$"
+  }
+
+  filesystem {
+    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
+  }
 }
 
 prometheus.scrape "node" {
   targets         = prometheus.exporter.unix.host.targets
   job_name        = "node"
-  scrape_interval = coalesce(sys.env("ALLOY_SCRAPE_INTERVAL"), "30s")
-  forward_to      = [prometheus.relabel.instance.receiver]
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.server.receiver]
 }
 
-// One stable instance label per server, so a recreated container does not start a new series.
-prometheus.relabel "instance" {
+// The server every series comes from. `instance` stays the target (api:8000, worker:9101, ...), so an alert such as
+// RegenceTargetDown names which service is down.
+prometheus.relabel "server" {
   rule {
-    target_label = "instance"
+    target_label = "server"
     replacement  = coalesce(sys.env("ALLOY_INSTANCE"), "regence-1")
   }
   forward_to = [prometheus.remote_write.cloud.receiver]
@@ -106,7 +121,7 @@ loki.process "backend" {
   }
 
   stage.static_labels {
-    values = {instance = coalesce(sys.env("ALLOY_INSTANCE"), "regence-1")}
+    values = {server = coalesce(sys.env("ALLOY_INSTANCE"), "regence-1")}
   }
 
   forward_to = [loki.write.cloud.receiver]

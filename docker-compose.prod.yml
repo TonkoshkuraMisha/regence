@@ -288,7 +288,8 @@ services:
   alloy:
     image: grafana/alloy:v1.9.2@sha256:5039cc7a3cbde07120e757decc40f8f55f82c9bd0db45892a8b0e0c9a3371f4b
     profiles: ["observability"]
-    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy"]
+    # --disable-reporting: no anonymous usage statistics to Grafana (only what the config sends leaves the server).
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy", "--disable-reporting"]
     # Root inside the container only to read Docker's log files (root-owned 0640); every host path is mounted read-only.
     user: "0:0"
     environment:
@@ -304,7 +305,9 @@ services:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
-      - /:/host/root:ro
+      # The host's root for the disk usage of the filesystem collector (the disk once filled up with WAL, review 2,
+      # C-11). Read-only, no Docker socket and no privileges: the agent can read the host but not change it.
+      - /:/host/root:ro,rslave
       - /run/udev/data:/run/udev/data:ro   # disk names for the diskstats collector
       - alloy_data:/var/lib/alloy
     cpus: 0.25

@@ -17,7 +17,9 @@ NAMESPACE="regence"
 RULES="ops/prometheus/alerts.yml"
 
 env_value() {  # one KEY=value of .env, without sourcing the whole file (its values are not shell syntax)
-  grep -E "^$1=" .env | tail -1 | cut -d= -f2-
+  # A missing key is an empty value (the check below explains it), not a silent exit of `set -e`; a CRLF file and
+  # quotes around the value are tolerated.
+  { grep -E "^$1=" .env || true; } | tail -1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
 
 [ -f .env ] && [ -f "$RULES" ] || { echo "run from the project folder (.env and $RULES are needed)" >&2; exit 1; }
@@ -32,6 +34,7 @@ address="${prom_url%/api/prom/push}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 { echo "namespace: $NAMESPACE"; grep -v '^#' "$RULES"; } > "$work/rules.yml"
+chmod 755 "$work" && chmod 644 "$work/rules.yml"   # readable by the tool whatever user its image runs as
 
 docker run --rm -v "$work:/r:ro" "$MIMIRTOOL_IMAGE" rules lint --dry-run /r/rules.yml
 MIMIR_API_KEY="$(cat "$token_file")" docker run --rm -e MIMIR_API_KEY -v "$work:/r:ro" "$MIMIRTOOL_IMAGE" \
