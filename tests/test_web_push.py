@@ -208,3 +208,20 @@ async def test_a_password_reset_and_a_deletion_request_drop_the_push_subscriptio
     await web_push.subscribe(db_session, await player(), endpoint=ENDPOINT, **KEYS)
     await account.request_deletion(db_session, await player())
     assert await subscriptions() == 0
+
+
+async def test_no_transaction_is_held_while_the_push_services_answer(push_on, test_user_1, db_session):
+    """
+    Task 39.64 (cold audit 10.12): the requests ran with the read transaction still open - up to MAX_SUBSCRIPTIONS x
+    SEND_TIMEOUT_S with a pool connection held. Now the transaction ends before the first request.
+    """
+    db_session.add_all([PushSubscription(user_id=test_user_1.id, endpoint=f"{ENDPOINT}/{n}", **KEYS) for n in (1, 2)])
+    await db_session.commit()
+    in_transaction: list[bool] = []
+
+    def sender(target, data):
+        in_transaction.append(db_session.in_transaction())
+
+    notification = {"id": 3, "kind": "correspondence_move", "payload": {}}
+    assert await web_push.send(db_session, test_user_1.id, notification, sender=sender) == 2
+    assert in_transaction == [False, False]
