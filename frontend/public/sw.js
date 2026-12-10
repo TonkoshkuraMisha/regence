@@ -4,8 +4,10 @@
 //
 // * Page navigations: network first; without a network, /offline.html (in both languages, its own script: CSP forbids
 //   inline ones).
-// * Build files and images (/assets/, /icons/): from the cache if already loaded: Vite build names with a hash do not
-//   change, and pieces and textures are cached as they are shown.
+// * Build files (/assets/<name>-<hash>.<ext>): from the cache if already loaded - a Vite build name with a hash never
+//   changes. Other files there and the icons (pieces, textures, patterns: public/assets keeps their names) are served
+//   from the cache at once and refreshed from the network behind it (stale-while-revalidate, cold review 08.12, E-3,
+//   task 45.19): served cache-first forever, a replaced image never reached a returning visitor.
 // * /api/ and everything foreign are not touched: server responses must not go stale in a cache.
 // * System notifications (Web Push, task 24.2): the message carries only the notification kind and payload; the text and
 //   the link come from the templates of the player's language that the client stored in the PUSH_CACHE cache
@@ -43,6 +45,30 @@ self.addEventListener('activate', (event) => {
 async function trim(cache) {
     const keys = await cache.keys();
     await Promise.all(keys.slice(0, Math.max(0, keys.length - ASSET_LIMIT)).map((key) => cache.delete(key)));
+}
+
+// A Vite build file: the name ends in a content hash (8 characters), so it never changes under the same URL.
+const HASHED_BUILD_FILE = /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+
+async function store(request, response) {
+    if (response.ok && response.type === 'basic') {
+        const cache = await caches.open(ASSET_CACHE);
+        await cache.put(request, response.clone());
+        trim(cache).catch(() => undefined);
+    }
+    return response;
+}
+
+// An unhashed file: the cached copy at once (no wait on the network for a piece or a texture), and a fresh copy fetched
+// behind it for the next time; without a cached copy, the network.
+async function cachedThenRefreshed(request, event) {
+    const cached = await caches.match(request);
+    const refreshed = fetch(request).then((response) => store(request, response)).catch(() => undefined);
+    if (cached) {
+        event.waitUntil(refreshed);
+        return cached;
+    }
+    return (await refreshed) ?? Response.error();
 }
 
 async function fromCacheOrNetwork(request) {
@@ -137,7 +163,9 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(pageOrOffline(request));
         return;
     }
-    if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || SHELL.includes(url.pathname)) {
+    if (HASHED_BUILD_FILE.test(url.pathname) || SHELL.includes(url.pathname)) {
         event.respondWith(fromCacheOrNetwork(request));
+    } else if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+        event.respondWith(cachedThenRefreshed(request, event));
     }
 });
