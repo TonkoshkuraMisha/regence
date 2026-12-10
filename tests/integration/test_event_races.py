@@ -157,3 +157,98 @@ async def test_leaving_at_the_start_never_deletes_a_seated_player(pg, monkeypatc
                   for uid in (g.white_id, g.black_id)}
         entries = set((await db.execute(select(ArenaPlayer.user_id).where(ArenaPlayer.arena_id == arena_id))).scalars())
     assert seated <= entries
+
+
+async def _gated_event_loads(monkeypatch) -> None:
+    """Hold each caller after it has loaded the tournament until the other has too (or GATE_S passed)."""
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real_event = events._event
+
+    async def loaded_then_gated(db, event_id):
+        found = await real_event(db, event_id)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return found
+
+    monkeypatch.setattr(events, "_event", loaded_then_gated)
+
+
+async def _open_swiss(pg, prefix: str, players: int) -> tuple[dict, list[int]]:
+    async with pg() as db:
+        people = [User(username=f"{prefix}_{i}", hashed_password="pw") for i in range(players)]
+        db.add_all(people)
+        await db.commit()
+        ids = [p.id for p in people]
+        made = await events.create(db, await db.get(User, ids[0]), event_rules.EventSpec(
+            format="swiss", title="Cancel race", description="", base_time_ms=180_000, increment_ms=2_000,
+            starts_at=datetime.now(UTC) + timedelta(hours=2), max_players=8, rounds=3))
+    return made, ids
+
+
+async def test_two_cancels_at_once_cancel_once_and_tell_once(pg, monkeypatch):
+    """Task 47.5a: both cancels loaded the tournament before either committed; the second reads it again under the lock."""
+    from src.models.social import Notification
+
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    made, ids = await _open_swiss(pg, "ev_cancel", 2)
+    async with pg() as db:
+        await events.join(db, made["id"], await db.get(User, ids[1]))
+    await _gated_event_loads(monkeypatch)
+
+    async def cancel() -> str | None:
+        async with pg() as db:
+            try:
+                await events.cancel(db, made["id"], await db.get(User, ids[0]))
+            except DomainError as error:
+                return error.code
+        return None
+
+    assert sorted(await asyncio.gather(cancel(), cancel()), key=str) == [None, "event_cancel_closed"]
+    async with pg() as db:
+        assert await db.scalar(select(func.count()).select_from(Notification).where(
+            Notification.user_id == ids[1], Notification.kind == "event_cancelled")) == 1
+
+
+async def test_a_join_racing_a_cancel_does_not_enter_the_cancelled_tournament(pg, monkeypatch):
+    """
+    Task 47.5a: the join passed its "cancelled?" check before the cancel committed, and reaches the arena only after
+    it (made certain by holding arena.join until the cancel is done): arena.join reads the arena again under its root
+    lock and refuses - no ghost entry in a cancelled tournament, whose players were already told.
+    """
+    from src.models.arena import ArenaPlayer
+    from src.services import arena
+
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
+    made, ids = await _open_swiss(pg, "ev_cjoin", 2)
+    cancelled = asyncio.Event()
+    real_join = arena.join
+
+    async def join_after_the_cancel(*args, **kwargs):
+        await asyncio.wait_for(cancelled.wait(), 10)
+        return await real_join(*args, **kwargs)
+
+    monkeypatch.setattr(arena, "join", join_after_the_cancel)
+
+    async def cancel() -> None:
+        async with pg() as db:
+            await events.cancel(db, made["id"], await db.get(User, ids[0]))
+        cancelled.set()
+
+    async def join() -> str | None:
+        async with pg() as db:
+            try:
+                await events.join(db, made["id"], await db.get(User, ids[1]))
+            except DomainError as error:
+                return error.code
+        return None
+
+    _, outcome = await asyncio.gather(cancel(), join())
+    async with pg() as db:
+        entered = await db.scalar(select(func.count()).select_from(ArenaPlayer).where(ArenaPlayer.user_id == ids[1]))
+    assert (outcome, entered) == ("arena_finished", 0)

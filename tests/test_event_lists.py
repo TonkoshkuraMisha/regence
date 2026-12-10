@@ -70,10 +70,13 @@ async def test_each_list_shows_what_it_says(client, db_session, busy_organizer, 
     assert card["organizer"] == "player1"
 
 
-async def test_the_invited_are_told_at_once(client, db_session, test_user_2, token_user_1, published_pushes):
+async def test_the_invited_are_told_at_once(client, db_session, test_user_2, token_user_1, published_pushes,
+                                            monkeypatch):
+    monkeypatch.setattr(settings, "WEB_PUSH_PRIVATE_KEY", "set")           # push is set up on this installation
     event = _announce(client, token_user_1, audience="invited", invites=["player2"])
     told = (await db_session.execute(select(Notification).where(Notification.user_id == test_user_2.id))).scalars()
     assert [(n.kind, n.payload) for n in told] == [("event_invite", {"event_id": event["id"], "title": "Niche cup"})]
+    assert [(uid, n["kind"]) for uid, n in published_pushes] == [(test_user_2.id, "event_invite")]
 
 
 async def test_the_organiser_cancels_before_the_start_and_the_players_are_told(client, db_session, test_user_2,
@@ -98,11 +101,13 @@ async def test_a_hidden_child_organiser_is_masked(client, db_session, token_user
     db_session.add(child)
     await db_session.commit()
     event = _announce(client, create_user_token(child), title="Free words")
-    assert event["title"] == "kidorganiser 3+2"           # the server's name: no free text from a child
+    assert event["title"] == "♞ 3+2"     # the server's name: no free text, never the nickname
+    assert event["me"]["organizer"] is True and event["organizer_id"] == child.id      # the child sees their own
     card = client.get(f"{API}/{event['id']}", headers=auth(token_user_2)).json()
     listed = client.get(f"{API}?scope=open", headers=auth(token_user_2)).json()["events"][0]
-    assert card["organizer"] is None and listed["organizer"] is None
-
+    for shown in (card, listed):
+        assert (shown["organizer"], shown["organizer_id"]) == (None, None)
+        assert "kidorganiser" not in str(shown)
 
 
 async def test_a_child_gives_no_description(client, db_session):
@@ -114,3 +119,21 @@ async def test_a_child_gives_no_description(client, db_session):
                                      "starts_at": start, "max_players": 8, "rounds": 5},
                           headers=auth(create_user_token(child)))
     assert (refused.status_code, refused.json()["detail"]["code"]) == (403, "event_kid_mode_text")
+
+
+
+async def test_a_waiting_child_sees_no_club_tournament_and_a_started_one_cannot_be_cancelled(
+        client, db_session, busy_organizer, test_user_2, token_user_1, token_user_2):
+    club = Club(coach_id=busy_organizer.id, name="Rooks", invite_code="ROOKS235")
+    db_session.add(club)
+    await db_session.flush()
+    db_session.add(ClubMember(club_id=club.id, user_id=test_user_2.id, pending_guardian=True))
+    await db_session.commit()
+    club_one = _announce(client, token_user_1, audience="club", audience_ref=club.id)
+    assert club_one["id"] not in _ids(client, "for_me", token_user_2)
+    from src.models.arena import Arena
+    row = await db_session.get(Arena, club_one["arena"]["id"])
+    row.starts_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db_session.commit()
+    late = client.post(f"{API}/{club_one['id']}/cancel", headers=auth(token_user_1))
+    assert late.json()["detail"]["code"] == "event_cancel_closed"
