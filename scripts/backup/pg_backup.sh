@@ -3,7 +3,7 @@
 #
 #   pg_backup.sh loop     - a snapshot right away and then every BACKUP_INTERVAL_HOURS hours (default)
 #   pg_backup.sh once     - one snapshot
-#   pg_backup.sh verify   - restore the latest snapshot into a temporary database and check it
+#   pg_backup.sh verify   - restore the latest snapshot into a temporary database and check it (at least one player)
 #   pg_backup.sh restore FILE - restore a snapshot into the working database (stop api and worker first!)
 #   pg_backup.sh base     - one base backup for point-in-time recovery
 #   pg_backup.sh drill    - the restore drill: the latest snapshot and the latest base backup + WAL are restored on
@@ -19,7 +19,8 @@
 # In loop mode, once every BACKUP_VERIFY_EVERY_DAYS days (7; 0 - off) a restore check is started after the snapshot.
 # A failure of the snapshot or the check is written to the log as an "ERROR" line and, if BACKUP_ALERT_WEBHOOK_URL is set,
 # sent as a POST request with text (Slack/Telegram bridge/any receiver). The time of the last check is the file
-# .last_verify in BACKUP_DIR. The off-server copy of snapshots is a separate backup-offsite service (DEPLOY, section 5).
+# .last_verify in BACKUP_DIR. The off-server copy of snapshots is a separate backup-offsite service (offsite.sh, DEPLOY
+# section 5).
 #
 # Point-in-time recovery (task 35.11): the db service archives every finished WAL segment into BACKUP_DIR/wal (at least
 # once a minute, archive_timeout); together with a base backup (BACKUP_DIR/base/base_<time>, taken after every snapshot)
@@ -94,16 +95,24 @@ verify_latest() {
     [ -n "$file" ] || { alert "no snapshots in $BACKUP_DIR"; return 1; }
     psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$CHECK_DB\"" -c "CREATE DATABASE \"$CHECK_DB\""
     status=0
+    reason="failed to restore"
     if pg_restore --no-owner -d "$CHECK_DB" "$file"; then
         summary="$(psql -At -d "$CHECK_DB" -c \
             "SELECT (SELECT version_num FROM alembic_version) || ' users=' || (SELECT count(*) FROM users)
                     || ' games=' || (SELECT count(*) FROM games)")" || status=1
+        # A snapshot of an empty database restores fine and is useless (task 45.20, F-8): a schema without a single
+        # player means pg_dump read the wrong database or the data was gone before the snapshot.
+        users="$(psql -At -d "$CHECK_DB" -c "SELECT count(*) FROM users")" || { status=1; reason="could not be read"; }
+        if [ "$status" -eq 0 ] && [ "${users:-0}" -lt 1 ]; then
+            status=1
+            reason="holds no players (revision $summary)"
+        fi
         [ "$status" -eq 0 ] && log "verified $(basename "$file"): revision $summary"
     else
         status=1
     fi
     psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$CHECK_DB\""
-    [ "$status" -eq 0 ] || alert "snapshot $(basename "$file") failed to restore"
+    [ "$status" -eq 0 ] || alert "snapshot $(basename "$file") $reason"
     return "$status"
 }
 

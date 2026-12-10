@@ -51,16 +51,39 @@ def test_replication_login_is_allowed_with_a_password_only():
     assert network_replication and all(rule[-1] == "scram-sha-256" for rule in network_replication)
 
 
+OFFSITE = (ROOT / "scripts" / "backup" / "offsite.sh").read_text(encoding="utf-8")
+
+
 def test_offsite_copy_takes_wal_and_base_backups_but_not_partial_files():
-    command = "".join(_service("backup-offsite")["command"])
-    filters = re.findall(r"--filter '([^']+)'", command)
+    service = _service("backup-offsite")
+    assert service["entrypoint"] == ["sh", "/usr/local/bin/offsite.sh"]
+    assert "./scripts/backup/offsite.sh:/usr/local/bin/offsite.sh:ro" in service["volumes"]
+    filters = re.findall(r"--filter '([^']+)'", OFFSITE)
     # rclone applies the first matching rule: the exclusions of half-written files must come first.
     assert filters[:2] == ["- *.partial/**", "- *.tmp"]
     assert {"+ regence_*.dump", "+ base/base_*/**", "+ wal/*"} <= set(filters)
     assert filters[-1] == "- *"
-    assert "BACKUP_OFFSITE_INTERVAL_MIN:-5" in command
+    assert "BACKUP_OFFSITE_INTERVAL_MIN:-5" in OFFSITE
     # A failed copy reaches the alert webhook too, not only the log (task 42.21).
-    assert "BACKUP_ALERT_WEBHOOK_URL" in command and "--post-data" in command
+    assert "BACKUP_ALERT_WEBHOOK_URL" in OFFSITE and "--post-data" in OFFSITE
+
+
+def test_the_offsite_copy_is_never_deleted_from_the_server_but_its_retention_is_checked():
+    """
+    Task 45.20 (F-8): the copy was never pruned. The storage's lifecycle rule deletes old files, so the server's key
+    needs no delete right; the script only lists and alerts when files outlive BACKUP_OFFSITE_KEEP_DAYS.
+    """
+    commands = [line.strip() for line in OFFSITE.splitlines() if line.strip().startswith("rclone ")]
+    assert commands and all(line.split()[1] in {"copy", "lsf"} for line in commands), commands
+    assert "--min-age" in OFFSITE and "BACKUP_OFFSITE_KEEP_DAYS:-30" in OFFSITE
+    assert "BACKUP_OFFSITE_KEEP_DAYS" in DEPLOY
+
+
+def test_a_snapshot_without_players_fails_the_check():
+    """Task 45.20 (F-8): verify used to log the counts of an empty database as a success."""
+    verify = SCRIPT[SCRIPT.index("verify_latest() {"):SCRIPT.index("verify_if_due() {")]
+    assert 'SELECT count(*) FROM users' in verify
+    assert '-lt 1' in verify and "holds no players" in verify
 
 
 def test_a_restore_drops_the_recovery_settings_of_an_earlier_one():

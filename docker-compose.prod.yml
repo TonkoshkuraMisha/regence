@@ -261,15 +261,13 @@ services:
   backup-offsite:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     profiles: ["offsite"]
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        while true; do
-          rclone copy /backups "$${BACKUP_OFFSITE_PATH:?}" --filter '- *.partial/**' --filter '- *.tmp' --filter '+ regence_*.dump' --filter '+ base/base_*/**' --filter '+ wal/*' --filter '- *'             || { echo "backup-offsite: ERROR: rclone copy failed"; [ -z "$${BACKUP_ALERT_WEBHOOK_URL:-}" ] || wget -q -T 10 -O /dev/null --post-data "regence backup-offsite: rclone copy failed" "$${BACKUP_ALERT_WEBHOOK_URL}" || echo "backup-offsite: WARNING: alert webhook is unreachable"; }
-          sleep "$$(( $${BACKUP_OFFSITE_INTERVAL_MIN:-5} * 60 ))"
-        done
+    # The copy and the daily retention check: scripts/backup/offsite.sh (old files are deleted by the storage's
+    # lifecycle rule, so the key needs no delete right - task 45.20).
+    entrypoint: ["sh", "/usr/local/bin/offsite.sh"]
+    command: ["loop"]
     env_file: .env
     volumes:
+      - ./scripts/backup/offsite.sh:/usr/local/bin/offsite.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups:ro
     depends_on:
       - backup
