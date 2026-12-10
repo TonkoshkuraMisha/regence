@@ -10,7 +10,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   a
   notification (scheduled task arena_reminders, once a minute);
 * joining — until the "last start", including before the start (Swiss — until it is finished); "Play" puts the player into
-  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds), paired with another waiting player closest in
+  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds, the hash
+  WAIT_KEY_TTL_S after its last write), paired with another waiting player closest in
   points and rating, preferably not the previous opponent; the game is an ordinary rated PvP game
   (matchmaker.start_pvp_game), White goes to whoever has played White less often in this arena (on a tie — the one who pressed
   "Play");
@@ -93,6 +94,10 @@ REMIND_BEFORE = timedelta(minutes=5)
 # How many seconds the waiting-for-a-pair marker lives: the client repeats "Play", and a player who left drops out of waiting
 # by themselves.
 WAIT_TTL_S = 120
+# The lifetime of the whole waiting hash, refreshed by every write (task 45.20, F-14): an entry counts for WAIT_TTL_S
+# anyway, so once nobody has pressed "Play" for this long the hash holds only stale entries and goes - an arena that
+# ended does not leave its key in Redis forever.
+WAIT_KEY_TTL_S = 2 * WAIT_TTL_S
 # Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
 # opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
 RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
@@ -322,6 +327,15 @@ async def pairable_ids(db: AsyncSession, user_ids: Iterable[int]) -> set[int]:
         User.id.in_(wanted), *player_kinds.standing_players()))).scalars())
 
 
+async def _mark_waiting(arena_id: int, user_id: int, since: str) -> None:
+    """Puts a player on the arena's waiting list since `since` (a timestamp) and renews the list's lifetime, in one MULTI."""
+    key = _wait_key(arena_id)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        pipe.hset(key, mapping={str(user_id): since})
+        pipe.expire(key, WAIT_KEY_TTL_S)
+        await pipe.execute()
+
+
 async def leave_waiting(arena_id: int, user_id: int) -> None:
     await redis_module.redis_client.hdel(_wait_key(arena_id), str(user_id))
 
@@ -394,7 +408,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     if playing is not None:
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
-    await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
+    await _mark_waiting(arena.id, user.id, str(_now().timestamp()))
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
     others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
     # A block (either way) is not a ban from the arena: the two simply are not paired (task 42.7, as for a challenge).
@@ -447,7 +461,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         # repeat either finds the game a parallel press started for them or puts them on the list again. On a refusal
         # about the moment the presser gets "waiting" instead of an error.
         if exc.code != OPPONENT_BUSY and opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
-            await redis_module.redis_client.hset(wait_key, mapping={str(opponent_id): opponent_since})
+            await _mark_waiting(arena_id, opponent_id, opponent_since)
         if exc.code not in RETRY_PAIRING_CODES:
             raise
         return {"waiting": True}
