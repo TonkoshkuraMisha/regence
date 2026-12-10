@@ -131,6 +131,7 @@ celery_app.conf.update(
         "workout_reminders": {"queue": ANALYSIS_QUEUE},
         "arena_reminders": {"queue": ANALYSIS_QUEUE},
         "archive_move_telemetry": {"queue": ANALYSIS_QUEUE},
+        "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
         "arena_rounds": {"queue": ANALYSIS_QUEUE},
@@ -155,6 +156,8 @@ celery_app.conf.update(
         # Move telemetry retention (task 9 of the 18.11 plan): once a day at night UTC, at minute 41 - not together with
         # others.
         "archive-move-telemetry": {"task": "archive_move_telemetry", "schedule": crontab(hour=3, minute=41)},
+        # Games the analysis task did not index (task 45.20, F-1): every hour, at minute 47 - not with the others.
+        "index-missed-positions": {"task": "index_missed_positions", "schedule": crontab(minute=47)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
         # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.

@@ -208,6 +208,14 @@ def test_archive_move_telemetry(monkeypatch, count):
     assert tasks.archive_move_telemetry() == count
 
 
+@pytest.mark.parametrize("result", [(0, 0), (3, 1)])
+def test_index_missed_positions(monkeypatch, result):
+    from src.services import position_index
+
+    monkeypatch.setattr(position_index, "index_missed", _recorder([], "i", result=result))
+    assert tasks.index_missed_positions() == result[0]
+
+
 @pytest.mark.parametrize("count", [0, 2])
 def test_review_cheater_flags(monkeypatch, count):
     from src.services import moderation

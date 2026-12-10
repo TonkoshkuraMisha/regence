@@ -2,6 +2,7 @@
 """Position index and opening table (task 16.1)."""
 
 import re
+from datetime import UTC, datetime, timedelta
 
 import chess
 import pytest
@@ -102,3 +103,48 @@ async def test_depth_and_repetitions(db_session, make_game):
 def test_position_key_fits_signed_bigint():
     key = position_index.position_key(chess.Board())
     assert -(1 << 63) <= key < (1 << 63)
+
+
+# --- the sweep of games the analysis task missed (task 45.20, F-1) -----------------------------------------------------
+
+NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+
+async def test_the_sweep_indexes_a_game_the_task_missed_and_leaves_a_fresh_one(db_session, make_game):
+    # Before: a failed indexing in the analysis task was logged and never retried - the explorer undercounted for good.
+    missed = await make_game("1. e4 e5", finished_at=NOW - timedelta(hours=2))
+    fresh = await make_game("1. d4 d5", finished_at=NOW - timedelta(minutes=10))     # still the task's
+    legacy = await make_game("1. c4 e5", finished_at=None)
+    simulation = await make_game("1. e4 c5", finished_at=NOW - timedelta(hours=2), is_simulation=True)
+    missed_id, fresh_id, legacy_id, simulation_id = missed.id, fresh.id, legacy.id, simulation.id
+
+    assert await position_index.index_missed(db_session, now=NOW) == (2, 0)
+    assert await position_index.index_missed(db_session, now=NOW) == (0, 0)          # once only
+    flags = {game_id: (await db_session.get(Game, game_id, populate_existing=True)).positions_indexed
+             for game_id in (missed_id, fresh_id, legacy_id, simulation_id)}
+    assert flags == {missed_id: True, fresh_id: False, legacy_id: True, simulation_id: False}
+    assert {s.move_uci for s in await position_index.moves_from(db_session, chess.Board())} == {"e2e4", "c2c4"}
+
+
+async def test_one_failing_game_does_not_stop_the_sweep(db_session, make_game, monkeypatch):
+    broken = await make_game("1. e4 e5", finished_at=NOW - timedelta(hours=2))
+    good = await make_game("1. d4 d5", finished_at=NOW - timedelta(hours=2))
+    broken_id, good_id = broken.id, good.id
+    real = position_index.index_by_id
+
+    async def flaky(db, game_id):
+        if game_id == broken_id:
+            raise RuntimeError("deadlock detected")
+        return await real(db, game_id)
+
+    monkeypatch.setattr(position_index, "index_by_id", flaky)
+    assert await position_index.index_missed(db_session, now=NOW) == (1, 1)
+    assert (await db_session.get(Game, good_id, populate_existing=True)).positions_indexed
+    assert not (await db_session.get(Game, broken_id, populate_existing=True)).positions_indexed   # next hour again
+
+
+def test_the_sweep_is_scheduled_on_the_analysis_queue():
+    from src.worker.celery_app import celery_app
+
+    assert "index_missed_positions" in {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
+    assert celery_app.conf.task_routes["index_missed_positions"] == {"queue": "analysis"}
