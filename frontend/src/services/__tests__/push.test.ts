@@ -24,6 +24,8 @@ const PAYLOADS: Record<string, Record<string, unknown>> = {
     club_assignment: {club: 'Juniors', title: 'Pins', club_id: 2},
     club_joined: {club: 'Juniors', username: 'ann', club_id: 2},
     post_comment: {from: 'carl', post_id: 12},
+    event_invite: {title: 'Club Friday', event_id: 7},
+    event_cancelled: {title: 'Club Friday', event_id: 7},
 };
 
 type Handler = (event: unknown) => void;
