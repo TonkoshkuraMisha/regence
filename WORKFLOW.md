@@ -374,13 +374,17 @@ goes only to GitHub:
 
 The project works with these tools; a session uses them before guessing.
 
-- **Production errors - Sentry** (sentry.io, projects `regence-api` and `regence-web`, DEPLOY.md section 6). The Sentry
-  MCP server is in `.mcp.json` (sign-in in the browser on first use). A player's report ("the page reloaded", "my
-  move vanished") starts with the issue and its breadcrumbs there, then the request ids in the logs.
-- **Logs, metrics and alerts - Grafana Cloud** (the agent `alloy`, DEPLOY.md section 6). Logs survive a deploy; Loki
-  answers `{component="api"} |= "client_error"` or `| json | game_id="…"`. The Grafana MCP server of `.mcp.json`
-  runs in Docker and needs `GRAFANA_URL` and `GRAFANA_SERVICE_ACCOUNT_TOKEN` (a Viewer service account) in the
-  developer's environment - set them once per machine, never in the repository.
+The connectors are attached to the owner's claude.ai account (09.12.2026), so every host and session has them without
+a file in the repository (`.mcp.json` stays ignored: PyCharm writes its own per host).
+
+- **Production errors - Sentry** (sentry.io, projects `regence-api` and `regence-web`, DEPLOY.md section 6; the Sentry
+  connector). A player's report ("the page reloaded", "my move vanished") starts with the issue and its breadcrumbs
+  there, then the request ids in the logs.
+- **Logs, metrics and alerts - Grafana Cloud** (the agent `alloy`, DEPLOY.md section 6; the Grafana Cloud connector).
+  Logs survive a deploy; Loki answers `{component="api"} |= "client_error"` or `| json | game_id="…"`.
+- **Library documentation - Context7** (connector): the current API of FastAPI, SQLAlchemy, React, Vite, Playwright,
+  python-chess before writing against it from memory.
+- **Cloudflare** (connector and plugin): DNS, cache and rules in front of regence.club.
 - **Visible changes - the UI stand** (`frontend/scripts/ui-stand.mjs`, rule 9 of `CLAUDE.md`): build the old and the
   new client, run the stand on both at the owner's window (1536x704, 125%) and put the two screenshots and the
   measured boxes in the pull request. It needs no server: the API and the WebSocket are replaced.

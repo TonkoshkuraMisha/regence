@@ -339,8 +339,8 @@ players' IP addresses, PostgreSQL and Redis stay on the server. It reads Docker'
    (rerun it after every change of the file). Alerting -> Contact points: an e-mail or Telegram receiver; the default
    notification policy sends every alert there.
 5. Explore -> Loki: `{component="api"} |= "client_error"` finds the page error reports; `| json | game_id="20767"`
-   follows one game. A service account token (Viewer) in `GRAFANA_SERVICE_ACCOUNT_TOKEN` and the stack address in
-   `GRAFANA_URL` on the developer's machine let the Grafana MCP server of `.mcp.json` query the same data.
+   follows one game. The developer reads the same data through the Grafana Cloud connector of the owner's claude.ai
+   account (WORKFLOW.md section 6).
 
 The agent checks: `docker compose logs alloy` (no "error" lines; "connection refused" means a wrong address), and in
 Grafana Cloud `up{job="regence"}` is 1 for four targets.
@@ -370,8 +370,8 @@ The chain for a complaint: find the `client_error`, take `related_request_ids` a
 
 **Errors — Sentry** (owner decision 09.12.2026: sentry.io, the free plan, EU data region; two projects - `regence-api`
 (Python) and `regence-web` (React)). Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
-GlitchTip) and restart `api` and `worker`. The Sentry MCP server of `.mcp.json` (sign-in by browser, no token in the
-repository) lets the developer read the same issues. Sentry receives unhandled exceptions and everything that
+GlitchTip) and restart `api` and `worker`. The Sentry connector of the owner's claude.ai account lets the developer
+read the same issues. Sentry receives unhandled exceptions and everything that
 is logged as an error: failures of WS actions, of the timeout loop, of background analysis. Cookies, authorization
 headers, request bodies and IPs are not sent; the user is only a numeric id, and e-mail addresses, IPs, tokens and
 link tokens are masked in every message, stack and breadcrumb (`src/core/privacy_scrub.py`, on the page

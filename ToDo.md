@@ -2324,11 +2324,10 @@ Redis з двома паралельними відновленнями.
 ### - [ ] Таск 40.11. Спостережуваність: Grafana Cloud (логи, метрики, алерти) і Sentry (рішення власника 09.12)
 Зроблено 09.12: агент `alloy` (`ops/alloy/config.alloy`, профіль `observability`) — метрики API, воркерів і сервера,
 JSON-рядки бекенду в Grafana Cloud (nginx з IP гравців лишається на сервері); `scripts/deploy/load_alert_rules.sh`
-вантажить `ops/prometheus/alerts.yml`; `.mcp.json` — Sentry MCP і Grafana MCP; стенд інтерфейсу
+вантажить `ops/prometheus/alerts.yml`; конектори Sentry, Grafana Cloud і Context7 — в акаунті claude.ai власника; стенд інтерфейсу
 `frontend/scripts/ui-stand.mjs`; `WORKFLOW.md` розділ 6, `DEPLOY.md` розділ 6. **Залишилось (власник):** стек
 Grafana Cloud у регіоні EU, два токени, `.env` (`COMPOSE_PROFILES=observability`), запуск скрипта алертів, отримувач
-алертів; sentry.io — проєкти `regence-api` і `regence-web`, `SENTRY_DSN` і `VITE_SENTRY_DSN`; на своїй машині —
-`GRAFANA_URL` і `GRAFANA_SERVICE_ACCOUNT_TOKEN` для Grafana MCP.
+алертів; sentry.io — проєкти `regence-api` і `regence-web`, `SENTRY_DSN` і `VITE_SENTRY_DSN`.
 **Зроблено 04.12:** правило записано (`docs/ARCHITECTURE.md`); страж `tests/test_migrations_expand_only.py` — міграція
 після базової (`a7c3e9d1f5b2`) лише розширює схему, крок «стиснення» — з рядком `CONTRACT`. **Залишилось:** задача CI, що
 запускає тести релізу N-1 на схемі й ключах Redis релізу N. **Зроблено 05.12:** нічна задача `rollback` — `dev` мігрує
