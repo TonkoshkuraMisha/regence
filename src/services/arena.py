@@ -735,9 +735,9 @@ DEFERS_ROUND = "server_draining"
 
 async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = None) -> None:
     """
-    Advances a Swiss or a conference match (without commit): after the start — the first round; a round is played — the next
-    one or
-    the end. Fewer than two participants at the start (for a match — no boards) — the tournament ends without games.
+    Advances a Swiss or a conference match: after the start — the first round; a round is played — the next one or the
+    end. Ending the tournament or starting a custom pause is left to the caller's commit; an opened round is committed
+    by _launch_round before its games go live. Fewer than two participants at the start (for a match — no boards) — the tournament ends without games.
     Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55). In a custom
     tournament (task 47.4) a player who left gets neither, nor, with check-in, one who never confirmed presence.
 
@@ -746,6 +746,10 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     round - its number, the bye, every game and arena row - is committed at once before any game goes live (task 42.2,
     _launch_round): the first opens the round, the others wait and see the new current_round with unfinished games.
     A cheap check without a lock cuts off the usual case "the round is still going".
+
+    Deferral (owner's review of 11.12.2026): the opening (_open_round) runs under a savepoint; a pair refused with
+    server_draining raises RoundDeferred and the whole opening is undone - the round waits for the restart instead of
+    the remaining pairs being scored as draws without play.
     """
     now = now or _now()
     if arena.format not in ROUND_FORMATS or arena.finished_at is not None or now < as_utc(arena.starts_at):
@@ -862,6 +866,8 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
     rating at
     entry (match_rules.lineup, written to arena_players.board); no boards — the match ends without games. Board
     colours are match_rules.board_colors. A board with a player pairable_ids leaves out gets no game (task 39.55).
+    Returns the round's prepared games for _launch_round (advance_swiss launches them after the savepoint), or None when
+    the match ends.
     """
     if arena.current_round == 0:
         order = [p.user_id for p in sorted(players, key=lambda p: (as_utc(p.joined_at) if p.joined_at else now, p.id))]
