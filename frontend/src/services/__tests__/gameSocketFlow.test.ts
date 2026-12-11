@@ -5,7 +5,7 @@
 // is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
+import {gameSocket, HALF_OPEN_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
 import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
@@ -59,6 +59,25 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+
+    it('a socket silent during a live game is replaced; pings keep it (task 43.13, P2-09)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        const first = FakeWebSocket.instances[0];
+        first.open();
+        gameSocket.setLiveGame(true);
+        for (let i = 0; i < 6; i += 1) {                    // half a minute of pings every 5 s: the socket stays
+            await vi.advanceTimersByTimeAsync(5_000);
+            first.onmessage?.({data: JSON.stringify({event: 'ping', n: `p${i}`})});
+        }
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);   // then silence: half-open
+        await vi.advanceTimersByTimeAsync(10_000);                // the reconnect pause
+        expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+        gameSocket.setLiveGame(false);
+        FakeWebSocket.instances[FakeWebSocket.instances.length - 1].onclose?.({code: 1006});
     });
 
     it('the connection state: online when open, reconnecting after a drop, offline without network, at once back', async () => {

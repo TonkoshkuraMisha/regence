@@ -14,6 +14,9 @@
 // raises itself whenever it changes - the game shows it (chessboard/ConnectionBadge.tsx), so a dropped connection is
 // never silent. The browser's offline/online events are listened to: back online, the reconnect starts at once.
 // The server's "ping" (task 35.9a, src/services/lag_probe.py) is answered with "pong" here, at once.
+// Half-open sockets (task 43.13, P2-09): a dead TCP connection still reads OPEN, so the badge said "online" and moves went
+// nowhere. While a live game is on (setLiveGame), the server pings every 5 s; no frame for HALF_OPEN_MS means the
+// connection is dead - it is dropped and a reconnect starts (the game snapshot comes back with it).
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
@@ -28,6 +31,10 @@ type EventCallback = (data: any) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
+/** No frame for this long during a live game (the server pings every 5 s): the socket is half-open and is replaced. */
+export const HALF_OPEN_MS = 16_000;
+/** How often the half-open watchdog looks. */
+const WATCHDOG_TICK_MS = 2_000;
 /** The longest pause between reconnects, however many failed in a row. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
@@ -85,6 +92,10 @@ class GameWebSocketService {
     private failures = 0;
     private listeners: { [event: string]: EventCallback[] } = {};
     private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
+    // A live game is on (setLiveGame): the server pings, so silence means a dead connection (task 43.13, P2-09).
+    private liveGame = false;
+    private lastFrameAt = 0;
+    private watchdog: ReturnType<typeof setInterval> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
@@ -227,6 +238,7 @@ class GameWebSocketService {
             if (this.ws !== socket) return;
             addBreadcrumb('socket', 'open');
             this.setState('online');
+            this.lastFrameAt = Date.now();
             const oldest = Date.now() - PENDING_MAX_AGE_MS;
             let stale = 0;
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
@@ -240,6 +252,7 @@ class GameWebSocketService {
 
         socket.onmessage = (event) => {
             if (this.ws !== socket) return;
+            this.lastFrameAt = Date.now();
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
             // accepts and closes at once must still meet a growing pause (independent review of C-03).
             this.failures = 0;
@@ -283,6 +296,37 @@ class GameWebSocketService {
         socket.onerror = (error) => {
             console.error('WebSocket error:', error);
         };
+    }
+
+    /**
+     * A live game is on the board (true) or ended / left (false): while it is, the server pings every 5 s and the
+     * watchdog replaces a socket silent for HALF_OPEN_MS (task 43.13, P2-09).
+     */
+    setLiveGame(on: boolean) {
+        this.liveGame = on;
+        if (on) {
+            this.lastFrameAt = Date.now();
+            if (!this.watchdog) this.watchdog = setInterval(() => this.checkHalfOpen(), WATCHDOG_TICK_MS);
+        } else if (this.watchdog) {
+            clearInterval(this.watchdog);
+            this.watchdog = null;
+        }
+    }
+
+    private checkHalfOpen() {
+        const socket = this.ws;
+        if (!this.liveGame || !socket || socket.readyState !== WebSocket.OPEN) return;
+        if (Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
+        addBreadcrumb('socket', 'half-open: replaced');
+        console.warn(`No frame from the server for ${HALF_OPEN_MS} ms during a game: reconnecting`);
+        this.ws = null;                       // its late close event is ignored (onclose checks the socket)
+        try {
+            socket.close(4000);
+        } catch {
+            // a socket this dead may refuse even the close - it is already forgotten
+        }
+        this.setState(this.lostState());
+        this.scheduleReconnect(RECONNECT_DELAY_MS);
     }
 
     /**

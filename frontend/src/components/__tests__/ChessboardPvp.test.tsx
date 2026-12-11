@@ -16,6 +16,7 @@ import {openHuman} from '../../test/newGame';
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
+        setLiveGame: vi.fn(),
         disconnect: vi.fn(),
         isOnline: vi.fn(() => true),
         send: vi.fn(),

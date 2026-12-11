@@ -21,6 +21,7 @@ const socket = vi.hoisted(() => {
         }),
         send: vi.fn(),
         connect: vi.fn(),
+        setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
     };
 });
@@ -172,6 +173,20 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalled();
         expect(opts.setDrawOfferStatus).toHaveBeenCalled();
         await emit('match_found', {game_id: 5, color: 'white'});
+    });
+
+    it('an older snapshot of the game on the board does not take it back (task 43.13, P2-08)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, state_version: 2});
+        await emit('move_made', {game_id: 5, state_version: 3, san: 'e5', fen: AFTER_E4});
+        opts.setGame.mockClear();
+        opts.setStateVersion.mockClear();
+        await emit('match_found', {...MATCH, state_version: 2});        // the reconnect snapshot, late
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setStateVersion).not.toHaveBeenCalled();
+        await emit('match_found', {...MATCH, state_version: 4});        // a newer one is applied
+        expect(opts.setStateVersion).toHaveBeenCalledWith(4);
     });
 
     it('match_found while spectating leaves the spectating', async () => {

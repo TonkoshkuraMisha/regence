@@ -13,7 +13,7 @@ import {openBots} from '../../test/newGame';
 import {loadBotGameSnapshot} from '../../services/botGameSnapshot';
 
 vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 vi.mock('../../services/soundEngine', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../services/soundEngine')>();

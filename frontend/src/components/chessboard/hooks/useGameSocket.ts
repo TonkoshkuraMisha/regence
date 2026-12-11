@@ -259,6 +259,13 @@ export function useGameSocket({
     useEffect(() => {
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
+    // A live game of this player is on the board (not a bot game, not spectating, not over): the server pings, and the
+    // socket's watchdog replaces a silent, half-open connection (task 43.13, P2-09).
+    const liveGame = Boolean(gameId) && !gameOverResult && !spectatingGameId && !activeBot;
+    useEffect(() => {
+        gameSocket.setLiveGame(liveGame);
+        return () => gameSocket.setLiveGame(false);
+    }, [liveGame]);
     const isSearchingRef = useRef(isSearching);
     useEffect(() => {
         isSearchingRef.current = isSearching;
@@ -328,6 +335,9 @@ export function useGameSocket({
         const assignedColor: 'white' | 'black' = data.color === 'black' ? 'black' : 'white';
         const ver = Number(data.state_version || 0);
         const isNewMatch = gameIdRef.current !== incomingGid;
+        // An older snapshot of the game already on the board (task 43.13, P2-08: a reconnect's snapshot arriving after a
+        // newer move_made) must not take the board back; the same or a newer one is applied.
+        if (!isNewMatch && data.state_version !== undefined && ver < stateVersionRef.current) return;
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
