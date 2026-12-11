@@ -41,6 +41,28 @@ describe('useClock', () => {
         expect(formatTime(hook.result.current.blackTimeMs)).toBe('01:02');
     });
 
+    it('a jump of the system clock moves no time (monotonic clock, review of 11.12.2026)', () => {
+        const {hook} = clock(60_000);
+        tickFor(1_000);
+        act(() => { vi.setSystemTime(Date.now() - 3_600_000); });     // the wall clock goes an hour back
+        tickFor(1_000);
+        act(() => { vi.setSystemTime(Date.now() + 7_200_000); });     // and two hours forward
+        tickFor(1_000);
+        expect(formatTime(hook.result.current.whiteTimeMs)).toBe('00:57');
+    });
+
+    it('hourglass: at zero the mover stops losing and the opponent stops gaining', () => {
+        const hook = renderHook(() => useClock({isTicking: true, isParticipant: true, currentTurn: 'white', myColor: 'white',
+            onLowTime: vi.fn(), hourglass: true}));
+        act(() => {
+            hook.result.current.setWhiteTimeMs(1_000);
+            hook.result.current.setBlackTimeMs(60_000);
+        });
+        tickFor(5_000);                                                // game_over has not arrived yet
+        expect(hook.result.current.whiteTimeMs).toBe(0);
+        expect(formatTime(hook.result.current.blackTimeMs)).toBe('01:01');
+    });
+
     it('outside time trouble — a re-render once a second, not every 50 ms', () => {
         const {hook, rendersSince} = clock(60_000);
         tickFor(3_000);
