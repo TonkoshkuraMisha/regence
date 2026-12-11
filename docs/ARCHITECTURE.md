@@ -42,10 +42,13 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
    token from that module).
 2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`), the request rate limit
-   (`src/api/rate_limit.py`) and, if the endpoint returns an evaluation or an engine move, the fair play rule
+   (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
+   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
-   `src/models/`.
+   `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
+   statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
+   them is `db_busy` (503, a WebSocket refusal), not a 500.
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.
@@ -59,7 +62,11 @@ no unknown fields, strict types, limits; an unknown action gets `unknown_action`
 protocol has a version (`v` in every message, `protocol_version` in `connected`; version 2 requires the half-move number
 `ply` of a move; a message without `v` is an old tab, still served). Each action has its own handler function in `ACTION_HANDLERS`,
 a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action — the database connection is released
-before the response is sent to the network (`ActionContext.release_db`).
+before the response is sent to the network (`ActionContext.release_db`). Every signed-in tab holds a socket (task 44.1);
+a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
+on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
+`connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
+sockets and a board is never refused.
 
 ## 3. Where the data lives
 
@@ -205,7 +212,7 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
-- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_CONNECTIONS_PER_USER` sockets;
+- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
   player's tabs (`usePremoves`, a `BroadcastChannel` per game): a change in any tab shows in all, only the tab that

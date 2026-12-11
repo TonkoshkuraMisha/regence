@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.analysis import GAME_ANALYSIS_QUOTA, _engine_busy, _game_analysis_lock
 from src.api.deps import get_current_user
 from src.api.fair_play import forbid_engine_help_during_game
-from src.api.rate_limit import enforce_rate_limit, rate_limit
+from src.api.rate_limit import enforce_rate_limit, rate_limit, section_limit
 from src.core.config import settings
 from src.core.errors import DomainValueError
 from src.core.types import JsonObject
@@ -35,7 +35,7 @@ from src.services.game_summary import summarize
 from src.services.switches import switch_guard
 from src.services.task_dispatch import schedule_imported_analyses_in_background
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("game_import"))])
 
 
 class SiteImportRequest(BaseModel):

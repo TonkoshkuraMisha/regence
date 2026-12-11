@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.executors import run_network
 from src.core.types import JsonObject
 from src.db.dialect import dialect_insert
 from src.db.session import end_reads
@@ -189,7 +190,7 @@ async def _deliver(target: Target, data: str, user_id: int, sender: Callable[[Ta
     if not endpoint_allowed(target.endpoint):  # stored before the push-service check (task 39.17)
         return "gone"
     try:
-        await asyncio.to_thread(sender, target, data)
+        await run_network(sender, target, data)   # the network pool (task 43.9)
         return "sent"
     except WebPushException as exc:
         if _status(exc) in GONE_STATUSES:

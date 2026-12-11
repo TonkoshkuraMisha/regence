@@ -213,8 +213,12 @@ drill_pitr() {
     mkdir -p "$DRILL_DATA"
     started="$(now_s)"
     prepare_recovery "$base" "$DRILL_DATA" "$WAL_DIR" ""
+    # Recovery refuses to start with fewer connections than the primary had (task 43.6 sets them on the command line, so
+    # they are not in the copied files): the primary's number is read from the backup's control file.
+    connections="$(su-exec postgres pg_controldata "$DRILL_DATA" | awk -F: '/max_connections setting/ {gsub(/ /, "", $2); print $2}')"
     if ! su-exec postgres pg_ctl -D "$DRILL_DATA" -l /tmp/drill_pg.log -w -t "$DRILL_TIMEOUT_S" \
-            -o "-p $DRILL_PORT -c listen_addresses='' -k /tmp -c archive_mode=off" start >/dev/null; then
+            -o "-p $DRILL_PORT -c listen_addresses='' -k /tmp -c archive_mode=off -c max_connections=${connections:-100}" \
+            start >/dev/null; then
         tail -n 20 /tmp/drill_pg.log
         rm -rf "$DRILL_DATA"
         return 1

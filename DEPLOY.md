@@ -111,6 +111,14 @@ You must change in `.env`:
 
 ## 2. Launch
 
+**Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
+container over it is restarted) and a process cap; PostgreSQL and Redis are the last the host's OOM killer picks
+(`oom_score_adj`); the backend containers run without Linux capabilities (`cap_drop: ALL`, `no-new-privileges`). The
+API's health check (`scripts/api_healthcheck.py`) restarts an API that has not answered `/health/live` for a minute -
+Docker alone never restarts a merely "unhealthy" container; a database or Redis outage only marks it unhealthy. A
+restart shows in `docker compose ps` (the uptime resets) and in the API log as
+`api_healthcheck: /health/live failed 6 times in a row`.
+
     docker compose up -d --build
     docker compose ps
     curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}
@@ -120,9 +128,14 @@ Loading the archive of world champions' games (optional; run it again after an u
 the load - for example task 29.3, which reads the own files of nine champions skipped before; games already in the
 database are not added twice):
 
-    docker compose exec api python -m src.db.seed
+    docker compose run --rm -e DB_STATEMENT_TIMEOUT_MS=0 -e DB_IDLE_TX_TIMEOUT_MS=0 api python -m src.db.seed
 
 ## 3. Updating
+
+> **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
+> the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
+> archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
+> and workers keep running - drain, then `docker compose run --rm migrate` and `docker compose up -d`.
 
 An update restarts the API, so it is done without losing games (task 35.10): first a drain - no new live games, every
 player sees "the server restarts soon", the running games finish - then the restart.
@@ -450,7 +463,8 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 
 **Alerts.** The ready rules are in `ops/prometheus/alerts.yml` (verified with `promtool`): a target not responding, 5xx share > 2%,
 95th percentile of a move > 0.5 s, the `analysis` queue > 50 (10 min) and `simulation` > 500 (30 min), the DB pool 80% busy
-(60 connections with `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes), engine pool refusals, host CPU > 85%
+(of the API's 60 connections: `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes; the workers keep their own
+small pools), engine pool refusals, host CPU > 85%
 (needs `node_exporter`, job `node`), failures of the flag check, the DB copy lagging, the event loop lagging, the
 `notify` queue backlog, timeout checks failing and game records failing (`RegenceDbCopyLagging`,
 `RegenceEventLoopLagHigh`, `CeleryNotifyQueueBacklog`, `RegenceTimeoutChecksFailing`, `RegenceGameRecordFailing`). Include the file in `prometheus.yml`:
@@ -518,7 +532,13 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 #### RegenceDbPoolNearLimit
 - **Players:** requests start to wait and time out.
 - **Check:** slow queries (`pg_stat_activity`, `pg_stat_statements`); a request holding a session across a network call.
-- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with Postgres `max_connections`.
+- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with `DB_MAX_CONNECTIONS` (PostgreSQL's
+  `max_connections`, 120 by default; `tests/test_db_budget.py` checks that every process's pool fits).
+- **Limits (task 43.6):** every connection runs under `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`, 60 s for the API,
+  15 min for the workers, none for the migrations and the puzzle import), `lock_timeout` (`DB_LOCK_TIMEOUT_MS`, 10 s) and
+  `idle_in_transaction_session_timeout` (`DB_IDLE_TX_TIMEOUT_MS`, 5 min). A migration waits for a lock at most
+  `MIGRATION_LOCK_TIMEOUT_MS` (5 s) and the `migrate` service retries it five times, 10 s apart, while the old version
+  serves; the workers and beat keep small pools (2 + 3).
 - **Follow-up:** fix the query or the session scope; a test for it.
 
 #### RegenceEnginePoolBusy
@@ -547,6 +567,22 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
   refused by the ledger, task 35.4); `kind="error"` — the database itself.
 - **Mitigate:** the reconciliation retries every 30 s (`reconcile_unfinished_games`); fix the database if it is down.
 - **Follow-up:** a rating error is a serious incident — a post-mortem.
+
+#### RegenceBeatStopped
+- **Players:** nothing breaks at once, but arena reminders, Swiss rounds held back by a restart, awards, the
+  correspondence deadlines and the nightly jobs stop (task 43.7).
+- **Check:** `docker compose ps beat worker-notify` - the heartbeat is sent by `beat` and recorded by `worker-notify`;
+  `docker compose logs --tail 50 beat`.
+- **Mitigate:** `docker compose up -d beat worker-notify` (exactly one beat process per stack).
+- **Follow-up:** why it stopped (out of memory, a crash loop) - the container's exit code and log.
+
+#### RegenceRedisMemoryHigh
+- **Players:** nothing yet; at the cap (`REDIS_MEM_LIMIT`) Redis is restarted and every live game and queue stalls for
+  seconds (the data survives in the AOF).
+- **Check:** `docker compose exec redis redis-cli --bigkeys`; `redis-cli info memory`; a growing Celery queue
+  (`CeleryAnalysisQueueBacklog`) is the usual cause.
+- **Mitigate:** drain the queue (more workers), or raise `REDIS_MEM_LIMIT` together with this alert's threshold.
+- **Follow-up:** a key without a lifetime (task 45.20, F-14) - give it one.
 
 ## 7. Load test
 
@@ -630,6 +666,9 @@ If the frontend and the API are on different addresses, the frontend address mus
 `credentials: 'include'`. Resetting Redis logs everyone out of long sessions: they must log in again.
 
 ## 8i. Incidents: pausing a heavy feature, announcing maintenance
+
+**Players' data may have leaked?** Follow `docs/DATA_BREACH.md` (task 49.2): contain, keep the evidence, the 72-hour
+notice to the authority, the letter to players, the record.
 
 Without a deploy or a restart (task 41.10, `src/services/switches.py`):
 
@@ -721,6 +760,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | Task | When | Queue | What it does |
 |---|---|---|---|
 | `workout_reminders` | once a day, 16:00 UTC | `analysis` | a warm-up reminder to players with an ongoing streak |
+| `beat_heartbeat` | every minute | `notify` | the scheduler's heartbeat (task 43.7): `RegenceBeatStopped` fires when it stops |
 | `bot_selfplay` | every 6 hours, at minute 17 | `simulation` | the workshop archetypes play each other and tune their strength |
 | `arena_reminders` | every minute | `notify` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
 | `arena_rounds` | every minute | `notify` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |
@@ -735,6 +775,11 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | `remind_correspondence` | every 10 minutes (minute 8, 18, …) | `analysis` | the side to move is reminded once per deadline, a day before it (12 hours in one-day games) - the bell and a system notification |
 
 There must be exactly one beat process per stack: two processes will send every task twice.
+
+**Time limits (task 43.9).** Every task has a soft and a hard time limit (`CELERY_TASK_SOFT_TIME_LIMIT_S` 600 s,
+`CELERY_TASK_TIME_LIMIT_S` 900 s; the long ones - self-play 55/60 min, a tournament game of two bots and the daily
+batches 25/30 min, `LONG_TASK_LIMITS`): a hung task is stopped and its worker child replaced instead of holding the
+queue. A task over its limit shows in the worker log as `SoftTimeLimitExceeded` / `TimeLimitExceeded`.
 
 ## 8e. Arenas and conferences
 
@@ -794,7 +839,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 
 | Secret | How to rotate | What players notice |
 |---|---|---|
-| `SECRET_KEY` | section 1 (a new random value) | everyone signs in again; two-step secrets need a new setup (recovery codes work) |
+| `SECRET_KEY` | section 1 (a new random value); drain first and let the `notify` queue empty | everyone signs in again; two-step secrets need a new setup (recovery codes work); a letter still queued, sealed with the old key, is dropped (logged) |
 | `POSTGRES_PASSWORD` (owner role) | `docker compose ... exec db psql -U <owner> -d postgres -c "ALTER ROLE <owner> PASSWORD '<new>'"`, then `.env`, then `up -d` | nothing |
 | `POSTGRES_APP_PASSWORD`, `POSTGRES_READONLY_PASSWORD` | change in `.env`, then `up -d`: `migrate` reruns `scripts/db_roles.py`, which sets the new passwords before the API starts | nothing |
 | `SMTP_PASSWORD` | a new SMTP key at the provider, `.env`, `up -d`, then delete the old key | nothing (queued letters retry) |
@@ -804,6 +849,13 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
 | `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
+| `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
+| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`, `GRAFANA_CLOUD_RULES_TOKEN_FILE`) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
+
+**Security reports (task 49.5).** Vulnerabilities are reported privately through GitHub (the repository's Security tab,
+`SECURITY.md`); the site publishes the contact at `/.well-known/security.txt` (`frontend/public/.well-known/`), whose
+`Expires` date `tests/test_security_txt.py` keeps within a year - renew it when that test fails. A confirmed report that
+exposes players' data follows the data breach procedure as well.
 
 ## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
 

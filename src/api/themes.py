@@ -4,11 +4,12 @@ side."""
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from src.api.rate_limit import section_limit
 from src.services.themes import SECTIONS, registry_payload
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("themes"))])
 
 
 # dict[str, Any], not the JsonObject alias: the alias would become a named OpenAPI schema.

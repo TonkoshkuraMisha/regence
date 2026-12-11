@@ -10,8 +10,9 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   a
   notification (scheduled task arena_reminders, once a minute);
 * joining — until the "last start", including before the start (Swiss — until it is finished); "Play" puts the player into
-  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds, the hash
-  WAIT_KEY_TTL_S after its last write), paired with another waiting player closest in
+  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds, the hash WAIT_KEY_TTL_S after its last
+  write; only a page that asked within PAGE_PRESENT_S is paired, and a closed page leaves at once - task 41.38), paired
+  with another waiting player closest in
   points and rating, preferably not the previous opponent; the game is an ordinary rated PvP game
   (matchmaker.start_pvp_game), White goes to whoever has played White less often in this arena (on a tie — the one who pressed
   "Play");
@@ -54,7 +55,8 @@ draw or berserk); the match score is match_view. There are no trophies for a mat
 
 import asyncio
 import logging
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, delete, func, select
@@ -104,6 +106,13 @@ WAIT_TTL_S = 120
 # anyway, so once nobody has pressed "Play" for this long the hash holds only stale entries and goes - an arena that
 # ended does not leave its key in Redis forever.
 WAIT_KEY_TTL_S = 2 * WAIT_TTL_S
+# A person is paired only with people whose page asked within this many seconds (task 41.38): the page repeats "Play" every
+# 2 s (WAIT_POLL_MS on the client), so a few missed repeats are forgiven, while a page closed or frozen longer is never
+# given a game - its player would lose it by the first-move abort (game_state.FIRST_MOVE_ABORT_MS, 30 s) and the other
+# would wait in vain. A search in a background tab keeps working while the browser still runs its timers (Chrome slows a
+# hidden tab to one timer a minute only after five minutes); then it pauses until the tab is back. The page also leaves
+# the line on its own when it is closed (pagehide, a keepalive leave-waiting).
+PAGE_PRESENT_S = 10
 # Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
 # opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
 RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
@@ -460,7 +469,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         return {"game_id": playing}
     await _mark_waiting(arena.id, user.id, str(_now().timestamp()))
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
-    others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
+    # Only those whose page is still asking (PAGE_PRESENT_S, task 41.38).
+    others = [uid for uid in await waiting_ids(arena.id, PAGE_PRESENT_S)
+              if uid != user.id and (partners is None or uid in partners)]
     # A block (either way) is not a ban from the arena: the two simply are not paired (task 42.7, as for a challenge).
     blocked = await contact_rules.blocked_among(db, user.id, others)
     # A player flagged or closed while waiting is not paired and leaves the line (task 39.55).
@@ -969,6 +980,31 @@ async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
     if not user_ids:
         return set()
     return set((await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_bot.is_(True)))).scalars().all())
+
+
+# A guest's view of an arena page (task 43.12): the page is open without sign-in, so many guests polling it must not each
+# rebuild the table in Python - a guest reads a table at most GUEST_TABLE_TTL_S old, built once per process. A signed-in
+# player always gets the fresh table (their own request limit bounds them). Advancing a round needs no such guard: its
+# cheap check runs first and the locked work is done once per round (advance_swiss).
+GUEST_TABLE_TTL_S = 2.0
+_guest_tables: dict[tuple[int, bool], tuple[float, tuple[list[JsonObject], JsonObject | None]]] = {}
+
+
+async def guest_results(db: AsyncSession, arena_id: int, *, with_summary: bool,
+                        clock: Callable[[], float] = time.monotonic) -> tuple[list[JsonObject], JsonObject | None]:
+    """
+    results() for a guest: the table built at most GUEST_TABLE_TTL_S ago in this process, or a fresh one. Guests only:
+    kid_mode.mask_hidden_players masks the cached rows in place, the same for every guest (and harmless twice).
+    """
+    key, now = (arena_id, with_summary), clock()
+    cached = _guest_tables.get(key)
+    if cached is not None and now - cached[0] < GUEST_TABLE_TTL_S:
+        return cached[1]
+    fresh = await results(db, arena_id, with_summary=with_summary)
+    for stale in [k for k, (at, _) in _guest_tables.items() if now - at >= GUEST_TABLE_TTL_S]:
+        del _guest_tables[stale]
+    _guest_tables[key] = (now, fresh)
+    return fresh
 
 
 async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[JsonObject], JsonObject | None]:

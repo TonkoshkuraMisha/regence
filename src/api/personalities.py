@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
+from src.api.rate_limit import section_limit
 from src.core.errors import ApiError, validation_error
 from src.db.session import get_db
 from src.models.personality import BotPersonality
@@ -24,7 +25,7 @@ from src.models.user import User
 from src.schemas.user import USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, username_key, validate_username
 from src.services.bots.personality import BotPersonalityConfig
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("personalities"))])
 
 MAX_PERSONALITIES_PER_USER = 20
 

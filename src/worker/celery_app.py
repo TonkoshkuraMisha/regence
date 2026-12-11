@@ -103,7 +103,25 @@ celery_app = Celery(
     include=["src.worker.tasks"]
 )
 
+# Tasks that legitimately run long (task 43.9): their (soft, hard) limits in seconds, instead of the default
+# CELERY_TASK_SOFT_TIME_LIMIT_S / CELERY_TASK_TIME_LIMIT_S - self-play plays many games, a tournament game of two bots is a
+# whole game of engine moves, the daily batches walk large tables or remote services.
+LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
+    "bot_selfplay": (3300, 3600),
+    "simulate_tournament_game": (1500, 1800),
+    "import_subscriptions": (1500, 1800),
+    "archive_move_telemetry": (1500, 1800),
+    "index_missed_positions": (1500, 1800),
+    "purge_deleted_accounts": (1500, 1800),
+}
+
 celery_app.conf.update(
+    # Every task has a time limit (task 43.9): a hung one - an engine, a network call, a lock - no longer holds a worker
+    # child for ever; the soft limit lets the task log and clean up, the hard one replaces the child.
+    task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT_S,
+    task_time_limit=settings.CELERY_TASK_TIME_LIMIT_S,
+    task_annotations={name: {"soft_time_limit": soft, "time_limit": hard}
+                      for name, (soft, hard) in LONG_TASK_LIMITS.items()},
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
@@ -141,6 +159,7 @@ celery_app.conf.update(
         "import_subscriptions": {"queue": ANALYSIS_QUEUE},
         # Task 39.22: what a player waits for does not queue behind engine work.
         "send_web_push": {"queue": NOTIFY_QUEUE},
+        "beat_heartbeat": {"queue": NOTIFY_QUEUE},
         "send_mail": {"queue": NOTIFY_QUEUE},
         "bot_selfplay": {"queue": SIMULATION_QUEUE},
     },
@@ -167,6 +186,8 @@ celery_app.conf.update(
         "expire-correspondence": {"task": "expire_correspondence", "schedule": crontab(minute="3-59/10")},
         # Correspondence deadline reminders (task 35.19): every 10 minutes, five minutes after the expiry pass.
         "remind-correspondence": {"task": "remind_correspondence", "schedule": crontab(minute="8-59/10")},
+        # The scheduler's heartbeat (task 43.7): every minute, on the light notify queue - RegenceBeatStopped watches it.
+        "beat-heartbeat": {"task": "beat_heartbeat", "schedule": crontab()},
         # Review of old unfair-play flags (task 26.4): on Monday mornings UTC.
         "review-cheater-flags": {"task": "review_cheater_flags", "schedule": crontab(day_of_week=1, hour=6, minute=7)},
         # Accounts past the deletion grace period are anonymised (task 23.1): once a day, at 04:23 UTC.

@@ -1,0 +1,6 @@
+# Security contact of Regence (RFC 9116). Report privately through GitHub; the policy says what happens next.
+Contact: https://github.com/TonkoshkuraMisha/regence/security/advisories/new
+Expires: 2027-12-01T00:00:00.000Z
+Policy: https://github.com/TonkoshkuraMisha/regence/blob/master/SECURITY.md
+Preferred-Languages: en, uk
+Canonical: https://regence.club/.well-known/security.txt

@@ -1,0 +1,70 @@
+"""
+Containers have limits and the API heals itself (task 43.8, cold review 08.12, R-08): every long-running service has a
+memory and process limit, the database and Redis are the last the host's OOM killer picks, the backend containers drop
+Linux capabilities, and the API's health check restarts a hung API (scripts/api_healthcheck.py).
+"""
+
+import signal
+from pathlib import Path
+
+import yaml
+
+from scripts import api_healthcheck
+
+ROOT = Path(__file__).resolve().parent.parent
+SERVICES = yaml.safe_load((ROOT / "docker-compose.prod.yml").read_text(encoding="utf-8"))["services"]
+LONG_RUNNING = [name for name, spec in SERVICES.items() if spec.get("restart") == "unless-stopped"]
+BACKEND = ["api", "worker", "worker-simulation", "worker-notify", "beat"]
+
+
+def test_every_long_running_service_has_memory_and_process_limits():
+    assert {"api", "db", "redis", "web", "worker", "beat"} <= set(LONG_RUNNING)
+    for name in LONG_RUNNING:
+        spec = SERVICES[name]
+        assert spec.get("mem_limit"), f"{name} has no memory limit"
+        assert spec.get("pids_limit"), f"{name} has no process limit"
+
+
+def test_the_data_stores_are_the_last_to_be_killed_and_the_backend_drops_capabilities():
+    for name in ("db", "redis"):
+        assert SERVICES[name]["oom_score_adj"] < 0, name
+    for name in BACKEND:
+        assert SERVICES[name]["cap_drop"] == ["ALL"], name
+        assert "no-new-privileges:true" in SERVICES[name]["security_opt"], name
+
+
+def test_the_api_health_check_is_the_self_healing_script():
+    assert SERVICES["api"]["healthcheck"]["test"] == ["CMD", "python", "-m", "scripts.api_healthcheck"]
+
+
+def test_a_hung_api_is_restarted_after_the_failures_in_a_row(tmp_path):
+    path, killed = tmp_path / "failures", []
+
+    def down(url: str) -> bool:
+        return False
+
+    for _ in range(api_healthcheck.RESTART_AFTER - 1):
+        assert api_healthcheck.check(down, lambda pid, sig: killed.append((pid, sig)), path) == 1
+    assert killed == []
+    api_healthcheck.check(down, lambda pid, sig: killed.append((pid, sig)), path)
+    assert killed == [(1, signal.SIGTERM)]
+
+
+def test_an_answer_resets_the_count_and_a_database_outage_never_restarts(tmp_path):
+    path, killed = tmp_path / "failures", []
+    api_healthcheck.check(lambda url: False, lambda *a: killed.append(a), path)
+    assert api_healthcheck.check(lambda url: True, lambda *a: killed.append(a), path) == 0
+    assert path.read_text() == "0"
+
+    def live_only(url: str) -> bool:      # the process answers, readiness fails: the database is down
+        return url == api_healthcheck.LIVE_URL
+
+    for _ in range(api_healthcheck.RESTART_AFTER * 2):
+        assert api_healthcheck.check(live_only, lambda *a: killed.append(a), path) == 1
+    assert killed == []
+
+
+def test_the_workers_and_beat_have_health_checks():
+    """Task 43.7: every background service reports its health (`docker compose ps`), not only the API."""
+    for name in ("worker", "worker-simulation", "worker-notify", "beat"):
+        assert SERVICES[name].get("healthcheck", {}).get("test"), name

@@ -32,6 +32,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from src.api import (
     account,
@@ -78,6 +79,7 @@ from src.api import (
 )
 from src.api.analysis import router as analysis_router
 from src.api.auth import router as auth_router
+from src.api.profile import lobby_router
 from src.api.profile import router as profile_router
 from src.api.websockets import router as ws_router
 from src.core.config import settings
@@ -90,12 +92,13 @@ from src.core.observability import (
     refresh_active_games,
     refresh_active_players,
     refresh_queue_lengths,
+    refresh_scheduler_and_redis,
     watch_event_loop_lag,
 )
 from src.core.security import PasswordHasherBusyError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
-from src.db.session import AsyncSessionLocal
+from src.db.session import AsyncSessionLocal, db_busy
 from src.services import drain, password_policy
 from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
@@ -213,6 +216,14 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=503, content={"detail": error_payload("engine_busy")},
                             headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
 
+    @app.exception_handler(DBAPIError)
+    async def _db_busy(_request: Request, exc: DBAPIError) -> JSONResponse:
+        # A refusal by the session limits (task 43.6: a lock waited for too long, a statement over its time) is "busy,
+        # retry", not a 500; any other database error goes on to the 500 of the logging middleware.
+        if not db_busy(exc):
+            raise exc
+        return JSONResponse(status_code=503, content={"detail": error_payload("db_busy")}, headers={"Retry-After": "2"})
+
     @app.exception_handler(FairSessionBusyError)
     async def _fair_session_busy(_request: Request, _exc: FairSessionBusyError) -> JSONResponse:
         # A ladder or tournament session change that kept losing the race (task 39.54): the analysis or bot move is
@@ -223,6 +234,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(two_factor.router, prefix=settings.API_V1_STR)
     app.include_router(ws_router, prefix=settings.API_V1_STR)
+    app.include_router(lobby_router, prefix=settings.API_V1_STR)   # its own limit (task 43.12); before the profile routes
     app.include_router(profile_router, prefix=settings.API_V1_STR)
     app.include_router(analysis_router, prefix=settings.API_V1_STR)
     app.include_router(bots.router, prefix="/api/v1/bots", tags=["bots"])
@@ -337,7 +349,8 @@ async def metrics() -> Response:
     """
     # The refreshes read Redis; a stuck Redis must not hang the scrape - the gauges keep their last values then.
     try:
-        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths()),
+        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths(),
+                                              refresh_scheduler_and_redis()),
                                timeout=HEALTH_CHECK_TIMEOUT_S)
     except TimeoutError:
         logger.warning("Metric refresh from Redis timed out; serving the last values")

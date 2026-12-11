@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -30,7 +31,7 @@ from src.services.league import SEASON_PATTERN
 from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_tournament_simulations_in_background
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("tournaments"))])
 
 # Errors that mean a conflict with the state rather than an invalid request.
 _CONFLICTS = {"tournament_active_exists", "tournament_game_closed"}
@@ -184,7 +185,9 @@ async def owned(db: AsyncSession, tournament_id: int, user: User) -> Tournament:
     return tournament
 
 
-@router.post("", response_model=TournamentOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=TournamentOut, status_code=status.HTTP_201_CREATED,
+             dependencies=[Depends(rate_limit("tournament_create", "RATE_LIMIT_TOURNAMENT_CREATE", code="rate_limited",
+                                              window_setting="RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S"))])
 async def create_tournament(
         payload: TournamentCreate, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user),
 ) -> TournamentOut:

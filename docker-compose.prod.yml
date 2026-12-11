@@ -14,6 +14,20 @@ x-app-db: &app-db
   POSTGRES_USER: ${POSTGRES_APP_USER:-${POSTGRES_USER}}
   POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
 
+# The background processes (workers, beat) import the same database code as the API but need few connections: a small
+# pool each, so every process's pool fits PostgreSQL's max_connections (task 43.6, tests/test_db_budget.py), and a
+# longer statement timeout - an analysis may legitimately run for minutes.
+x-worker-db: &worker-db
+  DB_POOL_SIZE: "2"
+  DB_MAX_OVERFLOW: "3"
+  DB_STATEMENT_TIMEOUT_MS: "900000"
+
+# One-off jobs (the puzzle import): no statement or idle-transaction timeout - a big import must finish (the migrations
+# set their own limits, migrations/env.py).
+x-job-db: &job-db
+  DB_STATEMENT_TIMEOUT_MS: "0"
+  DB_IDLE_TX_TIMEOUT_MS: "0"
+
 x-backend: &backend
   build: .
   image: regence-backend:latest
@@ -25,6 +39,11 @@ x-backend: &backend
     REDIS_HOST: redis
     REDIS_PORT: "6379"
   restart: unless-stopped
+  # Task 43.8: the backend needs no Linux capability (it binds port 8000 and writes only its own files) and may never
+  # gain one; a runaway process tree is capped. Memory caps are per service, below.
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
   # Container console - json lines from src/core/logging_setup.py; the driver keeps 5 files of 20 MB and rotates them itself.
   logging:
     driver: json-file
@@ -53,6 +72,9 @@ services:
       - archive_command=if test -f /wal/%f; then cmp -s %p /wal/%f; else cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f; fi
       - -c
       - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      # Connections: every process's pool fits with room to spare (task 43.6, tests/test_db_budget.py).
+      - max_connections=${DB_MAX_CONNECTIONS:-120}
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -66,6 +88,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # Task 43.8 - limits on every long-running service: memory caps against a runaway, not reservations (the services
+    # never peak together; CPX32 has 8 GB, DEPLOY.md section 1). The data stores are the last the host's OOM killer picks.
+    mem_limit: ${DB_MEM_LIMIT:-2g}
+    pids_limit: 512
+    oom_score_adj: -500
     restart: unless-stopped
 
   redis:
@@ -81,13 +108,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    mem_limit: ${REDIS_MEM_LIMIT:-1g}
+    pids_limit: 128
+    oom_score_adj: -500
     restart: unless-stopped
 
   # One-off service: applies migrations before the API and workers start (re-running is safe).
   migrate:
     <<: *backend
     # After the migrations the application and read-only roles get their rights on every table (scripts/db_roles.py).
-    command: ["sh", "-c", "alembic upgrade head && python -m scripts.db_roles"]
+    # A migration waits for a table lock at most MIGRATION_LOCK_TIMEOUT_MS (migrations/env.py, task 43.6) instead of
+    # queueing every player's query behind it; refused, it is tried again a few times while the old version serves.
+    command: ["sh", "-c", "for attempt in 1 2 3 4 5; do alembic upgrade head && break; [ \"$$attempt\" = 5 ] && exit 1; sleep 10; done && python -m scripts.db_roles"]
     restart: "no"
     depends_on:
       db:
@@ -100,6 +132,8 @@ services:
   puzzles:
     <<: *backend
     command: ["python", "-m", "scripts.import_puzzles"]
+    environment:
+      <<: [*backend-env, *job-db]
     restart: "no"
     depends_on:
       migrate:
@@ -128,12 +162,15 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    # Readiness for Docker and web, and self-healing: an API that does not answer /health/live for a minute is restarted
+    # by the check itself (task 43.8, scripts/api_healthcheck.py) - Docker never restarts a merely unhealthy container.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      test: ["CMD", "python", "-m", "scripts.api_healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 20s
+    mem_limit: ${API_MEM_LIMIT:-2g}
 
   # Background analysis of finished games (Stockfish).
   worker:
@@ -144,14 +181,24 @@ services:
     # numbers in containers coincide (src/core/observability.start_worker_metrics_server).
     # The service environment replaces the shared one entirely (YAML merge is shallow), so the shared one is mixed in explicitly.
     environment: &worker-metrics
-      <<: [*backend-env, *app-db]
+      <<: [*backend-env, *app-db, *worker-db]
       WORKER_METRICS_PORT: "9101"
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+    # The worker's health (task 43.7): its metrics page answers - the worker process is up. A light probe on purpose: a
+    # `celery inspect ping` would start the whole application every minute inside the worker's memory cap. A stuck queue
+    # shows on the dashboards and in CeleryAnalysisQueueBacklog / RegenceBeatStopped.
+    healthcheck: &worker-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     tmpfs:
       - /tmp/prometheus:mode=1777
     # Stockfish takes all available cores; without a limit, game analysis takes CPU from the API, and on
     # mass game completion the move-latency p95 grew from ~70 to ~230 ms (scripts/loadtest).
     cpus: ${WORKER_CPUS:-1.0}
+    mem_limit: ${WORKER_MEM_LIMIT:-1536m}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -165,9 +212,11 @@ services:
     command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
               "--concurrency=${SIMULATION_CONCURRENCY:-1}", "-Q", "simulation", "-n", "simulation@%h"]
     environment: *worker-metrics
+    healthcheck: *worker-health
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
+    mem_limit: ${SIMULATION_MEM_LIMIT:-1g}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -181,9 +230,11 @@ services:
     command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
               "--concurrency=${NOTIFY_CONCURRENCY:-2}", "-Q", "notify", "-n", "notify@%h"]
     environment: *worker-metrics
+    healthcheck: *worker-health
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${NOTIFY_CPUS:-0.25}
+    mem_limit: 512m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -196,8 +247,17 @@ services:
     <<: *backend
     command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     environment:
-      <<: [*backend-env, *app-db]
+      <<: [*backend-env, *app-db, *worker-db]
+    # beat's health (task 43.7): it rewrites its schedule file every few minutes while it runs (the file may get a
+    # suffix from the dbm backend); older than 10 minutes - beat is stuck. RegenceBeatStopped watches the tasks it sends.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import glob, os, sys, time; files = glob.glob('/tmp/celerybeat-schedule*'); sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 600 else 1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     cpus: 0.1
+    mem_limit: 256m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -231,6 +291,7 @@ services:
     # memory or the CPU the API and the database need (review 2, C-20).
     cpus: "1.0"
     mem_limit: 1g
+    pids_limit: 256
     restart: unless-stopped
 
   # The only service that may write the live database files: pitr-restore (DEPLOY.md, section 5). It runs on demand
@@ -271,6 +332,8 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups:ro
     depends_on:
       - backup
+    mem_limit: 256m
+    pids_limit: 64
     restart: unless-stopped
 
   web:
@@ -289,6 +352,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    mem_limit: 256m
+    pids_limit: 128
     restart: unless-stopped
 
   # The observability agent (owner decision 09.12.2026, DEPLOY.md section 6 "Grafana Cloud"): metrics of the API, the
@@ -322,6 +387,7 @@ services:
       - alloy_data:/var/lib/alloy
     cpus: 0.25
     mem_limit: 256m
+    pids_limit: 128
     restart: unless-stopped
 
 # The source-map upload token (Sentry -> Settings -> Auth Tokens, scopes project:releases and org:read) lives in a file outside

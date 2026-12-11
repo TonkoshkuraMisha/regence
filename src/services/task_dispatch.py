@@ -7,7 +7,8 @@ slow or unavailable broker it hung the whole worker: moves, clocks and all WebSo
 while kombu tried to connect (about 4 s for every finished game).
 
 Here the publishing:
-* goes in a thread (asyncio.to_thread) and is not awaited by the caller - the game result is broadcast at once;
+* goes in a thread of the network pool (src/core/executors.run_network, task 43.9)
+  and is not awaited by the caller - the game result is broadcast at once;
 * has no publish retries and uses a short connection timeout (see celery_app) so that the thread
   does not hang for long;
 * after a broker failure is skipped for CELERY_BROKER_COOLDOWN_S: otherwise every finished
@@ -26,6 +27,7 @@ import time
 from typing import Any
 
 from src.core.config import settings
+from src.core.executors import run_network
 from src.core.types import JsonObject
 from src.worker.tasks import (
     analyze_game_task,
@@ -58,7 +60,7 @@ async def schedule_game_analysis(game_id: int) -> bool:
 
     try:
         await asyncio.wait_for(
-            asyncio.to_thread(_publish_analysis, game_id),
+            run_network(_publish_analysis, game_id),
             timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
         )
         return True
@@ -94,7 +96,7 @@ async def schedule_web_push(user_id: int, notification: JsonObject) -> bool:
     if time.monotonic() < _broker_down_until:
         return False
     try:
-        await asyncio.wait_for(asyncio.to_thread(_publish_web_push, user_id, notification),
+        await asyncio.wait_for(run_network(_publish_web_push, user_id, notification),
                                timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
         return True
     except Exception as exc:  # including asyncio.TimeoutError
@@ -127,7 +129,7 @@ async def schedule_tournament_simulations(tournament_game_ids: list[int]) -> int
             break
         try:
             await asyncio.wait_for(
-                asyncio.to_thread(_publish_simulation, game_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
+                run_network(_publish_simulation, game_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
             )
             published += 1
         except Exception as exc:
@@ -164,7 +166,7 @@ async def schedule_imported_analyses(imported_ids: list[int]) -> int:
             break
         try:
             await asyncio.wait_for(
-                asyncio.to_thread(_publish_imported_analysis, imported_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
+                run_network(_publish_imported_analysis, imported_id), timeout=settings.CELERY_PUBLISH_TIMEOUT_S,
             )
             published += 1
         except Exception as exc:
@@ -200,7 +202,7 @@ async def schedule_mail(to: str, subject: str, body: str) -> bool:
     if time.monotonic() < _broker_down_until:
         return False
     try:
-        await asyncio.wait_for(asyncio.to_thread(_publish_mail, to, subject, body),
+        await asyncio.wait_for(run_network(_publish_mail, to, subject, body),
                                timeout=settings.CELERY_PUBLISH_TIMEOUT_S)
         return True
     except Exception as exc:  # including asyncio.TimeoutError

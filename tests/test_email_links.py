@@ -266,3 +266,20 @@ def test_the_suite_never_takes_smtp_from_the_developers_env():
     from src.core.config import settings
 
     assert settings.SMTP_HOST == ""
+
+
+def test_the_reset_answer_does_not_wait_for_the_letter(client, monkeypatch):
+    """Task 43.15 (P2-23): the letter is prepared after the answer, so the answer's time tells nothing about the address."""
+    from src.services import email_links
+
+    order = []
+
+    async def slow_reset(db, email, language):
+        order.append("letter")
+        raise RuntimeError("mail provider down")              # a failure is logged, never shown
+
+    monkeypatch.setattr(email_links, "request_reset", slow_reset)
+    response = client.post(f"{API}/password-reset", json={"email": "alice@example.com"})
+    order.append("answer")
+    assert response.status_code == 202
+    assert order == ["letter", "answer"]                      # the test client runs background work before returning

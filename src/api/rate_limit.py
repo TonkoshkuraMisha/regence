@@ -2,7 +2,9 @@
 """
 Request rate limiting: endpoints that load Stockfish, login and registration, e-mails, game import,
 the open API and engine-free sections (each section has its own counter), as well as WebSocket messages
-(src/api/websockets.py calls try_consume).
+(src/api/websockets.py calls try_consume). Every route has a limit (task 43.12): a section without one of its own gets
+section_limit on its router - one counter per section (scope) per player, shared by all its routes and the player's tabs,
+or per address without sign-in; tests/test_route_limits.py fails on a route without a limit or a named reason.
 
 A fixed window in Redis (INCR + EXPIRE): the key ratelimit:{scope}:{who}:{window number}, where "who" is user:<id>,
 ip:<address>, account:<name> or to:<e-mail>. The quota is counted per user if the request
@@ -301,12 +303,15 @@ class DailyQuota:
 
 
 def rate_limit(scope: str, limit_setting: str, guest_limit_setting: str | None = None,
-               code: str = "engine_rate_limited") -> Callable[[Request], Awaitable[None]]:
+               code: str = "engine_rate_limited",
+               window_setting: str = "RATE_LIMIT_WINDOW_S") -> Callable[[Request], Awaitable[None]]:
     """
     A FastAPI dependency factory for engine endpoints. limit_setting is the name of the Settings field
     with the per-window limit, read on every request (convenient to override in tests and via .env).
-    guest_limit_setting is a separate (stricter) limit for requests without a token. code is the 429 error code (by
-    default - the engine one; endpoints without an engine have their own text).
+    guest_limit_setting is a separate limit for requests without a token. code is the 429 error code (by
+    default - the engine one; endpoints without an engine have their own text). window_setting names the window's
+    length (RATE_LIMIT_WINDOW_S by default). The dependency carries its scope (rate_limit_scope): the guard
+    tests/test_route_limits.py finds every route's limit by it.
     """
 
     async def _dependency(request: Request) -> None:
@@ -316,8 +321,18 @@ def rate_limit(scope: str, limit_setting: str, guest_limit_setting: str | None =
             scope,
             identity,
             int(getattr(settings, setting)),
-            int(settings.RATE_LIMIT_WINDOW_S),
+            int(getattr(settings, window_setting)),
             code,
         )
 
+    _dependency.rate_limit_scope = scope  # type: ignore[attr-defined]
     return _dependency
+
+
+def section_limit(scope: str) -> Callable[[Request], Awaitable[None]]:
+    """
+    The default limit of a section (task 43.12): its own counter per player (RATE_LIMIT_SECTION) or, without a token, per
+    address (RATE_LIMIT_SECTION_GUEST - higher, since a school or a cafe shares one address). Put on the router, so a new
+    route of the section is limited without anyone remembering it.
+    """
+    return rate_limit(scope, "RATE_LIMIT_SECTION", "RATE_LIMIT_SECTION_GUEST", code="rate_limited")

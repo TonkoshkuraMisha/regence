@@ -34,6 +34,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
 from src.core.config import settings
+from src.core.executors import run_hashing
 
 if TYPE_CHECKING:  # the model imports this module's neighbours; only the annotation needs it
     from src.models.user import User
@@ -103,7 +104,7 @@ async def _hashing[T](work: Callable[[], T]) -> T:
     except TimeoutError as exc:
         raise PasswordHasherBusyError from exc
     try:
-        return await asyncio.to_thread(work)
+        return await run_hashing(work)   # its own pool: neither engine work nor slow pushes take its threads (task 43.9)
     finally:
         slots.release()
 

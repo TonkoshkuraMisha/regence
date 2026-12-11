@@ -78,7 +78,7 @@ from src.core.observability import (
     bounded_label,
 )
 from src.core.types import JsonObject
-from src.db.redis import redis_client
+from src.db.redis import delete_if_equal, redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -971,20 +971,7 @@ class GameStateManager:
         """
         if user_id in (None, ""):
             return
-        key = f"user:{user_id}:current_game"
-        async with self.redis.pipeline(transaction=True) as pipe:
-            while True:
-                try:
-                    await pipe.watch(key)
-                    if await pipe.get(key) != str(game_id):
-                        await pipe.unwatch()
-                        return
-                    pipe.multi()
-                    pipe.delete(key)
-                    await pipe.execute()
-                    return
-                except WatchError:
-                    continue
+        await delete_if_equal(self.redis, f"user:{user_id}:current_game", str(game_id))
 
     async def save_move_telemetry(self, game_id: int, move_data: JsonObject) -> None:
         """

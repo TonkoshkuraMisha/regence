@@ -64,9 +64,16 @@ class MockPubSub:
 
 
 class MockPipeline:
+    """
+    A pipeline of the in-memory Redis double. WATCH is remembered, and a transaction after it fails with WatchError as
+    many times as the test asked (MockAsyncRedis.conflict_next_watched, task 43.17) - so the retry branches of every
+    WATCH/MULTI loop run in unit tests too; the real conflicts are proved in tests/integration.
+    """
+
     def __init__(self, redis):
         self.redis = redis
         self.commands = []
+        self.watching = False
 
     async def __aenter__(self):
         return self
@@ -75,10 +82,10 @@ class MockPipeline:
         pass
 
     async def watch(self, *names):
-        pass
+        self.watching = True
 
     async def unwatch(self):
-        pass
+        self.watching = False
 
     async def get(self, name):
         return await self.redis.get(name)
@@ -135,6 +142,13 @@ class MockPipeline:
         self.commands.append(("ltrim", name, start, end))
 
     async def execute(self):
+        if self.watching:
+            self.watching = False
+            if self.redis.watch_conflicts > 0:
+                self.redis.watch_conflicts -= 1
+                self.commands = []
+                from redis.exceptions import WatchError
+                raise WatchError("Watched variable changed (MockAsyncRedis.conflict_next_watched)")
         for cmd in self.commands:
             if cmd[0] == "hset":
                 mapping = dict(cmd[4] or {})
@@ -207,11 +221,17 @@ class MockAsyncRedis:
 
     def __init__(self):
         self.connection_pool = MockConnectionPool()
+        # How many of the next transactions after a WATCH fail with WatchError (conflict_next_watched).
+        self.watch_conflicts = 0
         self.store = {}
         self.sets = {}
         self.lists = {}
         self.kv = {}
         self.zsets = {}
+
+    def conflict_next_watched(self, times: int = 1) -> None:
+        """The next `times` WATCH/MULTI transactions fail with WatchError, as if another client wrote a watched key."""
+        self.watch_conflicts = times
 
     def pubsub(self):
         return MockPubSub()
@@ -442,6 +462,12 @@ def scripted_bots(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_board_grace(monkeypatch):
+    """The board grace (task 45.13) is tested in tests/test_board_sockets.py; elsewhere a closed board is judged at once."""
+    monkeypatch.setattr("src.services.connection_manager.BOARD_GRACE_S", 0)
+
+
+@pytest.fixture(autouse=True)
 def override_redis(monkeypatch):
     mock_redis = MockAsyncRedis()
 
@@ -469,6 +495,7 @@ def service_sessions_use_test_db(monkeypatch):
     monkeypatch.setattr("src.services.matchmaker.AsyncSessionLocal", TestSessionLocal)
     monkeypatch.setattr("src.services.mailer.AsyncSessionLocal", TestSessionLocal)
     monkeypatch.setattr("src.services.house_bots.AsyncSessionLocal", TestSessionLocal)
+    monkeypatch.setattr("src.services.email_links.AsyncSessionLocal", TestSessionLocal)
 
 
 @pytest.fixture(autouse=True)
@@ -532,6 +559,15 @@ def no_celery_publish(monkeypatch):
     task_dispatch.reset_broker_cooldown()
     yield published
     task_dispatch.reset_broker_cooldown()
+
+
+@pytest.fixture(autouse=True)
+def fresh_guest_arena_tables():
+    """The guests' arena table cache (task 43.12) lives in the process; arena ids repeat between tests: start empty."""
+    from src.services import arena as arena_service
+    arena_service._guest_tables.clear()
+    yield
+    arena_service._guest_tables.clear()
 
 
 @pytest.fixture

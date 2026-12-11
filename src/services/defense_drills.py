@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainValueError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.db.redis import delete_if_equal
 from src.models.puzzle import DefenseDrill, ThemeProgress
 from src.models.user import User
 from src.services.game_engine import legal_move
@@ -458,9 +459,20 @@ async def answer(db: AsyncSession, user: User, drill_id: int, uci: str) -> JsonO
     good = drill.good_moves.split()
     correct = uci in good
     clean = correct and session.clean
-    progress = await update_theme_progress(db, user.id, KIND_THEMES[drill.kind], drill.stage, clean=clean)
-    await db.commit()
-    await redis_module.redis_client.delete(_session_key(user.id))
+    # Credited once (task 43.4, the class of R-04): the answer takes the session first - compare and delete together - so
+    # of two answers at once (a double click) only the one that took it counts; the other gets drill_not_active.
+    key = _session_key(user.id)
+    stored = json.dumps(asdict(session))
+    if not await delete_if_equal(redis_module.redis_client, key, stored):
+        raise PuzzleError("drill_not_active", 409, drill_id=drill_id)
+    try:
+        progress = await update_theme_progress(db, user.id, KIND_THEMES[drill.kind], drill.stage, clean=clean)
+        await db.commit()
+    except BaseException:
+        # Not credited: the exercise is given back unless a newer one took its place meanwhile.
+        await db.rollback()
+        await redis_module.redis_client.set(key, stored, ex=SESSION_TTL_S, nx=True)
+        raise
     refutations = dict(pair.split(":") for pair in drill.refutations.split()) if drill.refutations else {}
     return {
         "correct": correct,
