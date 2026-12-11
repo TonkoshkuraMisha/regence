@@ -200,7 +200,8 @@ export const arenasApi = {
     /** «Play»: either an immediate pairing (game_id) or waiting (waiting) — then the client repeats the request. */
     ready: (id: number) => call<{ waiting?: boolean; game_id?: number }>(`/${id}/ready`, {method: 'POST'}),
     /** Leave the pairing queue while remaining an arena participant. */
-    leaveWaiting: (id: number) => call<{ waiting: boolean }>(`/${id}/leave-waiting`, {method: 'POST'}),
+    leaveWaiting: (id: number, keepalive = false) =>
+        call<{ waiting: boolean }>(`/${id}/leave-waiting`, {method: 'POST', ...(keepalive ? {keepalive: true} : {})}),
     /** «Remind»: a notification arrives shortly before the arena starts; forgetReminder — cancel. */
     remind: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'POST'}),
     forgetReminder: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'DELETE'}),

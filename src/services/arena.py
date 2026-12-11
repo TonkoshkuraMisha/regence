@@ -10,7 +10,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   a
   notification (scheduled task arena_reminders, once a minute);
 * joining — until the "last start", including before the start (Swiss — until it is finished); "Play" puts the player into
-  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds), paired with another waiting player closest in
+  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds; only a page that asked within PAGE_PRESENT_S
+  is paired, and a closed page leaves at once - task 41.38), paired with another waiting player closest in
   points and rating, preferably not the previous opponent; the game is an ordinary rated PvP game
   (matchmaker.start_pvp_game), White goes to whoever has played White less often in this arena (on a tie — the one who pressed
   "Play");
@@ -93,6 +94,13 @@ REMIND_BEFORE = timedelta(minutes=5)
 # How many seconds the waiting-for-a-pair marker lives: the client repeats "Play", and a player who left drops out of waiting
 # by themselves.
 WAIT_TTL_S = 120
+# A person is paired only with people whose page asked within this many seconds (task 41.38): the page repeats "Play" every
+# 2 s (WAIT_POLL_MS on the client), so a few missed repeats are forgiven, while a page closed or frozen longer is never
+# given a game - its player would lose it by the first-move abort (game_state.FIRST_MOVE_ABORT_MS, 30 s) and the other
+# would wait in vain. A search in a background tab keeps working while the browser still runs its timers (Chrome slows a
+# hidden tab to one timer a minute only after five minutes); then it pauses until the tab is back. The page also leaves
+# the line on its own when it is closed (pagehide, a keepalive leave-waiting).
+PAGE_PRESENT_S = 10
 # Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
 # opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
 RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
@@ -396,7 +404,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         return {"game_id": playing}
     await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
-    others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
+    # Only those whose page is still asking (PAGE_PRESENT_S, task 41.38).
+    others = [uid for uid in await waiting_ids(arena.id, PAGE_PRESENT_S)
+              if uid != user.id and (partners is None or uid in partners)]
     # A block (either way) is not a ban from the arena: the two simply are not paired (task 42.7, as for a challenge).
     blocked = await contact_rules.blocked_among(db, user.id, others)
     # A player flagged or closed while waiting is not paired and leaves the line (task 39.55).

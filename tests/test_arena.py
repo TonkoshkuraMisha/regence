@@ -218,3 +218,30 @@ async def test_a_real_live_slot_clash_keeps_both_waiting_without_an_error(client
     response = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2))
     assert response.status_code == 200 and response.json() == {"waiting": True}
     assert await arena.waiting_ids(running.id) == {test_user_1.id}   # the presser's page puts them back on its next repeat
+
+
+async def test_a_page_that_stopped_asking_is_not_given_a_game(client, db_session, running, test_user_1, test_user_2,
+                                                              token_user_1, token_user_2):
+    """
+    Task 41.38: the waiting mark lives WAIT_TTL_S, but a player whose page has not repeated "Play" for PAGE_PRESENT_S
+    (closed, frozen) is no longer paired - they would lose the game by the first-move abort and the other would wait in
+    vain. Once their page asks again, the pair forms.
+    """
+    from src.db import redis as redis_module
+
+    for token in (token_user_1, token_user_2):
+        assert client.post(f"{API}/{running.id}/join", headers=auth(token)).status_code == 200
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json() == {"waiting": True}
+    gone = datetime.now(UTC).timestamp() - arena.PAGE_PRESENT_S - 5
+    await redis_module.redis_client.hset(f"arena:{running.id}:waiting", mapping={str(test_user_2.id): str(gone)})
+    assert test_user_2.id in await arena.waiting_ids(running.id)        # still on the line (the mark has not expired)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    paired = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2)).json()   # the page is back
+    assert "game_id" in paired
+
+
+async def test_leaving_the_page_leaves_the_line(client, db_session, running, test_user_2, token_user_2):
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_2)).status_code == 200
+    client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2))
+    assert client.post(f"{API}/{running.id}/leave-waiting", headers=auth(token_user_2)).status_code == 200
+    assert await arena.waiting_ids(running.id) == set()
