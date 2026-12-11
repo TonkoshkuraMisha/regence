@@ -725,6 +725,14 @@ async def advance_running_rounds(db: AsyncSession, now: datetime | None = None) 
     return len(running)
 
 
+class RoundDeferred(Exception):  # noqa: N818 - a signal, not an error: the round opens later
+    """A pair of the round being opened met the drain (server_draining): the round waits for the restart."""
+
+
+# The refusal of a pair's start that defers the whole round instead of scoring the pair as a draw without play.
+DEFERS_ROUND = "server_draining"
+
+
 async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = None) -> None:
     """
     Advances a Swiss or a conference match (without commit): after the start — the first round; a round is played — the next
@@ -739,8 +747,6 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     _launch_round): the first opens the round, the others wait and see the new current_round with unfinished games.
     A cheap check without a lock cuts off the usual case "the round is still going".
     """
-    from src.services import tournament_rules as rules
-
     now = now or _now()
     if arena.format not in ROUND_FORMATS or arena.finished_at is not None or now < as_utc(arena.starts_at):
         return
@@ -755,6 +761,28 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
                                .execution_options(populate_existing=True))).scalar_one()
     if locked.finished_at is not None or await _round_in_progress(db, locked):
         return
+    # The round is opened under a savepoint (owner's review of 11.12.2026): a drain that starts while it is paired
+    # (server_draining from a pair's start) undoes the whole opening - number, byes, games - instead of scoring the
+    # remaining pairs as draws without play; the beat task advance_running_rounds opens it after the restart.
+    try:
+        async with db.begin_nested():
+            prepared = await _open_round(db, arena, now)
+    except RoundDeferred:
+        await db.refresh(arena)
+        logger.info("Arena %s: round %s deferred, the server is draining", arena.id, arena.current_round + 1)
+        return
+    if prepared is not None:
+        await _launch_round(db, arena, prepared)
+
+
+async def _open_round(db: AsyncSession, arena: Arena, now: datetime) -> list[JsonObject | None] | None:
+    """
+    Opens the next round of a Swiss or a conference match under the arena lock (advance_swiss holds it): the pairing,
+    byes and every game prepared in the round's transaction. Returns the prepared games for _launch_round, or None when
+    no round opens (the tournament ends, a custom pause starts). RoundDeferred - the server began draining meanwhile.
+    """
+    from src.services import tournament_rules as rules
+
     # In the order of rounds: the pairing replays them (a player's colours in a row, the last float).
     games = list((await db.execute(select(ArenaGame).where(ArenaGame.arena_id == arena.id)
                                    .order_by(ArenaGame.round, ArenaGame.id)
@@ -765,8 +793,7 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         .execution_options(populate_existing=True)
     )).scalars())
     if arena.format == "match":
-        await _advance_match(db, arena, players, now)
-        return
+        return await _advance_match(db, arena, players, now)
     # Seats stay by the whole field (the order of the table); only those pairable_ids allows get a game or the bye -
     # and of a custom tournament (task 47.4) not one who left it, nor, with check-in, one who never confirmed presence
     # (a late entrant or a returning player is marked present when entering, events.join). If fewer than two
@@ -777,9 +804,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     if event is not None and event.round_gap_s and 0 < arena.current_round < arena.rounds:
         if arena.next_round_at is None:
             arena.next_round_at = now + timedelta(seconds=event.round_gap_s)
-            return
+            return None
         if now < as_utc(arena.next_round_at):
-            return
+            return None
         arena.next_round_at = None
     standing = await pairable_ids(db, [p.user_id for p in players])
     pairable = [p for p in players if p.user_id in standing and p.withdrawn_at is None]
@@ -792,7 +819,7 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         pairable = present
     if arena.current_round >= arena.rounds or len(pairable) < 2:
         arena.finished_at = now
-        return
+        return None
     arena.current_round += 1
     seat_of = {p.user_id: i + 1 for i, p in enumerate(players)}
     user_of = {seat: uid for uid, seat in seat_of.items()}
@@ -824,12 +851,12 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
     # the arena row stays locked, so nobody else opens this round.
     pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points)
-    prepared = [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
-                for white_seat, black_seat in pairs]
-    await _launch_round(db, arena, prepared)
+    return [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
+            for white_seat, black_seat in pairs]
 
 
-async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlayer], now: datetime) -> None:
+async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlayer], now: datetime,
+                         ) -> list[JsonObject | None] | None:
     """
     Next round of a conference match (the arena is already under a lock). Before the first round — the lineups: boards by
     rating at
@@ -849,14 +876,14 @@ async def _advance_match(db: AsyncSession, arena: Arena, players: list[ArenaPlay
                 if home.user_id in standing and guest.user_id in standing]
     if arena.current_round >= arena.rounds or not playable:
         arena.finished_at = now
-        return
+        return None
     arena.current_round += 1
     prepared: list[JsonObject | None] = []
     for home, guest in playable:
         home_white = match_rules.board_colors(home.board or 0, arena.current_round)
         white, black = (home, guest) if home_white else (guest, home)
         prepared.append(await _start_swiss_game(db, arena, white.user_id, black.user_id))
-    await _launch_round(db, arena, prepared)
+    return prepared
 
 
 async def match_view(db: AsyncSession, arena: Arena) -> JsonObject:
@@ -924,7 +951,8 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
     """
     A round game, prepared in the round's transaction (matchmaker.prepare_round_game: the game and its arena row in one
     savepoint, nothing committed, nobody told - _launch_round does that); None - it could not start (a player is busy with
-    another game): a draw without play, so the round goes on.
+    another game): a draw without play, so the round goes on. The drain (DEFERS_ROUND) is not a player's fault: it
+    raises RoundDeferred and the whole round waits (advance_swiss).
     """
     from src.models.game import Game, GameStatus
     from src.services.matchmaker import MatchmakingError, matchmaker
@@ -935,7 +963,9 @@ async def _start_swiss_game(db: AsyncSession, arena: Arena, white: int, black: i
 
     try:
         return await matchmaker.prepare_round_game(db, white, black, arena.base_time_ms, arena.increment_ms, arena_row)
-    except MatchmakingError:
+    except MatchmakingError as exc:
+        if exc.code == DEFERS_ROUND:
+            raise RoundDeferred from exc
         game = Game(white_player_id=white, black_player_id=black, status=GameStatus.ABORTED, is_rated=False)
         db.add(game)
         await db.flush()
