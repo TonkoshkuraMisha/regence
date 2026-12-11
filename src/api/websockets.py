@@ -308,13 +308,14 @@ class GameRef:
         await broadcast_to_game_participants_and_spectators(self.game_id, self.white_id, self.black_id, payload)
 
 
-async def _load_game(data: JsonObject) -> GameRef:
+async def _load_game(ctx: ActionContext, data: JsonObject) -> GameRef:
     """
-    The game from data["game_id"] by the state in Redis (a lost state is restored from the database); an unknown
-    game - the action is ignored. The player's participation is not checked here - see _participant_game.
+    The game from data["game_id"] by the state in Redis (a lost state is restored from the database - a finished game
+    only for its own players, so naming old ids does not fill Redis, owner's review of 11.12.2026); an unknown game -
+    the action is ignored. The player's participation is not checked here - see _participant_game.
     """
     gid = data["game_id"]  # checked by the action's schema (src/api/ws_protocol.py)
-    state = await state_manager.get_game_state(gid)
+    state = await state_manager.get_game_state(gid, viewer_id=ctx.user.id)
     if not state:
         raise _Ignore
     return GameRef(gid, state, int(state["white_id"]), int(state["black_id"]))
@@ -325,7 +326,7 @@ async def _participant_game(ctx: ActionContext, data: JsonObject, *, in_progress
     The game from data["game_id"] in which the current user is a player.
     in_progress=True - only one in progress, False - only a finished one, None - any.
     """
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     is_active = game.state.get("status") == "in_progress"
     if in_progress is not None and is_active != in_progress:
         raise _Ignore
@@ -467,7 +468,7 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     current position and clocks; afterwards moves, chat and the game result come to them. A finished game, or a child's
     game the child has not let this player see (kid_mode.hidden_kids, task 44.4) - the same refusal.
     """
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     if game.state.get("status") != "in_progress":
         await ctx.error("spectate_unavailable")
         return
@@ -561,7 +562,7 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
         # A moderator disabled chat for the player (task 17.4).
         await ctx.error("chat_banned")
         return
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     if ctx.user.id not in (game.white_id, game.black_id):
         # Only players can write to the game chat: spectators (and anyone who knows the game id)
         # must not spam or suggest moves.
@@ -619,7 +620,7 @@ async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
     kid mode was turned on stays out - independent review of #715). After a block nothing new is written (chat_closed);
     what both already saw live stays readable to them.
     """
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     if ctx.user.id not in (game.white_id, game.black_id):
         await ctx.error("chat_forbidden")
         return
@@ -1165,8 +1166,9 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     }
     game_id = data.get("game_id")
     if action_name == "make_move" and type(game_id) is int and game_id > 0:
-        # The client has already shown the move on the board - we return the current position to it.
-        state = await state_manager.get_game_state(game_id)
+        # The client has already shown the move on the board - we return the current position to it. Redis only: a
+        # refusal (even rate_limited) must not restore any named game from the database (owner's review of 11.12.2026).
+        state = await state_manager.get_game_state(game_id, recover=False)
         if state and str(user.id) in (str(state.get("white_id")), str(state.get("black_id"))):
             payload.update(
                 fen=state.get("board_fen"), pgn=state.get("pgn", ""),
