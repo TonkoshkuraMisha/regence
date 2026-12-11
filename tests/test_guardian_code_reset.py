@@ -148,3 +148,19 @@ async def test_an_expired_or_re_addressed_link_is_refused(client, db_session, le
 def test_a_too_short_new_code_is_refused_by_the_schema(client):
     short = client.post(CONFIRM, json={"token": "x" * 20, "new_code": "12"})
     assert short.status_code == 422
+
+
+async def test_wrong_guardian_codes_have_their_own_daily_limit(client, db_session, token_user_1, test_user_1, monkeypatch,
+                                                              freeze_rate_limit_window):
+    """
+    Task 43.15 (P2-22): the code may be 4 characters, and the per-account login limit alone allowed ~960 guesses a day.
+    Past RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY wrong codes the right one is refused too, until the next day.
+    """
+    from src.core.config import settings
+
+    await _kid(db_session, test_user_1)
+    monkeypatch.setattr(settings, "RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY", 2)
+    for _ in range(2):
+        assert _turn_off(client, token_user_1, "9999").json()["detail"]["code"] == "guardian_code_wrong"
+    refused = _turn_off(client, token_user_1, OLD_CODE)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (429, "too_many_guardian_attempts")
