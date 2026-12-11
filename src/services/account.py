@@ -381,6 +381,7 @@ KEPT_TABLES: dict[str, str] = {
     "simuls": "an open one is cancelled (_leave_shared); a running or finished one is the record of its boards",
     "simul_entries": "an entry in an open simul goes (_leave_shared); in a started one it is the record of a board",
     "teams": "the player leaves (league.remove_member): the earliest member becomes the owner, the last one takes it",
+    "events": "a custom tournament is its players' results too; its organiser shows as the anonymised name",
 }
 
 
