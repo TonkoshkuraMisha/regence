@@ -667,6 +667,9 @@ If the frontend and the API are on different addresses, the frontend address mus
 
 ## 8i. Incidents: pausing a heavy feature, announcing maintenance
 
+**Players' data may have leaked?** Follow `docs/DATA_BREACH.md` (task 49.2): contain, keep the evidence, the 72-hour
+notice to the authority, the letter to players, the record.
+
 Without a deploy or a restart (task 41.10, `src/services/switches.py`):
 
     docker compose exec api python scripts/site_switches.py status
