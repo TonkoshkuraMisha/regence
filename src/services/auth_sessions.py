@@ -430,10 +430,13 @@ async def devices(user_id: int, current_token: str | None, *, token_version: int
             entry = json.loads(raw)
         except ValueError:
             entry = None
-        record =_parse(await redis.get(entry["k"])) if entry else None
+        stored = await redis.get(entry["k"]) if entry else None
+        record = _parse(stored) if stored is not None else None
         if entry is None or record is None or record["v"] < token_version:
-            if entry is not None and record is not None:
-                await redis.delete(entry["k"])
+            if entry is not None and stored is not None:
+                # Only the stale value just read (merge train 17: a GET then a DELETE could erase a key rewritten in
+                # between - tests/test_no_get_then_delete.py).
+                await redis_module.delete_if_equal(redis, entry["k"], stored)
             await redis.hdel(_sessions_key(user_id), sid)
             continue
         out.append({"id": sid, "browser": entry["b"], "system": entry["o"], "signed_in_at": entry["c"],
