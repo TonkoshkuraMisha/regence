@@ -136,3 +136,21 @@ export function isGroupActive(group: NavGroup, pathname: string): boolean {
     return group.prefixes.some((prefix) => (prefix === '/' ? pathname === '/' : pathname === prefix
         || pathname.startsWith(`${prefix}/`)));
 }
+
+/**
+ * The label key of the page at a path, for the browser tab title (task 48.11): the menu item whose route is the path or
+ * its longest prefix (a sub-page such as /learn/mates/back-rank takes its section's name), else the group that holds the
+ * path; null - no page of the menu (the title is then the site name alone).
+ */
+export function pageLabelKey(pathname: string): MessageKey | null {
+    const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+    let best: NavItem | null = null;
+    for (const group of NAV_GROUPS) {
+        for (const item of group.items) {
+            const matches = item.to === '/' ? path === '/' : path === item.to || path.startsWith(`${item.to}/`);
+            if (matches && (!best || item.to.length > best.to.length)) best = item;
+        }
+    }
+    if (best) return best.label;
+    return NAV_GROUPS.find((group) => isGroupActive(group, path))?.label ?? null;
+}

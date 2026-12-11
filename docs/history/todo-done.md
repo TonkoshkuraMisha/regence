@@ -4786,6 +4786,14 @@ S-6: `_overturn` скидав `chat_banned_until` повністю; тепер �
 «Перегляд» показує живі діаграми (оновлення кожні 3 с), вкладка «Наживо» в лобі веде туди. Тести:
 `tests/test_live_bot_games.py`, `WatchPage.test.tsx`, `LobbyPanel.test.tsx`.
 
+### Таск 48.11. Метатеги сторінки (12.12.2026)
+`frontend/index.html`: опис, Open Graph і Twitter-картки з абсолютним зображенням (`screenshots/wide-hall.png`), canonical
+і `hreflang` en/uk/x-default — англійською, мовою сайту за замовчуванням (сторінка будується в браузері, тож краулер
+і месенджер бачать лише ці теги). `?lang=uk` відкриває сторінку українською, але не перебиває збережений вибір
+гравця й не зберігається. Заголовок вкладки — «сторінка · regence» з реєстру меню (`navGroups.pageLabelKey`,
+`nav/useDocumentTitle.ts`), змінюється з мовою. Тести: `useDocumentTitle.test.tsx`, `browserLanguage.test.ts`;
+сторож `tests/test_page_meta.py`.
+
 ## СПРИНТ 49. Прогалини перевірки 11.12
 
 ### Таск 49.5. Відповідальне розкриття й ротація секретів (11.12.2026)

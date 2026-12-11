@@ -818,7 +818,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/hooks/useBoardKeyboard.ts` (the main board and the puzzle boards), game chat — `chessboard/gameChat.ts`
   (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
-- `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); `test/` — shared test fixtures.
+- `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
+  may ask for a language (`?lang=uk`, the hreflang alternates of `index.html`), and the tab title follows the page and
+  the language (`components/nav/useDocumentTitle.ts`, names from the menu registry, task 48.11); `test/` — shared test
+  fixtures.
 
 ## 7. Rules that must not be broken, and how they are checked
 

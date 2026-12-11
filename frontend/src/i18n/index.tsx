@@ -75,11 +75,22 @@ function browserLanguages(): readonly string[] {
     return navigator.language ? [navigator.language] : [];
 }
 
-// The player's own choice (stored by setLanguage) wins. Without one, the first visit follows the browser: Ukrainian for
+/**
+ * The language a link asks for (?lang=uk, task 48.11): the hreflang alternates of index.html point at it, so a search
+ * engine or a shared link shows that language. It never overrides the player's own stored choice and is not stored.
+ */
+function readUrlLanguage(): Language | null {
+    if (typeof window === 'undefined') return null;
+    const asked = new URLSearchParams(window.location.search).get('lang');
+    return isLanguage(asked) ? asked : null;
+}
+
+// The player's own choice (stored by setLanguage) wins; then a language the link asks for (?lang=). Without either, the
+// first visit follows the browser: Ukrainian for
 // a browser set to Ukrainian, English for every other language (owner decisions: English by default - 22.11; Ukrainian
 // for Ukrainian browsers - 06.12.2026, task 41.23, because a page left in English makes the browser offer its own
 // translation, which broke the page - 41.22). The guess is not stored, so it follows the browser until the player picks.
-let currentLanguage: Language = readStoredLanguage() ?? detectLanguage(browserLanguages());
+let currentLanguage: Language = readStoredLanguage() ?? readUrlLanguage() ?? detectLanguage(browserLanguages());
 const listeners = new Set<() => void>();
 
 function applyDocumentLanguage(language: Language) {
