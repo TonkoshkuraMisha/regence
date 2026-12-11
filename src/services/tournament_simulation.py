@@ -335,6 +335,9 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
     except EngineBusyError:
         await release(db, tournament_game_id)             # the task retries it (simulate_tournament_game_task)
         raise
+    # Read again in the new transaction: end_reads may have had to roll back (a failed commit), which expires them.
+    await db.refresh(tgame)
+    await db.refresh(tournament)
     logger.info("Tournament %s game %s: %s in %d plies", tournament.id, tgame.id, result, len(moves))
     following = await save_and_record(db, tournament, tgame, moves, result, termination)
     await _remember_openings(db, white_seat, black_seat, moves, result)
