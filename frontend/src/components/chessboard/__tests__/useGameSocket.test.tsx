@@ -304,6 +304,29 @@ describe('useGameSocket: game events', () => {
         expect(writeText).toHaveBeenCalledTimes(2);
     });
 
+    it('cancelPrivateInvite withdraws the link on the server and drops it at once (owner, 11.12.2026)', async () => {
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await flush();
+        await emit('invite_created', {code: 'abc'});
+        await act(async () => result.current.cancelPrivateInvite());
+        expect(result.current.createdInviteCode).toBeNull();
+        const cancel = fetchMock.mock.calls.find(([url]) => String(url).includes('/profile/matchmaking/invite/abc/cancel'));
+        expect(cancel?.[1]?.method).toBe('POST');
+        // Nothing to withdraw: no second request.
+        await act(async () => result.current.cancelPrivateInvite());
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/cancel'))).toHaveLength(1);
+    });
+
+    it('cancelPrivateInvite(code) withdraws a sent challenge even after the panel link was cleared (review of #848)', async () => {
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await flush();
+        expect(result.current.createdInviteCode).toBeNull();  // e.g. the game type changed after the challenge was sent
+        await act(async () => result.current.cancelPrivateInvite('sent123'));
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/profile/matchmaking/invite/sent123/cancel'))).toBe(true);
+    });
+
     it('spectate_started: the board switches to another game; during one\'s own — a refusal', async () => {
         const {opts} = mount();
         await flush();
