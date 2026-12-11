@@ -7,6 +7,9 @@ and the bell will show it on the next request.
 Data: the notifications table (src/models/social.py): kind, payload (parameters for the text - the client assembles the
 text itself from the catalogue), read time. Routes - src/api/social.py.
 
+A payload names another player only under the keys of NAME_KEYS; when that player's account is anonymised, those keys
+are rewritten to the anonymous name (src/services/account_names.py, task 51.2).
+
 Delivery also queues a Web Push for the kinds of src/services/web_push.PUSH_KINDS when push is set up (the Celery task
 send_web_push sends it to the player's subscribed browsers).
 
@@ -37,6 +40,15 @@ KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_r
          "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
          "correspondence_move", "correspondence_draw", "correspondence_over", "correspondence_reminder", "simul_started",
          "club_joined", "club_assignment", "moderation_action", "fair_play_flag", "event_invite", "event_cancelled")
+# The payload keys that hold another player's username, per kind (task 51.2, GDPR): when that player's account is
+# anonymised, account_names.scrub rewrites these keys in everyone's notifications to the anonymous name. A guard test
+# (tests/test_account_name_scrub.py) fails when the code fills a payload key from a username that is not listed here.
+NAME_KEYS: dict[str, tuple[str, ...]] = {
+    "challenge": ("from",), "rematch": ("from",), "post_comment": ("from",), "correspondence_challenge": ("from",),
+    "correspondence_accepted": ("opponent",), "correspondence_move": ("opponent",),
+    "correspondence_draw": ("opponent",), "correspondence_reminder": ("opponent",),
+    "club_joined": ("username",), "simul_started": ("host",),
+}
 KEEP = 50  # how many of the latest notifications are given to the client; this module does not delete old rows from the table
 
 

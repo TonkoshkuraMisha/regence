@@ -19,14 +19,18 @@ opponents):
    the long-login sessions (auth_sessions.forget_all); the data export does not load the games' analysis.
 
 Anonymisation is not row removal: games are shared with opponents and stay in their history and rating, but without the
-player's name (deleted_<id>). Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
+player's name (deleted_<id>). The name is replaced in its stored copies too (task 51.2, src/services/account_names.py):
+the PGN tags of the player's games, the name keys of other players' notifications and the game and
+tournament cards in their posts and messages; account_names.NAME_COPIES lists every column that can hold a name and how
+it is handled. The invitation the player registered with (users.invite_id) is cleared.
+Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
 tournaments with bots, repertoires, achievements, study materials, bot memory of the player, email links, product events,
 arena reminders, timed puzzle scores, the clubs the player leads with their homework, push subscriptions, Google
 sign-in, feedback, correspondence vacations, passed ladder rungs) and the social ones in SOCIAL_TABLES (follows both ways,
 notifications, direct messages both ways, blocks, hidden conversations, posts with their comments and likes, own comments
 and likes, team membership, club membership, correspondence challenges both ways); the player's open simuls are cancelled
 and their team passes to another member (_leave_shared); in the profile - e-mail, country, kid mode and the guardian code,
-the sponsor badge and the player's own sponsor claims (task 25.4). The password becomes an unusable hash.
+the sponsor badge and the player's own sponsor claims (task 25.4). The password becomes a marker no password matches.
 Every other table that refers to the player stays on purpose, with its reason in KEPT_TABLES (games shared with opponents,
 arena results, moderation records); a guard test fails on a table that is in no list (task 45.14).
 """
@@ -77,7 +81,17 @@ from src.models.team import Team, TeamMember
 from src.models.tournament import Tournament
 from src.models.trainer import ExamResult, TrainerResult
 from src.models.user import User
-from src.services import auth_sessions, clubs, google_oauth, league, mail_suppression, sponsors, two_factor, web_push
+from src.services import (
+    account_names,
+    auth_sessions,
+    clubs,
+    google_oauth,
+    league,
+    mail_suppression,
+    sponsors,
+    two_factor,
+    web_push,
+)
 from src.services.account_state import delete_after
 from src.services.username_policy import ANONYMISED_NAME_PREFIX
 
@@ -364,7 +378,8 @@ SOCIAL_TABLES = (
 # SOCIAL_TABLES and this map, so a new personal table cannot be forgotten again.
 KEPT_TABLES: dict[str, str] = {
     "event_invites": "an entry of another player's invitation list (sprint 47); it names only the anonymised account",
-    "games": "shared with the opponent: the game stays in their history and rating under deleted_<id>",
+    "games": "shared with the opponent: the game stays in their history and rating under deleted_<id> (the PGN tags too, "
+             "account_names.scrub)",
     "moves": "the moves of those shared games",
     "active_game_players": "a game in progress refuses the deletion, so nothing of the player is left here",
     "correspondence_games": "shared with the opponent, like games",
@@ -376,7 +391,8 @@ KEPT_TABLES: dict[str, str] = {
     "reports": "moderation records concern other players too; the reported words stay as evidence (moderation and legal "
                "claims), while the player's own comments as a reporter are emptied (_leave_shared)",
     "moderation_actions": "the moderation audit log, the moderator's note included (the record of a decision)",
-    "invites": "the invite audit: who brought whom in invite mode, and the moderator's note on whom a code was given",
+    "invites": "the invite audit: who issued a code and how many used it, and the moderator's note on whom a code was "
+               "given; the link from the deleted player to the code (users.invite_id) is cleared",
     "library_annotations": "site content written for every reader of the library",
     "library_collections": "site content: collections are kept by the library's curators",
     "simuls": "an open one is cancelled (_leave_shared); a running or finished one is the record of its boards",
@@ -502,6 +518,10 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
         await db.execute(delete(social_model).where(or_(*(column == user.id for column in columns))))
 
     anonymous = await _anonymous_name(db, user.id)
+    # The copies of the name in game records, other players' notifications and cards go first (task 51.2).
+    # created_at is read by a query: a server default is not loaded on an object fresh from an insert.
+    registered_at = await db.scalar(select(User.created_at).where(User.id == user.id))
+    await account_names.scrub(db, user.id, user.username, anonymous, registered_at=registered_at)
     user.username = anonymous
     user.username_key = anonymous
     if user.email:
@@ -510,6 +530,7 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
     # Country from the profile (task 33.6) is personal data; points already earned for a conference in arenas stay.
     user.country = None
     user.country_season = None
+    user.invite_id = None  # which partner link brought the person in (task 51.2); the invite's use count stays
     user.kid_mode = False
     user.kid_guardian_hash = None
     # Roles and marks go with the person (task 42.11): deleted_<id> moderates nothing and coaches nobody.
