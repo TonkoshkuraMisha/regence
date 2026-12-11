@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainValueError
 from src.core.types import JsonObject
+from src.db import redis as redis_module
 from src.models.game import Game
 from src.models.imported_game import ImportedGame
 from src.models.puzzle import PersonalPuzzle
@@ -45,6 +46,10 @@ from src.services.engine_pool import EngineUnavailableError, engine_work, get_en
 from src.services.game_engine import legal_move
 from src.services.mentor_service import analyze_move
 from src.services.themes import themes_for_motif
+
+# How long one answer of a personal puzzle holds it (task 43.4): a second answer within it is a double submit and is
+# refused; the next real showing is a day or more later.
+ANSWER_CLAIM_S = 5
 
 logger = logging.getLogger(__name__)
 
@@ -346,15 +351,23 @@ async def answer(db: AsyncSession, user: User, puzzle_id: int, uci: str) -> Json
     A correct answer is the solution move or any move that gives mate. The next showing time is counted from the moment of
     the answer. The answer reveals the solution and the move made in the game - also on a wrong answer.
     """
+    from src.services.puzzles import PuzzleError
+
     puzzle = await db.get(PersonalPuzzle, puzzle_id)
     if puzzle is None or puzzle.user_id != user.id:
-        from src.services.puzzles import PuzzleError
-
         raise PuzzleError("puzzle_not_found", 404, puzzle_id=puzzle_id)
     board = chess.Board(puzzle.fen)
     move = legal_move(board, uci)
     if move is None:
         raise DomainValueError("illegal_move", move=uci)
+    # Credited once (task 43.4, the class of R-04): two answers at once (a double click) both read the row and both moved
+    # the streak - a puzzle could be "mastered" by one solve. The first answer claims the puzzle for ANSWER_CLAIM_S (SET
+    # NX); the other gets puzzle_not_active. The row is then read under its lock, so the update never works on a stale copy.
+    claim = f"personal:answer:{puzzle_id}"
+    if not await redis_module.redis_client.set(claim, "1", nx=True, ex=ANSWER_CLAIM_S):
+        raise PuzzleError("puzzle_not_active", 409, puzzle_id=puzzle_id)
+    puzzle = (await db.execute(select(PersonalPuzzle).where(PersonalPuzzle.id == puzzle_id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one()
     after = board.copy(stack=False)
     after.push(move)
     correct = uci == puzzle.solution or after.is_checkmate()

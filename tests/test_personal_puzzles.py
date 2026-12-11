@@ -89,6 +89,28 @@ def test_obvious_capture_is_not_a_puzzle():
     assert service.is_solvable(board, quiet, [("e1d2", 9_995), ("e3c4", 3_000)])  # mate versus "just winning"
 
 
+async def _next_day(puzzle_id: int) -> None:
+    """The next showing comes days later: the one-answer claim (task 43.4, ANSWER_CLAIM_S) has long expired."""
+    from src.db import redis as redis_module
+
+    await redis_module.redis_client.delete(f"personal:answer:{puzzle_id}")
+
+
+async def test_a_double_submitted_answer_is_credited_once(db_session, game, engine, test_user_1):
+    """Task 43.4: two answers to one showing (a double click) move the streak once; the second is refused."""
+    from src.services.puzzles import PuzzleError
+
+    await service.extract_for_game(db_session, game.id)
+    user = await db_session.get(User, test_user_1.id)
+    puzzle = await service.next_due(db_session, user)
+    first = await service.answer(db_session, user, puzzle.id, "g7g6")
+    with pytest.raises(PuzzleError) as again:
+        await service.answer(db_session, user, puzzle.id, "g7g6")
+    assert again.value.code == "puzzle_not_active"
+    await db_session.refresh(puzzle)
+    assert (first["solved_streak"], puzzle.solved_streak, puzzle.attempts) == (1, 1, 1)
+
+
 async def test_spaced_repetition(db_session, game, engine, test_user_1):
     await service.extract_for_game(db_session, game.id)
     user = await db_session.get(User, test_user_1.id)
@@ -101,9 +123,11 @@ async def test_spaced_repetition(db_session, game, engine, test_user_1):
     assert dt.timedelta(hours=23) < due - dt.datetime.now(dt.UTC) < dt.timedelta(hours=25)
     assert await service.next_due(db_session, user) is None  # not shown until tomorrow
 
+    await _next_day(puzzle.id)
     first = await service.answer(db_session, user, puzzle.id, "g7g6")
     assert first["correct"] and not first["done"] and first["solved_streak"] == 1
     assert dt.timedelta(days=2) < dt.datetime.fromisoformat(first["next_due_at"]) - dt.datetime.now(dt.UTC)
+    await _next_day(puzzle.id)
     second = await service.answer(db_session, user, puzzle.id, "g7g6")
     assert second["done"] and second["next_due_at"] is None
     summary = await service.summary(db_session, user)
