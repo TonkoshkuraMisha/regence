@@ -143,3 +143,73 @@ async def test_an_answer_is_an_option_or_a_move_never_text(client, db_session, t
     assert texted.json()["detail"]["code"] == "chat_kid_mode"
     plain = client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e4"]}, headers=auth(token_user_1))
     assert plain.status_code == 200
+
+
+async def test_a_child_reads_question_text_only_from_a_host_the_child_follows(client, db_session, test_user_1, test_user_2,
+                                                                              token_user_1, token_user_2):
+    """Task 43.2: the host's prompt and options are another player's text - a child gets them only from a trusted host."""
+    from src.models.social import Follow
+
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/question", json={"kind": "choice", "prompt": "What is it?", "options": ["Fork", "Pin"],
+                                                 "correct": 0, "seconds": 60}, headers=auth(token_user_1))
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    stranger = client.get(f"{API}/{code}", headers=auth(token_user_2)).json()["question"]
+    assert (stranger["prompt"], stranger["options"], stranger["text_hidden"]) == ("", ["", ""], True)
+    answered = client.post(f"{API}/{code}/answer", json={"answer": 1}, headers=auth(token_user_2))
+    assert answered.status_code == 200 and answered.json()["question"]["text_hidden"] is True   # still answers it
+
+    db_session.add(Follow(follower_id=test_user_2.id, followee_id=test_user_1.id))
+    await db_session.commit()
+    trusted = client.get(f"{API}/{code}", headers=auth(token_user_2)).json()["question"]
+    assert (trusted["prompt"], trusted["options"]) == ("What is it?", ["Fork", "Pin"]) and "text_hidden" not in trusted
+
+
+async def test_a_child_name_in_the_room_is_masked_for_a_stranger(client, db_session, test_user_2, token_user_1, token_user_2):
+    """Task 43.2: present players and answers name a child only to those the child follows, as the site's tables do."""
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["e2e4"], "seconds": 60},
+                headers=auth(token_user_1))
+    test_user_2.kid_mode = True
+    await db_session.commit()
+    assert client.get(f"{API}/{code}", headers=auth(token_user_2)).json()["participants"] == [test_user_2.username]
+    client.post(f"{API}/{code}/answer", json={"answer": "e2e4"}, headers=auth(token_user_2))
+    host = client.get(f"{API}/{code}", headers=auth(token_user_1)).json()
+    assert test_user_2.username not in host["participants"] and None in host["participants"]
+    assert [a["name"] for a in host["answers"].values()] == [None]
+    assert "host_id" not in host
+
+
+async def test_a_full_room_refuses_a_newcomer_but_not_the_host(client, monkeypatch, token_user_1, token_user_2):
+    from src.services import study_room
+
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    monkeypatch.setattr(study_room, "MAX_PARTICIPANTS", 1)
+    assert client.get(f"{API}/{code}", headers=auth(token_user_1)).status_code == 200      # the host is the one present
+    refused = client.get(f"{API}/{code}", headers=auth(token_user_2))
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "study_room_full")
+    assert client.get(f"{API}/{code}", headers=auth(token_user_1)).status_code == 200
+
+
+async def test_a_full_room_still_lets_back_a_player_admitted_before(client, monkeypatch, token_user_1, token_user_2):
+    """The review of #813: a student back from a hidden tab (out of the presence window) is not a newcomer."""
+    from src.services import study_room
+
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    assert client.get(f"{API}/{code}", headers=auth(token_user_2)).status_code == 200
+    monkeypatch.setattr(study_room, "PRESENCE_S", 0)               # the student's presence has lapsed
+    monkeypatch.setattr(study_room, "MAX_PARTICIPANTS", 0)
+    assert client.get(f"{API}/{code}", headers=auth(token_user_2)).status_code == 200
+
+
+def test_masking_leaves_the_board_alone_and_answers_carry_no_player_id(client, token_user_1, token_user_2):
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.put(f"{API}/{code}/board", json={"fen": AFTER_E4, "arrows": [{"from": "e2", "to": "e4", "color": "green"}]},
+               headers=auth(token_user_1))
+    client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["d7d5"], "seconds": 60},
+                headers=auth(token_user_1))
+    client.post(f"{API}/{code}/answer", json={"answer": "d7d5"}, headers=auth(token_user_2))
+    host = client.get(f"{API}/{code}", headers=auth(token_user_1)).json()
+    assert host["board"]["arrows"][0]["from"] == "e2"
+    assert list(host["answers"]) == ["0"] and host["answers"]["0"]["name"] == "player2"

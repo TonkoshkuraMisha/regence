@@ -319,8 +319,10 @@ follow the other player first. The child's online status dot is shown only to th
 they may watch the child's live games or see them in the list of games in progress. To everyone else the child's
 profile does not exist: the profile, its games and history are not found, the child is not on the leaderboard, and in
 the games of others, in the game cards of messages and posts, and in the tables of arenas, leagues, legends weeks,
-timed puzzles, teams and the lobby the child appears as "Hidden player" in their own place; a stranger cannot attach
-the child's game in progress. Only the guardian code turns kid mode off. A child joins only the club of a coach the
+timed puzzles, teams, the lobby and a joint review room the child appears as "Hidden player" in their own place; a
+stranger cannot attach the child's game in progress. In a joint review room the child sees no chat and reads the host's
+question text only from a host the child follows - from anyone else the question shows as "Choose an answer" with
+numbered options, and the child can still answer it. A room holds at most 100 players at once. Only the guardian code turns kid mode off. A child joins only the club of a coach the
 site has checked, and only after the guardian opens the link in a letter to the account's confirmed address and presses
 "I agree"; until then the coach does not see
 the child. On a child's account that address is the guardian's: only the guardian code links, changes or removes it
