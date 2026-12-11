@@ -435,8 +435,8 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
 
     for scope in ladder.SCOPES:
         await ladder.clear_session(user.id, scope)
-    # The open lobby challenge goes too (task 42.11); a private invite link dies with the account
-    # (matchmaker.start_game_from_invite refuses a closed author).
+    # The open lobby challenge goes too (task 42.11); until it is gone, matchmaker.accept_challenge refuses it (task 51.4).
+    # A private invite link dies with the account (matchmaker.start_game_from_invite refuses a closed author).
     await matchmaker.leave_queue(user.id)
     await manager.revoke_sessions(user.id)
     # The long-login sessions too, like "log out everywhere": the version bump already refuses them; this erases them.

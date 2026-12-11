@@ -13,7 +13,11 @@ Invariants:
   waiting challenge widens with its wait (task 35.14, src/services/matchmaking_rules.py);
 - players blocked either way are never paired: not by auto-matching, not by accepting a lobby challenge, not by an
   invitation link (task 35.14, src/services/contact_rules.py);
-- colours are drawn from the matchmaker's own random source (Matchmaker.rng), so tests fix them with a seed.
+- colours are drawn from the matchmaker's own random source (Matchmaker.rng), so tests fix them with a seed;
+- a closing account (deletion requested, account_state.open_account) starts no game: its lobby challenge and its links
+  are dead (tasks 42.11, 51.4);
+- no database transaction is open while a start talks to the players (task 51.4): everything is read and committed
+  before match_found and the pings are sent, so a slow socket never holds a pool connection.
 
 Atomicity between workers is provided by Redis: a challenge or an invitation is "captured" by the one
 whose DELETE of the key returned 1.
@@ -52,7 +56,7 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.redis import delete_if_equal
-from src.db.session import AsyncSessionLocal
+from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
@@ -496,7 +500,9 @@ class Matchmaker:
         from the game's base_time and inc_time, not from the time reduced by odds. odds (``_odds_start``) sets the starting
         position, the sides' starting time and the "hourglass" clock (the hourglass flag). record(session, game_id) adds the
         caller's own row (an arena game, task 42.6) to the game's transaction: it is committed with the game, before the
-        Redis state and match_found, or not at all.
+        Redis state and match_found, or not at all. Everything the start needs from the database (the players' marks too)
+        is read before the commit, so with commit=True no transaction is left open: the sends that follow never hold a
+        pool connection (task 51.4).
         """
         white_user = await self._fresh_user(session, white_id)
         black_user = await self._fresh_user(session, black_id)
@@ -535,6 +541,8 @@ class Matchmaker:
             # defect, not "players_busy".
             record(session, new_game.id)
             await session.flush()
+        # Read before the live slots are claimed: a query must not autoflush them outside the busy-player handling below.
+        marks = await player_marks.pair(session, white_user, black_user)
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
         if not commit:
@@ -549,7 +557,6 @@ class Matchmaker:
             except IntegrityError as exc:
                 await session.rollback()
                 raise MatchmakingError("players_busy") from exc
-        await session.refresh(new_game)
 
         return {
             "game_id": new_game.id,
@@ -559,7 +566,7 @@ class Matchmaker:
             "white_rating": white_rating,
             "black_username": black_user.username,
             "black_rating": black_rating,
-            **await player_marks.pair(session, white_user, black_user),
+            **marks,
             "is_rated": is_rated,
             "start_fen": start_fen,
             "white_time_ms": white_ms,
@@ -645,7 +652,12 @@ class Matchmaker:
             players: tuple[int, int],
             arena: JsonObject | None = None,
     ) -> JsonObject | None:
-        """The common part of the start: remove both from the queue, create the record, the Redis state, notify."""
+        """
+        The common part of the start: remove both from the queue, create the record, the Redis state, notify. The
+        session's transaction is over before the launch (task 51.4): match_found and the pings wait on the players'
+        sockets, and a pool connection must not wait with them (the same order as arena._launch_round: commit, then
+        launch). The game's first clock moment is the game clock's (state_manager.clock), as every later one is.
+        """
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
             await self.leave_queue(uid)
@@ -653,9 +665,10 @@ class Matchmaker:
             # during their own game.
             await ws_manager.remove_user_from_all_spectating(uid)
 
-        created = await create(session, int(time.time() * 1000))
+        created = await create(session, self._state_manager.clock.now_ms())
         if not created:
             return None
+        await end_reads(session)
         return await self._launch(created, base_time, inc_time, connection_manager, arena)
 
     async def _launch(
@@ -834,6 +847,11 @@ class Matchmaker:
                     raise MatchmakingError("player_not_found")
                 if await contact_rules.blocked_either_way(session, c_id, a_id):
                     raise MatchmakingError("challenge_closed")
+                # A closing account's challenge is dead (task 51.4): account.request_deletion commits the request before
+                # it takes the challenge down, and in that window nobody may start a game with the account.
+                if await session.scalar(select(User.id).where(User.id == c_id, *account_state.open_account())) is None:
+                    await self.leave_queue(c_id)
+                    raise MatchmakingError("challenge_gone")
                 lo, hi = self._waiting_window(prefs)
                 if not lo <= acceptor_rating <= hi:
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
