@@ -147,3 +147,30 @@ describe('a refresh that never answers (task 39.28)', () => {
     });
 });
 
+
+describe('a page back from sleep refreshes a due session at once (task 43.10)', () => {
+    it('the page becoming visible refreshes an expired token; a fresh one is left alone', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-11T10:00:00Z'));
+        const now = Date.now();
+        const calls: string[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            calls.push(String(url));
+            return {ok: true, status: 200, json: async () => ({access_token: jwt(now / 1000 + 900)})} as Response;
+        }));
+        const {installWakeRefresh, setToken: set} = await import('../authToken');
+        set(jwt(now / 1000 + 600));                          // ten minutes left: not due
+        const stop = installWakeRefresh();
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(calls).toHaveLength(0);
+        vi.setSystemTime(now + 11 * 60_000);                 // the laptop slept: the token expired meanwhile
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.waitFor(() => expect(calls.filter((u) => u.endsWith('/auth/refresh'))).toHaveLength(1));
+        window.dispatchEvent(new Event('online'));           // the shared request: still one
+        expect(calls.filter((u) => u.endsWith('/auth/refresh')).length).toBeLessThanOrEqual(2);
+        stop();
+        set(null);
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
+});

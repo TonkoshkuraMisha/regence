@@ -103,3 +103,50 @@ describe('pingServer', () => {
         expect(await pingServer()).toBe(-1);
     });
 });
+
+describe('a refused token is refreshed once (task 43.10)', () => {
+    type Reply = {status: number; body?: unknown};
+
+    function serve(api: Reply[], refresh: Reply) {
+        const seen: { url: string; auth: string | undefined }[] = [];
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+            const headers = (init.headers ?? {}) as Record<string, string>;
+            seen.push({url: String(url), auth: headers.Authorization});
+            const reply = String(url).endsWith('/auth/refresh') ? refresh : api.shift() ?? {status: 200};
+            return {ok: reply.status < 400, status: reply.status, json: async () => reply.body ?? {}} as Response;
+        }));
+        return seen;
+    }
+
+    it('a 401 refreshes the session and repeats the request with the new token', async () => {
+        setToken('old');
+        const seen = serve([{status: 401}, {status: 200, body: {id: 3}}], {status: 200, body: {access_token: 'fresh'}});
+        expect(await apiRequest<{ id: number }>('/profile/me')).toEqual({id: 3});
+        expect(seen.map((s) => [s.url.split('/api/v1')[1], s.auth])).toEqual([
+            ['/profile/me', 'Bearer old'], ['/auth/refresh', undefined], ['/profile/me', 'Bearer fresh']]);
+    });
+
+    it('no session: the 401 comes back and the player is logged out', async () => {
+        setToken('old');
+        serve([{status: 401}], {status: 401});
+        const res = await apiResponse('/profile/me');
+        expect(res.status).toBe(401);
+        const {getToken} = await import('../authToken');
+        expect(getToken()).toBeNull();
+    });
+
+    it('requests that got a 401 at once share one refresh', async () => {
+        setToken('old');
+        const seen = serve([{status: 401}, {status: 401}, {status: 200}, {status: 200}], {status: 200, body: {access_token: 'fresh'}});
+        await Promise.all([apiResponse('/a'), apiResponse('/b')]);
+        expect(seen.filter((s) => s.url.endsWith('/auth/refresh'))).toHaveLength(1);
+    });
+
+    it('no token, or the sign-in itself: the 401 is the answer, no refresh', async () => {
+        const seen = serve([{status: 401}, {status: 401}], {status: 200, body: {access_token: 'x'}});
+        await apiResponse('/profile/me');
+        setToken('jwt');
+        await apiResponse('/auth/login', {method: 'POST'});
+        expect(seen.some((s) => s.url.endsWith('/auth/refresh'))).toBe(false);
+    });
+});

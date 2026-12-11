@@ -82,6 +82,33 @@ function schedule(token: string | null): void {
     }, Math.max(1_000, exp - Date.now() - REFRESH_AHEAD_MS));
 }
 
+/**
+ * Refreshes the session at once when the token is due (expired or within REFRESH_AHEAD_MS): the page coming back into
+ * view or the network coming back (task 43.10) - the timer may have slept with the laptop, and the first request after
+ * waking should not be the one that finds out. Not due, or not logged in - nothing.
+ */
+export function refreshIfDue(now: number = Date.now()): void {
+    const exp = current ? expiresAt(current) : null;
+    if (exp === null || exp - now > REFRESH_AHEAD_MS) return;
+    void refreshOutcome().then((outcome) => {
+        if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+        else if (outcome.kind === 'unavailable') retryLater();
+    });
+}
+
+/** Listens for the page becoming visible and the network coming back (refreshIfDue); returns the way to stop. */
+export function installWakeRefresh(): () => void {
+    const onWake = () => {
+        if (document.visibilityState !== 'hidden') refreshIfDue();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+    return () => {
+        document.removeEventListener('visibilitychange', onWake);
+        window.removeEventListener('online', onWake);
+    };
+}
+
 /** Current access token from page memory; null — the player is not logged in (or login is still being restored). */
 export function getToken(): string | null {
     return current;
