@@ -44,7 +44,7 @@ dependencies = [
     "prompt-toolkit==3.0.53",
     "pydantic==2.13.4",
     "pydantic-core==2.46.4",
-    "pydantic-settings==2.14.2",
+    "pydantic-settings==2.16.4",
     "pygments==2.20.0",
     "pyjwt==2.15.0",
     "python-chess==1.999",
