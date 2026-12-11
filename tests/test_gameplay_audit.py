@@ -66,7 +66,7 @@ async def test_outsider_does_not_get_position_in_rejection(game):
     socket = await _run(_user(999), [{"action": "make_move", "game_id": game, "move": "e2e4"}])
     error = socket.events("error")[0]
     assert error["message"] == "not_your_turn"
-    assert error["fen"] is None and error["pgn"] is None
+    assert "fen" not in error and "pgn" not in error and "state_version" not in error   # absent, not null (51.3)
 
 
 # --- a failure after an accepted move does not break the broadcast -----------------------------------------

@@ -9,7 +9,10 @@
 // match_found (game start or restore), move_made (a move: position, clocks, state version), game_over (the result
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
 // spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
-// refusal with a code from src/core/errors.py). Actions the hook sends:
+// refusal with a code from src/core/errors.py, or a refused move with its position), move_ack (a resent move answered
+// with the current position). An error or move_ack reaches every tab of the player: one naming a game touches only the
+// tab with that game, and a position goes only onto that tab's own live game, never older than it shows (task 51.3,
+// isOwnGamePosition). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
 // chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
@@ -182,6 +185,37 @@ function berserkFrom(data: any): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
 
+/**
+ * The claim panel data from a snapshot of one's own game (match_found over WebSocket or HTTP): opponent_gone_ms,
+ * claim_after_ms, max_wait_ms (src/services/game_state.opponent_gone_fields); null when the snapshot has none - both
+ * players are there.
+ */
+export function opponentGoneFrom(data: any): OpponentGone | null {
+    const goneMs = Number(data?.opponent_gone_ms);
+    if (data?.game_id == null || data.opponent_gone_ms == null || !Number.isFinite(goneMs)) return null;
+    return {
+        gameId: Number(data.game_id), since: Date.now() - goneMs,
+        claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
+    };
+}
+
+/**
+ * Whether a position carried by a refusal or a move_ack may go on this tab's board (task 51.3). The server sends both
+ * to every tab of the player, and another tab may play a bot, watch someone else's game or show an older game: the
+ * position must name this tab's own live game (not a watched one) and must not be older than the version the board
+ * already shows - a late answer never takes the board back. A position without a version (an old server) is trusted
+ * on the game id alone.
+ */
+export function isOwnGamePosition(data: any, ownGameId: number | null, watchingGameId: number | null,
+                                  shownVersion: number): boolean {
+    if (ownGameId === null || watchingGameId !== null) return false;
+    if (data?.game_id == null || Number(data.game_id) !== ownGameId) return false;
+    return data.state_version == null || Number(data.state_version) >= shownVersion;
+}
+
+/** Refusals of a request to watch a game (spectate_game): they name the game asked for. */
+const SPECTATE_REFUSALS = new Set(['spectate_unavailable', 'spectators_full']);
+
 export interface UseGameSocketResult {
     berserk: BerserkState;
     /** Play "berserk": half of one's own time without increment for an extra point for a win. */
@@ -197,7 +231,7 @@ export interface UseGameSocketResult {
     createdInviteCode: string | null;
     inviteCopied: boolean;
     /** Puts a whole game on the board from a server snapshot: a match_found event or an HTTP response (my-active, join, accept). */
-    applyMatchFoundSnapshot: (data: any) => void;
+    applyMatchFoundSnapshot: (data: any, fromSocket?: boolean) => void;
     /** Updates the game in progress from a move snapshot: a move_made event or a fresher my-active response. */
     applyMoveMadeSnapshot: (data: any) => void;
     /** Publishes a lobby challenge with the chosen control and game type (WebSocket and, for reliability, HTTP). */
@@ -265,6 +299,8 @@ export function useGameSocket({
     const spectatingRef = useRef<number | null>(spectatingGameId);
     // Whether the watched game is a Chess960 one (spectate_started variant): its positions load without castling (42.16).
     const spectatingChess960Ref = useRef(false);
+    // The game this tab last asked to watch and has no answer for yet: its refusal is shown here, not in other tabs.
+    const spectateAskedRef = useRef<number | null>(null);
     useEffect(() => {
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
@@ -339,7 +375,8 @@ export function useGameSocket({
 
     // A whole-game snapshot: a new game (start, rematch, accepted challenge) or restoring one's own game in progress
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
-    const applyMatchFoundSnapshot = useCallback((data: any) => {
+    // fromSocket: the snapshot is the WebSocket match_found (fresh, in order with the other events), not an HTTP answer.
+    const applyMatchFoundSnapshot = useCallback((data: any, fromSocket = false) => {
         if (!data || !data.game_id) return;
         // Fischer Random game (21.3): chess.js cannot replay 960 castling, so the game runs on its own page.
         if (data.variant === 'chess960') {
@@ -391,6 +428,12 @@ export function useGameSocket({
         // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
         if (isNewMatch || data.hourglass !== undefined) setHourglass(data.hourglass === true);
+        // The opponent dropped out before this snapshot (task 41.4): the claim panel comes back - from a reconnect's
+        // match_found and from an HTTP snapshot alike (task 51.3). Only the socket's match_found (or a new game) clears
+        // it: an HTTP answer computed before an opponent_disconnected event may arrive after it (review of #863), so a
+        // poll only ever sets the panel; its clearing stays with the socket events.
+        const gone = opponentGoneFrom(data);
+        if (gone || fromSocket || isNewMatch) setOpponentGone(gone);
         myColorRef.current = assignedColor;
         setMyColor(assignedColor);
         setStateVersion(ver);
@@ -497,13 +540,7 @@ export function useGameSocket({
         gameSocket.connect(token);
 
         const handleMatchFound = (data: any) => {
-            applyMatchFoundSnapshot(data);
-            // A reconnect snapshot of a game whose opponent is gone (task 41.4) brings the claim panel back.
-            const goneMs = Number(data.opponent_gone_ms);
-            setOpponentGone(data.game_id != null && Number.isFinite(goneMs) && data.opponent_gone_ms != null ? {
-                gameId: Number(data.game_id), since: Date.now() - goneMs,
-                claimAfterMs: Number(data.claim_after_ms ?? 0), maxWaitMs: goneMs + Number(data.max_wait_ms ?? 0),
-            } : null);
+            applyMatchFoundSnapshot(data, true);
         };
 
         // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
@@ -595,6 +632,7 @@ export function useGameSocket({
         };
 
         const handleSpectateStarted = (data: any) => {
+            if (Number(data.game_id) === spectateAskedRef.current) spectateAskedRef.current = null;
             if (gameIdRef.current && !gameOverResultRef.current) {
                 // While the response was pending, one's own game started: we do not become a spectator.
                 gameSocket.send('leave_spectate', {game_id: data.game_id});
@@ -659,8 +697,45 @@ export function useGameSocket({
             }
         };
 
+        // A position of one's own game from outside move_made - a refused move or a move_ack - checked by the caller
+        // with isOwnGamePosition: the board, its history and the version the next move is sent with.
+        const putServerPosition = (data: any) => {
+            const synced = loadSnapshot(data, false);
+            if (synced) {
+                setGame(synced);
+                setHistory(synced.history({verbose: true}));
+                setViewIndex(-1);
+            }
+            if (data.state_version != null) {
+                const ver = Number(data.state_version);
+                setStateVersion(ver);
+                stateVersionRef.current = ver;
+            }
+        };
+
+        // The answer to a resent move (the same command_id, applied once - websockets._move_ack): its position is the
+        // server's current one, so the board shows it at once instead of waiting for the poll. Only a newer position of
+        // this tab's own game, and only the pieces: the ack carries no clocks, san or game_over, so the version is NOT
+        // advanced - the move_made of that version (if it still comes) or the next poll applies in full, with clocks,
+        // sound, the draw-offer reset and the result (review of #863). A sound was already played for the move.
+        const handleMoveAck = (data: any) => {
+            if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
+            if (data.state_version == null || Number(data.state_version) <= stateVersionRef.current) return;
+            const synced = loadSnapshot(data, false);
+            if (!synced) return;
+            setGame(synced);
+            setHistory(synced.history({verbose: true}));
+            setViewIndex(-1);
+        };
+
         const handleServerError = (data: any) => {
             console.warn('Server rejected the action:', data);
+            // An error reaches every tab of the player (task 51.3). One that names a game concerns only the tab with
+            // that game: its own, the one it watches or the one it has just asked to watch. Any other tab - a bot game,
+            // another game, someone else's game watched - leaves its board, sound and status alone.
+            const namedGame = data.game_id == null ? null : Number(data.game_id);
+            if (namedGame !== null && namedGame !== gameIdRef.current && namedGame !== spectatingRef.current
+                && namedGame !== spectateAskedRef.current) return;
             // The action was duplicated (WS + HTTP, a retry after reconnect), and the game has already
             // started from the first of the requests: "you are already playing" is not an error here.
             if (data.code === 'self_in_game' && gameIdRef.current && !gameOverResultRef.current) return;
@@ -668,17 +743,21 @@ export function useGameSocket({
                 // The text comes from the catalog by code; the server's English text only for an unknown code.
                 const message = serverErrorMessage(data.code, data.params, data.message);
                 if (message) setDrawOfferStatus(message);
-                // Watching ended from the server's side (the game is over or gone, or a child the viewer may not see
-                // joined - src/services/kid_watchers.py): the board leaves the watched game instead of freezing on it
-                // with the error text (task 45.19, A-6). The text stays shown.
-                if (data.code === 'spectate_unavailable' && spectatingRef.current
-                    && (data.game_id === undefined || Number(data.game_id) === spectatingRef.current)) {
-                    spectatingRef.current = null;
-                    spectatingChess960Ref.current = false;
-                    setSpectatingGameId(null);
-                    setGame(new Chess());
-                    setHistory([]);
-                    setViewIndex(-1);
+                if (SPECTATE_REFUSALS.has(data.code)) {
+                    if (namedGame !== null && namedGame === spectateAskedRef.current) spectateAskedRef.current = null;
+                    // Watching ended from the server's side (the game is over or gone, or a child the viewer may not
+                    // see joined - src/services/kid_watchers.py): the board leaves the watched game instead of freezing
+                    // on it with the error text (task 45.19, A-6). Only a refusal naming the watched game does it - a
+                    // click on a finished game B never kicks the spectator of game A (task 51.3). The text stays shown.
+                    if (data.code === 'spectate_unavailable' && namedGame !== null
+                        && namedGame === spectatingRef.current) {
+                        spectatingRef.current = null;
+                        spectatingChess960Ref.current = false;
+                        setSpectatingGameId(null);
+                        setGame(new Chess());
+                        setHistory([]);
+                        setViewIndex(-1);
+                    }
                     return;
                 }
                 // Only a refusal of the player's own challenge ends the search (task 41.26); any other error -
@@ -687,22 +766,15 @@ export function useGameSocket({
                     searchParamsRef.current = null;
                     setIsSearching(false);
                 }
-                // A move rejected by the rate limit comes with the current position:
-                // it must be put back on the board (below). Other refusals do not touch the position.
-                if (!data.fen && !data.pgn) return;
             }
+            // A refused move (no code: reject_move) or a coded refusal of a move with the position (rate-limited,
+            // malformed): the move this tab showed at once is taken back. Only onto the board of that very game, never
+            // older than what it shows (task 51.3); a refusal without a position (game_inactive) moves nothing.
+            if (data.code && !data.fen && !data.pgn) return;
+            if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
             clearPremove();
             playAudio('illegal');
-            const syncedGame = loadSnapshot(data, false);
-            if (syncedGame) {
-                setGame(syncedGame);
-                setHistory(syncedGame.history({verbose: true}));
-            }
-            if (data.state_version !== undefined) {
-                const ver = Number(data.state_version);
-                setStateVersion(ver);
-                stateVersionRef.current = ver;
-            }
+            putServerPosition(data);
         };
 
         gameSocket.on('connected', handleConnected);
@@ -722,6 +794,7 @@ export function useGameSocket({
         gameSocket.on('opponent_disconnected', handleOpponentDisconnected);
         gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
+        gameSocket.on('move_ack', handleMoveAck);
 
         return () => {
             gameSocket.off('connected', handleConnected);
@@ -741,6 +814,7 @@ export function useGameSocket({
             gameSocket.off('opponent_disconnected', handleOpponentDisconnected);
             gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);
+            gameSocket.off('move_ack', handleMoveAck);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
         exitBotGame, playAudio]);
@@ -1067,6 +1141,7 @@ export function useGameSocket({
     }, [createdInviteCode]);
 
     const handleSpectateGame = useCallback((targetGameId: number) => {
+        spectateAskedRef.current = targetGameId;     // its refusal is shown in this tab (handleServerError)
         gameSocket.send('spectate_game', {game_id: targetGameId});
     }, []);
 
