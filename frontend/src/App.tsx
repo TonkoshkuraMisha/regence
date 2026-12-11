@@ -43,6 +43,7 @@ import LanguageSwitcher from './components/LanguageSwitcher';
 import {showFailure} from './services/failures';
 import {FailureToasts} from './components/ui/FailureToasts';
 import {dropPushSubscription} from './services/push';
+import {useDocumentTitle} from './components/nav/useDocumentTitle';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -236,6 +237,7 @@ export default function App() {
     const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const location = useLocation();
+    useDocumentTitle();   // the tab title follows the page and the language (task 48.11)
     // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
     const [inviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.trim() || undefined);
 
