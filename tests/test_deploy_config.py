@@ -113,3 +113,22 @@ def test_dockerfile_cmd_is_valid_json_with_graceful_shutdown():
     args = json.loads(command.removeprefix("CMD "))
     assert args[0] == "uvicorn"
     assert args[args.index("--timeout-graceful-shutdown") + 1] == "10"
+
+
+def test_every_image_a_dockerfile_pulls_is_pinned_by_digest():
+    """
+    Supply chain (standard section 10, task 51.10): the uv image was copied from by tag only, so a moved tag could swap
+    the binary that installs every dependency. Every FROM and every COPY --from of a registry image names a digest; a
+    COPY --from of an earlier stage of the same file needs none.
+    """
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for dockerfile in (root / "Dockerfile", root / "frontend" / "Dockerfile"):
+        text = dockerfile.read_text(encoding="utf-8")
+        stages = set(re.findall(r"^FROM \S+ AS (\S+)", text, re.M | re.I))
+        images = re.findall(r"^FROM (\S+)", text, re.M) + re.findall(r"^COPY --from=(\S+)", text, re.M)
+        pulled = [image for image in images if image not in stages]
+        assert pulled, dockerfile
+        assert all(re.search(r"@sha256:[0-9a-f]{64}$", image) for image in pulled), (dockerfile, pulled)

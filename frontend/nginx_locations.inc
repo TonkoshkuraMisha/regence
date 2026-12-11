@@ -27,8 +27,10 @@ location /api/v1/ws/ {
 
 # Login, registration, account restore, password change and reset (task 35.13, standard section 10): limited per address
 # here, in front of every API process, so password guessing stays limited even while Redis (the API's own limiter) is
-# down. The zone and its rate are in nginx.conf.
-location ~ ^/api/v1/(auth/(login|register|restore|change-password|oauth/google/signup)|account/password-reset(/confirm)?)$ {
+# down. The zone and its rate are in nginx.conf. Every other route that checks a password or a code is here too (task
+# 51.10): account deletion, binding or removing the e-mail, kid mode (the password or the guardian code) and the
+# two-step sign-in setup, enable and disable (the password and the app's code).
+location ~ ^/api/v1/(auth/(login|register|restore|change-password|oauth/google/signup|2fa/(setup|enable|disable))|account/(password-reset(/confirm)?|delete|email(/remove)?|kid-mode))$ {
     limit_req zone=account_guard burst=20 nodelay;
     include /etc/nginx/conf.d/api_proxy.inc;
 }
