@@ -349,6 +349,9 @@ Every day the system is read cold by an agent that did not write the code: the c
 day's slice of a weekly rotation. The rules - what is read on which day, the ten bug classes, how a finding is recorded
 and the log - are in `docs/STANDARD.md`, "Process records", "Daily cold audit".
 
+**Full project audit** (before a release or after a large merge, by the owner's choice): the prompt in
+`docs/reviews/FULL_AUDIT_PROMPT.md` - the whole repository, `dev` and `master`, with every external finding re-verified.
+
 **Automatic run.** A Claude Code routine "Regence daily cold audit" (claude.ai/code/routines) runs every day at
 05:00 Kyiv time on a fresh checkout of `dev` and opens a pull request `audit: cold audit YYYY-MM-DD`. It runs in the
 cloud, not on any of the three hosts, and leaves nothing but that pull request, so it does not matter which machine is
