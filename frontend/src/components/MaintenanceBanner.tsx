@@ -14,7 +14,7 @@ import {quietFailure} from '../services/failures';
 export const POLL_MS = 5 * 60_000;
 
 export function MaintenanceBanner() {
-    const {t, language} = useI18n();
+    const {t, date} = useI18n();
     const [at, setAt] = useState<Date | null>(null);
 
     useEffect(() => {
@@ -40,7 +40,7 @@ export function MaintenanceBanner() {
     }, [at]);
 
     if (!at) return null;
-    const time = new Intl.DateTimeFormat(language, {weekday: 'short', hour: '2-digit', minute: '2-digit'}).format(at);
+    const time = date(at, 'weekdayTime');
     return (
         <div role="status" aria-live="polite" data-testid="maintenance-banner"
              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-[calc(100vw-2rem)]">

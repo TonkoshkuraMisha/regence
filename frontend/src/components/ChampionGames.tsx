@@ -32,7 +32,7 @@ export function isChampionName(username: string, championId: string): boolean {
 
 /** Champion archive page: header, a paged list of games and a jump to the viewer. */
 export default function ChampionGames() {
-    const {t, dateLocale} = useI18n();
+    const {t, language} = useI18n();
     const {championId} = useParams<{ championId: string }>();
     const navigate = useNavigate();
 
@@ -238,7 +238,7 @@ export default function ChampionGames() {
                                             {game.site || '—'}
                                         </td>
                                         <td className="px-4 py-4 text-center text-boxwood/70 font-mono">
-                                            {gameDisplayDate(game.pgn_date, game.finished_at, dateLocale) ?? '—'}
+                                            {gameDisplayDate(game.pgn_date, game.finished_at, language) ?? '—'}
                                         </td>
                                         <td className="px-4 py-4 text-right whitespace-nowrap">
                                             {guessStarts[String(game.game_id)] !== undefined && (

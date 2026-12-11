@@ -5,7 +5,6 @@
 // failed - a serverErrors.* code). Data: services/gameImport.ts (/api/v1/imports/subscriptions).
 
 import {useEffect, useState} from 'react';
-import {format, parseISO} from 'date-fns';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {MessageKey, UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -22,7 +21,7 @@ interface Props {
 
 /** The daily import switch for one site and the state of its last run. */
 export function DailyImport({source, nick, maxStored}: Props) {
-    const {t, tp, dateLocale} = useI18n();
+    const {t, tp, date} = useI18n();
     const [subscriptions, setSubscriptions] = useState<ImportSubscriptionView[] | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -68,11 +67,11 @@ export function DailyImport({source, nick, maxStored}: Props) {
     const lastRun = current?.last_run_at
         ? (current.last_error
             ? t('gameImport.daily.failed', {
-                date: format(parseISO(current.last_run_at), 'd MMM, HH:mm', {locale: dateLocale}),
+                date: date(current.last_run_at, 'dayTime'),
                 reason: t(`serverErrors.${current.last_error}` as MessageKey, {max: maxStored, retry_after: ''}),
             })
             : t('gameImport.daily.lastRun', {
-                date: format(parseISO(current.last_run_at), 'd MMM, HH:mm', {locale: dateLocale}),
+                date: date(current.last_run_at, 'dayTime'),
                 games: tp('gameImport.daily.games', current.last_added),
             }))
         : t('gameImport.daily.waiting');

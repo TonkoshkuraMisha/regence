@@ -73,7 +73,7 @@ export function MatchBoards({match}: { match: MatchDetail }) {
 
 /** List of the season's and nearest conference matches: one not yet played shows the start time, a running or finished one the score. */
 export function MatchList({matches}: { matches: MatchRow[] }) {
-    const {t, language} = useI18n();
+    const {t, date} = useI18n();
     return (
         <Section title={t('conferences.matches')} testId="conference-matches">
             <p className="text-sm text-boxwood/75">{t('conferences.matchesRules')}</p>
@@ -90,7 +90,7 @@ export function MatchList({matches}: { matches: MatchRow[] }) {
                                 </span>
                                 <span className="text-sm text-boxwood/80">
                                     {m.status === 'scheduled'
-                                        ? new Date(m.starts_at).toLocaleString(language, {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})
+                                        ? date(m.starts_at, 'weekdayDayTime')
                                         : `${matchScore(m.home_score)} : ${matchScore(m.guest_score)}`}
                                     {' · '}{t('arenas.players', {n: m.players})}
                                 </span>
