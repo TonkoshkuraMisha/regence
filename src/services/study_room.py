@@ -42,6 +42,10 @@ MAX_ARROWS = 24
 MAX_HIGHLIGHTS = 32
 # Limit on the number of answer options in a choice question.
 MAX_OPTIONS = 6
+# How many participants a room holds at once (task 43.2): a lesson or a class review, not a broadcast. A player who is not
+# among those present gets study_room_full while it is full; the host always gets in. A soft cap: two newcomers polling at
+# the same instant may both get in (presence is a hash written by the poll, not a transaction) - the room stays small.
+MAX_PARTICIPANTS = 100
 # Allowed arrow colours and highlight tones; an unknown value is replaced by the first.
 COLORS = ("green", "red", "blue", "yellow")
 TONES = ("light", "dark")
@@ -178,7 +182,8 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
         public_question = {k: v for k, v in question.items() if k != "correct"}
         if question.get("revealed"):
             public_question["correct"] = question.get("correct")
-    data = {"code": room["code"], "host": room["host"], "is_host": user_id == room["host_id"],
+    # host_id is for the API's kid rules only (src/api/study.py drops it before answering).
+    data = {"code": room["code"], "host": room["host"], "host_id": room["host_id"], "is_host": user_id == room["host_id"],
             "version": room["version"], "board": room["board"], "chat": [_chat_line(line, user_id) for line in room["chat"]],
             "question": public_question,
             "participants": present}
@@ -191,8 +196,14 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
 
 
 async def poll(code: str, user_id: int, username: str, since: int) -> JsonObject | None:
-    """Room state if the version is newer than since (otherwise None); marks the participant as present."""
+    """
+    Room state if the version is newer than since (otherwise None); marks the participant as present. A newcomer to a
+    room of MAX_PARTICIPANTS present players is refused (study_room_full); the host always gets in.
+    """
     room = await _load(code)
+    present = await _present(code)
+    if user_id != room["host_id"] and username not in present and len(present) >= MAX_PARTICIPANTS:
+        raise DomainError("study_room_full", max=MAX_PARTICIPANTS)
     seen = _seen_key(code)
     await redis_module.redis_client.hset(seen, mapping={username: str(time.time())})
     await redis_module.redis_client.expire(seen, ROOM_TTL_S)

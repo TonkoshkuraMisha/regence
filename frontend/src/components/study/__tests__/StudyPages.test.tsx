@@ -69,6 +69,16 @@ describe('joint review', () => {
         expect(screen.getByTestId('study-lesson')).toHaveTextContent('1 steps');
     });
 
+    it('a child sees a question without its text as numbered options and a masked host as a hidden player (task 43.2)', async () => {
+        stub(room({is_host: false, host: null, host_hidden: true, participants: [null, 'kid'],
+            question: {id: 'q', kind: 'choice', prompt: '', options: ['', ''], text_hidden: true, deadline: Date.now() / 1000 + 60, revealed: false}}));
+        open();
+        expect(await screen.findByTestId('study-question')).toHaveTextContent('Choose an answer');
+        expect(screen.getByTestId('option-0')).toHaveTextContent('Option 1');
+        expect(screen.getByTestId('option-1')).toHaveTextContent('Option 2');
+        expect(screen.queryByText(/null/)).not.toBeInTheDocument();
+    });
+
     it('the student: an answer to a "find the move" question — by a move on their own board', async () => {
         const fetchMock = stub(room({is_host: false, question: {id: 'q', kind: 'move', prompt: 'Your move', deadline: Date.now() / 1000 + 60, revealed: false}}));
         open();

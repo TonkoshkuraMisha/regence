@@ -17,6 +17,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {MessageReportButton} from '../social/Civility';
+import {playerLabel} from '../PlayerNameLink';
 import {downloadText} from '../../services/pgnExport';
 import {studyApi} from '../../services/study';
 import {useKidMode} from '../../services/kidMode';
@@ -222,7 +223,7 @@ export function StudyRoomPage() {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <Link to="/study" className="text-sm text-amber-400 hover:underline">{t('study.title')}</Link>
                 <span className="text-sm" data-testid="study-header">
-                    {t('study.roomLine', {code: room.code, host: room.host})} · {t('study.present', {n: room.participants.length})}
+                    {t('study.roomLine', {code: room.code, host: playerLabel(room.host, t)})} · {t('study.present', {n: room.participants.length})}
                 </span>
             </div>
             <ReservedSlot>
@@ -278,7 +279,7 @@ export function StudyRoomPage() {
                                 <button key={i} type="button" disabled={host || !open || room.my_answer !== undefined}
                                         onClick={() => void run(studyApi.answer(code, i))} data-testid={`option-${i}`}
                                         className={`text-left px-2 py-1 rounded border ${question_.revealed && question_.correct === i ? 'border-emerald-400' : 'border-amber-900/60'} bg-black/30 disabled:opacity-70`}>
-                                    {o}
+                                    {o || t('study.optionN', {n: i + 1})}
                                 </button>
                             ))}
                             {!host && room.my_answer !== undefined && <p data-testid="study-answered">{t('study.answered')}</p>}
@@ -357,8 +358,8 @@ export function StudyRoomPage() {
                     ) : <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-chat">
                         <div className="max-h-48 overflow-y-auto flex flex-col gap-0.5">
                             {room.chat.map((m, i) => (
-                                <p key={i}><span className="text-amber-300">{m.from}:</span> {m.text}{' '}
-                                    {!m.mine && <MessageReportButton target={m.from} text={m.text} studyCode={room.code}/>}
+                                <p key={i}><span className="text-amber-300">{playerLabel(m.from, t)}:</span> {m.text}{' '}
+                                    {!m.mine && m.from && <MessageReportButton target={m.from} text={m.text} studyCode={room.code}/>}
                                 </p>
                             ))}
                         </div>
