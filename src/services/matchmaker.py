@@ -805,18 +805,43 @@ class Matchmaker:
                 if not await self.redis.delete(prefs_key):
                     raise MatchmakingError("challenge_gone")
 
-                started = await self._start_reserved_game(
-                    session,
-                    lambda s, now_ms: self._create_match_record(
-                        s, c_id, a_id, base_time, inc_time, now_ms, is_rated,
-                    ),
-                    base_time, inc_time, connection_manager, (c_id, a_id),
-                )
-            if not started:
-                raise MatchmakingError("player_not_found")
+                try:
+                    started = await self._start_reserved_game(
+                        session,
+                        lambda s, now_ms: self._create_match_record(
+                            s, c_id, a_id, base_time, inc_time, now_ms, is_rated,
+                        ),
+                        base_time, inc_time, connection_manager, (c_id, a_id),
+                    )
+                    if not started:
+                        raise MatchmakingError("player_not_found")
+                except BaseException:
+                    # The start failed after the challenge was taken (task 43.13, P2-03): it goes back to the lobby -
+                    # the challenger's screen is still searching and no event told them otherwise.
+                    await self._restore_challenge(c_id, prefs)
+                    raise
             return int(started["game_id"])
         finally:
             await self._release_players(token, c_id, a_id)
+
+    async def _restore_challenge(self, c_id: int, prefs: JsonObject) -> None:
+        """
+        Puts a taken challenge back in the lobby as it was (its publication time too, so its rating window keeps its
+        width) - unless the challenger is playing by now or has already published another one. A failure is logged: the
+        refusal the acceptor gets matters more than the lobby row.
+        """
+        try:
+            if await self._state_manager.get_active_game_id(c_id) is not None:
+                return
+            if await self.redis.exists(f"queue:prefs:{c_id}"):
+                return
+            base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
+            queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
+            await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
+            await self.redis.sadd("active_queues", queue_name)
+            await self.redis.hset(f"queue:prefs:{c_id}", mapping={k: str(v) for k, v in prefs.items()})
+        except Exception as exc:
+            logger.warning("Could not put the challenge of user %s back in the lobby: %s", c_id, exc)
 
     # ------------------------------------------------------------------ invitations
 
