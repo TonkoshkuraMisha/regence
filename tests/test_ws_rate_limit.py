@@ -214,3 +214,4 @@ async def test_a_malformed_move_echoes_the_position_only_to_a_player(game):
     player = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0}])
     (back,) = player.events("error")
     assert back["code"] == "invalid_message" and back["fen"]
+

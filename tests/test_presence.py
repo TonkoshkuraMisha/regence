@@ -195,3 +195,21 @@ async def test_the_status_poll_holds_no_db_connection_across_redis(client, token
     monkeypatch.setattr(manager, "online_among", online_among)
     statuses(client, token_user_1, "player2")
     assert order == ["end_reads", "redis"]
+
+
+async def test_a_block_hides_the_status_and_the_game_both_ways(client, token_user_1, test_user_1, test_user_2, db_session,
+                                                              frozen_now):
+    """Task 45.16 (A-8): a blocked player saw when the blocker was online, and the "watch" link of their game."""
+    from src.models.social import Block
+
+    await connect(test_user_2.id)
+    await start_game(91, test_user_2.id, 999)
+    db_session.add(Block(blocker_id=test_user_2.id, blocked_id=test_user_1.id))
+    await db_session.commit()
+    assert statuses(client, token_user_1, "player2") == {}                # hidden, exactly like an unknown name
+
+
+def test_the_rule_hides_across_a_block():
+    assert not presence_rules.may_see(is_self=False, shows_presence=True, is_kid=False, kid_follows_viewer=True,
+                                      blocked=True)
+    assert presence_rules.may_see(is_self=True, shows_presence=True, is_kid=False, kid_follows_viewer=True, blocked=True)
