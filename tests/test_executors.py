@@ -10,6 +10,7 @@ import asyncio
 import threading
 from pathlib import Path
 
+import src.worker.tasks  # noqa: F401 - registers every task on the app
 from src.core import executors
 from src.worker.celery_app import LONG_TASK_LIMITS, celery_app
 
@@ -20,7 +21,10 @@ LIGHT_MODULES = ("core/security.py", "services/task_dispatch.py", "services/mail
 def test_the_light_work_never_uses_the_default_pool():
     for relative in LIGHT_MODULES:
         tree = ast.parse((SRC / relative).read_text(encoding="utf-8"))
-        bare = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "to_thread"]
+        bare = [node.lineno for node in ast.walk(tree)
+                if (isinstance(node, ast.Attribute) and node.attr == "to_thread")
+                or (isinstance(node, ast.Name) and node.id == "to_thread")
+                or (isinstance(node, ast.ImportFrom) and any(alias.name == "to_thread" for alias in node.names))]
         assert not bare, f"{relative} runs light work on the default pool (asyncio.to_thread) at lines {bare}"
 
 
@@ -34,7 +38,7 @@ def test_a_full_default_pool_does_not_stall_the_light_pool():
         blocked = asyncio.to_thread(release.wait, 5)                 # the default pool's only thread: an engine wait
         task = asyncio.ensure_future(blocked)
         await asyncio.sleep(0.05)
-        answer = await asyncio.wait_for(executors.run_light(lambda: "hashed"), 1)
+        answer = await asyncio.wait_for(executors.run_hashing(lambda: "hashed"), 1)
         release.set()
         await task
         return answer
@@ -53,3 +57,31 @@ def test_every_task_has_a_time_limit_and_the_long_ones_their_own():
         hard = limits.get("time_limit", conf.task_time_limit)
         assert 0 < soft < hard, name
     assert set(LONG_TASK_LIMITS) <= set(celery_app.tasks)
+
+
+def test_a_network_pool_full_of_slow_calls_does_not_stall_a_sign_in():
+    """The review of #810: slow push endpoints fill the network pool; a password hash still gets its thread at once."""
+    release = threading.Event()
+
+    async def scenario() -> str:
+        slow = [asyncio.ensure_future(executors.run_network(release.wait, 5)) for _ in range(executors.NETWORK_THREADS)]
+        await asyncio.sleep(0.05)
+        answer = await asyncio.wait_for(executors.run_hashing(lambda: "hashed"), 1)
+        release.set()
+        await asyncio.gather(*slow)
+        return answer
+
+    assert asyncio.run(scenario()) == "hashed"
+
+
+def test_an_analysis_over_its_time_limit_says_so_and_is_not_retried(monkeypatch):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    from src.worker import tasks
+
+    def over_the_limit(coroutine):
+        coroutine.close()
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(tasks, "_run", over_the_limit)
+    assert tasks.analyze_game_task.apply(args=(7,)).get() == {"game_id": 7, "status": "timed_out"}
