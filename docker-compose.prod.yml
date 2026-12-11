@@ -14,6 +14,18 @@ x-app-db: &app-db
   POSTGRES_USER: ${POSTGRES_APP_USER:-${POSTGRES_USER}}
   POSTGRES_PASSWORD: ${POSTGRES_APP_PASSWORD:-${POSTGRES_PASSWORD}}
 
+# The background processes (workers, beat) import the same database code as the API but need few connections: a small
+# pool each, so every process's pool fits PostgreSQL's max_connections (task 43.6, tests/test_db_budget.py), and a
+# longer statement timeout - an analysis may legitimately run for minutes.
+x-worker-db: &worker-db
+  DB_POOL_SIZE: "2"
+  DB_MAX_OVERFLOW: "3"
+  DB_STATEMENT_TIMEOUT_MS: "900000"
+
+# One-off jobs (migrations, the puzzle import): no statement timeout - a big import or index build must finish.
+x-job-db: &job-db
+  DB_STATEMENT_TIMEOUT_MS: "0"
+
 x-backend: &backend
   build: .
   image: regence-backend:latest
@@ -53,6 +65,9 @@ services:
       - archive_command=if test -f /wal/%f; then cmp -s %p /wal/%f; else cp %p /wal/%f.tmp && mv /wal/%f.tmp /wal/%f; fi
       - -c
       - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      # Connections: every process's pool fits with room to spare (task 43.6, tests/test_db_budget.py).
+      - max_connections=${DB_MAX_CONNECTIONS:-120}
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -87,7 +102,11 @@ services:
   migrate:
     <<: *backend
     # After the migrations the application and read-only roles get their rights on every table (scripts/db_roles.py).
-    command: ["sh", "-c", "alembic upgrade head && python -m scripts.db_roles"]
+    # A migration waits for a table lock at most MIGRATION_LOCK_TIMEOUT_MS (migrations/env.py, task 43.6) instead of
+    # queueing every player's query behind it; refused, it is tried again a few times while the old version serves.
+    command: ["sh", "-c", "for attempt in 1 2 3 4 5; do alembic upgrade head && break; [ \"$$attempt\" = 5 ] && exit 1; sleep 10; done && python -m scripts.db_roles"]
+    environment:
+      <<: [*backend-env, *job-db]
     restart: "no"
     depends_on:
       db:
@@ -100,6 +119,8 @@ services:
   puzzles:
     <<: *backend
     command: ["python", "-m", "scripts.import_puzzles"]
+    environment:
+      <<: [*backend-env, *job-db]
     restart: "no"
     depends_on:
       migrate:
@@ -144,7 +165,7 @@ services:
     # numbers in containers coincide (src/core/observability.start_worker_metrics_server).
     # The service environment replaces the shared one entirely (YAML merge is shallow), so the shared one is mixed in explicitly.
     environment: &worker-metrics
-      <<: [*backend-env, *app-db]
+      <<: [*backend-env, *app-db, *worker-db]
       WORKER_METRICS_PORT: "9101"
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
     tmpfs:
@@ -196,7 +217,7 @@ services:
     <<: *backend
     command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     environment:
-      <<: [*backend-env, *app-db]
+      <<: [*backend-env, *app-db, *worker-db]
     cpus: 0.1
     depends_on:
       migrate:

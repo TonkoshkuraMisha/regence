@@ -35,6 +35,12 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
+        # Task 43.6: a migration waits for a table lock at most MIGRATION_LOCK_TIMEOUT_MS - queued behind a long player
+        # query it would hold every later query of that table behind itself; refused, it fails fast and the deploy retries
+        # (docker-compose.prod.yml, migrate). No statement limit: a big migration must be allowed to finish.
+        if connection.dialect.name == "postgresql":
+            context.execute(f"SET LOCAL lock_timeout = {int(settings.MIGRATION_LOCK_TIMEOUT_MS)}")
+            context.execute("SET LOCAL statement_timeout = 0")
         context.run_migrations()
 
 

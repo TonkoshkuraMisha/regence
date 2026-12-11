@@ -516,7 +516,13 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 #### RegenceDbPoolNearLimit
 - **Players:** requests start to wait and time out.
 - **Check:** slow queries (`pg_stat_activity`, `pg_stat_statements`); a request holding a session across a network call.
-- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with Postgres `max_connections`.
+- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with `DB_MAX_CONNECTIONS` (PostgreSQL's
+  `max_connections`, 120 by default; `tests/test_db_budget.py` checks that every process's pool fits).
+- **Limits (task 43.6):** every connection runs under `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`, 60 s for the API,
+  15 min for the workers, none for the migrations and the puzzle import), `lock_timeout` (`DB_LOCK_TIMEOUT_MS`, 10 s) and
+  `idle_in_transaction_session_timeout` (`DB_IDLE_TX_TIMEOUT_MS`, 5 min). A migration waits for a lock at most
+  `MIGRATION_LOCK_TIMEOUT_MS` (5 s) and the `migrate` service retries it five times, 10 s apart, while the old version
+  serves; the workers and beat keep small pools (2 + 3).
 - **Follow-up:** fix the query or the session scope; a test for it.
 
 #### RegenceEnginePoolBusy
