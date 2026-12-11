@@ -312,9 +312,10 @@ export function useGameSocket({
     const [inviteCopied, setInviteCopied] = useState(false);
     const [berserk, setBerserk] = useState<BerserkState>(NO_BERSERK);
 
-    // WebSocket handlers outlive a single render, so current values are read from refs.
     // Self-clearing statuses: their timers die with the board (task 42.20).
     const later = useLater();
+
+    // WebSocket handlers outlive a single render, so current values are read from refs.
     const spectatingRef = useRef<number | null>(spectatingGameId);
     // Whether the watched game is a Chess960 one (spectate_started variant): its positions load without castling (42.16).
     const spectatingChess960Ref = useRef(false);
