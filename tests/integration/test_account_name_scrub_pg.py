@@ -1,6 +1,7 @@
 """
 The deleted name leaves the stored copies on a real PostgreSQL (task 51.2): the JSON key filters of account_names.scrub
-(payload ->> 'from', attachment ->> 'white') and the bulk update of games.pgn by primary key are PostgreSQL SQL there,
+(lower(payload ->> 'from'), attachment ->> 'white', the created_at bound) and the bulk update of games.pgn by primary key
+are PostgreSQL SQL there,
 which the SQLite suite (tests/test_account_name_scrub.py) cannot prove.
 """
 
@@ -33,6 +34,7 @@ async def test_anonymise_rewrites_pgn_notifications_and_cards_on_postgres(pg, re
                  pgn=pgn),
             Notification(user_id=other.id, kind="rematch", payload={"from": "scrub_leaver", "game_id": "g"}),
             Notification(user_id=other.id, kind="challenge", payload={"from": "scrub_leaverx", "code": "c"}),
+            Notification(user_id=other.id, kind="post_comment", payload={"from": "SCRUB_Leaver", "post_id": 1}),
             Post(author_id=other.id, body="", attachment={"kind": "game", "ref": "1", "white": "scrub_other",
                                                           "black": "scrub_leaver"}),
         ])
@@ -46,6 +48,7 @@ async def test_anonymise_rewrites_pgn_notifications_and_cards_on_postgres(pg, re
         assert f'[Black "{anonymous}"]' in stored and "scrub_leaver" not in stored
         payloads = {n.kind: n.payload for n in (await db.execute(select(Notification))).scalars()}
         assert payloads == {"rematch": {"from": anonymous, "game_id": "g"},
-                            "challenge": {"from": "scrub_leaverx", "code": "c"}}
+                            "challenge": {"from": "scrub_leaverx", "code": "c"},
+                            "post_comment": {"from": anonymous, "post_id": 1}}
         card = (await db.execute(select(Post.attachment))).scalar_one()
         assert card["black"] == anonymous and card["white"] == "scrub_other"

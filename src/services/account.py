@@ -20,7 +20,7 @@ opponents):
 
 Anonymisation is not row removal: games are shared with opponents and stay in their history and rating, but without the
 player's name (deleted_<id>). The name is replaced in its stored copies too (task 51.2, src/services/account_names.py):
-the PGN tags and comments of the player's games, the name keys of other players' notifications and the game and
+the PGN tags of the player's games, the name keys of other players' notifications and the game and
 tournament cards in their posts and messages; account_names.NAME_COPIES lists every column that can hold a name and how
 it is handled. The invitation the player registered with (users.invite_id) is cleared.
 Everything personal is erased - the tables in PERSONAL_TABLES (progress, puzzles, records,
@@ -519,7 +519,9 @@ async def anonymise(db: AsyncSession, user: User, now: datetime | None = None) -
 
     anonymous = await _anonymous_name(db, user.id)
     # The copies of the name in game records, other players' notifications and cards go first (task 51.2).
-    await account_names.scrub(db, user.id, user.username, anonymous)
+    # created_at is read by a query: a server default is not loaded on an object fresh from an insert.
+    registered_at = await db.scalar(select(User.created_at).where(User.id == user.id))
+    await account_names.scrub(db, user.id, user.username, anonymous, registered_at=registered_at)
     user.username = anonymous
     user.username_key = anonymous
     if user.email:

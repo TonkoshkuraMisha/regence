@@ -46,9 +46,14 @@ from src.services import kid_mode
 MESSAGE_KINDS = ("game", "position", "puzzle", "lesson", "tournament", "library")
 POST_KINDS = (*MESSAGE_KINDS, "achievement")
 # The card keys that snapshot an account's username, per kind (task 51.2, GDPR): when that account is anonymised,
-# account_names.scrub rewrites them in the stored cards of everyone's posts and messages. A library card names the
-# players of an archive game, not accounts, so it is not listed.
+# account_names.scrub rewrites them in the stored cards of everyone's posts and messages.
 CARD_NAME_KEYS: dict[str, tuple[str, ...]] = {"game": ("white", "black"), "tournament": ("owner",)}
+# The other card kinds, with why they hold no account's name (a guard test checks the two maps cover POST_KINDS).
+CARD_KINDS_WITHOUT_ACCOUNT_NAMES: dict[str, str] = {
+    "position": "a FEN only", "puzzle": "the position and its rating", "lesson": "a lesson identifier",
+    "library": "the players of an archive game from the library's PGN files, not accounts",
+    "achievement": "the author's own achievement code and date; the author's posts go with the account",
+}
 # Valid format of a lesson identifier and an achievement code (checked before touching the database).
 LESSON_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 ACHIEVEMENT_CODE = re.compile(r"^[a-z0-9_]{1,32}$")
