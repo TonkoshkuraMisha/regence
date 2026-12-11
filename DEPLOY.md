@@ -332,6 +332,16 @@ startup and logs an error if Redis runs otherwise (`game_state.check_redis_durab
 in `games:db_sync_pending` and the timeout-loop leader catches it up within a tick; the alert `RegenceDbCopyLagging`
 fires if a copy stays behind for a minute.
 
+**Redis memory cap (owner decision of 11.12.2026).** Redis has its own cap `--maxmemory ${REDIS_MAXMEMORY:-600mb}`
+(~60% of the container's `REDIS_MEM_LIMIT`; the rest covers fragmentation - RSS runs 10-30% above `used_memory` - and
+the AOF rewrite fork) with `--maxmemory-policy
+noeviction`: at the cap new writes are refused, no key is ever evicted, and the kernel does not kill the container. The
+API checks it at startup (`game_state.check_redis_memory_cap`); `RegenceRedisMemoryHigh` warns at 85% of the cap and
+`RegenceRedisNoMemoryCap` when there is no cap at all. The
+first deploy with this setting recreates the `redis` container (its command changed): live games pause for the few
+seconds of the restart and continue from the AOF. To apply it without waiting for that deploy:
+`docker compose exec redis redis-cli CONFIG SET maxmemory 600mb` and `... CONFIG SET maxmemory-policy noeviction`.
+
 **No time lost to an outage (task 35.2).** Every API process writes a heartbeat to Redis every 0.5 s, on a task of its
 own (a slow timeout pass is not an outage, task 39.39). A process that starts after a gap of 5 s or more (a crash, a
 deploy, a host reboot) first moves the clocks of every running game forward by the gap, before it serves any move; the
@@ -576,12 +586,24 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** `docker compose up -d beat worker-notify` (exactly one beat process per stack).
 - **Follow-up:** why it stopped (out of memory, a crash loop) - the container's exit code and log.
 
+#### RegenceRedisNoMemoryCap
+- **Players:** nothing yet; but without its own cap Redis grows until the kernel kills the container at
+  `REDIS_MEM_LIMIT`, and every live game and queue stalls (review of 11.12.2026) - and `RegenceRedisMemoryHigh`, which
+  measures against the cap, stays silent.
+- **Check:** `docker compose exec redis redis-cli CONFIG GET maxmemory*`; was the container recreated after the command
+  changed (`docker compose ps redis`, its start time)?
+- **Mitigate:** `redis-cli CONFIG SET maxmemory 600mb` and `CONFIG SET maxmemory-policy noeviction` at once; then
+  `docker compose up -d redis` at a quiet moment so the command line holds it.
+- **Follow-up:** who or what removed the flag (an override file, a manual `CONFIG SET`).
+
 #### RegenceRedisMemoryHigh
-- **Players:** nothing yet; at the cap (`REDIS_MEM_LIMIT`) Redis is restarted and every live game and queue stalls for
-  seconds (the data survives in the AOF).
+- **Players:** nothing yet; at Redis's own cap (`REDIS_MAXMEMORY`, ~60% of the container's `REDIS_MEM_LIMIT`) Redis
+  refuses new writes (`noeviction`, review of 11.12.2026): new games, moves and logins fail with errors until memory is
+  freed - nothing is evicted, and the container is not killed by the kernel as it was without a cap.
 - **Check:** `docker compose exec redis redis-cli --bigkeys`; `redis-cli info memory`; a growing Celery queue
   (`CeleryAnalysisQueueBacklog`) is the usual cause.
-- **Mitigate:** drain the queue (more workers), or raise `REDIS_MEM_LIMIT` together with this alert's threshold.
+- **Mitigate:** drain the queue (more workers), or raise `REDIS_MAXMEMORY` together with `REDIS_MEM_LIMIT` (keep the cap
+  at ~60% of the container: fragmentation and the AOF rewrite fork); live: `redis-cli CONFIG SET maxmemory <bytes>`.
 - **Follow-up:** a key without a lifetime (task 45.20, F-14) - give it one.
 
 ## 7. Load test

@@ -13,6 +13,8 @@ Who sees it (the same rule as the player search and personal invitations, src/ap
 - a player who turned the dot off in the settings (users.show_presence) - nobody else;
 - a child in kid mode - only the players the child follows (owner decision 9.1 of 02.12.2026: a stranger learns nothing
   about a child, the presence of a child included);
+- two players with a block between them (either way) - not each other (task 45.16, A-8: a blocked player kept seeing
+  when the blocker was online and which game they played - the "watch" link included);
 - anyone else - every signed-in player. Guests see no dots: the presence endpoint needs a login.
 A hidden status is None, and the client draws no dot - never "offline", which would be a false fact.
 
@@ -38,10 +40,10 @@ def status_of(*, online: bool, playing: bool) -> PresenceStatus:
     return "online" if online else "offline"
 
 
-def may_see(*, is_self: bool, shows_presence: bool, is_kid: bool, kid_follows_viewer: bool) -> bool:
+def may_see(*, is_self: bool, shows_presence: bool, is_kid: bool, kid_follows_viewer: bool, blocked: bool = False) -> bool:
     """Whether the viewer may see this player's status (the module description has the rule and its reasons)."""
     if is_self:
         return True
-    if not shows_presence:
+    if not shows_presence or blocked:
         return False
     return kid_follows_viewer if is_kid else True

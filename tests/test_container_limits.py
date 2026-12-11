@@ -68,3 +68,23 @@ def test_the_workers_and_beat_have_health_checks():
     """Task 43.7: every background service reports its health (`docker compose ps`), not only the API."""
     for name in ("worker", "worker-simulation", "worker-notify", "beat"):
         assert SERVICES[name].get("healthcheck", {}).get("test"), name
+
+
+def _bytes(size: str) -> int:
+    """A size as compose (1g) and Redis (700mb) write it, in bytes; both use powers of 1024."""
+    units = {"k": 1024, "kb": 1024, "m": 1024 ** 2, "mb": 1024 ** 2, "g": 1024 ** 3, "gb": 1024 ** 3}
+    number = size.rstrip("kmgbKMGB")
+    return int(number) * units[size[len(number):].lower()]
+
+
+def test_redis_has_a_memory_cap_below_its_container_and_evicts_nothing():
+    """
+    Owner decision of 11.12.2026 (review item 4, option "a"): without its own cap Redis grew until the kernel killed the
+    container. The cap sits at most ~65% of mem_limit (fragmentation, the AOF rewrite fork) and nothing is evicted.
+    """
+    command = SERVICES["redis"]["command"]
+    cap = command[command.index("--maxmemory") + 1]
+    assert command[command.index("--maxmemory-policy") + 1] == "noeviction"
+    default_cap = cap.split(":-")[1].rstrip("}")
+    default_limit = SERVICES["redis"]["mem_limit"].split(":-")[1].rstrip("}")
+    assert 0 < _bytes(default_cap) <= 0.65 * _bytes(default_limit)

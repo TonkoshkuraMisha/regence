@@ -2,9 +2,10 @@
 // "Your challenge" card in the game hall (owner's remark of 02.12: after challenging, the player did not see their own
 // challenge). While a lobby challenge waits for an opponent, or a direct challenge from a profile waits for the friend's
 // answer, the left column shows what the others see: the player's name and rating, to whom (the open lobby or the named
-// player), the time control with its category, rated or casual, and how long it has been waiting. A lobby challenge
-// can be cancelled here. The values come from the server's lobby entry of the player when it is there (GET
-// /profile/matchmaking/queue, the same row other players get), otherwise from what the client has just sent.
+// player), the time control with its category, rated or casual, and how long it has been waiting. Both can be
+// cancelled here (a direct challenge since the owner's report of 11.12.2026: cancelling withdraws its invitation). The
+// values come from the server's lobby entry of the player when it is there (GET /profile/matchmaking/queue, the same
+// row other players get), otherwise from what the client has just sent.
 // When nobody takes an open lobby challenge for BOT_OFFER_AFTER_MS, the card offers a bot instead (task 41.14, owner
 // decision P7 - only an offer: the button withdraws the challenge and opens the choice of opponent).
 // Texts: the newGame.* and common.* catalog keys.
@@ -28,6 +29,8 @@ export interface OwnChallenge {
     rated: boolean;
     /** When the challenge was made (Date.now()), for the waiting time. */
     since: number;
+    /** The invitation code of a direct challenge: cancelling withdraws exactly this one. */
+    code?: string;
 }
 
 interface Props {
@@ -35,7 +38,7 @@ interface Props {
     username: string;
     /** The rating the lobby shows next to the name (the server's lobby entry); null - not known yet. */
     rating: number | null;
-    /** Cancels a lobby challenge; without it the card has no cancel button. */
+    /** Cancels the challenge (a lobby one, or withdraws a direct one); without it the card has no cancel button. */
     onCancel?: () => void;
     /** Withdraws the challenge and opens the choice of a bot; without it no bot is offered. */
     onPlayBot?: () => void;

@@ -239,6 +239,9 @@ DB_SYNC_BATCH = 50
 # The Redis persistence a production server must run with: every write reaches the disk before the reply, so an
 # acknowledged move survives a crash of Redis or of the whole server (docker-compose.prod.yml).
 REQUIRED_REDIS_PERSISTENCE = {"appendonly": "yes", "appendfsync": "always"}
+# The memory rule of production Redis (owner decision of 11.12.2026, review item 4): a cap of its own, and at it new
+# writes are refused rather than any key evicted - a game state or a session must never silently disappear.
+REQUIRED_REDIS_EVICTION_POLICY = "noeviction"
 
 
 def _coerce_state(raw: GameState) -> GameState:
@@ -608,6 +611,10 @@ class GameStateManager:
         self._last_reconcile_ms = 0
         self._missing_state_seen: set[int] = set()
         self.clock: Clock = SystemClock()
+        # The post-game follow-ups running in the background (task 43.13, P2-05): kept so they are not collected, and
+        # awaited at shutdown (settle_followups). followups_inline - run them in the caller instead (the test default).
+        self._followups: set[asyncio.Task[None]] = set()
+        self.followups_inline = False
 
     def _get_key(self, game_id: int) -> str:
         return f"game:{game_id}:state"
@@ -616,12 +623,14 @@ class GameStateManager:
             self, game_id: int, white_id: int, black_id: int, base_time_ms: int, increment_ms: int,
             is_rated: bool = True, start_fen: str | None = None, white_time_ms: int | None = None,
             black_time_ms: int | None = None, arena: JsonObject | None = None, hourglass: bool = False,
+            odds_kind: str | None = None, odds_giver: str | None = None,
     ) -> None:
         """
         Creates the state of a new game in Redis, adds it to active_games, game_deadlines and sets the players'
         user:{id}:current_game. Clocks -- base_time_ms for each side unless a custom time is passed (odds).
         arena -- an arena game (33.3): {"arena_id": ..., "berserk_allowed": bool} -- goes into the game state.
-        hourglass -- an "hourglass" clock (odds, 21.1).
+        hourglass -- an "hourglass" clock (odds, 21.1). odds_kind and odds_giver ("white" / "black") -- odds with a giver
+        (material, time, tempo), kept for the rematch (task 43.13, P2-07).
         """
         now_ms = self.clock.now_ms()
         state = {
@@ -649,6 +658,8 @@ class GameStateManager:
             "rematch_offer": "",
             "hourglass": "1" if hourglass else "0",
         }
+        if odds_kind and odds_giver in ("white", "black"):
+            state["odds_kind"], state["odds_giver"] = odds_kind, odds_giver
         if arena:
             state["arena_id"] = str(arena["arena_id"])
             state["berserk_allowed"] = "1" if arena.get("berserk_allowed") else "0"
@@ -735,11 +746,16 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def get_game_state(self, game_id: int) -> GameState | None:
-        """The game state from Redis (numbers converted to int); if the hash is missing -- restoration from the DB or None."""
+    async def get_game_state(self, game_id: int, *, recover: bool = True,
+                             viewer_id: int | None = None) -> GameState | None:
+        """
+        The game state from Redis (numbers converted to int); if the hash is missing -- restoration from the DB or None.
+        recover=False - Redis only (a refusal echoing the position must not do the database work, review of 11.12.2026);
+        viewer_id - the player who asks: a finished game is restored only for its own players (_recover_state_from_db).
+        """
         state = await self.redis.hgetall(self._get_key(game_id))
         if not state:
-            return await self._recover_state_from_db(game_id)
+            return await self._recover_state_from_db(game_id, viewer_id) if recover else None
         return _coerce_state(state)
 
     async def claim_game_end(
@@ -794,7 +810,7 @@ class GameStateManager:
                 except WatchError:
                     continue
 
-    async def _recover_state_from_db(self, game_id: int) -> GameState | None:
+    async def _recover_state_from_db(self, game_id: int, viewer_id: int | None = None) -> GameState | None:
         """
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
         saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
@@ -803,11 +819,19 @@ class GameStateManager:
         lost the race reads the hash that is there, and one whose row changed meanwhile (an abort or a finish that
         cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
         failure occurred.
+
+        viewer_id - the player whose action asks (owner's review of 11.12.2026): a finished game is brought back only for
+        its own players, so nobody can fill Redis with old games by naming ids; None - an internal caller, any game. The
+        PGN replay runs in a thread (it is CPU work), and the database connection is not held across the Redis
+        WATCH/MULTI: the row is read first, and the re-check inside the transaction takes its own short session.
         """
         try:
             async with AsyncSessionLocal() as db:
                 db_game = await db.get(Game, game_id)
                 if not db_game:
+                    return None
+                if (viewer_id is not None and db_game.status != GameStatus.IN_PROGRESS
+                        and int(viewer_id) not in (db_game.white_player_id, db_game.black_player_id)):
                     return None
 
                 now_ms = self.clock.now_ms()
@@ -850,56 +874,63 @@ class GameStateManager:
                     "black_disconnect_started_at": "0",
                     "hourglass": "1" if db_game.hourglass else "0",
                 }
-                moves_uci = recovered_moves_uci(state["board_fen"], state["pgn"], db_game.initial_fen,
-                                                db_game.state_version or 0)
-                if moves_uci is not None:
-                    state["moves_uci"] = moves_uci
                 if status_str == "in_progress":
                     # An arena game: without these fields berserk would get the increment again after restoration.
                     from src.services import arena as arena_service
                     state.update(await arena_service.game_state_fields(db, game_id))
-                # Written only while there is no hash, in one WATCH/MULTI (task 43.11): two restorations at once (a
-                # reconnect, the pinger, reconciliation after Redis was lost) and a move between them - a plain HSET of
-                # the later one wrote the older database row over the move. The loser reads the hash that is there.
-                key = self._get_key(game_id)
-                restart = False
-                async with self.redis.pipeline(transaction=True) as pipe:
-                    while True:
-                        try:
-                            await pipe.watch(key)
-                            if await pipe.exists(key):
-                                await pipe.unwatch()
-                                break
-                            # The row may have changed since it was read: an abort or a finish committed meanwhile and
-                            # cleared Redis - a running snapshot written now would be a ghost game holding both players.
-                            fresh = await db.scalar(select(Game.status).where(Game.id == game_id)
-                                                    .execution_options(populate_existing=True))
-                            if fresh != db_game.status:
-                                await pipe.unwatch()
-                                restart = True
-                                break
-                            pipe.multi()
-                            pipe.hset(key, mapping=state)
-                            if status_str != "in_progress":
-                                # A finished game is restored for the rematch and post-game chat --
-                                # without a lifetime such hashes would accumulate in Redis indefinitely.
-                                pipe.expire(key, FINISHED_STATE_TTL_S)
-                            else:
-                                pipe.sadd("active_games", str(game_id))
-                                pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})
-                                pipe.set(f"user:{db_game.white_player_id}:current_game", str(game_id))
-                                pipe.set(f"user:{db_game.black_player_id}:current_game", str(game_id))
-                            await pipe.execute()
+            # The session is closed: the replay and the Redis transaction below hold no database connection.
+            moves_uci = await asyncio.to_thread(recovered_moves_uci, state["board_fen"], state["pgn"],
+                                                db_game.initial_fen, db_game.state_version or 0)
+            if moves_uci is not None:
+                state["moves_uci"] = moves_uci
+            # Written only while there is no hash, in one WATCH/MULTI (task 43.11): two restorations at once (a
+            # reconnect, the pinger, reconciliation after Redis was lost) and a move between them - a plain HSET of
+            # the later one wrote the older database row over the move. The loser reads the hash that is there.
+            key = self._get_key(game_id)
+            restart = False
+            async with self.redis.pipeline(transaction=True) as pipe:
+                while True:
+                    try:
+                        await pipe.watch(key)
+                        if await pipe.exists(key):
+                            await pipe.unwatch()
                             break
-                        except WatchError:
-                            continue
-                if restart:
-                    return await self._recover_state_from_db(game_id)       # once more, from the final row
-                raw = await self.redis.hgetall(key)
-                return _coerce_state(raw) if raw else None
+                        # The row may have changed since it was read: an abort or a finish committed meanwhile and
+                        # cleared Redis - a running snapshot written now would be a ghost game holding both players.
+                        fresh = await self._stored_status(game_id)
+                        if fresh != db_game.status:
+                            await pipe.unwatch()
+                            restart = True
+                            break
+                        pipe.multi()
+                        pipe.hset(key, mapping=state)
+                        if status_str != "in_progress":
+                            # A finished game is restored for the rematch and post-game chat --
+                            # without a lifetime such hashes would accumulate in Redis indefinitely.
+                            pipe.expire(key, FINISHED_STATE_TTL_S)
+                        else:
+                            pipe.sadd("active_games", str(game_id))
+                            pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})
+                            pipe.set(f"user:{db_game.white_player_id}:current_game", str(game_id))
+                            pipe.set(f"user:{db_game.black_player_id}:current_game", str(game_id))
+                        await pipe.execute()
+                        break
+                    except WatchError:
+                        continue
+            if restart:
+                return await self._recover_state_from_db(game_id, viewer_id)   # once more, from the final row
+            raw = await self.redis.hgetall(key)
+            return _coerce_state(raw) if raw else None
         except Exception as e:
             logger.error("Failed to recover game %s from DB: %s", game_id, e)
             return None
+
+    @staticmethod
+    async def _stored_status(game_id: int) -> GameStatus | None:
+        """The game's status in the database now - in a short session of its own (the re-check inside a WATCH)."""
+        async with AsyncSessionLocal() as db:
+            status: GameStatus | None = await db.scalar(select(Game.status).where(Game.id == game_id))
+            return status
 
     async def set_rematch_offer(self, game_id: int, value: str) -> bool:
         """
@@ -1493,6 +1524,26 @@ class GameStateManager:
             return False
         return True
 
+    async def check_redis_memory_cap(self) -> bool:
+        """
+        Startup check (review of 11.12.2026): production Redis has a memory cap (maxmemory > 0) and evicts nothing
+        (REQUIRED_REDIS_EVICTION_POLICY) - without a cap the kernel kills the container at its limit, with an evicting
+        policy a game state could vanish. A mismatch is logged as an error in production; the server still starts.
+        """
+        try:
+            cap = int((await self.redis.config_get("maxmemory")).get("maxmemory", 0))
+            policy = (await self.redis.config_get("maxmemory-policy")).get("maxmemory-policy")
+        except Exception:
+            logger.warning("Could not read the Redis memory settings (CONFIG GET); the memory cap is unverified")
+            return False
+        if cap <= 0 or policy != REQUIRED_REDIS_EVICTION_POLICY:
+            log = logger.error if settings.is_production else logger.info
+            log("Redis maxmemory is %s with policy %s, required a cap (> 0) with %s: without a cap the kernel kills "
+                "Redis at the container limit, an evicting policy can drop a game state", cap, policy,
+                REQUIRED_REDIS_EVICTION_POLICY)
+            return False
+        return True
+
     async def finish_game(self, db: AsyncSession, game_id: int, result: str, termination: str,
                           final_pgn: str | None = None) -> JsonObject:
         """
@@ -1508,10 +1559,12 @@ class GameStateManager:
         """
         Records the result (_record_finish) and returns it with the follow-up work still to run: the anti-cheat
         assessment, the next Swiss round and queuing the analysis (_after_finish, in its own session). A caller that
-        broadcasts the result sends the last move and game_over FIRST and only then awaits the follow-up (task 39.11):
+        broadcasts the result sends the last move and game_over FIRST and only then calls the follow-up (task 39.11):
         the opponent must not wait seconds to see the mate while the clock runs, and the next round's match_found must
-        not arrive before game_over. Counts a failed record (task 35.17): the transaction with the result and the
-        ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        not arrive before game_over. The follow-up starts the work in the background and returns at once (task 43.13,
+        P2-05): run in the socket's message loop, it held the player's next messages - pong included - behind it.
+        Counts a failed record (task 35.17): the transaction with the result and the ratings rolled back, the game stays
+        in games:pending_finish and the reconciliation retries it.
         """
         try:
             updates = await self._record_finish(db, game_id, result, termination, final_pgn)
@@ -1523,15 +1576,27 @@ class GameStateManager:
 
         async def followup() -> None:
             # Only for a result recorded now: a repeated call (a game already recorded, or none) has nothing to follow.
-            if recorded:
+            if not recorded:
+                return
+            if self.followups_inline:
                 await self._after_finish(game_id, rated)
+                return
+            task = asyncio.create_task(self._after_finish(game_id, rated), name=f"followup:{game_id}")
+            self._followups.add(task)
+            task.add_done_callback(self._followups.discard)
         return updates, followup
+
+    async def settle_followups(self) -> None:
+        """Waits for the post-game follow-ups still running (a shutdown, tests)."""
+        while self._followups:
+            await asyncio.gather(*list(self._followups), return_exceptions=True)
 
     async def _after_finish(self, game_id: int, rated: bool) -> None:
         """
         The work that may wait until the result is broadcast: the telemetry anti-cheat (rated games), the next Swiss
         round (17.2) and queuing the analysis. Its own session: the caller's one is released before network I/O. Each
-        step is logged and skipped on failure - the result is already recorded.
+        step is logged and skipped on failure - the result is already recorded (a background task must never fail
+        silently, task 43.13).
         """
         from src.services import arena as arena_service
         async with AsyncSessionLocal() as db:
@@ -1546,7 +1611,10 @@ class GameStateManager:
             except Exception as arena_err:
                 logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
         # We do not wait for the broker: publishing runs in a thread.
-        schedule_game_analysis_in_background(game_id)
+        try:
+            schedule_game_analysis_in_background(game_id)
+        except Exception as analysis_err:
+            logger.error("Scheduling the analysis failed after game %s: %s", game_id, analysis_err)
 
     @staticmethod
     async def _after_abort(game_id: int) -> None:
@@ -1952,6 +2020,13 @@ class GameStateManager:
         # We mark the time before the pass: a failed reconciliation must not repeat every half second.
         self._last_reconcile_ms = now_ms
         await self.reconcile_unfinished_games(now_ms, manager=manager)
+        # Challenges of players gone with a crashed worker (task 43.13, P2-02).
+        from src.services.connection_manager import manager as connections
+        from src.services.matchmaker import matchmaker
+        try:
+            await matchmaker.prune_absent_challengers(connections.is_user_online)
+        except Exception:
+            logger.exception("Pruning the lobby challenges of absent players failed")
 
     def _record_timeout_failure(self, game_id: int, now_ms: int) -> None:
         """Counts a game check failure and postpones the next attempt (exponentially, no longer than TIMEOUT_RETRY_MAX_MS)."""

@@ -85,6 +85,7 @@ const ClubsPage = lazy(() => import('./components/clubs/ClubsPage').then((m) => 
 const ImportPage = lazy(() => import('./components/gameImport/ImportPage').then((m) => ({default: m.ImportPage})));
 const TransparencyPage = lazy(() => import('./components/TransparencyPage').then((m) => ({default: m.TransparencyPage})));
 const PrivacyPage = lazy(() => import('./components/PrivacyPage').then((m) => ({default: m.PrivacyPage})));
+const HelpPage = lazy(() => import('./components/HelpPage').then((m) => ({default: m.HelpPage})));
 const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
 const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
 const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
@@ -631,6 +632,7 @@ export default function App() {
                         <Route path="/feed/post/:postId" element={<PostPage/>}/>
                         <Route path="/rules" element={<CommunityRulesPage/>}/>
                         <Route path="/privacy" element={<PrivacyPage/>}/>
+                        <Route path="/help" element={<HelpPage/>}/>
                         <Route path="/terms" element={<TermsPage/>}/>
                         {/* Showcase of shared design components: not in the menu (docs/ARCHITECTURE.md#regence-shared-design-components). */}
                         <Route path="/design" element={<DesignGallery/>}/>

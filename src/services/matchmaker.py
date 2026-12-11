@@ -127,6 +127,15 @@ def validate_time_control(base_time_ms: int, increment_ms: int) -> tuple[int, in
     return base_ms, inc_ms
 
 
+# A player's own cancel of their challenge (withdraw) is remembered this long: a failed start that took the challenge
+# meanwhile does not put it back (review of #840).
+WITHDRAWN_TTL_S = 60
+
+
+def _withdrawn_key(uid: int) -> str:
+    return f"queue:withdrawn:{int(uid)}"
+
+
 def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
     """Rated and friendly challenges lie in different queues and are never paired with each other."""
     return f"queue:{base_ms}:{inc_ms}" if rated else f"queue:{base_ms}:{inc_ms}:casual"
@@ -175,7 +184,7 @@ def _odds_start(invite: JsonObject, creator_id: int, white_id: int) -> JsonObjec
     giver = chess.WHITE if giver_white else chess.BLACK
     white_ms, black_ms = odds_times(kind, giver, int(invite.get("base_time_ms", 180000)))
     return {"start_fen": odds_fen(kind, giver), "white_time_ms": white_ms, "black_time_ms": black_ms, "kind": kind,
-            "hourglass": kind == HOURGLASS}
+            "hourglass": kind == HOURGLASS, "giver": "white" if giver_white else "black"}
 
 
 class Matchmaker:
@@ -339,6 +348,7 @@ class Matchmaker:
                 return matched_game_id
 
         await self.leave_queue(uid)
+        await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
         # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
         # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
         await self.redis.zadd(queue_name, {str(uid): rating})
@@ -360,6 +370,28 @@ class Matchmaker:
             uid, username, "rated" if rated else "casual", base_ms, inc_ms,
         )
         return None
+
+    async def prune_absent_challengers(self, is_online: Callable[[int], Awaitable[bool]]) -> list[int]:
+        """
+        Takes down the lobby challenges of players with no live connection anywhere (task 43.13, P2-02): a challenge is
+        removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its players' challenges
+        stayed in the lobby for good - an acceptor got a game against nobody. Run by the leader's periodic pass
+        (game_state._maybe_reconcile); presence goes stale PRESENCE_STALE_MS after a crash. Returns the removed players.
+        """
+        removed = []
+        for player in await self.get_queue_players():
+            uid = int(player["user_id"])
+            if not await is_online(uid):
+                await self.leave_queue(uid)
+                removed.append(uid)
+        if removed:
+            logger.info("Lobby challenges of absent players removed: %s", removed)
+        return removed
+
+    async def withdraw(self, user_id: int) -> None:
+        """The player cancels their own challenge (the lobby's "Cancel"): remembered for WITHDRAWN_TTL_S, then left."""
+        await self.redis.set(_withdrawn_key(user_id), "1", ex=WITHDRAWN_TTL_S)
+        await self.leave_queue(user_id)
 
     async def leave_queue(self, user_id: int) -> None:
         """
@@ -533,6 +565,10 @@ class Matchmaker:
             "white_time_ms": white_ms,
             "black_time_ms": black_ms,
             "hourglass": bool(odds.get("hourglass")),
+            # Odds with a giver (material, time, tempo): kept in the game state so a rematch gives the same odds to the
+            # same player (task 43.13, P2-07).
+            "odds_kind": odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None,
+            "odds_giver": odds.get("giver"),
         }
 
     async def _create_match_record(
@@ -639,6 +675,8 @@ class Matchmaker:
             black_time_ms=created.get("black_time_ms"),
             arena=arena,
             hourglass=bool(created.get("hourglass")),
+            odds_kind=created.get("odds_kind"),
+            odds_giver=created.get("odds_giver"),
         )
         await self._notify_match_found(connection_manager, created, base_time, inc_time, arena)
         logger.info(
@@ -804,18 +842,46 @@ class Matchmaker:
                 if not await self.redis.delete(prefs_key):
                     raise MatchmakingError("challenge_gone")
 
-                started = await self._start_reserved_game(
-                    session,
-                    lambda s, now_ms: self._create_match_record(
-                        s, c_id, a_id, base_time, inc_time, now_ms, is_rated,
-                    ),
-                    base_time, inc_time, connection_manager, (c_id, a_id),
-                )
-            if not started:
-                raise MatchmakingError("player_not_found")
+                try:
+                    started = await self._start_reserved_game(
+                        session,
+                        lambda s, now_ms: self._create_match_record(
+                            s, c_id, a_id, base_time, inc_time, now_ms, is_rated,
+                        ),
+                        base_time, inc_time, connection_manager, (c_id, a_id),
+                    )
+                    if not started:
+                        raise MatchmakingError("player_not_found")
+                except BaseException:
+                    # The start failed after the challenge was taken (task 43.13, P2-03): it goes back to the lobby -
+                    # the challenger's screen is still searching and no event told them otherwise.
+                    await self._restore_challenge(c_id, prefs)
+                    raise
             return int(started["game_id"])
         finally:
             await self._release_players(token, c_id, a_id)
+
+    async def _restore_challenge(self, c_id: int, prefs: JsonObject) -> None:
+        """
+        Puts a taken challenge back in the lobby as it was (its publication time too, so its rating window keeps its
+        width) - unless the challenger is playing by now or has already published another one. A failure is logged: the
+        refusal the acceptor gets matters more than the lobby row.
+        """
+        try:
+            if await self._state_manager.get_active_game_id(c_id) is not None:
+                return
+            if await self.redis.exists(_withdrawn_key(c_id)):
+                return                       # the challenger cancelled meanwhile (review of #840): never resurrected
+            # Claim the row first (HSETNX on one field): a challenge the player published meanwhile is never overwritten.
+            if not await self.redis.hsetnx(f"queue:prefs:{c_id}", "user_id", str(c_id)):
+                return
+            base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
+            queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
+            await self.redis.hset(f"queue:prefs:{c_id}", mapping={k: str(v) for k, v in prefs.items()})
+            await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
+            await self.redis.sadd("active_queues", queue_name)
+        except Exception as exc:
+            logger.warning("Could not put the challenge of user %s back in the lobby: %s", c_id, exc)
 
     # ------------------------------------------------------------------ invitations
 
@@ -887,6 +953,28 @@ class Matchmaker:
         invite: JsonObject = json.loads(raw)
         return invite
 
+    async def cancel_private_invite(self, code: str, user_id: int) -> bool:
+        """
+        The author withdraws their invitation (a link or a direct challenge, owner's report of 11.12.2026: a challenge
+        could not be cancelled). Only the author may: anyone else's code - False, as for a code that does not exist, so
+        the answer does not tell whose a code is. The DELETE is the same single winner as in accept_private_invite: if
+        the opponent has just accepted, the delete finds nothing and the game goes on (False). A code that is not in
+        Redis may be held by a start that will put it back (_put_back_invite), so the withdrawal is written first, as a
+        member of the set ``invite_withdrawn:{code}`` for INVITE_TTL_S, and the delete comes second; the put-back writes
+        first and reads the set second. Whatever the interleaving, a link its author withdrew does not come back. A set,
+        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's.
+        """
+        key = f"invite:{code}"
+        raw = await self.redis.get(key)
+        if raw and int(json.loads(raw).get("creator_id", 0)) != int(user_id):
+            return False
+        withdrawn = f"invite_withdrawn:{code}"
+        async with self.redis.pipeline(transaction=True) as pipe:  # the mark never exists without its expiry (G-6)
+            pipe.sadd(withdrawn, str(int(user_id)))
+            pipe.expire(withdrawn, INVITE_TTL_S)
+            await pipe.execute()
+        return bool(await self.redis.delete(key))
+
     async def accept_private_invite(self, code: str, acceptor_id: int) -> JsonObject | None:
         """
         Atomically consumes the invitation and assigns colours (without starting the game). None -- no invitation, it has
@@ -936,13 +1024,18 @@ class Matchmaker:
     async def _put_back_invite(self, code: str, raw: str) -> None:
         """
         Returns an invitation consumed by a start that was refused, with the time it had left (expires_at; a link from
-        before that field gets INVITE_TTL_S). A link whose time ran out meanwhile is not returned. NX: a code is random,
+        before that field gets INVITE_TTL_S). A link whose time ran out meanwhile, or that its author withdrew meanwhile
+        (invite_withdrawn, cancel_private_invite), is not returned. NX: a code is random,
         nothing else can have taken it meanwhile, and a put-back never overwrites.
         """
-        expires_at = json.loads(raw).get("expires_at")
+        invite = json.loads(raw)
+        expires_at = invite.get("expires_at")
         left_s = INVITE_TTL_S if expires_at is None else float(expires_at) - self.clock()
         if left_s >= 1:
             await self.redis.set(f"invite:{code}", raw, ex=int(left_s), nx=True)
+            # Written first, read second (see cancel_private_invite): the author withdrew it while the start held it.
+            if await self.redis.sismember(f"invite_withdrawn:{code}", str(int(invite.get("creator_id", 0)))):
+                await self.redis.delete(f"invite:{code}")
 
     async def start_game_from_invite(
             self,

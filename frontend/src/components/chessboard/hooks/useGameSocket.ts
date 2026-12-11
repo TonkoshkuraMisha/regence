@@ -16,7 +16,8 @@
 // the lists, polled every 1.5 s in a live game or a search, every 6 s otherwise, not at all in a hidden tab:
 // GET /profile/games/my-active (the player's game in progress), GET /profile/matchmaking/queue
 // (lobby challenges), GET /profile/games/live (games in progress), GET /profile/games/{id}/summary (the result of a missed
-// game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id}.
+// game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id};
+// an own invitation is withdrawn by POST /profile/matchmaking/invite/{code}/cancel (there is no socket action for it).
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
 
 import {inviteOddsFields} from '../odds';
@@ -212,6 +213,14 @@ export interface UseGameSocketResult {
     /** Asks the server to create an invitation link (create_invite); the code arrives in an invite_created event. */
     handleCreatePrivateInvite: () => void;
     handleCopyInviteLink: () => void;
+    /**
+     * Withdraws the player's own invitation (a link or a direct challenge, owner's report of 11.12.2026): POST
+     * /profile/matchmaking/invite/{code}/cancel. ``code`` - the invitation to withdraw (a direct challenge keeps its
+     * own: the link in the panel is cleared when the game type changes, the sent challenge is not); without it, the link
+     * in the panel. The link is dropped at once; a 404 (accepted or expired meanwhile) is quiet - an accepted one
+     * arrives as match_found anyway.
+     */
+    cancelPrivateInvite: (code?: string | null) => void;
     /** Asks the server to make the player a spectator of a game; the board switches on the spectate_started event. */
     handleSpectateGame: (targetGameId: number) => void;
     handleSendChatMessage: () => void;
@@ -1049,6 +1058,14 @@ export function useGameSocket({
         setTimeout(() => setInviteCopied(false), 2500);
     }, [createdInviteCode]);
 
+    const cancelPrivateInvite = useCallback((code?: string | null) => {
+        const withdrawn = code ?? createdInviteCode;
+        if (!withdrawn) return;
+        if (withdrawn === createdInviteCode) setCreatedInviteCode(null);
+        apiResponse(`/profile/matchmaking/invite/${encodeURIComponent(withdrawn)}/cancel`, {method: 'POST'})
+            .catch(quietFailure('withdraw the invitation'));
+    }, [createdInviteCode]);
+
     const handleSpectateGame = useCallback((targetGameId: number) => {
         gameSocket.send('spectate_game', {game_id: targetGameId});
     }, []);
@@ -1109,7 +1126,7 @@ export function useGameSocket({
     return {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         applyMatchFoundSnapshot, applyMoveMadeSnapshot, startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
-        handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
+        handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
         berserk, handleBerserk,
         opponentGone: opponentGone && opponentGone.gameId === gameId && !gameOverResult ? opponentGone : null,

@@ -37,6 +37,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+import chess
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -75,7 +76,7 @@ from src.services.game_state import (
     state_manager,
 )
 from src.services.matchmaker import MatchmakingError, chess960_start, matchmaker
-from src.services.odds import HOURGLASS
+from src.services.odds import HOURGLASS, odds_fen, odds_times
 from src.services.rating import classify_time_control
 
 logger = logging.getLogger(__name__)
@@ -154,6 +155,8 @@ async def create_rematch_game(db: AsyncSession, prev_state: JsonObject,
     are swapped - that is how the rematch is fair; the default decision 20.11); the setup is taken from the FEN header in the
     game's PGN.
     A rematch of an "hourglass" game is also an "hourglass": the handicap is shared and does not depend on colours.
+    A rematch of a game with odds by one player (material, time, tempo) gives the same odds to the same player, who now
+    plays the other colour (task 43.13, P2-07: it started from the standard position with equal clocks).
     The checks of player availability and the game start are in matchmaker.start_pvp_game.
     """
     odds = None
@@ -163,6 +166,13 @@ async def create_rematch_game(db: AsyncSession, prev_state: JsonObject,
         odds = {"start_fen": start, "white_time_ms": base_ms, "black_time_ms": base_ms, "kind": "chess960"}
     elif is_hourglass(prev_state):
         odds = {"white_time_ms": base_ms, "black_time_ms": base_ms, "kind": HOURGLASS, "hourglass": True}
+    elif prev_state.get("odds_kind") and prev_state.get("odds_giver") in ("white", "black"):
+        kind = str(prev_state["odds_kind"])
+        # The same player gives the odds; the colours swap, so they now play the other colour.
+        giver = chess.BLACK if prev_state["odds_giver"] == "white" else chess.WHITE
+        white_ms, black_ms = odds_times(kind, giver, base_ms)
+        odds = {"start_fen": odds_fen(kind, giver), "white_time_ms": white_ms, "black_time_ms": black_ms, "kind": kind,
+                "hourglass": False, "giver": "white" if giver == chess.WHITE else "black"}
     return await matchmaker.start_pvp_game(
         white_id=int(prev_state["black_id"]),
         black_id=int(prev_state["white_id"]),
@@ -298,13 +308,14 @@ class GameRef:
         await broadcast_to_game_participants_and_spectators(self.game_id, self.white_id, self.black_id, payload)
 
 
-async def _load_game(data: JsonObject) -> GameRef:
+async def _load_game(ctx: ActionContext, data: JsonObject) -> GameRef:
     """
-    The game from data["game_id"] by the state in Redis (a lost state is restored from the database); an unknown
-    game - the action is ignored. The player's participation is not checked here - see _participant_game.
+    The game from data["game_id"] by the state in Redis (a lost state is restored from the database - a finished game
+    only for its own players, so naming old ids does not fill Redis, owner's review of 11.12.2026); an unknown game -
+    the action is ignored. The player's participation is not checked here - see _participant_game.
     """
     gid = data["game_id"]  # checked by the action's schema (src/api/ws_protocol.py)
-    state = await state_manager.get_game_state(gid)
+    state = await state_manager.get_game_state(gid, viewer_id=ctx.user.id)
     if not state:
         raise _Ignore
     return GameRef(gid, state, int(state["white_id"]), int(state["black_id"]))
@@ -315,7 +326,7 @@ async def _participant_game(ctx: ActionContext, data: JsonObject, *, in_progress
     The game from data["game_id"] in which the current user is a player.
     in_progress=True - only one in progress, False - only a finished one, None - any.
     """
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     is_active = game.state.get("status") == "in_progress"
     if in_progress is not None and is_active != in_progress:
         raise _Ignore
@@ -377,7 +388,7 @@ async def _board(ctx: ActionContext, data: JsonObject) -> None:
 @action("leave_queue")
 async def _leave_queue(ctx: ActionContext, data: JsonObject) -> None:
     """Withdraw one's own challenge from the lobby."""
-    await matchmaker.leave_queue(ctx.user.id)
+    await matchmaker.withdraw(ctx.user.id)
     await ctx.send({"event": "queue_left"})
 
 
@@ -457,7 +468,7 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     current position and clocks; afterwards moves, chat and the game result come to them. A finished game, or a child's
     game the child has not let this player see (kid_mode.hidden_kids, task 44.4) - the same refusal.
     """
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     if game.state.get("status") != "in_progress":
         await ctx.error("spectate_unavailable")
         return
@@ -467,6 +478,10 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
     if await kid_mode.hidden_kids(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
         # A child's game is watched only by the players the child follows (task 44.4); the answer is the one of a finished
         # game, so the refusal does not tell a stranger that a child plays here.
+        await ctx.error("spectate_unavailable")
+        return
+    if await contact_rules.blocked_among(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        # A block between the viewer and a player (task 45.16, A-8): no watching - the same answer, so it is not told.
         await ctx.error("spectate_unavailable")
         return
     await ctx.release_db()      # the check read the database; the Redis round trips below must not hold the connection
@@ -551,7 +566,7 @@ async def _chat_message(ctx: ActionContext, data: JsonObject) -> None:
         # A moderator disabled chat for the player (task 17.4).
         await ctx.error("chat_banned")
         return
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     if ctx.user.id not in (game.white_id, game.black_id):
         # Only players can write to the game chat: spectators (and anyone who knows the game id)
         # must not spam or suggest moves.
@@ -609,7 +624,7 @@ async def _chat_history(ctx: ActionContext, data: JsonObject) -> None:
     kid mode was turned on stays out - independent review of #715). After a block nothing new is written (chat_closed);
     what both already saw live stays readable to them.
     """
-    game = await _load_game(data)
+    game = await _load_game(ctx, data)
     if ctx.user.id not in (game.white_id, game.black_id):
         await ctx.error("chat_forbidden")
         return
@@ -1155,8 +1170,11 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     }
     game_id = data.get("game_id")
     if action_name == "make_move" and type(game_id) is int and game_id > 0:
-        # The client has already shown the move on the board - we return the current position to it.
-        state = await state_manager.get_game_state(game_id)
+        # The client has already shown the move on the board - we return the current position to it. Redis only: a
+        # refusal (even rate_limited) must not restore any named game from the database (owner's review of 11.12.2026).
+        # The price: right after a Redis loss a refused move carries no position; the reconnect snapshot or the next
+        # accepted action restores the game and resyncs the board.
+        state = await state_manager.get_game_state(game_id, recover=False)
         if state and str(user.id) in (str(state.get("white_id")), str(state.get("black_id"))):
             payload.update(
                 fen=state.get("board_fen"), pgn=state.get("pgn", ""),

@@ -140,6 +140,10 @@ BEAT_LAST_TICK_AGE = Gauge(
 REDIS_USED_MEMORY = Gauge(
     "regence_redis_used_memory_bytes", "Memory used by Redis (INFO used_memory)", multiprocess_mode="mostrecent",
 )
+# Redis's own cap (INFO maxmemory; REDIS_MAXMEMORY, review of 11.12.2026): at it writes are refused (noeviction).
+REDIS_MAX_MEMORY = Gauge(
+    "regence_redis_maxmemory_bytes", "Redis memory cap (INFO maxmemory; 0 - none)", multiprocess_mode="mostrecent",
+)
 # Games between people running now: SCARD of the Redis set active_games, read on every /metrics request.
 ACTIVE_GAMES = Gauge(
     "regence_active_games", "Games between people in progress", multiprocess_mode="mostrecent",
@@ -216,7 +220,7 @@ async def refresh_queue_lengths() -> None:
 async def refresh_scheduler_and_redis(now: float | None = None) -> None:
     """
     Before serving /metrics (task 43.7): the age of the scheduler's last heartbeat (no heartbeat at all reads as a very
-    old one) and Redis's used memory.
+    old one), Redis's used memory and its cap.
     """
     from src.db import redis as redis_module
 
@@ -226,6 +230,7 @@ async def refresh_scheduler_and_redis(now: float | None = None) -> None:
         BEAT_LAST_TICK_AGE.set(max(0.0, now - float(last)) if last else now)
         memory = await redis_module.redis_client.info("memory")
         REDIS_USED_MEMORY.set(float(memory.get("used_memory", 0)))
+        REDIS_MAX_MEMORY.set(float(memory.get("maxmemory", 0)))
     except Exception as exc:  # a metric must not bring down /metrics
         logger.debug("Scheduler or Redis memory metric failed: %s", exc)
 

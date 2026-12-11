@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.11.0"
+    VERSION: str = "0.12.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -231,7 +231,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_ADVICE: int = 20
     RATE_LIMIT_ADVICE_GUEST: int = 6
     # Publishing a challenge to the lobby over HTTP (POST /profile/matchmaking/join, the fallback of the WebSocket
-    # join_queue, which has its own lobby limit): per player per window (task 42.5 - it had none).
+    # join_queue, which has its own lobby limit): per player per window (task 42.5 - it had none). The same number bounds
+    # withdrawing an invitation (POST /profile/matchmaking/invite/{code}/cancel, its own counter).
     RATE_LIMIT_MATCHMAKING_JOIN: int = 20
     # Move check in a game with the mentor (POST /analysis/check-move): each player move is one request
     RATE_LIMIT_MOVE_CHECK: int = 60
@@ -280,6 +281,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_LOGIN_WINDOW_S: int = 60
     RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT: int = 10
     RATE_LIMIT_LOGIN_FAILURES_WINDOW_S: int = 900
+    # Wrong guardian codes of one account per day (task 43.15, P2-22): the code may be as short as 4 characters, and the
+    # per-account login limit alone allowed ~960 guesses a day by the child holding the session; a forgotten code has
+    # its own path (the letter to the guardian, task 41.11).
+    RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY: int = 5
     RATE_LIMIT_REGISTER_PER_IP: int = 5
     RATE_LIMIT_REGISTER_WINDOW_S: int = 3600
     # The beta programme (task 24.4). REGISTRATION_INVITE_ONLY - registration only by invite code (codes are issued by a

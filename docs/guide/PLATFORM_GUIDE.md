@@ -92,6 +92,7 @@ Board pages never need scrolling: the board always fits the window.
 | Community | Leaderboard, conferences, teams | `/leaderboard`, `/conferences`, `/teams` | Rankings and team competitions |
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
 | Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
+| Help | Help | `/help` | Answers to common questions (a forgotten password or guardian code, reports, kid mode, your data); linked from "About" |
 | Community | Support the project | `/support` | Voluntary support and the supporter's badge |
 | Tools | Analysis board | `/tools` | Analyse any position with the engine |
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
@@ -117,9 +118,10 @@ On **Play → New game** (`/`):
   lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
   withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
-- **Challenge a player** from their profile.
+  **Cancel** next to the link withdraws it: nobody can accept it any more.
+- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
-  does not change ratings.
+  does not change ratings; its rematch keeps the same odds for the same player, who then plays the other colour.
 
 You can play **one live game at a time**. Correspondence games and simuls are separate and do not count.
 
@@ -211,7 +213,10 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Opening repertoire** (`/repertoire`): your lines as a tree, drilled by spaced repetition; play against your
   repertoire; after a game the site shows where you left it.
 - **Opening explorer** (in the analysis board): moves from a position with statistics and master games.
-- **Live games** (`/watch`): watch games in progress, the game of the day, themed collections.
+- **Live games** (`/watch`): watch games in progress, the game of the day, themed collections. Games of players
+  against bots are shown there too, as a live diagram refreshed after each bot move (the lobby's "Live" tab links to
+  them). Ladder and tournament games against bots are not shown (fair play). A child's game is shown only to the
+  players the child follows, as with games between people.
 - **Game library** (`/library`): collections of master games, filters by pawn structure and tactical theme.
 - **Chess legends** (`/champions`): the world champions and their games.
 - **Import** (`/import`): your games from lichess and chess.com by nickname or pasted PGN; an optional daily import.
