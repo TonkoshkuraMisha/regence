@@ -25,9 +25,8 @@ Progress is by the themes find_the_threat / blunder_check, the exercise stage by
 
 Where it is stored: exercises -- the defense_drills table (loaded from the sample file, import_drills); progress --
 theme_progress; the exercise the player is solving now -- Redis defense:session:{user_id} (lives SESSION_TTL_S),
-recently served ones -- the list defense:recent:{user_id}. The correct moves, the threat and the refutations are not sent to
-the client before the
-answer (public_view).
+recently served ones -- the list defense:recent:{user_id} (RECENT_KEPT entries, RECENT_TTL_S). The correct moves, the
+threat and the refutations are not sent to the client before the answer (public_view).
 """
 
 import csv
@@ -81,6 +80,9 @@ MATE = 10_000            # mate score in centipawns -- the build script uses it 
 SESSION_TTL_S = 2 * 60 * 60
 # How many recently served exercises are remembered, so as not to repeat them while others are available.
 RECENT_KEPT = 200
+# How long the recent list outlives the player's last drill (task 45.20, F-14): after a month away a repeat does not
+# matter, and a player who never comes back does not keep a key in Redis forever.
+RECENT_TTL_S = 30 * 24 * 60 * 60
 
 # Best moves of a position: uci -> (score from the mover's point of view, opponent's reply from the main line).
 MoveScores = dict[str, tuple[int, str | None]]
@@ -325,6 +327,16 @@ def _recent_key(user_id: int) -> str:
     return f"defense:recent:{user_id}"
 
 
+async def _remember_recent(user_id: int, drill_id: int) -> None:
+    """Adds a drill to the player's recent list: kept to RECENT_KEPT entries and RECENT_TTL_S, in one MULTI."""
+    key = _recent_key(user_id)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        pipe.lpush(key, str(drill_id))
+        pipe.ltrim(key, 0, RECENT_KEPT - 1)
+        pipe.expire(key, RECENT_TTL_S)
+        await pipe.execute()
+
+
 async def _load_session(user_id: int) -> DrillSession | None:
     raw = await redis_module.redis_client.get(_session_key(user_id))
     return DrillSession(**json.loads(raw)) if raw else None
@@ -386,8 +398,7 @@ async def pick(db: AsyncSession, user: User, kind: str) -> DefenseDrill:
     else:
         raise PuzzleError("no_puzzles_available", 404)
     await _save_session(user.id, DrillSession(drill.id, "threat" if kind == "threat" else "move"))
-    await redis_module.redis_client.lpush(_recent_key(user.id), str(drill.id))
-    await redis_module.redis_client.ltrim(_recent_key(user.id), 0, RECENT_KEPT - 1)
+    await _remember_recent(user.id, drill.id)
     return drill
 
 

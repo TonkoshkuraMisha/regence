@@ -122,6 +122,12 @@ class MockPipeline:
     def rpush(self, name, *values):
         self.commands.append(("rpush", name, values))
 
+    def lpush(self, name, *values):
+        self.commands.append(("lpush", name, values))
+
+    def hincrby(self, name, key, amount=1):
+        self.commands.append(("hincrby", name, key, amount))
+
     def ltrim(self, name, start, end):
         self.commands.append(("ltrim", name, start, end))
 
@@ -144,6 +150,10 @@ class MockPipeline:
                 await self.redis.set(cmd[1], cmd[2], ex=cmd[3])
             elif cmd[0] == "rpush":
                 await self.redis.rpush(cmd[1], *cmd[2])
+            elif cmd[0] == "lpush":
+                await self.redis.lpush(cmd[1], *cmd[2])
+            elif cmd[0] == "hincrby":
+                await self.redis.hincrby(cmd[1], cmd[2], cmd[3])
             elif cmd[0] == "ltrim":
                 await self.redis.ltrim(cmd[1], cmd[2], cmd[3])
             elif cmd[0] == "expire":

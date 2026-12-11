@@ -111,9 +111,12 @@ async def _record_engine_signal(game_id: int, user_id: int, requester: int) -> N
     The request is still served; the counts are read by the game analysis after the game ends.
     """
     key = _engine_signal_key(game_id, user_id)
-    await redis_module.redis_client.hincrby(key, str(int(requester)), 1)
-    # Every time, not only for a new key: a failed EXPIRE after a first HINCRBY must not leave the key without a lifetime.
-    await redis_module.redis_client.expire(key, ENGINE_SIGNAL_TTL_S)
+    # One MULTI (task 45.20, F-14): the count and its lifetime are written together, so a failure between the two can
+    # never leave the key without an expiry. Every time, not only for a new key.
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        pipe.hincrby(key, str(int(requester)), 1)
+        pipe.expire(key, ENGINE_SIGNAL_TTL_S)
+        await pipe.execute()
     logger.info(
         "Fair play signal: engine requested by user %s from the address of user %s during game %s",
         requester, user_id, game_id,
