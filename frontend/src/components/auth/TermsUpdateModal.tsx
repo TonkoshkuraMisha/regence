@@ -5,11 +5,12 @@
 // stays in force until the player answers, and a player who does not agree can delete the account in Settings -> My data
 // (the link is in the window; App.tsx does not show the window on that page and on the documents themselves).
 
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {Link} from 'react-router-dom';
 import {ScrollText} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
+import {useDialogFocus} from '../ui/useDialogFocus';
 import {accountApi} from '../../services/account';
 import {errorMessage} from '../../services/apiErrors';
 
@@ -21,6 +22,9 @@ interface Props {
 
 export function TermsUpdateModal({version, onAccepted}: Props) {
     const {t} = useI18n();
+    // Keyboard focus inside the dialog, back to the opener on close (task 48.8).
+    const dialog = useRef<HTMLDivElement>(null);
+    useDialogFocus(dialog, true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
 
@@ -39,7 +43,7 @@ export function TermsUpdateModal({version, onAccepted}: Props) {
 
     return (
         <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 p-3 sm:p-4 overflow-y-auto" data-testid="terms-update">
-            <div role="dialog" aria-modal="true" aria-labelledby="terms-update-title"
+            <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="terms-update-title"
                  className="w-full max-w-md my-auto rounded-lg border border-amber-900/60 bg-room-dark p-5 flex flex-col gap-3 shadow-heavy">
                 <h2 id="terms-update-title" className="text-lg font-bold text-amber-200 flex items-center gap-2">
                     <ScrollText size={20} aria-hidden/> {t('terms.updateTitle')}

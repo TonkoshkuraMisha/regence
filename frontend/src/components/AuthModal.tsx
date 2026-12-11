@@ -8,7 +8,7 @@
 // (services/authToken.ts). The age and consent fields are shared with the Google sign-up (auth/ConsentFields.tsx); where
 // the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
 
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {TurnstileWidget} from './auth/TurnstileWidget';
 import {LogIn, UserPlus, X} from 'lucide-react';
 import {accountApi, isDeletionPending, needsTwoStepCode} from '../services/account';
@@ -17,6 +17,7 @@ import {offerGuestPersonalityTransfer} from '../services/personalities';
 import {EXPERIENCES, PROVISIONAL_GAMES, STRENGTH_BANDS} from '../services/onboarding';
 import type {Experience, StrengthBand} from '../services/onboarding';
 import {useI18n} from '../i18n';
+import {useDialogFocus} from './ui/useDialogFocus';
 import {renderUiMessage, uiMessage} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {setToken} from '../services/authToken';
@@ -56,6 +57,9 @@ interface AuthModalProps {
 export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame, onBasics, inviteOnly = false, inviteCode, notice, googleSignIn = false,
                                       turnstileSiteKey = null}: AuthModalProps) {
     const {t, tp, language} = useI18n();
+    // Keyboard focus inside the dialog, back to the opener on close (task 48.8).
+    const dialog = useRef<HTMLDivElement>(null);
+    useDialogFocus(dialog, true);
     // The bot check's token (task 41.2): registration waits for it while the check is on.
     const [captcha, setCaptcha] = useState<string | null>(null);
     const [isLogin, setIsLogin] = useState(!inviteCode);
@@ -198,6 +202,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
             }}
         >
             <div
+                ref={dialog}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="auth-modal-title"
