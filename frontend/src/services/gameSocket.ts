@@ -14,6 +14,9 @@
 // raises itself whenever it changes - the game shows it (chessboard/ConnectionBadge.tsx), so a dropped connection is
 // never silent. The browser's offline/online events are listened to: back online, the reconnect starts at once.
 // The server's "ping" (task 35.9a, src/services/lag_probe.py) is answered with "pong" here, at once.
+// Boards (task 45.13): a page where a game is played says so with setBoard(true) while it is shown (a count - two board
+// components at once count once); the socket tells the server with the "board" action, and says it again first thing
+// on every (re)connection. Leaving the last board, not closing the last tab, is what the opponent hears as "left".
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
@@ -85,6 +88,8 @@ class GameWebSocketService {
     private failures = 0;
     private listeners: { [event: string]: EventCallback[] } = {};
     private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
+    // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
+    private boards = 0;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
@@ -215,7 +220,8 @@ class GameWebSocketService {
         if (attempt !== this.attempt || this.currentUser !== user) return;  // disconnected or another player meanwhile
         this.connecting = false;
 
-        const wsUrl = `${WS_BASE_URL}/api/v1/ws/matchmaking?ticket=${encodeURIComponent(ticket)}`;
+        // boards=1: this client announces its boards (setBoard, task 45.13), so the server takes only a board as "back".
+        const wsUrl = `${WS_BASE_URL}/api/v1/ws/matchmaking?ticket=${encodeURIComponent(ticket)}&boards=1`;
         // Handlers are bound to their own socket: a previously closed socket (token change, reconnect)
         // reports the close with a delay, and without a check its onclose would reset
         // the reference to the already new socket — that one would stay alive, and the next send() would open
@@ -227,6 +233,8 @@ class GameWebSocketService {
             if (this.ws !== socket) return;
             addBreadcrumb('socket', 'open');
             this.setState('online');
+            // The role first, so a join_queue or a move queued while offline already comes from a board (task 45.13).
+            if (this.boards > 0) socket.send(this.encode('board', {on: true}));
             const oldest = Date.now() - PENDING_MAX_AGE_MS;
             let stale = 0;
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
@@ -357,8 +365,25 @@ class GameWebSocketService {
      * connecting (the connection is started right here); only chat and probes (DROPPABLE_WHILE_WAITING) are bounded
      * by MAX_PENDING_MESSAGES and PENDING_MAX_AGE_MS. If the player is not logged in, the message is lost with a console entry.
      */
+    private encode(action: string, payload: any = {}): string {
+        return JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
+    }
+
+    /**
+     * A board where a game is played is shown (true) or hidden (false) in this tab (task 45.13). Counted: the socket is a
+     * board while any is shown. Sent only on an open socket - a reconnection says it again (onopen), so nothing is queued.
+     */
+    setBoard(on: boolean) {
+        const before = this.boards > 0;
+        this.boards = Math.max(0, this.boards + (on ? 1 : -1));
+        const now = this.boards > 0;
+        if (before !== now && this.ws && this.ws.readyState === WebSocket.OPEN) {
+            this.ws.send(this.encode('board', {on: now}));
+        }
+    }
+
     send(action: string, payload: any = {}) {
-        const serialized = JSON.stringify({action, v: PROTOCOL_VERSION, ...payload});
+        const serialized = this.encode(action, payload);
 
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(serialized);

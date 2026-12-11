@@ -442,6 +442,12 @@ def scripted_bots(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_board_grace(monkeypatch):
+    """The board grace (task 45.13) is tested in tests/test_board_sockets.py; elsewhere a closed board is judged at once."""
+    monkeypatch.setattr("src.services.connection_manager.BOARD_GRACE_S", 0)
+
+
+@pytest.fixture(autouse=True)
 def override_redis(monkeypatch):
     mock_redis = MockAsyncRedis()
 

@@ -6,6 +6,15 @@ State that must be shared by all workers is kept in Redis:
 - presence: each connection is an element of the sorted set `presence:user:{uid}` with the mark of the
   last heartbeat. A player is considered offline only when there are no live connections on any
   worker; entries of a crashed worker go stale after PRESENCE_STALE_MS;
+- boards (task 45.13): every signed-in tab holds a socket (task 44.1), so "online" no longer means "at the game". A tab
+  that shows a board where a game is played says so ("board" action, set_board); its connection is also in
+  `presence:board:{uid}`. Leaving the last board of the player on any worker - the board tab closed, or the page left
+  for another one - is what tells the opponent "left" (game_state.handle_player_disconnect), ends spectating and takes
+  the lobby challenge down; closing the last socket of any kind does it too (a client that never says "board" keeps the
+  old behaviour). A new client says so when it connects (boards=1 in the address): for it only a board - never a new
+  plain tab - means "back" to the game. A board that goes is judged after BOARD_GRACE_S, so a reload or a remount of the
+  board (which comes back at once) never shows the opponent "left". WS_MAX_SOCKETS_* bound all sockets; there is no
+  separate board limit, so a board is never refused. One heartbeat per player, not per tab;
 - game spectators: `game:{gid}:spectators` and the reverse index `user:{uid}:spectating`.
 
 Delivery: a message is sent at once to the user's local sockets and is always published
@@ -75,6 +84,16 @@ def _presence_key(uid: int) -> str:
     return f"presence:user:{uid}"
 
 
+# How long a board that went away may take to come back before the game hears the player left (task 45.13): a reload of
+# the board tab or a remount of the board component says "board" again within a second or two.
+BOARD_GRACE_S = 2.0
+
+
+def _board_key(uid: int) -> str:
+    """The player's board connections on every worker (task 45.13), with the mark of the last heartbeat."""
+    return f"presence:board:{uid}"
+
+
 def _spectators_key(gid: int) -> str:
     return f"game:{gid}:spectators"
 
@@ -100,6 +119,10 @@ class ConnectionManager:
         self._ip_sockets: dict[str, set[WebSocket]] = {}
         self._socket_ip: dict[WebSocket, str] = {}
         self._user_sockets: dict[int, set[WebSocket]] = {}
+        # The sockets that show a board (task 45.13), per player.
+        self._board_sockets: dict[int, set[WebSocket]] = {}
+        # The deferred "left the last board" checks of a board turned off (set_board): kept so they are not collected.
+        self._board_checks: set[asyncio.Task[None]] = set()
         # websocket -> (user_id, connection_id in the Redis presence)
         self._connections: dict[WebSocket, tuple[int, str]] = {}
         self.redis = redis_client
@@ -129,14 +152,28 @@ class ConnectionManager:
         while True:
             try:
                 await asyncio.sleep(PRESENCE_HEARTBEAT_S)
-                now = _now_ms()
-                for uid, conn_id in list(self._connections.values()):
-                    await self.redis.zadd(_presence_key(uid), {conn_id: now})
-                    await self.redis.expire(_presence_key(uid), PRESENCE_STALE_MS // 1000 * 2)
+                await self._heartbeat_once()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.warning("Presence heartbeat failed: %s", exc)
+
+    async def _heartbeat_once(self) -> None:
+        """
+        One pass: one write per player and key, however many tabs they hold (task 45.13, A-5 - the heartbeat used to
+        grow with every open tab).
+        """
+        now = _now_ms()
+        marks: dict[int, dict[str, int]] = {}
+        boards: dict[int, dict[str, int]] = {}
+        for ws, (uid, conn_id) in list(self._connections.items()):
+            marks.setdefault(uid, {})[conn_id] = now
+            if ws in self._board_sockets.get(uid, ()):
+                boards.setdefault(uid, {})[conn_id] = now
+        for key_of, grouped in ((_presence_key, marks), (_board_key, boards)):
+            for uid, conns in grouped.items():
+                await self.redis.zadd(key_of(uid), conns)
+                await self.redis.expire(key_of(uid), PRESENCE_STALE_MS // 1000 * 2)
 
     async def _listen_pubsub(self) -> None:
         """Delivers to local sockets messages published by other workers."""
@@ -206,6 +243,102 @@ class ConnectionManager:
         except Exception as exc:
             logger.warning("Presence remove failed for user %s: %s", uid, exc)
 
+    async def is_at_board(self, user_id: int) -> bool:
+        """
+        Whether the player shows a board on any worker (task 45.13): local board sockets or a fresh mark in Redis (stale
+        marks are removed along the way). On a Redis failure and with no local board -- False.
+        """
+        uid = int(user_id)
+        if self._board_sockets.get(uid):
+            return True
+        try:
+            key = _board_key(uid)
+            await self.redis.zremrangebyscore(key, 0, _now_ms() - PRESENCE_STALE_MS)
+            return int(await self.redis.zcard(key)) > 0
+        except Exception as exc:
+            logger.warning("Board presence check failed for user %s: %s", uid, exc)
+            return False
+
+    async def set_board(self, websocket: WebSocket, user_id: int, on: bool) -> None:
+        """
+        The socket shows a board (on) or left it (task 45.13). Coming to a board tells the game the player is back;
+        leaving the last board anywhere is, after BOARD_GRACE_S, a disconnect for the game, spectating and the lobby -
+        checked in the background, so this socket's next message does not wait for it.
+        """
+        uid = int(user_id)
+        conn = self._connections.get(websocket)
+        if conn is None:
+            return
+        boards = self._board_sockets.setdefault(uid, set())
+        if on:
+            if websocket in boards:
+                return
+            boards.add(websocket)
+            try:
+                await self.redis.zadd(_board_key(uid), {conn[1]: _now_ms()})
+                await self.redis.expire(_board_key(uid), PRESENCE_STALE_MS // 1000 * 2)
+            except Exception as exc:
+                logger.warning("Board presence add failed for user %s: %s", uid, exc)
+            from src.services.game_state import state_manager
+            await state_manager.handle_player_reconnect(uid, self)
+            return
+        if websocket in boards:
+            await self._drop_board(uid, websocket)
+            check = asyncio.create_task(self._left_boards(uid))
+            self._board_checks.add(check)
+            check.add_done_callback(self._board_checks.discard)
+
+    async def settle_boards(self) -> None:
+        """Waits for the deferred board checks (tests, shutdown)."""
+        while self._board_checks:
+            await asyncio.gather(*list(self._board_checks), return_exceptions=True)
+
+    async def _drop_board(self, uid: int, websocket: WebSocket) -> None:
+        """Forgets that this socket shows a board (locally and in Redis)."""
+        boards = self._board_sockets.get(uid)
+        if boards is None or websocket not in boards:
+            return
+        boards.discard(websocket)
+        if not boards:
+            self._board_sockets.pop(uid, None)
+        conn = self._connections.get(websocket)
+        if conn is not None:
+            try:
+                await self.redis.zrem(_board_key(uid), conn[1])
+            except Exception as exc:
+                logger.warning("Board presence remove failed for user %s: %s", uid, exc)
+
+    async def _left_boards(self, uid: int, *, any_socket_is_back: bool = False) -> None:
+        """
+        The player left their last board on this worker: unless one is shown on another worker, they stop spectating,
+        their lobby challenge goes and the game hears they left. Re-checked between awaits: a board may come back meanwhile.
+        any_socket_is_back - the player's last socket closed: then any new socket counts as back, as before task 45.13 (a
+        client that never says "board", and connect() tells the game the player is back on every connection).
+        """
+        async def back() -> bool:
+            return await self.is_at_board(uid) or (any_socket_is_back and await self.is_user_online(uid))
+
+        try:
+            await asyncio.sleep(BOARD_GRACE_S)   # a reload or a remount of the board comes back within it
+            if await back():
+                return
+        except Exception as exc:
+            logger.warning("Board check of user %s failed: %r", uid, exc)
+            return
+        await self.remove_user_from_all_spectating(uid)
+
+        from src.services.matchmaker import matchmaker
+        await matchmaker.leave_queue(uid)
+
+        if await back():
+            return
+
+        from src.services.game_state import state_manager
+        await state_manager.handle_player_disconnect(uid, self)
+
+        if await back():
+            await state_manager.handle_player_reconnect(uid, self)
+
     async def is_user_online(self, user_id: int) -> bool:
         """
         Whether the user has a live connection on any worker: local sockets or a fresh mark in Redis
@@ -248,10 +381,12 @@ class ConnectionManager:
 
     # ------------------------------------------------------------------ connections
 
-    async def connect(self, websocket: WebSocket, user_id: int) -> None:
+    async def connect(self, websocket: WebSocket, user_id: int, announces_boards: bool = False) -> None:
         """
-        A new player connection: accept, mark presence in Redis, subscribe to the channel of their messages and tell
-        the ongoing game that the player is back.
+        A new player connection: accept, mark presence in Redis, subscribe to the channel of their messages and - for a
+        client that does not announce its boards (task 45.13) - tell the ongoing game that the player is back. A client
+        that announces them (announces_boards) is back only through a board (set_board): a new plain tab of the site
+        must not clear a "left" mark while the player is at no board (review of #817).
         """
         uid = int(user_id)
         await websocket.accept()
@@ -272,20 +407,21 @@ class ConnectionManager:
             logger.warning("PubSub subscribe warning for user %s: %s", uid, exc)
         self._ensure_background_tasks()
 
-        from src.services.game_state import state_manager
-        await state_manager.handle_player_reconnect(uid, self)
+        if not announces_boards:
+            from src.services.game_state import state_manager
+            await state_manager.handle_player_reconnect(uid, self)
 
         logger.info("User %s connected. Active users on worker: %s", uid, len(self.active_connections))
 
     def has_room_for(self, user_id: int, ip: str | None) -> bool:
         """
         Whether one more connection of this player and address fits on this process (task 35.8): at most
-        WS_MAX_CONNECTIONS_PER_USER per player and WS_MAX_CONNECTIONS_PER_IP per address - a flood of sockets from one
-        account or host cannot exhaust the server.
+        WS_MAX_SOCKETS_PER_USER per player and WS_MAX_SOCKETS_PER_IP per address - a flood of sockets from one account or
+        host cannot exhaust the server. A board is never refused (task 45.13): the bounds fit a player's idle tabs.
         """
-        if len(self._user_sockets.get(int(user_id), ())) >= settings.WS_MAX_CONNECTIONS_PER_USER:
+        if len(self._user_sockets.get(int(user_id), ())) >= settings.WS_MAX_SOCKETS_PER_USER:
             return False
-        return not (ip and len(self._ip_sockets.get(ip, ())) >= settings.WS_MAX_CONNECTIONS_PER_IP)
+        return not (ip and len(self._ip_sockets.get(ip, ())) >= settings.WS_MAX_SOCKETS_PER_IP)
 
     def _forget_ip(self, websocket: WebSocket) -> None:
         """Removes a closed socket from the per-address count."""
@@ -319,7 +455,11 @@ class ConnectionManager:
         uid = int(user_id)
 
         closing = list(self._user_sockets.pop(uid, set())) if websocket is None else [websocket]
+        closed_board = False
         for ws in closing:
+            if ws in self._board_sockets.get(uid, ()):
+                closed_board = True
+                await self._drop_board(uid, ws)
             sockets = self._user_sockets.get(uid)
             if sockets is not None:
                 sockets.discard(ws)
@@ -330,6 +470,8 @@ class ConnectionManager:
 
         if self._has_open_sockets(uid):
             self.active_connections[uid] = next(iter(self._user_sockets[uid]))
+            if closed_board:
+                await self._left_boards(uid)  # other tabs stay, but the last board is gone (task 45.13)
             return
 
         self._user_sockets.pop(uid, None)
@@ -349,23 +491,12 @@ class ConnectionManager:
             return
 
         if await self.is_user_online(uid):
-            return  # a tab is open on another worker
-
-        await self.remove_user_from_all_spectating(uid)
-
-        from src.services.matchmaker import matchmaker
-        await matchmaker.leave_queue(uid)
-
-        if await self.is_user_online(uid):
+            if closed_board:
+                await self._left_boards(uid)  # a tab is open on another worker, but maybe no board (task 45.13)
             return
 
-        from src.services.game_state import state_manager
-        await state_manager.handle_player_disconnect(uid, self)
-
-        if await self.is_user_online(uid):
-            await state_manager.handle_player_reconnect(uid, self)
-            return
-
+        # No socket anywhere: the same as leaving the last board (also for a client that never says "board").
+        await self._left_boards(uid, any_socket_is_back=True)
         logger.info("User %s disconnected.", uid)
 
     # ------------------------------------------------------------------ delivery

@@ -138,8 +138,9 @@ You can play **one live game at a time**. Correspondence games and simuls are se
   for your message and a named Send button.
 - **The clock** runs only for the side to move and is kept by the server, so a slow connection never costs you time:
   up to 0.3 s per move and 2 s per game of network delay is given back.
-- **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect for
-  3 minutes in bullet and blitz (5 in rapid, 10 in classical), you lose the game. A lost connection does not stop your clock. When your opponent disconnects, the board
+- **Leaving.** If you do not make your first move within 30 seconds, the game is aborted. If you disconnect - or leave
+  the board for another page or close its tab, even with other tabs of the site open - for 3 minutes in bullet and blitz
+  (5 in rapid, 10 in classical), you lose the game; leaving the board also takes your lobby challenge down. A lost connection does not stop your clock. When your opponent disconnects, the board
   says so; after 30 seconds in bullet and blitz (60 seconds in rapid and classical) you may claim the win or call it a
   draw at once, or keep waiting for the automatic win. If they come back first, the game goes on.
 

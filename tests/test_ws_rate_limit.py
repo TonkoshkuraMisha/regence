@@ -189,7 +189,7 @@ async def test_rejected_move_has_no_code_but_returns_the_position(game):
 async def test_probe_answers_never_use_up_the_resignation_bucket(game):
     """Task 39.19: many tabs answering the lag probe used to share "other" with resign and accept_draw."""
     probe_limit = ws_module.WS_RATE_LIMITS["probe"][0]
-    assert probe_limit >= 2 * ws_module.settings.WS_MAX_CONNECTIONS_PER_USER  # two pings per window on every tab
+    assert probe_limit >= 2 * ws_module.settings.WS_MAX_SOCKETS_PER_USER  # two pings per window on every socket
     pongs = [{"action": "pong", "n": f"nonce{i}"} for i in range(ws_module.WS_RATE_LIMITS["other"][0] + 1)]
     assert len(pongs) <= probe_limit
     flooded = await _run(_user(901), pongs)

@@ -18,7 +18,7 @@ import {openBots} from '../../test/newGame';
 // parallel workers and a mocked reply can still take seconds there (the test's own limit is 20 s).
 const BOT_REPLY_WAIT_MS = 5000;
 
-vi.mock('../../services/gameSocket', () => ({gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()}}));
+vi.mock('../../services/gameSocket', () => ({gameSocket: {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()}}));
 vi.mock('../../services/soundEngine', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../services/soundEngine')>()),
     soundEngine: {play: vi.fn(), isMuted: vi.fn(() => false), toggleMute: vi.fn(() => true)},
