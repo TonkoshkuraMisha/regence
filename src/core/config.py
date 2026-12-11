@@ -137,6 +137,11 @@ class Settings(BaseSettings):
     # timeouts, no publish retries and a pause after a broker failure - an unavailable broker must not delay a game
     # and pile up threads. CELERY_PUBLISH_TIMEOUT_S is how long we wait for the publish itself.
     CELERY_PUBLISH_TIMEOUT_S: float = 3.0
+    # Background task time limits (task 43.9, src/worker/celery_app.py): the soft one raises SoftTimeLimitExceeded in the
+    # task, the hard one replaces the worker child - a hung task (an engine, a network call, a lock) no longer holds a
+    # worker for ever. The long tasks have their own, larger limits (celery_app.LONG_TASK_LIMITS).
+    CELERY_TASK_SOFT_TIME_LIMIT_S: int = 600
+    CELERY_TASK_TIME_LIMIT_S: int = 900
     # Endgame tablebases (task 14.4): in development - the open lichess API; in production - our own tablebase server with the
     # same
     # API (owner's decision: we keep the tables in-house, DEPLOY).

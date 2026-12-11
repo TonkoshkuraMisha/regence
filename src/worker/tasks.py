@@ -32,6 +32,7 @@ from typing import Any
 
 import redis
 from celery.app.task import Task
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -166,6 +167,11 @@ def analyze_game_task(self: "Task[Any, Any]", game_id: int) -> JsonObject:  # no
         # All engines are busy - we do not lose the analysis but postpone it: up to five attempts with a pause of
         # ENGINE_BUSY_RETRY_S.
         raise self.retry(exc=exc, countdown=ENGINE_BUSY_RETRY_S) from exc
+    except SoftTimeLimitExceeded:
+        # Over its time limit (task 43.9): said so, not "failed"; not retried - the game stays without a review, the
+        # missed-index sweep and a manual review still cover it.
+        logger.warning("Background analysis of game %s ran over its time limit", game_id)
+        return {"game_id": game_id, "status": "timed_out"}
     except Exception:
         logger.exception("Background analysis task failed for game %s", game_id)
         return {"game_id": game_id, "status": "error"}
@@ -198,6 +204,9 @@ def analyze_imported_game_task(self: "Task[Any, Any]", imported_id: int) -> int:
             return _run(_analyze_imported_game_async(imported_id))
     except EngineBusyError as exc:
         raise self.retry(exc=exc, countdown=ENGINE_BUSY_RETRY_S) from exc
+    except SoftTimeLimitExceeded:
+        logger.warning("Imported game analysis of %s ran over its time limit (task 43.9)", imported_id)
+        return 0
     except Exception:
         logger.exception("Imported game analysis failed for %s", imported_id)
         return 0
@@ -221,6 +230,10 @@ def simulate_tournament_game_task(self: "Task[Any, Any]", tournament_game_id: in
             follow_up = _run(_simulate_tournament_game_async(tournament_game_id))
     except EngineBusyError as exc:
         raise self.retry(exc=exc, countdown=ENGINE_BUSY_RETRY_S) from exc
+    except SoftTimeLimitExceeded:
+        # Over its time limit (task 43.9): the game is queued again by the tournament page or the next poll.
+        logger.warning("Tournament game simulation %s ran over its time limit", tournament_game_id)
+        return
     except Exception:
         logger.exception("Tournament game simulation failed for %s", tournament_game_id)
         return
