@@ -215,3 +215,18 @@ def test_a_swap_that_fails_midway_leaves_the_old_token_current(client, monkeypat
     assert client.post(REFRESH).status_code == 503
     first = client.post(REFRESH)
     assert first.status_code == 200 and first.json()["access_token"]
+
+
+
+async def test_a_sign_in_ends_after_its_absolute_lifetime_however_often_refreshed(monkeypatch):
+    """Task 43.15: the sliding refresh lifetime let an active (or a stolen, kept-alive) session live for ever."""
+    clock = [1_000_000.0]
+    monkeypatch.setattr(auth_sessions.time, "time", lambda: clock[0])
+    token = await auth_sessions.issue(1, 0, "Mozilla/5.0 Firefox/120.0")
+    for _ in range(4):                                          # refreshed every 20 days, always within the slide
+        clock[0] += 20 * 86400
+        _, _, token = await auth_sessions.rotate(token)
+    assert token is not None                                    # day 80: still signed in
+    clock[0] += 20 * 86400                                      # day 100: past REFRESH_SESSION_MAX_DAYS (90)
+    assert await auth_sessions.rotate(token) is None
+    assert await auth_sessions.devices(1, None) == []
