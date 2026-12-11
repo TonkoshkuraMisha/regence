@@ -184,6 +184,15 @@ services:
       <<: [*backend-env, *app-db, *worker-db]
       WORKER_METRICS_PORT: "9101"
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+    # The worker's health (task 43.7): its metrics page answers - the worker process is up. A light probe on purpose: a
+    # `celery inspect ping` would start the whole application every minute inside the worker's memory cap. A stuck queue
+    # shows on the dashboards and in CeleryAnalysisQueueBacklog / RegenceBeatStopped.
+    healthcheck: &worker-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/metrics', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     tmpfs:
       - /tmp/prometheus:mode=1777
     # Stockfish takes all available cores; without a limit, game analysis takes CPU from the API, and on
@@ -203,6 +212,7 @@ services:
     command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
               "--concurrency=${SIMULATION_CONCURRENCY:-1}", "-Q", "simulation", "-n", "simulation@%h"]
     environment: *worker-metrics
+    healthcheck: *worker-health
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
@@ -220,6 +230,7 @@ services:
     command: ["celery", "-A", "src.worker.celery_app", "worker", "--loglevel=INFO",
               "--concurrency=${NOTIFY_CONCURRENCY:-2}", "-Q", "notify", "-n", "notify@%h"]
     environment: *worker-metrics
+    healthcheck: *worker-health
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${NOTIFY_CPUS:-0.25}
@@ -237,6 +248,14 @@ services:
     command: ["celery", "-A", "src.worker.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     environment:
       <<: [*backend-env, *app-db, *worker-db]
+    # beat's health (task 43.7): it rewrites its schedule file every few minutes while it runs (the file may get a
+    # suffix from the dbm backend); older than 10 minutes - beat is stuck. RegenceBeatStopped watches the tasks it sends.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import glob, os, sys, time; files = glob.glob('/tmp/celerybeat-schedule*'); sys.exit(0 if files and time.time() - max(map(os.path.getmtime, files)) < 600 else 1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     cpus: 0.1
     mem_limit: 256m
     depends_on:
