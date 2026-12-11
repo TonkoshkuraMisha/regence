@@ -67,27 +67,18 @@ export interface QueuePlayer {
 }
 
 /**
- * Server error codes unrelated to matchmaking: they must not reset the opponent search
- * (unlike "already in a game", "challenge is stale", etc.). The codes are from the src/core/errors.py registry and arrive
- * in the WebSocket error event; handleServerError in useGameSocket parses them.
+ * The server's refusals that end the player's own lobby challenge (task 41.26) - the matchmaker's answers to join_queue
+ * (src/services/matchmaker.py: the player is already playing, the control or the rating range is not valid, the server is
+ * draining for a restart). Any other error - of a chat line, an offer, a spectated game, a rate limit, an internal error
+ * - leaves the challenge in the lobby and the board searching. The opposite rule (end the search on every code but a
+ * list) closed a waiting challenge whenever an unrelated refusal arrived; a join that really failed is repeated over
+ * HTTP anyway (useGameSocket, SOCKET_FALLBACK_MS), which reports its own refusal.
  */
-export const GAME_ACTION_ERROR_CODES: ReadonlySet<string> = new Set([
-    'rate_limited',
-    'message_too_large',
-    'draw_offer_too_soon',
-    'draw_offer_before_moves',
-    'claim_too_early',
-    'chat_forbidden',
-    'chat_closed',
-    'challenge_closed',
-    'spectate_unavailable',
-    'spectators_full',
-    'game_not_in_progress',
-    'abort_too_late',
-    'berserk_unavailable',
-    'berserk_too_late',
-    'no_draw_offer',
-    'no_rematch_offer',
+export const SEARCH_ENDING_CODES: ReadonlySet<string> = new Set([
+    'self_in_game',
+    'invalid_time_control',
+    'rating_out_of_range',
+    'server_draining',
 ]);
 
 /** A player of the game on the board: the name, the rating as shown, and the sponsor badge (task 25.4). */
