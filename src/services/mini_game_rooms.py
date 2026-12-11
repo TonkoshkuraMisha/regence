@@ -59,17 +59,22 @@ async def _save(room: JsonObject) -> None:
 
 
 class _Locked:
-    """Room lock for the duration of an action: a second concurrent request gets mini_room_busy."""
+    """
+    Room lock for the duration of an action: a second concurrent request gets mini_room_busy. The lock holds this
+    action's own token and is released only while it still does (redis.delete_if_equal): an action slower than
+    LOCK_TTL_S no longer removes the lock another action took after it expired.
+    """
 
     def __init__(self, code: str):
         self.key = f"{_key(code)}:lock"
+        self.token = secrets.token_hex(8)
 
     async def __aenter__(self) -> None:
-        if not await redis_module.redis_client.set(self.key, "1", ex=LOCK_TTL_S, nx=True):
+        if not await redis_module.redis_client.set(self.key, self.token, ex=LOCK_TTL_S, nx=True):
             raise DomainError("mini_room_busy")
 
     async def __aexit__(self, *_: object) -> None:
-        await redis_module.redis_client.delete(self.key)
+        await redis_module.delete_if_equal(redis_module.redis_client, self.key, self.token)
 
 
 def view(room: JsonObject, user_id: int | None) -> JsonObject:
