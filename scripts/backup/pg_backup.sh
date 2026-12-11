@@ -30,7 +30,10 @@
 #
 # Side servers (task 51.9): the weekly check and both restores of the drill run in a throwaway PostgreSQL server
 # started inside this container (initdb or a base backup in BACKUP_SIDE_DIR, its own port and socket, no TCP, no WAL
-# archiving), stopped and removed afterwards - also when the script fails or is stopped (the EXIT trap). A restore
+# archiving), stopped and removed when the check ends, also when it fails. A stop of the container (TERM) is handled at
+# once while the loop waits for the next snapshot; during a restore the shell handles it only when the restore's command
+# returns, so docker stop may kill the container first - then the next check removes the leftover files before it
+# starts (check_server_start, drill_pitr). A restore
 # into the live db server would write WAL as large as the database (archived and shipped off the server by
 # offsite.sh), double its disk for the duration and take the I/O of live games. The only query the live server sees
 # from a check is the drill's read-only count of users and games.
@@ -115,7 +118,10 @@ side_remove_all() {
     side_remove "$DRILL_DATA" "$DRILL_PORT"
 }
 
-# Whatever ends the script - a failed command under set -e, docker stop, Ctrl-C - takes the side servers with it.
+# A failed command under set -e, TERM or INT ends the script through the EXIT trap, which removes the side servers. The
+# shell runs a TERM/INT trap only after its foreground command returns: the loop's long wait is a background sleep
+# with `wait`, so a docker stop between checks is handled at once; one that lands during a restore may end in SIGKILL
+# first, and the next check_server_start / drill_pitr clears what was left.
 trap side_remove_all EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
@@ -395,7 +401,9 @@ case "${1:-loop}" in
             base_once || true
             verify_if_due
             drill_if_due
-            sleep "$((INTERVAL_HOURS * 3600))"
+            # In the background with wait, so a TERM (docker stop) is handled now, not when the sleep would end.
+            sleep "$((INTERVAL_HOURS * 3600))" &
+            wait $!
         done
         ;;
     *)

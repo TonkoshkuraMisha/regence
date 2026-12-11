@@ -268,8 +268,10 @@ a monitoring service).
 **The check and the drill never restore into the live database server (task 51.9).** Each restore goes into a
 throwaway PostgreSQL server started inside the `backup` container: a fresh `initdb` (or the base backup) in
 the container's `/tmp`, its own port and a local socket, no TCP, no WAL archiving, no fsync. It is
-stopped and deleted when the check ends - also when it fails or the container is stopped. A restore into the live `db`
-server would write WAL as large as the whole database (archived into `BACKUP_DIR/wal` and shipped off the server),
+stopped and deleted when the check ends, also when it fails. A `docker stop` while the service waits for the next
+snapshot stops it at once; one that lands in the middle of a restore may kill the container before the cleanup runs
+(the shell handles the signal only when the restore's command returns), and then the next check deletes the leftover
+files before it starts. A restore into the live `db` server would write WAL as large as the whole database (archived into `BACKUP_DIR/wal` and shipped off the server),
 double its disk for the duration and take the disk I/O of live games. The only query the live server sees is the
 drill's read-only count of users and games. What it costs instead: free space on the Docker disk about the size of the
 database while a check runs, within the `backup` container's own limits (1 CPU, 1 GB of memory). CI's production stack

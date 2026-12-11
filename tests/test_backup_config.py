@@ -102,6 +102,9 @@ def test_the_check_and_the_drill_restore_only_into_side_servers():
     assert 'pg_restore --no-owner --no-privileges -h "$SIDE_SOCKET" -p "$CHECK_PORT"' in side
     assert "listen_addresses=''" in SCRIPT and "archive_mode=off" in SCRIPT
     assert "trap side_remove_all EXIT" in SCRIPT
+    # The shell runs the TERM trap only when its foreground command returns: the loop's day-long wait is a background
+    # sleep with `wait`, so docker stop between checks reaches the trap at once (review of #857).
+    assert re.search(r'sleep "\$\(\(INTERVAL_HOURS \* 3600\)\)" &\s+wait \$!', SCRIPT)
 
 
 def test_a_restore_drops_the_recovery_settings_of_an_earlier_one():
