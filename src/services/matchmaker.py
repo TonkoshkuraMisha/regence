@@ -127,6 +127,15 @@ def validate_time_control(base_time_ms: int, increment_ms: int) -> tuple[int, in
     return base_ms, inc_ms
 
 
+# A player's own cancel of their challenge (withdraw) is remembered this long: a failed start that took the challenge
+# meanwhile does not put it back (review of #840).
+WITHDRAWN_TTL_S = 60
+
+
+def _withdrawn_key(uid: int) -> str:
+    return f"queue:withdrawn:{int(uid)}"
+
+
 def _queue_name(base_ms: int, inc_ms: int, rated: bool) -> str:
     """Rated and friendly challenges lie in different queues and are never paired with each other."""
     return f"queue:{base_ms}:{inc_ms}" if rated else f"queue:{base_ms}:{inc_ms}:casual"
@@ -339,6 +348,7 @@ class Matchmaker:
                 return matched_game_id
 
         await self.leave_queue(uid)
+        await self.redis.delete(_withdrawn_key(uid))      # a new challenge: an earlier cancel no longer applies
         # The challenge first, then the queue's listing (review of 42.5): _prune_queue watches the queue, so a prune that
         # lands between the two writes either sees the challenge or is overtaken by the SADD - the player is never hidden.
         await self.redis.zadd(queue_name, {str(uid): rating})
@@ -360,6 +370,11 @@ class Matchmaker:
             uid, username, "rated" if rated else "casual", base_ms, inc_ms,
         )
         return None
+
+    async def withdraw(self, user_id: int) -> None:
+        """The player cancels their own challenge (the lobby's "Cancel"): remembered for WITHDRAWN_TTL_S, then left."""
+        await self.redis.set(_withdrawn_key(user_id), "1", ex=WITHDRAWN_TTL_S)
+        await self.leave_queue(user_id)
 
     async def leave_queue(self, user_id: int) -> None:
         """
@@ -810,18 +825,46 @@ class Matchmaker:
                 if not await self.redis.delete(prefs_key):
                     raise MatchmakingError("challenge_gone")
 
-                started = await self._start_reserved_game(
-                    session,
-                    lambda s, now_ms: self._create_match_record(
-                        s, c_id, a_id, base_time, inc_time, now_ms, is_rated,
-                    ),
-                    base_time, inc_time, connection_manager, (c_id, a_id),
-                )
-            if not started:
-                raise MatchmakingError("player_not_found")
+                try:
+                    started = await self._start_reserved_game(
+                        session,
+                        lambda s, now_ms: self._create_match_record(
+                            s, c_id, a_id, base_time, inc_time, now_ms, is_rated,
+                        ),
+                        base_time, inc_time, connection_manager, (c_id, a_id),
+                    )
+                    if not started:
+                        raise MatchmakingError("player_not_found")
+                except BaseException:
+                    # The start failed after the challenge was taken (task 43.13, P2-03): it goes back to the lobby -
+                    # the challenger's screen is still searching and no event told them otherwise.
+                    await self._restore_challenge(c_id, prefs)
+                    raise
             return int(started["game_id"])
         finally:
             await self._release_players(token, c_id, a_id)
+
+    async def _restore_challenge(self, c_id: int, prefs: JsonObject) -> None:
+        """
+        Puts a taken challenge back in the lobby as it was (its publication time too, so its rating window keeps its
+        width) - unless the challenger is playing by now or has already published another one. A failure is logged: the
+        refusal the acceptor gets matters more than the lobby row.
+        """
+        try:
+            if await self._state_manager.get_active_game_id(c_id) is not None:
+                return
+            if await self.redis.exists(_withdrawn_key(c_id)):
+                return                       # the challenger cancelled meanwhile (review of #840): never resurrected
+            # Claim the row first (HSETNX on one field): a challenge the player published meanwhile is never overwritten.
+            if not await self.redis.hsetnx(f"queue:prefs:{c_id}", "user_id", str(c_id)):
+                return
+            base_ms, inc_ms = int(prefs.get("base_time_ms", 180000)), int(prefs.get("increment_ms", 0))
+            queue_name = _queue_name(base_ms, inc_ms, _prefs_rated(prefs))
+            await self.redis.hset(f"queue:prefs:{c_id}", mapping={k: str(v) for k, v in prefs.items()})
+            await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
+            await self.redis.sadd("active_queues", queue_name)
+        except Exception as exc:
+            logger.warning("Could not put the challenge of user %s back in the lobby: %s", c_id, exc)
 
     # ------------------------------------------------------------------ invitations
 

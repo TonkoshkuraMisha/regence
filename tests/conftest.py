@@ -243,6 +243,13 @@ class MockAsyncRedis:
         bucket = self.store.get(name, {})
         return [bucket.get(str(key)) for key in keys]
 
+    async def hsetnx(self, name, key, value):
+        bucket = self.store.setdefault(name, {})
+        if key in bucket:
+            return 0
+        bucket[key] = str(value)
+        return 1
+
     async def hset(self, name, mapping=None, **kwargs):
         if name not in self.store:
             self.store[name] = {}

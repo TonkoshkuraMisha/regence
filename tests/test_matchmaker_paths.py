@@ -274,3 +274,44 @@ def test_the_http_lobby_join_is_rate_limited(client, monkeypatch):
     codes = [client.post("/api/v1/profile/matchmaking/join", headers=headers,
                          json={"base_time_ms": 60_000 + n, "increment_ms": 0}).status_code for n in range(4)]
     assert codes[:3] == [200, 200, 200] and codes[3] == 429
+
+
+async def test_a_failed_start_puts_the_challenge_back_in_the_lobby(db_session, monkeypatch):
+    """
+    Task 43.13 (P2-03): accepting took the challenge before the start was certain, so a failed start left the challenger
+    "searching" with no challenge in the lobby and no event. The challenge comes back as it was.
+    """
+    from src.services.matchmaker import MatchmakingError
+    from tests.test_casual_games import _users
+
+    a, b = await _users(db_session, 1500, 1500)
+    await matchmaker.join_queue(a.id, "a", 1500, 180000, 2000, db=db_session)
+    before = [p for p in await matchmaker.get_queue_players() if p["user_id"] == a.id]
+
+    async def refused(*args, **kwargs):
+        raise MatchmakingError("players_busy")
+
+    monkeypatch.setattr(matchmaker, "_create_match_record", refused)
+    with pytest.raises(MatchmakingError):
+        await matchmaker.accept_challenge(a.id, b.id, None, db=db_session)
+    after = [p for p in await matchmaker.get_queue_players() if p["user_id"] == a.id]
+    assert after == before and len(after) == 1
+
+
+
+async def test_a_challenge_cancelled_during_a_failed_start_stays_cancelled(db_session, monkeypatch):
+    """The review of #840: the player's own cancel between the capture and the failure is never undone by the restore."""
+    from src.services.matchmaker import MatchmakingError
+    from tests.test_casual_games import _users
+
+    a, b = await _users(db_session, 1500, 1500)
+    await matchmaker.join_queue(a.id, "a", 1500, 180000, 2000, db=db_session)
+
+    async def cancelled_then_refused(*args, **kwargs):
+        await matchmaker.withdraw(a.id)                    # the challenger presses "Cancel" meanwhile
+        raise MatchmakingError("players_busy")
+
+    monkeypatch.setattr(matchmaker, "_create_match_record", cancelled_then_refused)
+    with pytest.raises(MatchmakingError):
+        await matchmaker.accept_challenge(a.id, b.id, None, db=db_session)
+    assert [p for p in await matchmaker.get_queue_players() if p["user_id"] == a.id] == []
