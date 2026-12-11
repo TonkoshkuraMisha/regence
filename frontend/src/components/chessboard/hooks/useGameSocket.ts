@@ -602,7 +602,7 @@ export function useGameSocket({
         // could not. Only for the position shown (the same state_version) - a newer move brings its own clocks. An own
         // move still on its way keeps the old version, so the sync applies: its clocks are right for the position the
         // server has, and the move's snapshot replaces them a moment later.
-        const handleClockSync = (data: any) => {
+        const handleClockSync = (data: {game_id?: number; state_version?: number; white_time_ms?: number; black_time_ms?: number}) => {
             if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
             if (Number(data.state_version) !== stateVersionRef.current) return;
             setWhiteTimeMs(Number(data.white_time_ms));
