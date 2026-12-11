@@ -42,9 +42,11 @@ MAX_ARROWS = 24
 MAX_HIGHLIGHTS = 32
 # Limit on the number of answer options in a choice question.
 MAX_OPTIONS = 6
-# How many participants a room holds at once (task 43.2): a lesson or a class review, not a broadcast. A player who is not
-# among those present gets study_room_full while it is full; the host always gets in. A soft cap: two newcomers polling at
-# the same instant may both get in (presence is a hash written by the poll, not a transaction) - the room stays small.
+# How many participants a room holds at once (task 43.2): a lesson or a class review, not a broadcast. Only a newcomer - a
+# name that never polled this room - gets study_room_full while MAX_PARTICIPANTS are present; the host and anyone admitted
+# before (a student back from a hidden tab) always get in. A soft cap: two newcomers polling at the same instant may both
+# get in (presence is a hash the poll writes, not a transaction), and it guards the poll only - a refused player who knows
+# the code can still post one answer or a chat line, which CHAT_KEEP and one-answer-per-player bound.
 MAX_PARTICIPANTS = 100
 # Allowed arrow colours and highlight tones; an unknown value is replaced by the first.
 COLORS = ("green", "red", "blue", "yellow")
@@ -112,11 +114,15 @@ async def _mutate(code: str, change: Callable[[JsonObject], None]) -> JsonObject
     raise DomainError("study_busy")
 
 
+def _recent(seen: dict[str, str]) -> list[str]:
+    """The names of the presence hash that polled within PRESENCE_S."""
+    now = time.time()
+    return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
+
+
 async def _present(code: str) -> list[str]:
     """Names of the participants who polled within PRESENCE_S (a separate hash, so presence never rewrites the room)."""
-    now = time.time()
-    seen = await redis_module.redis_client.hgetall(_seen_key(code))
-    return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
+    return _recent(await redis_module.redis_client.hgetall(_seen_key(code)))
 
 
 def _bump(room: JsonObject) -> None:
@@ -201,10 +207,11 @@ async def poll(code: str, user_id: int, username: str, since: int) -> JsonObject
     room of MAX_PARTICIPANTS present players is refused (study_room_full); the host always gets in.
     """
     room = await _load(code)
-    present = await _present(code)
-    if user_id != room["host_id"] and username not in present and len(present) >= MAX_PARTICIPANTS:
-        raise DomainError("study_room_full", max=MAX_PARTICIPANTS)
     seen = _seen_key(code)
+    if user_id != room["host_id"]:
+        polled = await redis_module.redis_client.hgetall(seen)
+        if username not in polled and len(_recent(polled)) >= MAX_PARTICIPANTS:
+            raise DomainError("study_room_full", max=MAX_PARTICIPANTS)
     await redis_module.redis_client.hset(seen, mapping={username: str(time.time())})
     await redis_module.redis_client.expire(seen, ROOM_TTL_S)
     if room["version"] <= since and user_id != room["host_id"]:

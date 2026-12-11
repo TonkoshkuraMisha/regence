@@ -54,7 +54,16 @@ async def _shown(db: AsyncSession, user: User, data: JsonObject) -> JsonObject:
             options = question.get("options")
             data["question"] = {**question, "prompt": "", "text_hidden": True,
                                 **({"options": ["" for _ in options]} if options is not None else {})}
-    return await kid_mode.mask_hidden_players(db, user.id, data, name_keys=_ROOM_NAME_KEYS)
+    if "answers" in data:
+        # Keyed by position, not by the player's id: a masked child keeps no stable handle in the host's view.
+        data["answers"] = {str(i): item for i, item in enumerate(data["answers"].values())}
+    # Only the parts that name players (not the board: an arrow's "from" is a square) - masked in place.
+    names: JsonObject = {key: data[key] for key in ("host", "participants", "chat", "answers") if key in data}
+    await kid_mode.mask_hidden_players(db, user.id, names, name_keys=_ROOM_NAME_KEYS)
+    data["host"] = names["host"]
+    if names.get("host_hidden"):
+        data["host_hidden"] = True
+    return data
 
 
 def _http(exc: DomainError) -> HTTPException:

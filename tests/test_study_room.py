@@ -190,3 +190,26 @@ async def test_a_full_room_refuses_a_newcomer_but_not_the_host(client, monkeypat
     refused = client.get(f"{API}/{code}", headers=auth(token_user_2))
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "study_room_full")
     assert client.get(f"{API}/{code}", headers=auth(token_user_1)).status_code == 200
+
+
+async def test_a_full_room_still_lets_back_a_player_admitted_before(client, monkeypatch, token_user_1, token_user_2):
+    """The review of #813: a student back from a hidden tab (out of the presence window) is not a newcomer."""
+    from src.services import study_room
+
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    assert client.get(f"{API}/{code}", headers=auth(token_user_2)).status_code == 200
+    monkeypatch.setattr(study_room, "PRESENCE_S", 0)               # the student's presence has lapsed
+    monkeypatch.setattr(study_room, "MAX_PARTICIPANTS", 0)
+    assert client.get(f"{API}/{code}", headers=auth(token_user_2)).status_code == 200
+
+
+def test_masking_leaves_the_board_alone_and_answers_carry_no_player_id(client, token_user_1, token_user_2):
+    code = client.post(API, headers=auth(token_user_1)).json()["code"]
+    client.put(f"{API}/{code}/board", json={"fen": AFTER_E4, "arrows": [{"from": "e2", "to": "e4", "color": "green"}]},
+               headers=auth(token_user_1))
+    client.post(f"{API}/{code}/question", json={"kind": "move", "correct": ["d7d5"], "seconds": 60},
+                headers=auth(token_user_1))
+    client.post(f"{API}/{code}/answer", json={"answer": "d7d5"}, headers=auth(token_user_2))
+    host = client.get(f"{API}/{code}", headers=auth(token_user_1)).json()
+    assert host["board"]["arrows"][0]["from"] == "e2"
+    assert list(host["answers"]) == ["0"] and host["answers"]["0"]["name"] == "player2"
