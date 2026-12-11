@@ -568,6 +568,22 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 - **Mitigate:** the reconciliation retries every 30 s (`reconcile_unfinished_games`); fix the database if it is down.
 - **Follow-up:** a rating error is a serious incident — a post-mortem.
 
+#### RegenceBeatStopped
+- **Players:** nothing breaks at once, but arena reminders, Swiss rounds held back by a restart, awards, the
+  correspondence deadlines and the nightly jobs stop (task 43.7).
+- **Check:** `docker compose ps beat worker-notify` - the heartbeat is sent by `beat` and recorded by `worker-notify`;
+  `docker compose logs --tail 50 beat`.
+- **Mitigate:** `docker compose up -d beat worker-notify` (exactly one beat process per stack).
+- **Follow-up:** why it stopped (out of memory, a crash loop) - the container's exit code and log.
+
+#### RegenceRedisMemoryHigh
+- **Players:** nothing yet; at the cap (`REDIS_MEM_LIMIT`) Redis is restarted and every live game and queue stalls for
+  seconds (the data survives in the AOF).
+- **Check:** `docker compose exec redis redis-cli --bigkeys`; `redis-cli info memory`; a growing Celery queue
+  (`CeleryAnalysisQueueBacklog`) is the usual cause.
+- **Mitigate:** drain the queue (more workers), or raise `REDIS_MEM_LIMIT` together with this alert's threshold.
+- **Follow-up:** a key without a lifetime (task 45.20, F-14) - give it one.
+
 ## 7. Load test
 
 `scripts/loadtest/ws_load.py` plays out N simultaneous PvP games through nginx the same way
@@ -741,6 +757,7 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | Task | When | Queue | What it does |
 |---|---|---|---|
 | `workout_reminders` | once a day, 16:00 UTC | `analysis` | a warm-up reminder to players with an ongoing streak |
+| `beat_heartbeat` | every minute | `notify` | the scheduler's heartbeat (task 43.7): `RegenceBeatStopped` fires when it stops |
 | `bot_selfplay` | every 6 hours, at minute 17 | `simulation` | the workshop archetypes play each other and tune their strength |
 | `arena_reminders` | every minute | `notify` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
 | `arena_rounds` | every minute | `notify` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |

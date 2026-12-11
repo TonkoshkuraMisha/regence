@@ -159,6 +159,7 @@ celery_app.conf.update(
         "import_subscriptions": {"queue": ANALYSIS_QUEUE},
         # Task 39.22: what a player waits for does not queue behind engine work.
         "send_web_push": {"queue": NOTIFY_QUEUE},
+        "beat_heartbeat": {"queue": NOTIFY_QUEUE},
         "send_mail": {"queue": NOTIFY_QUEUE},
         "bot_selfplay": {"queue": SIMULATION_QUEUE},
     },
@@ -185,6 +186,8 @@ celery_app.conf.update(
         "expire-correspondence": {"task": "expire_correspondence", "schedule": crontab(minute="3-59/10")},
         # Correspondence deadline reminders (task 35.19): every 10 minutes, five minutes after the expiry pass.
         "remind-correspondence": {"task": "remind_correspondence", "schedule": crontab(minute="8-59/10")},
+        # The scheduler's heartbeat (task 43.7): every minute, on the light notify queue - RegenceBeatStopped watches it.
+        "beat-heartbeat": {"task": "beat_heartbeat", "schedule": crontab()},
         # Review of old unfair-play flags (task 26.4): on Monday mornings UTC.
         "review-cheater-flags": {"task": "review_cheater_flags", "schedule": crontab(day_of_week=1, hour=6, minute=7)},
         # Accounts past the deletion grace period are anonymised (task 23.1): once a day, at 04:23 UTC.

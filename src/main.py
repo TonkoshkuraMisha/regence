@@ -92,6 +92,7 @@ from src.core.observability import (
     refresh_active_games,
     refresh_active_players,
     refresh_queue_lengths,
+    refresh_scheduler_and_redis,
     watch_event_loop_lag,
 )
 from src.core.security import PasswordHasherBusyError
@@ -348,7 +349,8 @@ async def metrics() -> Response:
     """
     # The refreshes read Redis; a stuck Redis must not hang the scrape - the gauges keep their last values then.
     try:
-        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths()),
+        await asyncio.wait_for(asyncio.gather(refresh_active_players(), refresh_active_games(), refresh_queue_lengths(),
+                                              refresh_scheduler_and_redis()),
                                timeout=HEALTH_CHECK_TIMEOUT_S)
     except TimeoutError:
         logger.warning("Metric refresh from Redis timed out; serving the last values")
