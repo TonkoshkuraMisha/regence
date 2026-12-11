@@ -39,6 +39,7 @@ import zlib
 from dataclasses import asdict, dataclass
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy import ColumnElement, and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -130,6 +131,54 @@ async def _save_session(owner: str, session: PuzzleSession) -> None:
 
 async def _drop_session(owner: str) -> None:
     await redis_module.redis_client.delete(_session_key(owner))
+
+
+async def _update_session(owner: str, session: PuzzleSession) -> None:
+    """
+    Writes a puzzle's progress (the next move, a hint) only while that puzzle is still the active one - compare and set
+    in one WATCH/MULTI (task 43.4): a move or a hint that read the session before a give-up took it must not write the
+    finished puzzle back, or a later request would credit it a second time. puzzle_not_active otherwise.
+    """
+    key = _session_key(owner)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                raw = await pipe.get(key)
+                if not raw or json.loads(raw).get("puzzle_id") != session.puzzle_id:
+                    await pipe.unwatch()
+                    raise PuzzleError("puzzle_not_active", 409, puzzle_id=session.puzzle_id)
+                pipe.multi()
+                pipe.set(key, json.dumps(asdict(session)), ex=SESSION_TTL_S)
+                await pipe.execute()
+                return
+            except WatchError:
+                continue
+
+
+async def _claim_session(owner: str, puzzle_id: int) -> str | None:
+    """
+    Takes the active puzzle for its result - compare (still this puzzle) and delete in one WATCH/MULTI (task 43.4). Two
+    requests at once (a double click on "Show solution", a move racing a give-up) both read the session, and both
+    credited the rating; only the one that takes it credits now. Returns the session as it was stored (to give it back
+    unchanged if crediting fails); None - another request took it, or a newer puzzle replaced it (a stale request must
+    not delete the new one).
+    """
+    key = _session_key(owner)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                raw = await pipe.get(key)
+                if not raw or json.loads(raw).get("puzzle_id") != puzzle_id:
+                    await pipe.unwatch()
+                    return None
+                pipe.multi()
+                pipe.delete(key)
+                await pipe.execute()
+                return str(raw)
+            except WatchError:
+                continue
 
 
 def solver_color(puzzle: Puzzle) -> str:
@@ -547,12 +596,28 @@ async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: Puzzl
     """
     Finishing a puzzle with one commit: the solver's rating (not in a run and not in a course; not below MIN_RATING), the
     attempt record in puzzle_attempts, theme progress in training (clean - solved without hints) and a product metrics event.
-    After the commit the active puzzle is deleted from Redis, and a run puzzle is credited to its score. A guest's puzzle
-    only ends: nothing is written, the result has no rating (guest_result).
+    The active puzzle is taken from Redis first (_claim_session): a second request for the same result is refused
+    puzzle_not_active instead of crediting it again (task 43.4); a failed commit gives the puzzle back. A run puzzle is
+    credited to its score after the commit. A guest's puzzle only ends: nothing is written, the result has no rating.
     """
+    owner = session_owner(user)
+    claimed = await _claim_session(owner, puzzle.id)
+    if claimed is None:
+        raise PuzzleError("puzzle_not_active", 409, puzzle_id=puzzle.id)
     if isinstance(user, Guest):
-        await _drop_session(session_owner(user))
         return guest_result(puzzle, solved)
+    try:
+        return await _credit(db, user, puzzle, session, solved)
+    except BaseException:
+        # Nothing was credited (a failure, a cancelled request): the puzzle goes back exactly as it was taken, and only if
+        # no newer puzzle took its place meanwhile (SET NX) - to be finished again, not lost.
+        await db.rollback()
+        await redis_module.redis_client.set(_session_key(owner), claimed, ex=SESSION_TTL_S, nx=True)
+        raise
+
+
+async def _credit(db: AsyncSession, user: User, puzzle: Puzzle, session: PuzzleSession, solved: bool) -> JsonObject:
+    """The registered solver's result of a taken puzzle, in one commit (see _finish)."""
     before = user.puzzle_rating
     if session.run is None and session.course is None:
         delta = rating_delta(before, puzzle.rating, user.puzzle_games, solved, session.hints)
@@ -566,7 +631,6 @@ async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: Puzzl
                                           clean=solved and session.hints == 0)
     await product_metrics.record_event(db, user.id, product_metrics.PUZZLE_ATTEMPT)
     await db.commit()
-    await _drop_session(session_owner(user))
     run = await _count_in_run(user.id, session.run, solved) if session.run else None
     return {
         "run": run,
@@ -617,7 +681,7 @@ async def play(db: AsyncSession, user: Solver, puzzle_id: int, uci: str) -> Json
         # The database solution always ends with the solver's move; in case of a different record the puzzle is solved.
         return {"correct": True, "done": True, "reply": reply, "solution": None,
                 "result": await _finish(db, user, puzzle, session, solved=True)}
-    await _save_session(session_owner(user), session)
+    await _update_session(session_owner(user), session)
     return {"correct": True, "done": False, "reply": reply, "solution": None, "result": None}
 
 
@@ -626,7 +690,7 @@ async def hint(db: AsyncSession, user: Solver, puzzle_id: int) -> JsonObject:
     session, puzzle = await _active(db, user, puzzle_id)
     expected = puzzle.moves.split()[session.index]
     session.hints = min(session.hints + 1, len(HINT_FACTORS) - 1)
-    await _save_session(session_owner(user), session)
+    await _update_session(session_owner(user), session)
     return {"from": expected[:2], "to": expected[2:4] if session.hints >= 2 else None, "hints_used": session.hints}
 
 

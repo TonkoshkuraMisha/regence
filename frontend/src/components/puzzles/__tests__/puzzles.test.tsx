@@ -202,6 +202,18 @@ describe('PuzzlesPage', () => {
         expect(location.state.analyzeFen).toBe('6k1/5ppp/8/8/8/8/3RrPPP/3R2K1 w - - 1 2');
     });
 
+    it('a double click on "Show solution" sends one request (the server credits a puzzle once, task 43.4)', async () => {
+        const calls = stub((url) => (url.includes('/next') ? PUZZLE
+            : {solution: ['d2d8', 'e2e8', 'd8e8'], result: {...RESULT, solved: false, delta: -14}}));
+        await start();
+        const button = screen.getByTestId('puzzle-give-up');
+        await act(async () => {
+            fireEvent.click(button);
+            fireEvent.click(button);                     // the first request is still on its way
+        });
+        expect(calls.filter((c) => c.url.endsWith('/give-up'))).toHaveLength(1);
+    });
+
     it('the theme choice goes into the request; the daily puzzle', async () => {
         const calls = stub((url) => ({...PUZZLE, daily: url.includes('/daily') || undefined}));
         renderPage();
