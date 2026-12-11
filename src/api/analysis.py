@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import optional_user
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.ladder import note_ladder_analysis
-from src.api.rate_limit import DailyQuota, rate_limit
+from src.api.rate_limit import DailyQuota, rate_limit, section_limit
 from src.core.errors import ApiError, DomainError, DomainValueError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -312,7 +312,8 @@ async def check_player_move(request: MoveCheckRequest, http: Request) -> JsonObj
     return checked
 
 
-@router.get("/game/{game_id}", response_model=FullGameAnalysisResponse | None)
+@router.get("/game/{game_id}", response_model=FullGameAnalysisResponse | None,
+            dependencies=[Depends(section_limit("analysis_read"))])
 async def get_cached_game_analysis(
         game_id: int,
         db: AsyncSession = Depends(get_db),

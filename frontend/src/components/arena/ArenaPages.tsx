@@ -153,8 +153,11 @@ export function ArenaPage() {
         const tick = () => arenasApi.ready(id).then((r) => {
             if (r.game_id && searchingRef.current) navigate('/');
         }).catch((err) => {
+            const message = errorMessage(err, 'common.networkError');
+            // "Too many requests" (task 43.12) is a pause, not the end of the search: the next tick asks again.
+            if ('key' in message && message.key === 'serverErrors.rate_limited') return;
             setSearching(false);
-            setError(errorMessage(err, 'common.networkError'));
+            setError(message);
         });
         void tick();
         const timer = window.setInterval(tick, WAIT_POLL_MS);

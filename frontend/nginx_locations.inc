@@ -35,6 +35,7 @@ location ~ ^/api/v1/(auth/(login|register|restore|change-password|oauth/google/s
 
 # /health (old name of readiness), /health/live and /health/ready (task 35.10) - for an external uptime check.
 location ~ ^/health(/live|/ready)?$ {
+    limit_req zone=health burst=10 nodelay;
     proxy_pass http://regence_api;
     proxy_http_version 1.1;
     proxy_set_header Host $host;

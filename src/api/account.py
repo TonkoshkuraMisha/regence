@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import account_attempt_guard, client_ip, enforce_rate_limit
+from src.api.rate_limit import account_attempt_guard, client_ip, enforce_rate_limit, section_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.security import check_password, hash_password
@@ -32,7 +32,7 @@ from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, username_
 from src.services import account as service
 from src.services import club_table, email_links, kid_mode, kid_watchers, legal
 
-router = APIRouter(prefix="/account", tags=["Account"])
+router = APIRouter(prefix="/account", tags=["Account"], dependencies=[Depends(section_limit("account"))])
 
 
 class DeleteAccountRequest(BaseModel):

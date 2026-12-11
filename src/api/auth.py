@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
-from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, client_ip, enforce_rate_limit
+from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, client_ip, enforce_rate_limit, section_limit
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
 from src.core.security import (
@@ -46,7 +46,7 @@ from src.services import account as account_service
 from src.services import auth_sessions, password_policy, registration, turnstile, two_factor
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/auth", tags=["Authentication"])
+router = APIRouter(prefix="/auth", tags=["Authentication"], dependencies=[Depends(section_limit("auth"))])
 
 # A hash for comparison when the user does not exist: the response takes as long as with
 # a wrong password, and by timing one cannot tell whether the account exists.

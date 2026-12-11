@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api import deps
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.personalities import get_owned_personality, personality_config, validate_personality_name
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError, DomainError, DomainValueError, validation_error
 from src.core.types import JsonObject
 from src.db import session as db_session
@@ -68,6 +68,8 @@ from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
 
 router = APIRouter()
+# The engine-free routes of the section (task 43.12): one counter; the engine routes keep their own limits.
+SECTION_LIMIT = [Depends(section_limit("bots"))]
 
 # The same dependencies as in the other sections: get_db - the database session per request (src/db/session.py),
 # get_current_user - the logged-in player (src/api/deps.py).
@@ -492,7 +494,7 @@ def _playable_board(fen: str) -> chess.Board:
     return board
 
 
-@router.get("/engine", response_model=None)
+@router.get("/engine", response_model=None, dependencies=SECTION_LIMIT)
 async def get_engine_info() -> JsonObject:
     """
     The engine of this installation for "About" (task 23.1): version, GPL-3.0 licence and the sources of exactly this version.
@@ -522,7 +524,7 @@ async def get_calibration_run(name: str = Path(..., max_length=80)) -> PlainText
     return PlainTextResponse(text, media_type="application/x-chess-pgn" if name.endswith(".pgn") else "text/plain")
 
 
-@router.get("/catalog", response_model=None)
+@router.get("/catalog", response_model=None, dependencies=SECTION_LIMIT)
 async def get_bot_catalog(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Bot strength and workshop archetypes: the declared rating and the one measured by matches with Stockfish anchors
@@ -565,7 +567,7 @@ async def get_tuning_log(db: AsyncSession = Depends(get_db)) -> JsonObject:
     } for r in rows], "rules": {"games": bot_selfplay.TUNE_GAMES, "drift": bot_selfplay.DRIFT}}
 
 
-@router.get("/rivalry", response_model=None)
+@router.get("/rivalry", response_model=None, dependencies=SECTION_LIMIT)
 async def get_rivalry(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)) -> JsonObject:
     """Which historical bots remember the player (task 32.2): how many games and how many points the bot scored in them."""
     rivals = await bot_memory.rivals_of(db, current_user.id)
@@ -660,7 +662,7 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
     return {"accepted": accepted, "comment": comment}
 
 
-@router.get("/openings", response_model=None)
+@router.get("/openings", response_model=None, dependencies=SECTION_LIMIT)
 async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Query(default_factory=list,
                           max_length=120)) -> JsonObject:
     """
@@ -672,7 +674,7 @@ async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Qu
     return {"openings": [{"eco": o.eco, "name": o.name, "epd": o.epd, "moves": list(o.moves)} for o in found]}
 
 
-@router.get("/list", response_model=None)
+@router.get("/list", response_model=None, dependencies=SECTION_LIMIT)
 async def get_available_bots() -> JsonObject:
     """
     Returns the list of available historical bots (AVAILABLE_BOTS) and the Stockfish engine status: whether its
@@ -904,7 +906,7 @@ async def _remember_bot_game(db: AsyncSession, payload: BotGameSaveRequest, resu
         logger.warning("Bot memory update failed for %s: %s", payload.bot_id, exc)
 
 
-@router.post("/save-game", response_model=BotGameSaveResponse)
+@router.post("/save-game", response_model=BotGameSaveResponse, dependencies=SECTION_LIMIT)
 async def save_bot_game(
         payload: BotGameSaveRequest,
         db: AsyncSession = Depends(get_db),

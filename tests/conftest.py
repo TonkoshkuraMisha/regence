@@ -489,6 +489,15 @@ def no_celery_publish(monkeypatch):
     task_dispatch.reset_broker_cooldown()
 
 
+@pytest.fixture(autouse=True)
+def fresh_guest_arena_tables():
+    """The guests' arena table cache (task 43.12) lives in the process; arena ids repeat between tests: start empty."""
+    from src.services import arena as arena_service
+    arena_service._guest_tables.clear()
+    yield
+    arena_service._guest_tables.clear()
+
+
 @pytest.fixture
 def freeze_rate_limit_window(monkeypatch):
     """
