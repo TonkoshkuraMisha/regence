@@ -119,7 +119,7 @@ On **Play → New game** (`/`):
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
 - **Challenge a player** from their profile.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
-  does not change ratings.
+  does not change ratings; its rematch keeps the same odds for the same player, who then plays the other colour.
 
 You can play **one live game at a time**. Correspondence games and simuls are separate and do not count.
 

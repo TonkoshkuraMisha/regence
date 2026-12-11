@@ -616,12 +616,14 @@ class GameStateManager:
             self, game_id: int, white_id: int, black_id: int, base_time_ms: int, increment_ms: int,
             is_rated: bool = True, start_fen: str | None = None, white_time_ms: int | None = None,
             black_time_ms: int | None = None, arena: JsonObject | None = None, hourglass: bool = False,
+            odds_kind: str | None = None, odds_giver: str | None = None,
     ) -> None:
         """
         Creates the state of a new game in Redis, adds it to active_games, game_deadlines and sets the players'
         user:{id}:current_game. Clocks -- base_time_ms for each side unless a custom time is passed (odds).
         arena -- an arena game (33.3): {"arena_id": ..., "berserk_allowed": bool} -- goes into the game state.
-        hourglass -- an "hourglass" clock (odds, 21.1).
+        hourglass -- an "hourglass" clock (odds, 21.1). odds_kind and odds_giver ("white" / "black") -- odds with a giver
+        (material, time, tempo), kept for the rematch (task 43.13, P2-07).
         """
         now_ms = self.clock.now_ms()
         state = {
@@ -649,6 +651,8 @@ class GameStateManager:
             "rematch_offer": "",
             "hourglass": "1" if hourglass else "0",
         }
+        if odds_kind and odds_giver in ("white", "black"):
+            state["odds_kind"], state["odds_giver"] = odds_kind, odds_giver
         if arena:
             state["arena_id"] = str(arena["arena_id"])
             state["berserk_allowed"] = "1" if arena.get("berserk_allowed") else "0"
