@@ -1,7 +1,7 @@
 """custom tournaments: the events table (task 47.1)
 
 Revision ID: d4a8e2c6f1b3
-Revises: c3f7a1d9e5b2
+Revises: d4a8b2c6e1f3
 Create Date: 2026-12-10 22:00:00.000000
 
 Owner decision of 10.12.2026 (docs/owner-decisions/README.md, section 15): any player may organise a tournament. Its
@@ -14,7 +14,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = 'd4a8e2c6f1b3'
-down_revision: str | Sequence[str] | None = 'c3f7a1d9e5b2'
+down_revision: str | Sequence[str] | None = 'd4a8b2c6e1f3'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

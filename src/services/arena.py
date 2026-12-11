@@ -127,7 +127,8 @@ def site_arena() -> ColumnElement[bool]:
 
 async def event_of(db: AsyncSession, arena: Arena) -> int | None:
     """The custom tournament (sprint 47) this arena - or the arena it is a division of - runs; None for a site arena."""
-    return await db.scalar(select(Event.id).where(Event.arena_id == (arena.parent_id or arena.id)))
+    found: int | None = await db.scalar(select(Event.id).where(Event.arena_id == (arena.parent_id or arena.id)))
+    return found
 
 
 def game_length(arena: Arena) -> timedelta:
