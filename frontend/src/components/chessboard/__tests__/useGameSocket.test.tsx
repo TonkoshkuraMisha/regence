@@ -932,16 +932,30 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         const botTab = mount({activeBot: 'bot-a' as any});
         await flush();
         await emit('move_ack', ack(5, 3));
-        expect(opts.setGame).toHaveBeenCalledTimes(1);
-        expect(opts.setStateVersion).toHaveBeenCalledWith(3);
-        expect(opts.stateVersionRef.current).toBe(3);
+        expect(opts.setGame).toHaveBeenCalledTimes(1);           // the pieces are shown at once
         expect(botTab.opts.setGame).not.toHaveBeenCalled();
-        await emit('move_ack', ack(5, 3));                       // the same position again: nothing new
         await emit('move_ack', ack(5, 1));                       // older
         await emit('move_ack', ack(9, 7));                       // another game
         expect(opts.setGame).toHaveBeenCalledTimes(1);
-        expect(opts.stateVersionRef.current).toBe(3);
         expect(opts.playAudio).not.toHaveBeenCalled();           // the move already sounded when it was made
+    });
+
+    it('move_ack does not advance the version: the move_made of that version still brings clocks, sound and the result', async () => {
+        // Review of #863: the ack has no clocks, san or game_over; had it taken the version, the move_made of the same
+        // version would be dropped as a repeat - stale clocks, no sound, a mating move never concluded.
+        const {opts} = mount({gameId: 5, gameIdRef: {current: 5}, stateVersionRef: {current: 2}});
+        await flush();
+        await emit('move_ack', ack(5, 3));
+        expect(opts.stateVersionRef.current).toBe(2);
+        expect(opts.setStateVersion).not.toHaveBeenCalled();
+        await emit('move_made', {game_id: 5, state_version: 3, fen: AFTER_E4, san: 'e4', white_time_ms: 111,
+            black_time_ms: 222});
+        expect(opts.setStateVersion).toHaveBeenCalledWith(3);
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(111);
+        expect(opts.playAudio).toHaveBeenCalled();               // the move's sound
+        await emit('move_ack', ack(5, 4));
+        await emit('move_made', {game_id: 5, state_version: 4, pgn: '1. e4', game_over: true, result: '1-0'});
+        expect(opts.setGameOverResult).toHaveBeenCalledWith('1-0');
     });
 
     it('an HTTP snapshot of a game whose opponent is gone brings the claim panel (task 41.4 over polling)', async () => {
@@ -954,5 +968,16 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         opts.gameId = 5;
         rerender();
         expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000, maxWaitMs: 180000});
+    });
+
+    it('an HTTP snapshot computed before opponent_disconnected never clears the claim panel (review of #863)', async () => {
+        const {result} = mount({gameId: 5, gameIdRef: {current: 5}} as Partial<UseGameSocketOptions>);
+        await flush();
+        await emit('match_found', MATCH);
+        await emit('opponent_disconnected', {game_id: 5, claim_after_ms: 30000, max_wait_ms: 180000});
+        act(() => result.current.applyMatchFoundSnapshot({...MATCH, active: true}));   // the late HTTP answer
+        expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000});
+        await emit('opponent_reconnected', {game_id: 5});                                  // the socket clears it
+        expect(result.current.opponentGone).toBeNull();
     });
 });

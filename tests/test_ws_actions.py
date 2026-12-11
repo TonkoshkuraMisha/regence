@@ -415,6 +415,11 @@ async def test_a_decline_never_crosses_a_block(duo, db_session, monkeypatch):
     await db_session.commit()
     declined = await _run(black, [{"action": "decline_rematch", "game_id": GID}])
     assert sent == [] and not declined.codes()          # silent: the block is not told
+    assert (await state_manager.get_game_state(GID))["rematch_offer"] == str(white.id)
+    # The one who offered and then blocked still takes the stale offer back - silently too (review of #863).
+    withdrawn = await _run(white, [{"action": "decline_rematch", "game_id": GID}])
+    assert sent == [] and not withdrawn.codes()
+    assert not (await state_manager.get_game_state(GID)).get("rematch_offer")
 
 
 async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_session):

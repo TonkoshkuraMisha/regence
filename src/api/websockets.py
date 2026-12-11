@@ -915,22 +915,22 @@ async def _decline_rematch(ctx: ActionContext, data: JsonObject) -> None:
     """
     Decline the opponent's rematch offer (or withdraw one's own) on a finished game: the offer is taken atomically
     (take_rematch_offer, as accept does), so only an existing offer is answered and only once - a double click or two
-    tabs tell the opponent once. No offer, a game in progress, or a block either way between the two (task 51.3: a
-    blocked ex-opponent used to make the other board sound with declines at will) - silently nothing. The decline is
-    rate-limited with the offers (_ACTION_GROUPS).
+    tabs tell the opponent once. No offer or a game in progress - silently nothing. Across a block either way between
+    the two (task 51.3: a blocked ex-opponent used to make the other board sound with declines at will) nothing reaches
+    the other side, and the opponent's offer is left alone; one's own offer is still withdrawn (review of #863: whoever
+    offered and then blocked could not take the stale mark back). Rate-limited with the offers (_ACTION_GROUPS).
     """
     game = await _participant_game(ctx, data, in_progress=False)
     opponent = game.opponent_of(ctx.user.id)
-    if await contact_rules.blocked_either_way(ctx.db, ctx.user.id, opponent):
-        raise _Ignore
+    blocked = await contact_rules.blocked_either_way(ctx.db, ctx.user.id, opponent)
     await ctx.release_db()      # the block check read the database; the Redis transactions below must not hold it
-    # The opponent's offer (a decline), else one's own (a withdrawal): take_rematch_offer takes an offer made by anyone
-    # but the id it is given, and only the game's two players can ever offer.
-    taken = await state_manager.take_rematch_offer(game.game_id, ctx.user.id)
-    if taken is None:
-        taken = await state_manager.take_rematch_offer(game.game_id, opponent)
-    if taken is None:
+    # take_rematch_offer takes an offer made by anyone but the id it is given, and only the game's two players ever
+    # offer: given the opponent's id it takes one's own offer (a withdrawal), given one's own - the opponent's (a decline).
+    withdrawn = await state_manager.take_rematch_offer(game.game_id, opponent) is not None
+    if not withdrawn and (blocked or await state_manager.take_rematch_offer(game.game_id, ctx.user.id) is None):
         raise _Ignore
+    if blocked:
+        raise _Ignore           # one's own offer is gone; the other side is told nothing across a block
     await manager.send_personal_message(
         {"event": "rematch_declined", "game_id": game.game_id, "player_id": ctx.user.id}, opponent,
     )

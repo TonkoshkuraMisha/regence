@@ -231,7 +231,7 @@ export interface UseGameSocketResult {
     createdInviteCode: string | null;
     inviteCopied: boolean;
     /** Puts a whole game on the board from a server snapshot: a match_found event or an HTTP response (my-active, join, accept). */
-    applyMatchFoundSnapshot: (data: any) => void;
+    applyMatchFoundSnapshot: (data: any, fromSocket?: boolean) => void;
     /** Updates the game in progress from a move snapshot: a move_made event or a fresher my-active response. */
     applyMoveMadeSnapshot: (data: any) => void;
     /** Publishes a lobby challenge with the chosen control and game type (WebSocket and, for reliability, HTTP). */
@@ -375,7 +375,8 @@ export function useGameSocket({
 
     // A whole-game snapshot: a new game (start, rematch, accepted challenge) or restoring one's own game in progress
     // after a page reload. The position is taken from the server PGN (with move history), and from the FEN if parsing fails.
-    const applyMatchFoundSnapshot = useCallback((data: any) => {
+    // fromSocket: the snapshot is the WebSocket match_found (fresh, in order with the other events), not an HTTP answer.
+    const applyMatchFoundSnapshot = useCallback((data: any, fromSocket = false) => {
         if (!data || !data.game_id) return;
         // Fischer Random game (21.3): chess.js cannot replay 960 castling, so the game runs on its own page.
         if (data.variant === 'chess960') {
@@ -428,8 +429,11 @@ export function useGameSocket({
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
         if (isNewMatch || data.hourglass !== undefined) setHourglass(data.hourglass === true);
         // The opponent dropped out before this snapshot (task 41.4): the claim panel comes back - from a reconnect's
-        // match_found and from an HTTP snapshot alike (task 51.3); a snapshot without the fields means both are here.
-        setOpponentGone(opponentGoneFrom(data));
+        // match_found and from an HTTP snapshot alike (task 51.3). Only the socket's match_found (or a new game) clears
+        // it: an HTTP answer computed before an opponent_disconnected event may arrive after it (review of #863), so a
+        // poll only ever sets the panel; its clearing stays with the socket events.
+        const gone = opponentGoneFrom(data);
+        if (gone || fromSocket || isNewMatch) setOpponentGone(gone);
         myColorRef.current = assignedColor;
         setMyColor(assignedColor);
         setStateVersion(ver);
@@ -536,7 +540,7 @@ export function useGameSocket({
         gameSocket.connect(token);
 
         const handleMatchFound = (data: any) => {
-            applyMatchFoundSnapshot(data);
+            applyMatchFoundSnapshot(data, true);
         };
 
         // The opponent dropped out of one's own game / came back (task 41.4); a spectator does not get these events.
@@ -710,13 +714,18 @@ export function useGameSocket({
         };
 
         // The answer to a resent move (the same command_id, applied once - websockets._move_ack): its position is the
-        // server's current one, so a move_made lost with the connection is caught up at once instead of by the poll.
-        // Only a newer position of this tab's own game goes on the board; a sound was already played for the move.
+        // server's current one, so the board shows it at once instead of waiting for the poll. Only a newer position of
+        // this tab's own game, and only the pieces: the ack carries no clocks, san or game_over, so the version is NOT
+        // advanced - the move_made of that version (if it still comes) or the next poll applies in full, with clocks,
+        // sound, the draw-offer reset and the result (review of #863). A sound was already played for the move.
         const handleMoveAck = (data: any) => {
             if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
             if (data.state_version == null || Number(data.state_version) <= stateVersionRef.current) return;
-            moveStartTime.current = Date.now();
-            putServerPosition(data);
+            const synced = loadSnapshot(data, false);
+            if (!synced) return;
+            setGame(synced);
+            setHistory(synced.history({verbose: true}));
+            setViewIndex(-1);
         };
 
         const handleServerError = (data: any) => {
