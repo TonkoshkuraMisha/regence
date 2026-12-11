@@ -912,6 +912,10 @@ class Matchmaker:
             await self.redis.hset(f"queue:prefs:{c_id}", mapping={k: str(v) for k, v in prefs.items()})
             await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
             await self.redis.sadd("active_queues", queue_name)
+            # Write, then read (task 52.2): a cancel that landed after the check above found no row to remove, but its
+            # mark is set before its removal, so it is seen here and the row goes again - it never comes back.
+            if await self.redis.exists(_withdrawn_key(c_id)):
+                await self.leave_queue(c_id)
         except Exception as exc:
             logger.warning("Could not put the challenge of user %s back in the lobby: %s", c_id, exc)
 
