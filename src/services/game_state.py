@@ -1547,7 +1547,7 @@ class GameStateManager:
             if self.followups_inline:
                 await self._after_finish(game_id, rated)
                 return
-            task = asyncio.create_task(self._after_finish(game_id, rated))
+            task = asyncio.create_task(self._after_finish(game_id, rated), name=f"followup:{game_id}")
             self._followups.add(task)
             task.add_done_callback(self._followups.discard)
         return updates, followup
