@@ -57,7 +57,8 @@ async def list_arenas(request: Request, db: AsyncSession = Depends(get_db)) -> J
     await service.ensure_schedule(db)
     now = service._now()
     rows = list((await db.execute(
-        select(Arena).where(Arena.ends_at > now - RECENT, Arena.starts_at < now + service.LOOKAHEAD)
+        select(Arena).where(Arena.ends_at > now - RECENT, Arena.starts_at < now + service.LOOKAHEAD,
+                            service.site_arena())
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)
@@ -88,7 +89,7 @@ async def current_arena(db: AsyncSession = Depends(get_db)) -> JsonObject:
     await service.ensure_schedule(db)
     now = service._now()
     rows = list((await db.execute(
-        select(Arena).where(Arena.ends_at > now, Arena.starts_at < now + service.LOOKAHEAD)
+        select(Arena).where(Arena.ends_at > now, Arena.starts_at < now + service.LOOKAHEAD, service.site_arena())
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)

@@ -74,6 +74,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
+| Custom tournaments (sprint 47) | `events` | `events.py` |
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
@@ -662,6 +663,22 @@ For each section: what it does → files → where the data comes from → how i
   (task 38.2), linked from the transparency page.
 - **The beta** (`beta.py`): invitation codes, "Report a problem", the weekly summary.
 - **Tests.** `observability`, `product_metrics`, `public_api`, `beta`, `deploy_config`.
+
+### 4.16. Custom tournaments (sprint 47, being built)
+
+- **What.** Any player organises a tournament (owner decisions of 10.12.2026; the concept, the wizard and the stages -
+  `docs/owner-decisions/README.md`, section 15). Behind `CUSTOM_EVENTS_ENABLED` until stage 1 is complete: while it is
+  off, `/events` answers `events_off`.
+- **How.** An `events` row (organiser, name, description, audience, participant cap) over an arena row of its own: the
+  games, clocks, points and Swiss rounds are the arena engine's (4.8). The site's schedule only touches arenas with a
+  schedule key; the site's arena lists, the monthly league and the site's trophies leave custom ones and their
+  divisions out (`arena.site_arena()`).
+- **Who may organise** (`event_rules.py`, pure rules): anyone without the fair-play flag; the limits grow with the games
+  played (rated games plus club-ladder games): 0-19 games - one tournament ahead, 16 players; 20-199 - three, 64;
+  200+ - five, the format's cap (arena 500, Swiss 256); at most 10 new tournaments a day (counted from the tournaments
+  created, so a refusal does not use up the day). The organiser's row is locked and read afresh while they are counted (`tests/integration/test_event_races.py`).
+- **Files.** `src/models/event.py`, `src/services/event_rules.py`, `src/services/events.py`, `src/api/events.py`.
+- **Tests.** `events`, `integration/test_event_races`.
 
 ## 5. Background and scheduled tasks
 

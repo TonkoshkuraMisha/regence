@@ -40,6 +40,7 @@ async def award_finished(db: AsyncSession, now: datetime | None = None) -> int:
         or_(Arena.ends_at <= now, Arena.finished_at.is_not(None)),
         Arena.ends_at > now - LOOKBACK,
         Arena.format != "match",  # conference match is a team format: no trophies for an individual place in it
+        arena_service.site_arena(),  # the site's trophies: a custom tournament (sprint 47) would let friends farm them
         ~exists().where(ArenaAward.arena_id == Arena.id),
     ).order_by(Arena.id))).scalars().all()
     added = 0
