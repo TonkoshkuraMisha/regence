@@ -384,3 +384,23 @@ async def test_answer_illegal_move_raises_domain_error(db_session, test_user_1, 
         await drills.answer(db_session, test_user_1, drill.id, "zzzz")
     with pytest.raises(DomainValueError):
         await drills.answer(db_session, test_user_1, drill.id, "a1a1")
+
+
+async def test_a_drill_answer_given_back_when_crediting_fails(client, token_user_1, seeded, monkeypatch):
+    """Task 43.4: the answer takes the exercise first; if crediting fails, the exercise is given back, not lost."""
+    row = seeded["threat"]
+    view = _next(client, token_user_1, "threat")
+    client.post(f"{API}/defense/{view['id']}/threat", json={"square": row["Threat"][2:4]}, headers=_auth(token_user_1))
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("database gone")
+
+    real = drills.update_theme_progress
+    monkeypatch.setattr(drills, "update_theme_progress", broken)
+    failed = client.post(f"{API}/defense/{view['id']}/answer", json={"move": row["Good"].split()[0]},
+                         headers=_auth(token_user_1))
+    assert failed.status_code == 500
+    monkeypatch.setattr(drills, "update_theme_progress", real)
+    body = client.post(f"{API}/defense/{view['id']}/answer", json={"move": row["Good"].split()[0]},
+                       headers=_auth(token_user_1)).json()
+    assert body.get("correct"), body
