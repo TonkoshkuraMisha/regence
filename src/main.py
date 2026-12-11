@@ -43,6 +43,7 @@ from src.api import (
     clubs,
     conferences,
     correspondence,
+    events,
     exam,
     feed,
     game_import,
@@ -239,6 +240,7 @@ def create_app() -> FastAPI:
     app.include_router(teams.router, prefix="/api/v1/teams", tags=["social"])
     app.include_router(study.router, prefix="/api/v1/study", tags=["social"])
     app.include_router(clubs.router, prefix="/api/v1/clubs", tags=["social"])
+    app.include_router(events.router, prefix="/api/v1/events", tags=["events"])
     app.include_router(push.router, prefix="/api/v1/push", tags=["social"])
     app.include_router(oauth.router, prefix="/api/v1")
     app.include_router(watch.router, prefix="/api/v1/watch", tags=["watch"])

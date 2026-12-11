@@ -137,3 +137,16 @@ async def test_hidden_and_deleted(client, token_user_1, token_user_2, db_session
     assert client.delete(f"{API}/posts/{other}", headers=auth(token_user_2)).status_code == 404   # someone else's: not allowed
     assert client.delete(f"{API}/posts/{other}", headers=auth(token_user_1)).json() == {"deleted": True}
     assert client.get(f"{API}/posts/{other}", headers=auth(token_user_1)).status_code == 404
+
+
+async def test_comments_of_a_blocked_player_are_hidden_from_the_blocker(client, token_user_1, token_user_2):
+    """Task 39.66 (cold audit 10.12): the feed hid a blocked player's posts but still showed their comments."""
+    post_id = post(client, token_user_1, "Study").json()["id"]
+    client.post(f"{API}/posts/{post_id}/comments", json={"body": "Beautiful!"}, headers=auth(token_user_2))
+    client.post(f"{API}/posts/{post_id}/comments", json={"body": "Thanks"}, headers=auth(token_user_1))
+    client.post("/api/v1/messages/block/player2", headers=auth(token_user_1))
+    shown = client.get(f"{API}/posts/{post_id}", headers=auth(token_user_1)).json()["comments"]
+    assert [c["author"] for c in shown] == ["player1"]
+    # The blocked player still sees their own comment.
+    own = client.get(f"{API}/posts/{post_id}", headers=auth(token_user_2)).json()["comments"]
+    assert [c["author"] for c in own] == ["player2", "player1"]

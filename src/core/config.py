@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # arena games with people who find no one, so a newcomer always gets a game. Off by default (CI, development); during
     # an incident the "house_bots" switch pauses new pairs without a restart (scripts/site_switches.py).
     HOUSE_BOTS: bool = False
+    # Custom tournaments any player organises (sprint 47, src/services/events.py): off until stage 1 is complete - entry
+    # by audience, rounds and the wizard; while off, the /events routes answer events_off.
+    CUSTOM_EVENTS_ENABLED: bool = False
     # The header in which the proxy in front of the server names the visitor's country (task 33.6), for example "CF-IPCountry"
     # at Cloudflare. The country from it is only offered to the player at selection; empty - no address-based hint.
     COUNTRY_HEADER: str = ""

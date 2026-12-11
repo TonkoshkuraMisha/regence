@@ -47,6 +47,9 @@ class Arena(Base):
     format: Mapped[str] = mapped_column(String(16), default="arena", server_default="arena")
     rounds: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     current_round: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A custom Swiss's pause between rounds (task 47.4b, events.round_gap_s): the moment the next round may open; set when
+    # a round has been played, cleared when the next one opens. Site arenas never set it.
+    next_round_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The Swiss has finished (all rounds were played or there were not enough participants) - the moment of finishing.
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Divisions on overflow (33.2): the second and further ones are arenas with the parent_id of the first: the same time and
@@ -81,6 +84,17 @@ class ArenaPlayer(Base):
     rating: Mapped[int] = mapped_column(Integer)
     # Swiss: bye rounds with an odd number of players (each gets at most one).
     byes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Custom tournaments (task 47.4, src/services/events.py): the moment the player confirmed presence before the start
+    # (a tournament with check-in pairs only them in round one) and the moment they left after the start (no new
+    # pairings; the results stay in the table). Site arenas never set them.
+    checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Task 47.4b: the round the player asked to sit out (half a point, at most event_rules.REQUESTED_BYES per
+    # tournament - requested_byes counts the granted ones) and the no-shows in a row (event_rules.NO_SHOWS_TO_WITHDRAW of
+    # them withdraw the player from a custom tournament; any game played resets it).
+    skip_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    requested_byes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    missed_in_row: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # The player's conference at the moment of joining (33.6): their points go to its standings; empty - no country is set in
     # the profile.
     conference: Mapped[str | None] = mapped_column(String(16), nullable=True)

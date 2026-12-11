@@ -10,7 +10,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   a
   notification (scheduled task arena_reminders, once a minute);
 * joining — until the "last start", including before the start (Swiss — until it is finished); "Play" puts the player into
-  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds), paired with another waiting player closest in
+  waiting (Redis, hash arena:{id}:waiting, the marker lives WAIT_TTL_S seconds, the hash
+  WAIT_KEY_TTL_S after its last write), paired with another waiting player closest in
   points and rating, preferably not the previous opponent; the game is an ordinary rated PvP game
   (matchmaker.start_pvp_game), White goes to whoever has played White less often in this arena (on a tie — the one who pressed
   "Play");
@@ -28,7 +29,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   only to a player with the unfair-play flag, and a player flagged (or closed) after joining gets no new game in any
   format - the lobby, a Swiss round, a match board (pairable_ids, task 39.55). One can join while the arena is not closed
   for pairing (scheduled / running);
-* divisions: a division holds at most DIVISION_SIZE participants; the next joiner goes to the first non-full division
+* divisions: a division holds at most DIVISION_SIZE participants (a Swiss SWISS_DIVISION_SIZE - its round is paired by
+  a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division
   of the same arena (its own table, the same time and rules), and if there is none — to a new one;
 * "berserk" (task 33.3): before their first move the player takes half the base time without increment; a win brings
   BERSERK_BONUS on top of the regular points (after the "fire" doubling). Unavailable in the fastest bullet without increment
@@ -50,11 +52,12 @@ the games of all boards are created at once, the next round starts when the curr
 draw or berserk); the match score is match_view. There are no trophies for a match (src/services/arena_awards.py).
 """
 
+import asyncio
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,9 +68,10 @@ from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
 from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
+from src.models.event import Event
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
-from src.services import arena_results, arena_schedule, contact_rules, player_kinds
+from src.services import arena_results, arena_schedule, contact_rules, event_rules, player_kinds
 from src.services import conference_match_rules as match_rules
 from src.services.rating import classify_time_control
 from src.services.tournament_rules import GameRecord
@@ -80,6 +84,9 @@ FIRE_AFTER = 2
 GAME_MOVES = 40
 # Participant cap of one division; the next joiner opens a new division of the same arena.
 DIVISION_SIZE = 500
+# A Swiss division is smaller (owner, 10.12.2026: "better open Swiss 1 and Swiss 2 than hang"): a round of 256 players is
+# paired in about 3 s (swiss_pairing.py, the matching grows with the cube of the field), so the 257th opens division 2.
+SWISS_DIVISION_SIZE = 256
 # A draw by agreement before this number of half-moves (20 is 10 moves) brings no points in an arena.
 EARLY_DRAW_PLIES = 20
 # How many points a win with "berserk" adds.
@@ -93,6 +100,10 @@ REMIND_BEFORE = timedelta(minutes=5)
 # How many seconds the waiting-for-a-pair marker lives: the client repeats "Play", and a player who left drops out of waiting
 # by themselves.
 WAIT_TTL_S = 120
+# The lifetime of the whole waiting hash, refreshed by every write (task 45.20, F-14): an entry counts for WAIT_TTL_S
+# anyway, so once nobody has pressed "Play" for this long the hash holds only stale entries and goes - an arena that
+# ended does not leave its key in Redis forever.
+WAIT_KEY_TTL_S = 2 * WAIT_TTL_S
 # Refusals of a pair's start that are about the moment, not the arena (task 42.7): the presser keeps waiting, and the
 # opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
 RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
@@ -103,6 +114,21 @@ ROUND_FORMATS = ("swiss", "match")
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def site_arena() -> ColumnElement[bool]:
+    """
+    The condition "an arena of the site itself" (schedule, divisions, one-off), not one a custom tournament runs in
+    (sprint 47, src/services/events.py) nor a division of one (it has the tournament's arena as parent_id): those have
+    their own list and stay out of the site's arena lists, league and trophies.
+    """
+    return ~select(Event.id).where(Event.arena_id == func.coalesce(Arena.parent_id, Arena.id)).exists()
+
+
+async def event_of(db: AsyncSession, arena: Arena) -> int | None:
+    """The custom tournament (sprint 47) this arena - or the arena it is a division of - runs; None for a site arena."""
+    found: int | None = await db.scalar(select(Event.id).where(Event.arena_id == (arena.parent_id or arena.id)))
+    return found
 
 
 def game_length(arena: Arena) -> timedelta:
@@ -235,12 +261,23 @@ async def divisions(db: AsyncSession, arena: Arena) -> list[Arena]:
         (Arena.id == root_id) | (Arena.parent_id == root_id)).order_by(Arena.division))).scalars().all())
 
 
-async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
+async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, int]:
+    """The number of participants of each division of an arena family."""
+    return dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
+        ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
+
+
+async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = False,
+               late_rounds: int | None = None) -> ArenaPlayer:
     """
     Joining an arena: admission, then the first non-full division (or a new one). Already a participant of any division — their
     record, without
     re-checking admission. A finished arena — arena_finished, an arena after the "last start" —
     arena_pairing_closed. The participant record stores the category rating and the conference at the time of joining.
+
+    A custom tournament's arena (sprint 47) is entered only through events.join, which checks the audience and passes
+    admitted=True (event_entry_only otherwise): it has no divisions - its organiser's cap (events.max_players) is counted
+    under the same root lock, so two players racing for the last seat cannot both get it (event_full).
     """
     now = _now()
     if status(arena, now) == "finished":
@@ -254,6 +291,9 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
     # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
     # or - for an existing entry or a refusal - the end of the request's session.
     await db.execute(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update())
+    cap = await db.scalar(select(Event.max_players).where(Event.arena_id == (arena.parent_id or arena.id)))
+    if cap is not None and not admitted:
+        raise DomainError("event_entry_only")
     if arena.format == "match":
         existing_player = await _player(db, arena.id, user.id)
         if existing_player:
@@ -265,10 +305,22 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
         ArenaPlayer.arena_id.in_(family_ids), ArenaPlayer.user_id == user.id))
     if existing:
         return existing
+    # Finished or cancelled a moment ago (a custom tournament's cancel sets finished_at, task 47.5), read under the lock.
+    if await db.scalar(select(Arena.finished_at).where(Arena.id == family[0].id)
+                       .execution_options(populate_existing=True)) is not None:
+        raise DomainError("arena_finished")
+    # A custom Swiss's late entry (task 47.4), read again under the root lock: a round opened a moment ago counts.
+    if late_rounds is not None and (await db.scalar(select(Arena.current_round).where(
+            Arena.id == family[0].id).execution_options(populate_existing=True)) or 0) > late_rounds:
+        raise DomainError("event_late_entry_closed", round=late_rounds)
     check_entry(user)
-    counts = dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
-        ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
-    target = next((a for a in family if counts.get(a.id, 0) < DIVISION_SIZE), None)
+    counts = await _family_counts(db, family_ids)
+    size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
+    target = next((a for a in family if counts.get(a.id, 0) < size), None)
+    if cap is not None:
+        if counts.get(family[0].id, 0) >= cap:
+            raise DomainError("event_full", max=cap)
+        target = family[0]
     if target is None:
         root = family[0]
         target = Arena(schedule_key=None, base_time_ms=root.base_time_ms, increment_ms=root.increment_ms,
@@ -320,6 +372,15 @@ async def pairable_ids(db: AsyncSession, user_ids: Iterable[int]) -> set[int]:
         return set()
     return set((await db.execute(select(User.id).where(
         User.id.in_(wanted), *player_kinds.standing_players()))).scalars())
+
+
+async def _mark_waiting(arena_id: int, user_id: int, since: str) -> None:
+    """Puts a player on the arena's waiting list since `since` (a timestamp) and renews the list's lifetime, in one MULTI."""
+    key = _wait_key(arena_id)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        pipe.hset(key, mapping={str(user_id): since})
+        pipe.expire(key, WAIT_KEY_TTL_S)
+        await pipe.execute()
 
 
 async def leave_waiting(arena_id: int, user_id: int) -> None:
@@ -383,6 +444,9 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     me = await _player(db, arena.id, user.id)
     if me is None:
         raise DomainError("arena_not_joined")
+    if me.withdrawn_at is not None:      # left a custom tournament (task 47.4): no new game
+        await leave_waiting(arena.id, user.id)
+        raise DomainError("event_withdrawn")
     try:
         # Flagged after joining (task 39.55): no new game, and the waiting line forgets them. A closed account does not
         # get here - its sessions are revoked when deletion is requested (task 42.11); a waiting one is dropped below.
@@ -394,7 +458,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     if playing is not None:
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
-    await redis_module.redis_client.hset(_wait_key(arena.id), mapping={str(user.id): str(_now().timestamp())})
+    await _mark_waiting(arena.id, user.id, str(_now().timestamp()))
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
     others = [uid for uid in await waiting_ids(arena.id) if uid != user.id and (partners is None or uid in partners)]
     # A block (either way) is not a ban from the arena: the two simply are not paired (task 42.7, as for a challenge).
@@ -409,6 +473,13 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     players = {p.user_id: p for p in (await db.execute(
         select(ArenaPlayer).where(ArenaPlayer.arena_id == arena.id, ArenaPlayer.user_id.in_(others))
     )).scalars()}
+    # One who left a custom tournament (task 47.4) while still in the waiting line is not paired and leaves it.
+    for uid in [uid for uid, p in players.items() if p.withdrawn_at is not None]:
+        await leave_waiting(arena.id, uid)
+        players.pop(uid)
+    others = [uid for uid in others if uid in players]
+    if not others:
+        return {"waiting": True}
     last = await _last_opponent(db, arena.id, user.id)
 
     def distance(uid: int) -> tuple[int, int, int]:
@@ -447,7 +518,7 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
         # repeat either finds the game a parallel press started for them or puts them on the list again. On a refusal
         # about the moment the presser gets "waiting" instead of an error.
         if exc.code != OPPONENT_BUSY and opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
-            await redis_module.redis_client.hset(wait_key, mapping={str(opponent_id): opponent_since})
+            await _mark_waiting(arena_id, opponent_id, opponent_since)
         if exc.code not in RETRY_PAIRING_CODES:
             raise
         return {"waiting": True}
@@ -513,7 +584,7 @@ async def on_game_aborted(db: AsyncSession, game_id: int, no_show: str | None) -
     if no_show in ("white", "black"):
         # A win by no-show has no berserk bonus: there was no risk at the board.
         winner = GameResult.BLACK_WINS if no_show == "white" else GameResult.WHITE_WINS
-        return await on_game_finished(db, game_id, winner, berserk_bonus=False)
+        return await on_game_finished(db, game_id, winner, berserk_bonus=False, no_show=no_show)
     game = await _locked_game(db, game_id)
     if game is None or game.result is not None:
         return False
@@ -534,7 +605,7 @@ async def _locked_game(db: AsyncSession, game_id: int) -> ArenaGame | None:
 
 
 async def on_game_finished(db: AsyncSession, game_id: int, result: str, termination: str | None = None,
-                           plies: int | None = None, berserk_bonus: bool = True) -> bool:
+                           plies: int | None = None, berserk_bonus: bool = True, no_show: str | None = None) -> bool:
     """
     An arena game has finished: points, streaks, counters (without commit). False — this is not an arena game or it is already
     counted.
@@ -573,11 +644,21 @@ async def on_game_finished(db: AsyncSession, game_id: int, result: str, terminat
         setattr(game, f"{color}_points", earned)
         player.score += earned
         player.games += 1
+        # No-shows in a row (task 47.4b): the side that never moved adds one, any game played resets it.
+        player.missed_in_row = player.missed_in_row + 1 if color == no_show else 0
         if score == 1.0:
             player.wins += 1
             player.streak += 1
         else:
             player.streak = 0
+    # A custom tournament withdraws a player after NO_SHOWS_TO_WITHDRAW no-shows in a row (task 47.4b): an absent
+    # player would keep costing an opponent a real game every round. Site arenas keep their own rules.
+    absent = [p for p in players.values()
+              if p.missed_in_row >= event_rules.NO_SHOWS_TO_WITHDRAW and p.withdrawn_at is None]
+    root = (arena.parent_id or arena.id) if arena is not None else game.arena_id
+    if absent and await db.scalar(select(Event.id).where(Event.arena_id == root)):
+        for player in absent:
+            player.withdrawn_at = _now()
     return True
 
 
@@ -638,7 +719,8 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     Advances a Swiss or a conference match (without commit): after the start — the first round; a round is played — the next
     one or
     the end. Fewer than two participants at the start (for a match — no boards) — the tournament ends without games.
-    Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55).
+    Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55). In a custom
+    tournament (task 47.4) a player who left gets neither, nor, with check-in, one who never confirmed presence.
 
     Atomicity: when a round ends simultaneously on many boards, all who finished games and
     open pages try to advance it. The decision is taken under a lock on the arena row (SELECT ... FOR UPDATE), and the whole
@@ -653,6 +735,8 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
         return
     if await _round_in_progress(db, arena):
         return
+    if arena.next_round_at is not None and now < as_utc(arena.next_round_at):
+        return  # a custom Swiss's pause (task 47.4b): no lock while it runs; cleared only under the lock below
     from src.services import drain
     if await drain.is_draining():
         return  # the round waits until the restart is over (task 35.10); the beat task advance_running_rounds resumes it
@@ -660,7 +744,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
                                .execution_options(populate_existing=True))).scalar_one()
     if locked.finished_at is not None or await _round_in_progress(db, locked):
         return
+    # In the order of rounds: the pairing replays them (a player's colours in a row, the last float).
     games = list((await db.execute(select(ArenaGame).where(ArenaGame.arena_id == arena.id)
+                                   .order_by(ArenaGame.round, ArenaGame.id)
                                    .execution_options(populate_existing=True))).scalars())
     players = list((await db.execute(
         select(ArenaPlayer).where(ArenaPlayer.arena_id == arena.id)
@@ -670,15 +756,44 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     if arena.format == "match":
         await _advance_match(db, arena, players, now)
         return
-    # Seats stay by the whole field (the order of the table); only those pairable_ids allows get a game or the bye.
+    # Seats stay by the whole field (the order of the table); only those pairable_ids allows get a game or the bye -
+    # and of a custom tournament (task 47.4) not one who left it, nor, with check-in, one who never confirmed presence
+    # (a late entrant or a returning player is marked present when entering, events.join). If fewer than two
+    # confirmed before round one, presence is unknown rather than absent: everyone who entered is paired (and marked
+    # present) instead of the tournament ending with no game.
+    event = await db.scalar(select(Event).where(Event.arena_id == arena.id))
+    # A custom Swiss's pause between rounds (task 47.4b): a played round first sets the moment, the round opens after it.
+    if event is not None and event.round_gap_s and 0 < arena.current_round < arena.rounds:
+        if arena.next_round_at is None:
+            arena.next_round_at = now + timedelta(seconds=event.round_gap_s)
+            return
+        if now < as_utc(arena.next_round_at):
+            return
+        arena.next_round_at = None
     standing = await pairable_ids(db, [p.user_id for p in players])
-    pairable = [p for p in players if p.user_id in standing]
+    pairable = [p for p in players if p.user_id in standing and p.withdrawn_at is None]
+    if event is not None and event.checkin_minutes:
+        present = [p for p in pairable if p.checked_in_at is not None]
+        if arena.current_round == 0 and len(present) < 2:
+            for p in pairable:
+                p.checked_in_at = now
+            present = pairable
+        pairable = present
     if arena.current_round >= arena.rounds or len(pairable) < 2:
         arena.finished_at = now
         return
     arena.current_round += 1
     seat_of = {p.user_id: i + 1 for i, p in enumerate(players)}
     user_of = {seat: uid for uid, seat in seat_of.items()}
+    # A round a player asked to sit out (task 47.4b): half a point, no game, and not the odd field's bye either. If the
+    # rest is a single player, they get the odd bye (a full point) - as when one of two opponents is absent. A bye of
+    # either kind is not a game, so it neither adds to nor resets the no-shows in a row (missed_in_row counts games).
+    for sitting in [p for p in pairable if p.skip_round == arena.current_round]:
+        sitting.score += points(0.5, 0)
+        sitting.games += 1
+        sitting.requested_byes += 1
+        sitting.skip_round = None
+        pairable.remove(sitting)
     if len(pairable) % 2:
         # The bye goes to the lowest by points among those who have not had one yet (with equal points — the lower by seeding);
         # if everyone has had it — the last by seeding.
@@ -691,8 +806,15 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     # Only played games between pairable players feed the pairing (as with the bye before): a win over a player flagged
     # since weighs nothing in the order of pairs - the pairs stay valid; the table keeps its own points (arena_results).
     records = pairing_records(games, seat_of, seats)
+    # The real points of the table (a Swiss win is 2 arena points): a bye and a game against a player no longer pairable
+    # count, though neither is a record of the replay (task 47.3).
+    table_points = {seat_of[p.user_id]: p.score / points(1.0, 0) for p in pairable}
+    # The matching is CPU work (about 3 s for a full division of 256, task 47.3). In a thread the event loop keeps
+    # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
+    # the arena row stays locked, so nobody else opens this round.
+    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points)
     prepared = [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
-                for white_seat, black_seat in rules.swiss_pairings(seats, records)]
+                for white_seat, black_seat in pairs]
     await _launch_round(db, arena, prepared)
 
 

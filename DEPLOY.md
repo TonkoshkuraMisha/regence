@@ -451,7 +451,9 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 **Alerts.** The ready rules are in `ops/prometheus/alerts.yml` (verified with `promtool`): a target not responding, 5xx share > 2%,
 95th percentile of a move > 0.5 s, the `analysis` queue > 50 (10 min) and `simulation` > 500 (30 min), the DB pool 80% busy
 (60 connections with `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes), engine pool refusals, host CPU > 85%
-(needs `node_exporter`, job `node`), failures of the flag check. Include the file in `prometheus.yml`:
+(needs `node_exporter`, job `node`), failures of the flag check, the DB copy lagging, the event loop lagging, the
+`notify` queue backlog, timeout checks failing and game records failing (`RegenceDbCopyLagging`,
+`RegenceEventLoopLagHigh`, `CeleryNotifyQueueBacklog`, `RegenceTimeoutChecksFailing`, `RegenceGameRecordFailing`). Include the file in `prometheus.yml`:
 `rule_files: ["/etc/prometheus/alerts.yml"]` and add Alertmanager with a receiver (email, Telegram, etc.) — without it
 Prometheus only shows the rules that fired. The thresholds are for a single server; adjust them to the load. Check:
 `docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml`.
@@ -666,7 +668,7 @@ A player's e-mail is optional; it is linked via a link from an email and is need
 forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is
 queued for the worker (the Celery task `send_mail`, task 41.1): a temporary failure (network, a 4xx answer) is retried
 after 1, 2, 4 ... minutes up to an hour apart, eight times; a permanent refusal (5xx: no such mailbox) is logged once and
-dropped. With Redis (the broker) down a letter goes directly. So the `worker` service must run for mail to go out.
+dropped. With Redis (the broker) down a letter goes directly. So the `worker-notify` service (queue `notify`) must run for mail to go out.
 The letter's body waits in the queue sealed with a key derived from `SECRET_KEY` (task 39.24): Redis's append-only file
 never holds a reset or guardian link in the clear. Rotating `SECRET_KEY` drops the letters still waiting (one log line
 each; the player asks for a new link). Letters go to the `notify` queue, which only `worker-notify` of the same release
@@ -720,8 +722,8 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 |---|---|---|---|
 | `workout_reminders` | once a day, 16:00 UTC | `analysis` | a warm-up reminder to players with an ongoing streak |
 | `bot_selfplay` | every 6 hours, at minute 17 | `simulation` | the workshop archetypes play each other and tune their strength |
-| `arena_reminders` | every minute | `analysis` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
-| `arena_rounds` | every minute | `analysis` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |
+| `arena_reminders` | every minute | `notify` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
+| `arena_rounds` | every minute | `notify` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |
 | `archive_move_telemetry` | once a day, 03:41 UTC | `analysis` | the raw `moves` of games older than 90 days — into the summary `games.telemetry_summary`, then delete |
 | `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |

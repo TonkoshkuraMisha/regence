@@ -39,7 +39,7 @@ export type NotificationKind = 'challenge' | 'rematch' | 'tournament_round' | 'r
     | 'arena_reminder' | 'arena_podium' | 'legends_week' | 'correspondence_challenge' | 'correspondence_accepted'
     | 'correspondence_move' | 'correspondence_draw' | 'correspondence_over' | 'correspondence_reminder' | 'simul_started'
     | 'club_joined'
-    | 'club_assignment' | 'moderation_action' | 'fair_play_flag';
+    | 'club_assignment' | 'moderation_action' | 'fair_play_flag' | 'event_invite' | 'event_cancelled';
 
 /** A notification-center notification (notifications table). The payload fields depend on the kind — see notificationLink. */
 export interface AppNotification {

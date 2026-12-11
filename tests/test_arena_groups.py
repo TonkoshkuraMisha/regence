@@ -90,6 +90,21 @@ async def test_overflow_opens_a_new_division(client, db_session, test_user_1, to
     assert len(total) == 1
 
 
+async def test_a_swiss_opens_its_next_division_sooner(db_session, monkeypatch):
+    # Task 47.3 (owner, 10.12.2026): a Swiss round is paired by a matching that grows with the cube of the field, so a
+    # Swiss division holds SWISS_DIVISION_SIZE (256) - "Swiss 1 and Swiss 2" rather than a slow round; arenas keep 500.
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    now = datetime.now(UTC)
+    swiss = blitz(now, format="swiss", rounds=5)
+    timed = blitz(now)
+    players = [User(username=f"div{i}", hashed_password="x") for i in range(3)]
+    db_session.add_all([swiss, timed, *players])
+    await db_session.commit()
+    placed = [(await arena.join(db_session, swiss, user)).arena_id for user in players]
+    assert placed[:2] == [swiss.id, swiss.id] and placed[2] != swiss.id
+    assert {(await arena.join(db_session, timed, user)).arena_id for user in players} == {timed.id}
+
+
 async def test_no_entry_after_last_start(client, db_session, token_user_1):
     now = datetime.now(UTC)
     late = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=55),

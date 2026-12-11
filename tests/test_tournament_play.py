@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import update
 
 from src.models.tournament import TournamentGame
+from tests.bot_script import ask_tournament_bot
 
 API = "/api/v1/tournaments"
 SAVE = "/api/v1/bots/save-game"
@@ -64,6 +65,7 @@ def test_players_game_result_goes_into_the_tournament(client, token_user_1, publ
     t = create(client, token_user_1)
     game, color, opponent = my_game(t)
     assert start(client, token_user_1, t, game).json()["forfeited"] is False
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent))
     assert saved.status_code == 200, saved.text
     assert saved.json()["tournament_id"] == t["id"] and saved.json()["tournament_forfeit"] is None
@@ -184,6 +186,7 @@ def test_engine_hint_during_the_game_turns_it_into_a_loss(client, token_user_1):
     if color == "black":
         board.push_san("e4")
     client.post("/api/v1/bots/move", headers=auth(token_user_1), json={"bot_id": "morphy", "fen": board.fen()})
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent)).json()
     assert saved["tournament_forfeit"] == "engine_hint"
     state = client.get(f"{API}/{t['id']}", headers=auth(token_user_1)).json()
@@ -194,6 +197,7 @@ def test_coach_during_a_tournament_game_is_a_loss(client, token_user_1):
     t = create(client, token_user_1)
     game, color, opponent = my_game(t)
     start(client, token_user_1, t, game)
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent, assisted=True)).json()
     assert saved["tournament_forfeit"] == "coach"
 

@@ -78,7 +78,7 @@ the latest test errors (error text only) and the next step. Drop: full test and 
 that were read, intermediate diffs, rejected options.
 
 ## 1. Stack and running checks (save output tokens!)
-- Backend: Python 3.14, FastAPI, SQLAlchemy 2.0 (asyncpg), Redis 7.4, Celery, python-chess, Stockfish 19.
+- Backend: Python 3.14, FastAPI, SQLAlchemy 2.0 (asyncpg), Redis 7.4, Celery, python-chess, Stockfish (production - the Debian package of the image, 17.x; development - the release `start_dev.ps1` downloads).
 - Frontend: React 19, TypeScript, Vite 6, Tailwind CSS v4, chess.js, Vitest, Playwright.
 - Check commands (ALWAYS quiet, so the context is not flooded):
   - Environment: `uv sync` (Python 3.14 from `.python-version`, packages strictly from `uv.lock`); run the commands
@@ -138,14 +138,16 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
 - **Puzzles and trainers:** `src/services/puzzles.py`, `personal_puzzles.py`, `defense_drills.py`,
   `drill_generator.py`, `generated_drills.py`, `mate_patterns.py`.
 - **Tournaments and ladder:** `src/services/tournaments.py`, `tournament_rules.py`, `tournament_simulation.py`
-  (Celery queue `simulation`), `tournament_career.py`, `time_machine.py`, `ladder.py`.
+  (Celery queue `simulation`), `tournament_career.py`, `time_machine.py`, `ladder.py`; custom tournaments any player
+  organises (sprint 47) - `src/services/events.py`, `event_rules.py` (over an arena row, `src/api/events.py`); client
+  `components/events/`, `services/events.ts`, `services/eventWizard.ts`.
 - **Arenas and conferences:** `src/services/arena.py` (rules, points, berserk, reminders), `arena_schedule.py`
   (schedule by conference), `conferences.py` (countries, standings, Cup), `src/api/arenas.py`,
   `src/api/conferences.py`; frontend `components/arena/`, `services/arenas.ts`, `services/conferences.ts`. The
   design — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
 - **Communication:** `src/services/notifications.py`, `direct_messages.py`, `feed.py`, `attachments.py`,
   `civility.py`, `moderation.py`, `league.py` (teams), `study_room.py`; frontend `components/social/`.
-- **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation`, beat
+- **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation` / `notify`, beat
   schedule), enqueueing from the API — `src/services/task_dispatch.py`.
 - **PvP and WebSocket:** `src/api/websockets.py`, `src/services/game_state.py` (atomic moves in Redis, clocks and
   lag quota, `game_deadlines`, `reconcile_unfinished_games`), `matchmaker.py`, `connection_manager.py`, `rating.py`,

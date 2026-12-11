@@ -147,6 +147,8 @@ export interface ArenaDetail extends ArenaInfo {
      * podium_place: prize place 1–3 after the final results (33.5); null — not a prizewinner or no results yet.
      * username: the player's name — the results screen uses it to highlight their row in the standings.
      */
+    /** The custom tournament this arena runs (sprint 47): it is entered from /events/:id, not here. */
+    event_id?: number | null;
     me: {
         username?: string;
         joined: boolean; waiting: boolean; current_game_id: number | null; division_arena_id?: number | null;

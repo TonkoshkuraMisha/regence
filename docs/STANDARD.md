@@ -1120,7 +1120,7 @@ The gaps cluster in five places:
 | Spectator delay for tournament games | ❌ | not found |
 | WS Origin check | ❌ | auth by one-time ticket only |
 | Connection cap per account / IP | ❌ | not found |
-| Backpressure for slow sockets | ❌ | sequential `await ws.send_text` (`connection_manager.py:293-298`) |
+| Backpressure for slow sockets | ✅ | every send is bounded by `WS_SEND_TIMEOUT_S` (`connection_manager.py`; updated 11.12.2026 - the other file:line references of this table date from #398) |
 | Heartbeat ping/pong with RTT | ❌ | presence heartbeat only |
 | Durable write before ack | ❌ | best-effort DB sync after the Redis commit; Redis AOF (`appendonly yes`, default fsync every second) is the real safety net |
 | Transactional outbox | 🟡 | `PENDING_FINISH_KEY` + `reconcile_unfinished_games` every 30 s substitutes for game ends |
@@ -1141,7 +1141,7 @@ The gaps cluster in five places:
 | One active game per player, atomically | 🟡 | Redis `SET NX` reservation; no DB constraint |
 | Double accept → one game | ✅ | first `DELETE` wins; tested on real Redis |
 | Colour from an injected RNG | 🟡 | module-level `random.random()` |
-| Swiss by FIDE Dutch or verified against it | ✅ | a recorded simplification (ADR-010): own backtracking pairer, repeats only as a last resort |
+| Swiss by FIDE Dutch or verified against it | ✅ | Dutch criteria in their order through a maximum weight matching (ADR-010, task 47.3); not certified against an endorsed engine |
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
 | Idempotent round generation | ✅ | row lock plus database keys: `uq_tournament_games_slot`, one game per player per Swiss round in `arena_games` (35.19) |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
@@ -1174,7 +1174,7 @@ The gaps cluster in five places:
 | Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |
 | 2FA for moderators | ❌ | `is_moderator` is a plain flag |
 | Rate limiting | ✅/🟡 | broad coverage; fails open when Redis is down |
-| CSP, HSTS, CORS | ✅ | strict CSP; HSTS 30 days without preload |
+| CSP, HSTS, CORS | ✅ | strict CSP; HSTS one year with subdomains, without preload (`frontend/nginx.conf`) |
 | Secret scanning, pip-audit, npm audit, SAST in CI | ❌ | not in `ci.yml` |
 | Least-privilege DB roles | ❌ | one role for app and migrations |
 | Logs without PII | ✅ | JSON logs with request/game ids; IP retention not documented |
@@ -1362,7 +1362,18 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   strict check off again.
 
 #### ADR-010: Swiss pairing is a recorded simplification, not FIDE Dutch
-- **Status:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
+- **Status:** superseded on 10.12.2026 by the revision below (task 47.3): custom tournaments of the owner's decision of
+  10.12.2026 bring Swiss fields of up to 256 players - the review trigger of this ADR.
+- **Revision (10.12.2026, task 47.3):** `swiss_pairing.py` - every possible pair is an edge weighted by the Dutch
+  criteria in their order (no rematch, no two equal absolute colour preferences, the smallest score differences, no
+  float in the same direction twice, colour preferences, S1 against S2 and the floater order), and the heaviest perfect
+  matching (Edmonds' blossom, NetworkX, BSD-3-Clause) is the round; colours by C.04.3 E (preference strengths, the
+  alternation from the last differing round). Polynomial: about 3 s for 256 players, run in a thread; a site Swiss
+  division holds 256 (`arena.SWISS_DIVISION_SIZE`). Trade-off kept: it follows the Dutch criteria, it is not certified
+  bit for bit against an endorsed engine, so pairings are not for FIDE rating. Tests: `tests/test_swiss_pairing.py`
+  (a round worked out by the rules, whole tournaments of 8-100 players: no rematch, colours never three in a row or two
+  apart).
+- **Status of the first version:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
 - **Context:** Swiss events here are short and small: daily arena Swisses of 5 rounds and bot tournaments of 6 or 8
   players (4 or 5 rounds, `tournament_rules.SWISS_ROUNDS`). Their pairings are not submitted for FIDE rating.
 - **Alternatives:** the FIDE Dutch system (C.04.3) through an external engine (bbpPairings or JaVaFo) - a second
@@ -1464,7 +1475,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
-| TD-10 | Base images pinned by tag, not digest; images built on the server, no staging | audit | not planned (one server, ADR-008) |
+| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned (one server, ADR-008) |
 | TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |

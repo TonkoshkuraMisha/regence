@@ -295,4 +295,4 @@ def test_arena_reminders_run_every_minute():
     entry = celery_app.conf.beat_schedule["arena-reminders"]
     assert entry["task"] == "arena_reminders" and entry["schedule"] == crontab()
     assert "arena_reminders" in celery_app.tasks
-    assert celery_app.conf.task_routes["arena_reminders"] == {"queue": "analysis"}
+    assert celery_app.conf.task_routes["arena_reminders"] == {"queue": "notify"}  # the light queue (task 39.66)

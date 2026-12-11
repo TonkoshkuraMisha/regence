@@ -35,7 +35,8 @@ router = APIRouter()
 RECENT = timedelta(hours=6)
 # HTTP statuses for service refusal codes; all other refusals are 409 (conflict with the arena state).
 _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": status.HTTP_403_FORBIDDEN,
-          "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN}
+          "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
+          "event_entry_only": status.HTTP_403_FORBIDDEN}
 
 
 def _http(exc: DomainError) -> HTTPException:
@@ -57,7 +58,8 @@ async def list_arenas(request: Request, db: AsyncSession = Depends(get_db)) -> J
     await service.ensure_schedule(db)
     now = service._now()
     rows = list((await db.execute(
-        select(Arena).where(Arena.ends_at > now - RECENT, Arena.starts_at < now + service.LOOKAHEAD)
+        select(Arena).where(Arena.ends_at > now - RECENT, Arena.starts_at < now + service.LOOKAHEAD,
+                            service.site_arena())
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)
@@ -88,7 +90,7 @@ async def current_arena(db: AsyncSession = Depends(get_db)) -> JsonObject:
     await service.ensure_schedule(db)
     now = service._now()
     rows = list((await db.execute(
-        select(Arena).where(Arena.ends_at > now, Arena.starts_at < now + service.LOOKAHEAD)
+        select(Arena).where(Arena.ends_at > now, Arena.starts_at < now + service.LOOKAHEAD, service.site_arena())
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)
@@ -138,7 +140,9 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
-            "match": await service.match_view(db, arena) if arena.format == "match" else None}
+            "match": await service.match_view(db, arena) if arena.format == "match" else None,
+            # The custom tournament this arena runs (sprint 47): entered from its own page, /events/{id}.
+            "event_id": await service.event_of(db, arena)}
     # A child the viewer may not see stays in the table and on the boards, anonymous (task 44.5).
     return await kid_mode.mask_hidden_players(db, user_id, page)
 

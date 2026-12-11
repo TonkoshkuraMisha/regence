@@ -799,7 +799,10 @@ class GameStateManager:
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
         saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
         running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
-        hash lifetime. Returns the state or None if the game is not in the DB or a failure occurred.
+        hash lifetime. All of it in one WATCH/MULTI and only while there is no hash (task 43.11): a restoration that
+        lost the race reads the hash that is there, and one whose row changed meanwhile (an abort or a finish that
+        cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
+        failure occurred.
         """
         try:
             async with AsyncSessionLocal() as db:
@@ -855,17 +858,45 @@ class GameStateManager:
                     # An arena game: without these fields berserk would get the increment again after restoration.
                     from src.services import arena as arena_service
                     state.update(await arena_service.game_state_fields(db, game_id))
-                await self.redis.hset(self._get_key(game_id), mapping=state)
-                if status_str != "in_progress":
-                    # A finished game is restored for the rematch and post-game chat --
-                    # without a lifetime such hashes would accumulate in Redis indefinitely.
-                    await self.redis.expire(self._get_key(game_id), FINISHED_STATE_TTL_S)
-                if status_str == "in_progress":
-                    await self.redis.sadd("active_games", str(game_id))
-                    await self.redis.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})
-                    await self.redis.set(f"user:{db_game.white_player_id}:current_game", str(game_id))
-                    await self.redis.set(f"user:{db_game.black_player_id}:current_game", str(game_id))
-                return await self.get_game_state(game_id)
+                # Written only while there is no hash, in one WATCH/MULTI (task 43.11): two restorations at once (a
+                # reconnect, the pinger, reconciliation after Redis was lost) and a move between them - a plain HSET of
+                # the later one wrote the older database row over the move. The loser reads the hash that is there.
+                key = self._get_key(game_id)
+                restart = False
+                async with self.redis.pipeline(transaction=True) as pipe:
+                    while True:
+                        try:
+                            await pipe.watch(key)
+                            if await pipe.exists(key):
+                                await pipe.unwatch()
+                                break
+                            # The row may have changed since it was read: an abort or a finish committed meanwhile and
+                            # cleared Redis - a running snapshot written now would be a ghost game holding both players.
+                            fresh = await db.scalar(select(Game.status).where(Game.id == game_id)
+                                                    .execution_options(populate_existing=True))
+                            if fresh != db_game.status:
+                                await pipe.unwatch()
+                                restart = True
+                                break
+                            pipe.multi()
+                            pipe.hset(key, mapping=state)
+                            if status_str != "in_progress":
+                                # A finished game is restored for the rematch and post-game chat --
+                                # without a lifetime such hashes would accumulate in Redis indefinitely.
+                                pipe.expire(key, FINISHED_STATE_TTL_S)
+                            else:
+                                pipe.sadd("active_games", str(game_id))
+                                pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms(state)})
+                                pipe.set(f"user:{db_game.white_player_id}:current_game", str(game_id))
+                                pipe.set(f"user:{db_game.black_player_id}:current_game", str(game_id))
+                            await pipe.execute()
+                            break
+                        except WatchError:
+                            continue
+                if restart:
+                    return await self._recover_state_from_db(game_id)       # once more, from the final row
+                raw = await self.redis.hgetall(key)
+                return _coerce_state(raw) if raw else None
         except Exception as e:
             logger.error("Failed to recover game %s from DB: %s", game_id, e)
             return None
@@ -919,18 +950,41 @@ class GameStateManager:
     async def clear_game_state(self, game_id: int) -> None:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
-        marks, the clock
-        check deadline.
+        marks (only while they still name this game - forget_current_game, task 43.3; with the hash already gone there
+        are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline.
         """
         state = await self.redis.hgetall(self._get_key(game_id))
         if state:
-            await self.redis.delete(f"user:{state.get('white_id')}:current_game")
-            await self.redis.delete(f"user:{state.get('black_id')}:current_game")
+            await self.forget_current_game(state.get("white_id"), game_id)
+            await self.forget_current_game(state.get("black_id"), game_id)
         await self.redis.delete(self._get_key(game_id))
         await self.redis.delete(f"game:{game_id}:commands")
         await self.redis.delete(f"game:{game_id}:moves")
         await self.redis.srem("active_games", str(game_id))
         await self.redis.zrem(GAME_DEADLINES_KEY, str(game_id))
+
+    async def forget_current_game(self, user_id: object, game_id: int) -> None:
+        """
+        Removes user:{id}:current_game only while it still names this game (task 43.3): a player already in the next
+        game keeps the link to it - a plain DELETE of an old game's cleanup used to cut it, and a reconnect found no game.
+        One WATCH/MULTI: compare and delete together.
+        """
+        if user_id in (None, ""):
+            return
+        key = f"user:{user_id}:current_game"
+        async with self.redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    if await pipe.get(key) != str(game_id):
+                        await pipe.unwatch()
+                        return
+                    pipe.multi()
+                    pipe.delete(key)
+                    await pipe.execute()
+                    return
+                except WatchError:
+                    continue
 
     async def save_move_telemetry(self, game_id: int, move_data: JsonObject) -> None:
         """
@@ -2014,14 +2068,17 @@ class GameStateManager:
             return {"status": "error", "reason": "Game is not in progress", "code": "game_not_in_progress"}
 
         await self.redis.srem("active_games", str(game_id))
-        await self.redis.delete(f"user:{white_id}:current_game")
-        await self.redis.delete(f"user:{black_id}:current_game")
+        await self.forget_current_game(white_id, game_id)
+        await self.forget_current_game(black_id, game_id)
 
         # An arena game (33.1): an abort before the first moves is a no-show by the one whose turn it was (voluntary abort in
         # an arena is forbidden at entry, only the first-move timeout comes here). The side to move, not "White first":
         # a game from a position may start with Black (task 42.1).
         no_show = side_to_move(state)
         w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id, no_show=no_show)
+        # The record is in the database: the state, the command and move logs go (task 43.3 - an abort used to leave them
+        # in Redis for ever). Not before the record: a failure in between is finished by reconciliation from that state.
+        await self.clear_game_state(game_id)
 
         return {
             "status": "aborted",

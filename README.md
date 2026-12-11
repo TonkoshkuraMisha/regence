@@ -34,7 +34,7 @@ How everything works inside (which files do what, where the data comes from, whi
 
 **Learn**
 
-* **Puzzles:** by tactical theme (a registry of 125 themes), against the clock, the puzzle of the day, puzzles from
+* **Puzzles:** by tactical theme (a registry of 127 themes), against the clock, the puzzle of the day, puzzles from
   the player's own mistakes, defence, mating patterns, "Guess the master's move".
 * **School and the Big course:** the basics, lessons, classic games explained, an endgame trainer checked against
   endgame tablebases, level exams, a diagnostic test, training programmes, a daily workout, a skill map.

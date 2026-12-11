@@ -1,0 +1,511 @@
+"""
+Custom tournaments (sprint 47; concept - docs/owner-decisions/README.md, section 15): announcing one and its card.
+
+A tournament is an Event row (organiser, name, audience, cap; src/models/event.py) over an arena row of its own that
+runs the games with the engine of src/services/arena.py - pairs, clocks, points, the Swiss rounds and their catch-up
+after a restart. The site's schedule (arena.ensure_schedule) touches only arenas with a schedule key, so a custom
+tournament's arena is never removed or duplicated by it, and the site's arena lists leave it out (src/api/arenas.py).
+
+Creation (task 47.1): the rules and the organiser's limits are src/services/event_rules.py. The organiser's row is
+locked until the commit, so two announcements at once cannot both pass the limit of tournaments ahead.
+
+Entry (task 47.2): the audience says who may enter - anyone, a club's coach and students, a league team, the invited
+players or whoever has the entry code (AUDIENCE_CHECKS; never by strength, CLAUDE.md rule 7); the organiser always may.
+The arena is then joined through arena.join(admitted=True): the participant cap is counted under the arena's row lock,
+and the site's own join route refuses a custom tournament (event_entry_only), so the audience cannot be bypassed.
+
+The whole feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until stage 1 is complete: the pairing and
+rounds (47.3, 47.4) and the wizard (47.5).
+"""
+
+import secrets
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.config import settings
+from src.core.errors import DomainError
+from src.core.moments import as_utc
+from src.core.types import JsonObject
+from src.models.arena import Arena, ArenaPlayer, ArenaReminder
+from src.models.club import Club, ClubMember
+from src.models.event import Event, EventInvite
+from src.models.team import TeamMember
+from src.models.user import User
+from src.services import (
+    account_state,
+    arena,
+    club_rules,
+    clubs,
+    event_rules,
+    kid_mode,
+    league,
+    matchmaker,
+    moderation,
+    notifications,
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def games_played(user: User) -> int:
+    """The organiser's games for the level (event_rules.LEVELS): rated games of every control and club-ladder games."""
+    return (user.bullet_games_played + user.blitz_games_played + user.rapid_games_played
+            + user.classical_games_played + user.ladder_games)
+
+
+def ensure_enabled() -> None:
+    """events_off while the feature is not switched on (CUSTOM_EVENTS_ENABLED)."""
+    if not settings.CUSTOM_EVENTS_ENABLED:
+        raise DomainError("events_off")
+
+
+async def _upcoming(db: AsyncSession, organizer_id: int, now: datetime) -> int:
+    """
+    The organiser's tournaments ahead or running, not cancelled: an arena until its end, a round tournament until its
+    last round is played (finished_at) - its announced end is only an estimate, it may run over or finish early.
+    """
+    not_over = or_(and_(Arena.format.in_(arena.ROUND_FORMATS), Arena.finished_at.is_(None)),
+                   and_(Arena.format.not_in(arena.ROUND_FORMATS), Arena.ends_at > now))
+    return int(await db.scalar(
+        select(func.count()).select_from(Event).join(Arena, Arena.id == Event.arena_id)
+        .where(Event.organizer_id == organizer_id, Event.cancelled_at.is_(None), not_over)) or 0)
+
+
+async def _created_since(db: AsyncSession, organizer_id: int, since: datetime) -> int:
+    """The organiser's tournaments created since the moment, cancelled ones too (the daily limit)."""
+    return int(await db.scalar(select(func.count()).select_from(Event).where(
+        Event.organizer_id == organizer_id, Event.created_at >= since)) or 0)
+
+
+async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
+                 now: datetime | None = None) -> JsonObject:
+    """
+    Announce a tournament. Refusals: events_off, event_fair_play (the fair-play flag), writing_banned (a communication
+    ban - the name and description are read by others), text_flagged, invalid_time_control and the codes of
+    event_rules.check_new_event (the limits of tournaments ahead and created in a day among them).
+    """
+    ensure_enabled()
+    now = now or _now()
+    # The organiser's row is locked until the commit and read afresh: two announcements at once each counted the
+    # tournaments ahead without the other and both passed the limit, and a fair-play flag or a ban set a moment ago
+    # must count. FOR NO KEY UPDATE leaves the foreign-key checks of other tables free.
+    organizer = (await db.execute(select(User).where(User.id == organizer.id).with_for_update(key_share=True)
+                                  .execution_options(populate_existing=True))).scalar_one()
+    if organizer.is_cheater:
+        raise DomainError("event_fair_play")
+    moderation.ensure_may_write(organizer)
+    base_ms, inc_ms = matchmaker.validate_time_control(spec.base_time_ms, spec.increment_ms)
+    if kid_mode.is_kid(organizer):
+        # A child organises without free text (owner decision of 10.12.2026, section 15.4): no description, and the
+        # name is the server's - a chess sign and the control, words in no language and never the child's nickname
+        # (a hidden child's name must not reach strangers through the title) - whatever the client sent.
+        if spec.description.strip():
+            raise DomainError("event_kid_mode_text")
+        spec = replace(spec, title=kid_title(base_ms, inc_ms))
+    title = club_rules.clean(spec.title)
+    description = club_rules.free_text(spec.description, event_rules.DESCRIPTION_MAX)
+    club_rules.free_text(title, event_rules.TITLE_LENGTH[1])  # only the civility check (text_flagged) of the name
+    spec = replace(spec, title=title, description=description, base_time_ms=base_ms, increment_ms=inc_ms)
+    games = await _organiser_games(db, organizer, spec)
+    event_rules.check_new_event(spec, games, await _upcoming(db, organizer.id, now), now,
+                                await _created_since(db, organizer.id, now - timedelta(days=1)))
+    invited = await _invited_ids(db, spec.invites, organizer.id) if spec.audience == "invited" else []
+    row = Arena(schedule_key=None, base_time_ms=base_ms, increment_ms=inc_ms, starts_at=spec.starts_at,
+                format=spec.format, rounds=spec.rounds if spec.format == "swiss" else 0)
+    row.ends_at = event_rules.ends_at(spec, arena.game_length(row))
+    db.add(row)
+    await db.flush()
+    event = Event(arena_id=row.id, organizer_id=organizer.id, title=title, description=description,
+                  audience=spec.audience, max_players=spec.max_players,
+                  audience_ref=spec.audience_ref if spec.audience in ("club", "team") else None,
+                  entry_code=club_rules.new_code() if spec.audience == "code" else None,
+                  checkin_minutes=spec.checkin_minutes, late_rounds=event_rules.late_rounds(spec),
+                  round_gap_s=spec.round_gap_s)
+    db.add(event)
+    await db.flush()
+    db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
+    await db.commit()
+    await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title})
+    return await view(db, event.id, organizer, now)
+
+
+# The sign that starts a child's tournament name (kid_title): a chess knight, the same in every language.
+KID_TITLE_SIGN = "♞"
+
+
+def kid_title(base_ms: int, inc_ms: int) -> str:
+    """The name of a child's tournament: the sign and the control ("♞ 3+2", minutes and seconds of increment)."""
+    return f"{KID_TITLE_SIGN} {base_ms / 60_000:g}+{inc_ms // 1000}"
+
+
+def _hide_masked_ids(payload: JsonObject) -> JsonObject:
+    """A card whose organiser's name was masked (a hidden child) loses the organiser's id too: an id links tables."""
+    for card in payload.get("events", [payload]):
+        if card.get("organizer_hidden"):
+            card["organizer_id"] = None
+    return payload
+
+
+async def _notify(db: AsyncSession, user_ids: list[int], kind: str, payload: JsonObject) -> None:
+    """
+    The same notification to many players (an invitation list, a cancelled tournament's field): every row is recorded
+    and committed first, then delivered - the network is never awaited with the database work open.
+    """
+    if not user_ids:
+        return
+    sent = [(user_id, await notifications.record(db, user_id, kind, payload, commit=False)) for user_id in user_ids]
+    await db.commit()
+    for user_id, notification in sent:
+        await notifications.deliver(user_id, notification)
+
+
+async def cancel(db: AsyncSession, event_id: int, organizer: User, now: datetime | None = None) -> JsonObject:
+    """
+    The organiser cancels a tournament before its start (task 47.5): no entry or pairing any more - the arena's last
+    start and its end are set to the start, a Swiss is marked finished - and every player who entered is told
+    (event_cancelled). Refusals: event_organizer_only, event_cancel_closed (started or cancelled already).
+    """
+    ensure_enabled()
+    now = now or _now()
+    event, row = await _event(db, event_id)
+    if event.organizer_id != organizer.id:
+        raise DomainError("event_organizer_only")
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    await db.refresh(event)          # read again under the lock: a cancel a moment ago counts
+    closed = event.cancelled_at is not None or row.finished_at is not None or row.current_round > 0
+    if closed or now >= as_utc(row.starts_at):
+        raise DomainError("event_cancel_closed")
+    event.cancelled_at = now
+    row.ends_at = row.starts_at
+    row.finished_at = now
+    entered = list((await db.execute(select(ArenaPlayer.user_id).where(
+        ArenaPlayer.arena_id == row.id, ArenaPlayer.withdrawn_at.is_(None)))).scalars())
+    await db.commit()
+    await _notify(db, [uid for uid in entered if uid != organizer.id], "event_cancelled",
+                  {"event_id": event.id, "title": event.title})
+    return await view(db, event.id, organizer, now)
+
+
+# --- lists (task 47.5) --------------------------------------------------------------------------------------------
+
+# How many tournaments one list shows; how long a finished one stays in "mine".
+LIST_SIZE = 50
+MINE_KEEP = timedelta(days=30)
+# The lists a player can ask for: "open" - anyone may enter; "for_me" - the clubs, teams and invitations that let the
+# player in; "mine" - organised or entered. A code tournament is never listed but to its organiser and players.
+SCOPES = ("open", "for_me", "mine")
+
+
+def _not_over(now: datetime) -> ColumnElement[bool]:
+    """A tournament still ahead or running (the same rule as _upcoming), not cancelled."""
+    return and_(Event.cancelled_at.is_(None),
+                or_(and_(Arena.format.in_(arena.ROUND_FORMATS), Arena.finished_at.is_(None)),
+                    and_(Arena.format.not_in(arena.ROUND_FORMATS), Arena.ends_at > now)))
+
+
+async def listing(db: AsyncSession, scope: str, viewer: User | None, now: datetime | None = None) -> JsonObject:
+    """A list of tournament cards (without the viewer's own fields), the nearest start first ("mine": newest first)."""
+    ensure_enabled()
+    now = now or _now()
+    query = select(Event, Arena).join(Arena, Arena.id == Event.arena_id)
+    if scope == "open":
+        query = query.where(Event.audience == "open", _not_over(now)).order_by(Arena.starts_at, Event.id)
+    elif viewer is None:
+        return {"events": []}
+    elif scope == "for_me":
+        clubs_in = select(ClubMember.club_id).where(ClubMember.user_id == viewer.id, ClubMember.pending_guardian.is_(False))
+        coached = select(Club.id).where(Club.coach_id == viewer.id)
+        teams_in = select(TeamMember.team_id).where(TeamMember.user_id == viewer.id)
+        invited = select(EventInvite.event_id).where(EventInvite.user_id == viewer.id)
+        query = query.where(_not_over(now), or_(
+            and_(Event.audience == "club", or_(Event.audience_ref.in_(clubs_in), Event.audience_ref.in_(coached))),
+            and_(Event.audience == "team", Event.audience_ref.in_(teams_in)),
+            and_(Event.audience == "invited", Event.id.in_(invited)))).order_by(Arena.starts_at, Event.id)
+    else:
+        entered = select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == viewer.id)
+        query = query.where(or_(Event.organizer_id == viewer.id, Event.arena_id.in_(entered)),
+                            Arena.starts_at > now - MINE_KEEP).order_by(Arena.starts_at.desc(), Event.id.desc())
+    rows = (await db.execute(query.limit(LIST_SIZE))).tuples().all()
+    players, unfinished = await arena.counts(db, [row.id for _, row in rows])
+    names = await _organizer_names(db, [event.organizer_id for event, _ in rows])
+    cards = [_view(event, row, now, None, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
+                   organizer=names.get(event.organizer_id or 0)) for event, row in rows]
+    return _hide_masked_ids(await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, {"events": cards},
+                                                               name_keys=("organizer",)))
+
+
+async def _organizer_names(db: AsyncSession, ids: list[int | None]) -> dict[int, str]:
+    wanted = {i for i in ids if i is not None}
+    if not wanted:
+        return {}
+    return dict((await db.execute(select(User.id, User.username).where(User.id.in_(wanted)))).tuples().all())
+
+
+async def _organiser_games(db: AsyncSession, organizer: User, spec: event_rules.EventSpec) -> int:
+    """
+    The games that set the organiser's level, after the audience's own conditions: a club tournament is announced by
+    the club's coach (club_coach_only), who has at least event_rules.COACH_GAMES; a team tournament by a member of the
+    team (event_team_only).
+    """
+    games = games_played(organizer)
+    if spec.audience == "club" and spec.audience_ref is not None:
+        club = await db.get(Club, spec.audience_ref)
+        if club is None:
+            raise DomainError("club_not_found")
+        if club.coach_id != organizer.id:
+            raise DomainError("club_coach_only")
+        games = max(games, event_rules.COACH_GAMES)
+    if spec.audience == "team":
+        team = await league.team_of(db, organizer.id)
+        if team is None or team.id != spec.audience_ref:
+            raise DomainError("event_team_only")
+    return games
+
+
+async def _invited_ids(db: AsyncSession, names: tuple[str, ...], organizer_id: int) -> list[int]:
+    """The invited players by username (any case), open accounts only; event_invite_unknown names the first one missing."""
+    wanted = event_rules.invite_names(names)
+    found = dict((await db.execute(select(func.lower(User.username), User.id).where(
+        func.lower(User.username).in_(wanted), *account_state.open_account()))).tuples().all())
+    missing = [shown for low, shown in wanted.items() if low not in found]
+    if missing:
+        raise DomainError("event_invite_unknown", name=missing[0])
+    invited = sorted(user_id for user_id in set(found.values()) if user_id != organizer_id)
+    if not invited:  # only the organiser on the list: an invitation tournament nobody else could enter
+        raise DomainError("event_invites_invalid", max=len(names))
+    return invited
+
+
+# --- entry (task 47.2) --------------------------------------------------------------------------------------------
+
+AudienceCheck = Callable[[AsyncSession, Event, User, str | None], Awaitable[bool]]
+
+
+async def _anyone(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return True
+
+
+async def _in_club(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return event.audience_ref is not None and await clubs.is_inside(db, event.audience_ref, user)
+
+
+async def _in_team(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    team = await league.team_of(db, user.id)
+    return team is not None and team.id == event.audience_ref
+
+
+async def _is_invited(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return await db.scalar(select(EventInvite.id).where(EventInvite.event_id == event.id,
+                                                        EventInvite.user_id == user.id)) is not None
+
+
+async def _has_code(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    return (event.entry_code is not None and code is not None
+            and secrets.compare_digest(club_rules.normal_code(code), event.entry_code))
+
+
+# Each audience: the check and the refusal of a player it leaves out (None - it leaves nobody out). A new audience is
+# one entry here, one in event_rules.AUDIENCES and in the model's tuple (with a migration of the check constraint).
+AUDIENCE_CHECKS: dict[str, tuple[AudienceCheck, Callable[[], DomainError] | None]] = {
+    "open": (_anyone, None),
+    "club": (_in_club, lambda: DomainError("event_club_only")),
+    "team": (_in_team, lambda: DomainError("event_team_only")),
+    "invited": (_is_invited, lambda: DomainError("event_invite_only")),
+    "code": (_has_code, lambda: DomainError("event_code_invalid")),
+}
+
+
+async def _may_enter(db: AsyncSession, event: Event, user: User, code: str | None) -> bool:
+    check, _ = AUDIENCE_CHECKS[event.audience]
+    return user.id == event.organizer_id or await check(db, event, user, code)
+
+
+async def _event(db: AsyncSession, event_id: int) -> tuple[Event, Arena]:
+    event = await db.get(Event, event_id)
+    row = await db.get(Arena, event.arena_id) if event is not None else None
+    if event is None or row is None:
+        raise DomainError("event_not_found")
+    return event, row
+
+
+async def join(db: AsyncSession, event_id: int, user: User, code: str | None = None) -> JsonObject:
+    """
+    Enter a tournament: the audience's check (its refusal code), then the arena's own admission - fair play, a
+    finished arena, the last start - and the cap (event_full); event_cancelled for a cancelled one. A repeat returns
+    the same entry.
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    if event.cancelled_at is not None:
+        raise DomainError("event_cancelled")
+    refusal = AUDIENCE_CHECKS[event.audience][1]
+    if refusal is not None and not await _may_enter(db, event, user, code):
+        raise refusal()
+    swiss = row.format == "swiss"
+    if swiss and not event_rules.late_entry_open(row.current_round, event.late_rounds):
+        raise DomainError("event_late_entry_closed", round=event.late_rounds)
+    player = await arena.join(db, row, user, admitted=True, late_rounds=event.late_rounds if swiss else None)
+    now = _now()
+    # Back after leaving, while entry is still open: paired again. Entering after the start is being here: with
+    # check-in, a late entrant or one who missed it counts as present from the next round.
+    changed = player.withdrawn_at is not None or (
+        event.checkin_minutes > 0 and player.checked_in_at is None and now >= as_utc(row.starts_at))
+    if changed:
+        player.withdrawn_at = None
+        player.missed_in_row = 0             # back by choice: the no-shows that withdrew them start again from zero
+        if event.checkin_minutes and now >= as_utc(row.starts_at):
+            player.checked_in_at = player.checked_in_at or now
+        await db.commit()
+    return await view(db, event.id, user)
+
+
+async def _joined(db: AsyncSession, event_id: int, user: User) -> tuple[Event, Arena, ArenaPlayer]:
+    """The tournament, its arena and the player's entry (arena_not_joined without one) - the entry under a row lock."""
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                         ArenaPlayer.user_id == user.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    return event, row, player
+
+
+async def check_in(db: AsyncSession, event_id: int, user: User, now: datetime | None = None) -> JsonObject:
+    """Confirm presence in the minutes before the start (event_checkin_closed outside them); a repeat changes nothing."""
+    now = now or _now()
+    event, row, player = await _joined(db, event_id, user)
+    if not event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now):
+        raise DomainError("event_checkin_closed")
+    if player.checked_in_at is None:
+        player.checked_in_at = now
+        await db.commit()
+    return await view(db, event.id, user, now)
+
+
+async def skip(db: AsyncSession, event_id: int, user: User, wanted: bool) -> JsonObject:
+    """
+    Ask to sit out the next round of a Swiss for half a point (task 47.4b), or take the request back. Under the arena
+    row, then the entry - the order of advance_swiss - so a request and the round's opening never cross: the request
+    names the round that is next at that moment. Refusals: event_skip_closed (an arena, or no round left),
+    event_byes_used, event_withdrawn, arena_not_joined.
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                         ArenaPlayer.user_id == user.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    if player.skip_round is not None and player.skip_round <= row.current_round:
+        player.skip_round = None             # a request whose round passed without granting it (not paired then)
+    if wanted:
+        if row.format != "swiss" or row.finished_at is not None:
+            raise DomainError("event_skip_closed")
+        if player.withdrawn_at is not None:
+            raise DomainError("event_withdrawn")
+        player.skip_round = event_rules.check_skip(row.current_round, row.rounds, player.requested_byes,
+                                                   player.skip_round is not None)
+    else:
+        player.skip_round = None
+    await db.commit()
+    return await view(db, event.id, user)
+
+
+async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | None = None) -> JsonObject:
+    """
+    Leave a tournament. Before the start the entry is removed and the seat freed (under the arena's root lock, as join
+    counts the cap under it); after the start the player gets no new pairing - the lobby refuses them, a Swiss round
+    leaves them out - and keeps the results so far.
+    """
+    now = now or _now()
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    # The arena row first, then the entry - the order of advance_swiss, so the two never wait on each other in a
+    # circle; under the lock the round is read again: a round opened a moment ago seats this player, who then withdraws
+    # instead of being deleted with a game in play.
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                         ArenaPlayer.user_id == user.id).with_for_update()
+                               .execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    if now < as_utc(row.starts_at) and row.current_round == 0:
+        await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id == row.id,
+                                                     ArenaReminder.user_id == user.id))
+        await db.delete(player)
+    else:
+        player.withdrawn_at = player.withdrawn_at or now
+    await db.commit()
+    await arena.leave_waiting(row.id, user.id)       # Redis after the commit: no row lock held across the network
+    return await view(db, event.id, user, now)
+
+
+def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_games: int = 0, players: int = 0,
+          entry: ArenaPlayer | None = None, admitted: bool = False, organizer: str | None = None) -> JsonObject:
+    """
+    The tournament card: its own fields and its arena's (format, control, start, end, status). For a signed-in viewer:
+    joined; may_enter - "Enter" would work now (the audience lets them in, the tournament is not cancelled, full or
+    closed, no fair-play flag); needs_code - the audience is a code they have not given yet (the client asks for it).
+    The club or team id only for those the audience lets in (others do not learn a private club's id), the entry code
+    only for the organiser.
+    """
+    out: JsonObject = {
+        "id": event.id, "title": event.title, "description": event.description, "audience": event.audience,
+        "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
+        "organizer": organizer,
+        "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds, "round_gap_s": event.round_gap_s,
+        "next_round_at": as_utc(row.next_round_at).isoformat() if row.next_round_at else None,
+        "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
+    if viewer is None:
+        return out
+    entry_open = (event.cancelled_at is None and not viewer.is_cheater and out["arena"]["status"] != "finished"
+                  and (row.format != "arena" or now < arena.last_start(row))
+                  and (row.format != "swiss" or event_rules.late_entry_open(row.current_round, event.late_rounds)))
+    is_organizer = viewer.id == event.organizer_id
+    joined = entry is not None
+    withdrawn = entry is not None and entry.withdrawn_at is not None
+    returning = withdrawn and entry_open         # a player who left may come back while entry is open
+    out["me"] = {"joined": joined, "organizer": is_organizer, "may_enter": returning or (entry_open and not joined and admitted
+                                                            and players < event.max_players),
+                 "needs_code": event.audience == "code" and not (joined or is_organizer),
+                 "checked_in": entry is not None and entry.checked_in_at is not None,
+                 "withdrawn": withdrawn,
+                 "skip_round": entry.skip_round if entry is not None and (entry.skip_round or 0) > row.current_round
+                 else None,
+                 "requested_byes": entry.requested_byes if entry is not None else 0,
+                 "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
+    if admitted or joined:
+        out["audience_ref"] = event.audience_ref
+    if is_organizer:
+        out["entry_code"] = event.entry_code
+    return out
+
+
+async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now: datetime | None = None) -> JsonObject:
+    """The card of a tournament; event_not_found if there is none."""
+    ensure_enabled()
+    now = now or _now()
+    event, row = await _event(db, event_id)
+    players, unfinished = await arena.counts(db, [row.id])
+    entry: ArenaPlayer | None = None
+    admitted = False
+    if viewer is not None:
+        entry = await db.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
+                                                          ArenaPlayer.user_id == viewer.id))
+        admitted = await _may_enter(db, event, viewer, None)
+    names = await _organizer_names(db, [event.organizer_id])
+    card = _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
+                 entry=entry, admitted=admitted, organizer=names.get(event.organizer_id or 0))
+    return _hide_masked_ids(await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, card,
+                                                               name_keys=("organizer",)))

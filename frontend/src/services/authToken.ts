@@ -68,6 +68,12 @@ export function tokenSubject(token: string | null): string | null {
     return sub === undefined || sub === null ? null : String(sub);
 }
 
+/** What a background refresh (the timer, a retry, waking up) does with its outcome: logout, or try again later. */
+function onBackgroundOutcome(outcome: RefreshOutcome): void {
+    if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    else if (outcome.kind === 'unavailable') retryLater();
+}
+
 /** Refresh timer: fires REFRESH_AHEAD_MS before the token expires, but no sooner than one second from now. */
 function schedule(token: string | null): void {
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -75,11 +81,32 @@ function schedule(token: string | null): void {
     const exp = token ? expiresAt(token) : null;
     if (exp === null) return;
     refreshTimer = setTimeout(() => {
-        void refreshOutcome().then((outcome) => {
-            if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-            else if (outcome.kind === 'unavailable') retryLater();
-        });
+        void refreshOutcome().then(onBackgroundOutcome);
     }, Math.max(1_000, exp - Date.now() - REFRESH_AHEAD_MS));
+}
+
+/**
+ * Refreshes the session at once when the token is due (expired or within REFRESH_AHEAD_MS): the page coming back into
+ * view or the network coming back (task 43.10) - the timer may have slept with the laptop, and the first request after
+ * waking should not be the one that finds out. Not due, or not logged in - nothing.
+ */
+export function refreshIfDue(now: number = Date.now()): void {
+    const exp = current ? expiresAt(current) : null;
+    if (exp === null || exp - now > REFRESH_AHEAD_MS) return;
+    void refreshOutcome().then(onBackgroundOutcome);
+}
+
+/** Listens for the page becoming visible and the network coming back (refreshIfDue); returns the way to stop. */
+export function installWakeRefresh(): () => void {
+    const onWake = () => {
+        if (document.visibilityState !== 'hidden') refreshIfDue();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('online', onWake);
+    return () => {
+        document.removeEventListener('visibilitychange', onWake);
+        window.removeEventListener('online', onWake);
+    };
 }
 
 /** Current access token from page memory; null — the player is not logged in (or login is still being restored). */
@@ -120,10 +147,7 @@ function retryLater(): void {
     const pause = Math.min(REFRESH_RETRY_MAX_MS, REFRESH_RETRY_MS * 2 ** refreshRetries) * (0.5 + Math.random() / 2);
     refreshRetries += 1;
     refreshTimer = setTimeout(() => {
-        void refreshOutcome().then((outcome) => {
-            if (outcome.kind === 'none') window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
-            else if (outcome.kind === 'unavailable') retryLater();
-        });
+        void refreshOutcome().then(onBackgroundOutcome);
     }, pause);
 }
 
@@ -147,6 +171,10 @@ export function refreshOutcome(): Promise<RefreshOutcome> {
             .then((outcome) => {
                 // The player may have logged in again while the request was running — a refusal does not erase the
                 // fresh token; an unanswered refresh erases nothing at all.
+                if (outcome.kind === 'token' && before !== null && current === null) {
+                    // Logged out while the refresh ran: the old cookie must not sign the player back in.
+                    return {kind: 'none'} as RefreshOutcome;
+                }
                 if (outcome.kind === 'token') {
                     refreshRetries = 0;
                     setToken(outcome.token);

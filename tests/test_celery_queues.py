@@ -8,7 +8,14 @@ import re
 from pathlib import Path
 
 from src.worker.celery_app import ANALYSIS_QUEUE, NOTIFY_QUEUE, QUEUES, SIMULATION_QUEUE, celery_app
-from src.worker.tasks import analyze_game_task, send_mail_task, send_web_push_task, simulate_tournament_game_task
+from src.worker.tasks import (
+    analyze_game_task,
+    arena_reminders,
+    arena_rounds,
+    send_mail_task,
+    send_web_push_task,
+    simulate_tournament_game_task,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,6 +35,12 @@ def test_letters_and_pushes_never_wait_behind_engine_work():
     assert route(send_mail_task) == NOTIFY_QUEUE
     assert route(send_web_push_task) == NOTIFY_QUEUE
     assert NOTIFY_QUEUE not in (ANALYSIS_QUEUE, SIMULATION_QUEUE)
+
+
+def test_minute_sharp_arena_tasks_never_wait_behind_engine_work():
+    """Task 39.66 (cold audit 10.12): a round start or a start reminder waited behind Stockfish reviews."""
+    assert route(arena_rounds) == NOTIFY_QUEUE
+    assert route(arena_reminders) == NOTIFY_QUEUE
 
 
 def test_every_routed_queue_is_a_known_queue():
