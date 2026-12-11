@@ -15,6 +15,7 @@
 import {useEffect, useRef} from 'react';
 import {Download, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {useDialogFocus} from '../ui/useDialogFocus';
 import {soundEngine} from '../../services/soundEngine';
 import {type ResultRow, type ResultStats, resultsCsv, type TournamentSummary} from '../../services/tournamentResults';
 import {PlayerAvatar} from '../PlayerAvatar';
@@ -262,6 +263,9 @@ export function TournamentCelebration({place, title, size, onClose, rows, stats,
     const heading = podium ? t(`celebration.${medal.key}`) : t('celebration.finished');
     const calm = reducedMotion() || !podium;
     const withTable = rows !== undefined && rows.length > 0;
+    // Keyboard focus inside the dialog, back to the opener on close (task 48.8).
+    const dialog = useRef<HTMLDivElement>(null);
+    useDialogFocus(dialog, true);
 
     useEffect(() => {
         if (podium) soundEngine.playFanfare(rank);
@@ -271,7 +275,7 @@ export function TournamentCelebration({place, title, size, onClose, rows, stats,
     }, [podium, rank, onClose]);
 
     return (
-        <div role="dialog" aria-modal="true" aria-label={heading} data-testid="tournament-celebration"
+        <div ref={dialog} role="dialog" aria-modal="true" aria-label={heading} data-testid="tournament-celebration"
              className="fixed inset-0 z-[100]">
             <style>{`
                 @keyframes regence-rays { to { transform: rotate(360deg); } }
