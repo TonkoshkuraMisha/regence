@@ -100,6 +100,10 @@ class Game(Base):
     is_rated: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     # "Hourglass" (handicap, 21.1): the time spent by the mover is added to the opponent (src/services/game_state.py).
     hourglass: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    # Odds with a giver (material, time, tempo - src/services/odds.py) and who gives them ("white" / "black"); None - no
+    # such odds. Kept here, not only in Redis, so a rematch accepted after the end gives the same odds (re-audit 12.12).
+    odds_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    odds_giver: Mapped[str | None] = mapped_column(String(5), nullable=True)
 
     state_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     turn: Mapped[str] = mapped_column(String(1), default="w", server_default="w", nullable=False)

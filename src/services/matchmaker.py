@@ -537,6 +537,9 @@ class Matchmaker:
             board_fen=start_fen or chess.STARTING_FEN,
             initial_fen=start_fen,
             hourglass=bool(odds.get("hourglass")),
+            # The odds also go to the row: the Redis state is gone after the end, and a rematch reloads it from here.
+            odds_kind=odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None,
+            odds_giver=odds.get("giver") if odds.get("giver") and not odds.get("hourglass") else None,
             white_time_ms=white_ms,
             black_time_ms=black_ms,
             last_move_at=now_ms,
