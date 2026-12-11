@@ -32,6 +32,7 @@ class _Socket:
 
 
 def _worker(real_redis, monkeypatch) -> ConnectionManager:
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0)
     worker = ConnectionManager()
     worker.redis = real_redis
     worker.pubsub = real_redis.pubsub()
@@ -60,9 +61,9 @@ def heard(monkeypatch):
 async def test_a_board_on_another_worker_keeps_the_player_at_the_game(real_redis, monkeypatch, heard):
     a, b = _worker(real_redis, monkeypatch), _worker(real_redis, monkeypatch)
     board_a, board_b, page_a = _Socket(), _Socket(), _Socket()
-    await a.connect(board_a, 7)
-    await a.connect(page_a, 7)
-    await b.connect(board_b, 7)
+    await a.connect(board_a, 7, announces_boards=True)
+    await a.connect(page_a, 7, announces_boards=True)
+    await b.connect(board_b, 7, announces_boards=True)
     await a.set_board(board_a, 7, True)
     await b.set_board(board_b, 7, True)
     heard.clear()

@@ -288,16 +288,14 @@ class Settings(BaseSettings):
     # in seconds and how many tickets a player can get per minute (the 60 s window is set in src/api/auth.py).
     WS_TICKET_TTL_S: int = 30
     RATE_LIMIT_WS_TICKETS: int = 30
-    # WebSocket hardening (task 35.8, 45.13). Every signed-in tab holds a socket (task 44.1), so two kinds of limit per
-    # API process: WS_MAX_SOCKETS_* bound all sockets against a flood (idle tabs of a household or a school behind one
-    # address fit), WS_MAX_CONNECTIONS_* bound the boards - sockets of a page where a game is played (the "board" action,
-    # connection_manager.set_board); a board over the limit is refused with boards_full, the tab stays connected.
+    # WebSocket hardening (task 35.8, 45.13): open sockets allowed per player and per address on one API process - a flood
+    # from one account or host cannot exhaust the server. Every signed-in tab holds a socket (task 44.1), so the bounds fit
+    # a player's idle tabs and a school or a household behind one address; a board never waits for a place (the old
+    # WS_MAX_CONNECTIONS_* 8/40 counted idle tabs and refused the board - they are no longer read).
     # WS_SEND_TIMEOUT_S - how long one send may take before the socket is dropped as too slow (it reconnects and gets a
     # snapshot) - a slow client must not delay the moves of everybody else.
     WS_MAX_SOCKETS_PER_USER: int = 32
-    WS_MAX_SOCKETS_PER_IP: int = 400
-    WS_MAX_CONNECTIONS_PER_USER: int = 8
-    WS_MAX_CONNECTIONS_PER_IP: int = 100
+    WS_MAX_SOCKETS_PER_IP: int = 200
     WS_SEND_TIMEOUT_S: float = 2.0
     # Deploy without losing games (task 35.10): the longest drain - no new games while the running ones finish; the
     # drain mark expires by itself after this, so a forgotten "drain stop" cannot keep the site closed to new games.

@@ -62,7 +62,8 @@ a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action
 before the response is sent to the network (`ActionContext.release_db`). Every signed-in tab holds a socket (task 44.1);
 a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
 on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
-`connection_manager.set_board`, Redis `presence:board:{uid}`); the board limits count boards, `WS_MAX_SOCKETS_*` all sockets.
+`connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
+sockets and a board is never refused.
 
 ## 3. Where the data lives
 
@@ -207,7 +208,7 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
-- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_CONNECTIONS_PER_USER` sockets;
+- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
   player's tabs (`usePremoves`, a `BroadcastChannel` per game): a change in any tab shows in all, only the tab that

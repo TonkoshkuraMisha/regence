@@ -1707,7 +1707,6 @@ export const en = {
         club_due_past: 'The due date must be in the future',
         spectate_unavailable: 'The game is already over or was not found',
         session_store_unavailable: 'Sign-in is briefly unavailable, please try again in a moment',
-        boards_full: 'Too many boards are open ({max} at most) - close a game tab',
         spectators_full: 'This game has as many spectators as it can take - try again a little later',
         chat_forbidden: 'Only the players can write in the game chat',
         draw_offer_too_soon: 'A draw can be offered only once per move',

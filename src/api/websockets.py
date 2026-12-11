@@ -366,14 +366,12 @@ async def _join_queue(ctx: ActionContext, data: JsonObject) -> None:
 async def _board(ctx: ActionContext, data: JsonObject) -> None:
     """
     The tab shows a board where a game is played, or left it (task 45.13): leaving the last board of the player is what
-    tells the opponent "left" and takes the lobby challenge down - not closing the last tab of the site. A board over the
-    limits (WS_MAX_CONNECTIONS_*) is refused with boards_full; the tab stays connected as a plain page.
+    tells the opponent "left" and takes the lobby challenge down - not closing the last tab of the site.
     """
     if ctx.websocket is None:
         raise _Ignore
     await ctx.release_db()
-    if not await manager.set_board(ctx.websocket, ctx.user.id, bool(data["on"])):
-        await ctx.error("boards_full", max=settings.WS_MAX_CONNECTIONS_PER_USER)
+    await manager.set_board(ctx.websocket, ctx.user.id, bool(data["on"]))
 
 
 @action("leave_queue")
@@ -1214,7 +1212,9 @@ async def matchmaking_endpoint(
         await websocket.close(code=WS_CLOSE_FLOOD)
         end_log_context(log_token)
         return
-    await manager.connect(websocket, current_user.id)
+    # boards=1: the client announces its boards (task 45.13) - then only a board, not any new tab, is "back" to the game.
+    announces_boards = getattr(websocket, "query_params", {}).get("boards") == "1"
+    await manager.connect(websocket, current_user.id, announces_boards=announces_boards)
     logger.info("ws_connected")
     # The player's address is needed by the fair-play rule: an engine request without a token from the same address
     # during their game is rejected.

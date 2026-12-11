@@ -220,7 +220,8 @@ class GameWebSocketService {
         if (attempt !== this.attempt || this.currentUser !== user) return;  // disconnected or another player meanwhile
         this.connecting = false;
 
-        const wsUrl = `${WS_BASE_URL}/api/v1/ws/matchmaking?ticket=${encodeURIComponent(ticket)}`;
+        // boards=1: this client announces its boards (setBoard, task 45.13), so the server takes only a board as "back".
+        const wsUrl = `${WS_BASE_URL}/api/v1/ws/matchmaking?ticket=${encodeURIComponent(ticket)}&boards=1`;
         // Handlers are bound to their own socket: a previously closed socket (token change, reconnect)
         // reports the close with a delay, and without a check its onclose would reset
         // the reference to the already new socket — that one would stay alive, and the next send() would open

@@ -11,8 +11,10 @@ State that must be shared by all workers is kept in Redis:
   `presence:board:{uid}`. Leaving the last board of the player on any worker - the board tab closed, or the page left
   for another one - is what tells the opponent "left" (game_state.handle_player_disconnect), ends spectating and takes
   the lobby challenge down; closing the last socket of any kind does it too (a client that never says "board" keeps the
-  old behaviour). The board limits (WS_MAX_CONNECTIONS_*) count boards only; WS_MAX_SOCKETS_* bound all sockets. One
-  heartbeat per player, not per tab;
+  old behaviour). A new client says so when it connects (boards=1 in the address): for it only a board - never a new
+  plain tab - means "back" to the game. A board that goes is judged after BOARD_GRACE_S, so a reload or a remount of the
+  board (which comes back at once) never shows the opponent "left". WS_MAX_SOCKETS_* bound all sockets; there is no
+  separate board limit, so a board is never refused. One heartbeat per player, not per tab;
 - game spectators: `game:{gid}:spectators` and the reverse index `user:{uid}:spectating`.
 
 Delivery: a message is sent at once to the user's local sockets and is always published
@@ -82,6 +84,11 @@ def _presence_key(uid: int) -> str:
     return f"presence:user:{uid}"
 
 
+# How long a board that went away may take to come back before the game hears the player left (task 45.13): a reload of
+# the board tab or a remount of the board component says "board" again within a second or two.
+BOARD_GRACE_S = 2.0
+
+
 def _board_key(uid: int) -> str:
     """The player's board connections on every worker (task 45.13), with the mark of the last heartbeat."""
     return f"presence:board:{uid}"
@@ -112,9 +119,10 @@ class ConnectionManager:
         self._ip_sockets: dict[str, set[WebSocket]] = {}
         self._socket_ip: dict[WebSocket, str] = {}
         self._user_sockets: dict[int, set[WebSocket]] = {}
-        # The sockets that show a board (task 45.13), per player and per address (the board limits).
+        # The sockets that show a board (task 45.13), per player.
         self._board_sockets: dict[int, set[WebSocket]] = {}
-        self._board_ip: dict[str, set[WebSocket]] = {}
+        # The deferred "left the last board" checks of a board turned off (set_board): kept so they are not collected.
+        self._board_checks: set[asyncio.Task[None]] = set()
         # websocket -> (user_id, connection_id in the Redis presence)
         self._connections: dict[WebSocket, tuple[int, str]] = {}
         self.redis = redis_client
@@ -251,27 +259,21 @@ class ConnectionManager:
             logger.warning("Board presence check failed for user %s: %s", uid, exc)
             return False
 
-    async def set_board(self, websocket: WebSocket, user_id: int, on: bool) -> bool:
+    async def set_board(self, websocket: WebSocket, user_id: int, on: bool) -> None:
         """
-        The socket shows a board (on) or left it (task 45.13). A new board over WS_MAX_CONNECTIONS_PER_USER of the player
-        or WS_MAX_CONNECTIONS_PER_IP of the address on this worker is refused (False). Coming to a board tells the game
-        the player is back; leaving the last board anywhere is a disconnect for the game, spectating and the lobby.
+        The socket shows a board (on) or left it (task 45.13). Coming to a board tells the game the player is back;
+        leaving the last board anywhere is, after BOARD_GRACE_S, a disconnect for the game, spectating and the lobby -
+        checked in the background, so this socket's next message does not wait for it.
         """
         uid = int(user_id)
         conn = self._connections.get(websocket)
         if conn is None:
-            return False
+            return
         boards = self._board_sockets.setdefault(uid, set())
         if on:
             if websocket in boards:
-                return True
-            ip = self._socket_ip.get(websocket)
-            if len(boards) >= settings.WS_MAX_CONNECTIONS_PER_USER or (
-                    ip and len(self._board_ip.get(ip, ())) >= settings.WS_MAX_CONNECTIONS_PER_IP):
-                return False
+                return
             boards.add(websocket)
-            if ip:
-                self._board_ip.setdefault(ip, set()).add(websocket)
             try:
                 await self.redis.zadd(_board_key(uid), {conn[1]: _now_ms()})
                 await self.redis.expire(_board_key(uid), PRESENCE_STALE_MS // 1000 * 2)
@@ -279,11 +281,17 @@ class ConnectionManager:
                 logger.warning("Board presence add failed for user %s: %s", uid, exc)
             from src.services.game_state import state_manager
             await state_manager.handle_player_reconnect(uid, self)
-            return True
+            return
         if websocket in boards:
             await self._drop_board(uid, websocket)
-            await self._left_boards(uid)
-        return True
+            check = asyncio.create_task(self._left_boards(uid))
+            self._board_checks.add(check)
+            check.add_done_callback(self._board_checks.discard)
+
+    async def settle_boards(self) -> None:
+        """Waits for the deferred board checks (tests, shutdown)."""
+        while self._board_checks:
+            await asyncio.gather(*list(self._board_checks), return_exceptions=True)
 
     async def _drop_board(self, uid: int, websocket: WebSocket) -> None:
         """Forgets that this socket shows a board (locally and in Redis)."""
@@ -293,11 +301,6 @@ class ConnectionManager:
         boards.discard(websocket)
         if not boards:
             self._board_sockets.pop(uid, None)
-        ip = self._socket_ip.get(websocket)
-        if ip is not None and ip in self._board_ip:
-            self._board_ip[ip].discard(websocket)
-            if not self._board_ip[ip]:
-                self._board_ip.pop(ip, None)
         conn = self._connections.get(websocket)
         if conn is not None:
             try:
@@ -315,7 +318,12 @@ class ConnectionManager:
         async def back() -> bool:
             return await self.is_at_board(uid) or (any_socket_is_back and await self.is_user_online(uid))
 
-        if await back():
+        try:
+            await asyncio.sleep(BOARD_GRACE_S)   # a reload or a remount of the board comes back within it
+            if await back():
+                return
+        except Exception as exc:
+            logger.warning("Board check of user %s failed: %r", uid, exc)
             return
         await self.remove_user_from_all_spectating(uid)
 
@@ -373,10 +381,12 @@ class ConnectionManager:
 
     # ------------------------------------------------------------------ connections
 
-    async def connect(self, websocket: WebSocket, user_id: int) -> None:
+    async def connect(self, websocket: WebSocket, user_id: int, announces_boards: bool = False) -> None:
         """
-        A new player connection: accept, mark presence in Redis, subscribe to the channel of their messages and tell
-        the ongoing game that the player is back.
+        A new player connection: accept, mark presence in Redis, subscribe to the channel of their messages and - for a
+        client that does not announce its boards (task 45.13) - tell the ongoing game that the player is back. A client
+        that announces them (announces_boards) is back only through a board (set_board): a new plain tab of the site
+        must not clear a "left" mark while the player is at no board (review of #817).
         """
         uid = int(user_id)
         await websocket.accept()
@@ -397,8 +407,9 @@ class ConnectionManager:
             logger.warning("PubSub subscribe warning for user %s: %s", uid, exc)
         self._ensure_background_tasks()
 
-        from src.services.game_state import state_manager
-        await state_manager.handle_player_reconnect(uid, self)
+        if not announces_boards:
+            from src.services.game_state import state_manager
+            await state_manager.handle_player_reconnect(uid, self)
 
         logger.info("User %s connected. Active users on worker: %s", uid, len(self.active_connections))
 
@@ -406,8 +417,7 @@ class ConnectionManager:
         """
         Whether one more connection of this player and address fits on this process (task 35.8): at most
         WS_MAX_SOCKETS_PER_USER per player and WS_MAX_SOCKETS_PER_IP per address - a flood of sockets from one account or
-        host cannot exhaust the server. The boards have their own, smaller limits (set_board, task 45.13), so idle tabs
-        never take a board's place.
+        host cannot exhaust the server. A board is never refused (task 45.13): the bounds fit a player's idle tabs.
         """
         if len(self._user_sockets.get(int(user_id), ())) >= settings.WS_MAX_SOCKETS_PER_USER:
             return False
