@@ -116,6 +116,25 @@ describe('arenas', () => {
         expect(readyCalls).toBeGreaterThanOrEqual(2);
     });
 
+    it('a closed page leaves the waiting line at once, with a request that outlives the page (task 41.38)', async () => {
+        const fetchMock = vi.fn(async (url: string) => {
+            const u = String(url);
+            const body = u.endsWith('/ready') ? {waiting: true} : u.endsWith('/leave-waiting') ? {waiting: false}
+                : {...RUNNING, standings: [], me: {joined: true, waiting: false, current_game_id: null}};
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-play'));
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        await act(async () => {
+            window.dispatchEvent(new Event('pagehide'));
+        });
+        const leaves = (fetchMock.mock.calls as unknown as [string, RequestInit][]).filter(([u]) => u.endsWith('/leave-waiting'));
+        expect(leaves.length).toBeGreaterThanOrEqual(1);
+        expect(leaves[0][1].keepalive).toBe(true);
+    });
+
     it('the lobby announcement', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arena: RUNNING})} as Response)));
         render(<MemoryRouter><ArenaBanner/></MemoryRouter>);
