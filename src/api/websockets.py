@@ -1147,7 +1147,8 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     """
     A refusal of a whole message before its handler (rate_limited, unknown_action, invalid_message); for a move -
     together with the current position so that the client returns it to the board. data is the raw message, so its
-    game id is used only if it is a plain integer.
+    game id is used only if it is a plain integer, and the position goes only to a player of that game (task 43.13,
+    P2-04: a malformed move naming any game id used to echo that game's moves to anyone).
     """
     payload: dict[str, Any] = {
         "event": "error", "action": action_name[:MAX_ECHOED_ACTION_CHARS], **error_payload(code, **params),
@@ -1156,7 +1157,7 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     if action_name == "make_move" and type(game_id) is int and game_id > 0:
         # The client has already shown the move on the board - we return the current position to it.
         state = await state_manager.get_game_state(game_id)
-        if state:
+        if state and str(user.id) in (str(state.get("white_id")), str(state.get("black_id"))):
             payload.update(
                 fen=state.get("board_fen"), pgn=state.get("pgn", ""),
                 state_version=int(state.get("state_version", 0)),
