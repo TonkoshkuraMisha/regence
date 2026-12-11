@@ -28,7 +28,7 @@ def _session(**changes) -> ladder.LadderSession:
 
 def test_every_bot_move_must_be_a_reply_the_server_gave():
     # White plays e4, the bot (Black) answered e5 at ply 1; Qh5 is White again.
-    session = _session(replies={"1": "e7e5"})
+    session = _session(replies={"1": ["e7e5"]})
     assert not ladder.unverified_bot_move(session, ["e2e4", "e7e5", "d1h5"], "white")
     assert ladder.unverified_bot_move(session, ["e2e4", "d7d5"], "white")          # not what the server gave
     assert ladder.unverified_bot_move(session, ["e2e4", "e7e5", "d1h5", "b8c6"], "white")   # never asked
@@ -47,7 +47,11 @@ def test_the_bots_reply_is_noted_only_on_its_turn_and_for_this_opponent():
     assert not ladder._note_reply(session, board, "morphy", "e2e4")             # the player's turn: not the bot's
     board.push_uci("e2e4")
     assert not ladder._note_reply(session, board, "paulsen", "e7e5")             # another opponent
-    assert ladder._note_reply(session, board, "morphy", "e7e5") and session.replies == {"1": "e7e5"}
+    assert ladder._note_reply(session, board, "morphy", "e7e5") and session.replies == {"1": ["e7e5"]}
+    # A repeated request for the same position may get another reply: both are the server's.
+    assert ladder._note_reply(session, board, "morphy", "c7c5") and session.replies == {"1": ["e7e5", "c7c5"]}
+    assert not ladder._note_reply(session, board, "morphy", "c7c5")
+    assert not ladder.unverified_bot_move(session, ["e2e4", "c7c5"], "white")
 
 
 # --- the client's path --------------------------------------------------------------------------------------------

@@ -93,8 +93,10 @@ class LadderSession:
     assisted: str | None = None
     tournament_game_id: int | None = None
     # The bot's replies the server gave, by the ply of the position it was asked about (task 43.5): a counted game's
-    # bot moves must be these - the client cannot put moves of its own into the bot's mouth.
-    replies: dict[str, str] = field(default_factory=dict)
+    # bot moves must be among these - the client cannot put moves of its own into the bot's mouth. A list: a repeated
+    # request for the same position (a retry, React's double effect) may get another reply from a bot with variety,
+    # and the client may play either.
+    replies: dict[str, list[str]] = field(default_factory=dict)
 
 
 # The session scope: "ladder" -- a ladder game, "tournament" -- a tournament game; the Redis key depends on it.
@@ -354,7 +356,10 @@ def _note_reply(session: LadderSession, board: chess.Board, requested_key: str, 
     player_to_move = (board.turn == chess.WHITE) == (session.color == "white")
     if player_to_move or requested_key != session.rung_key:
         return False
-    session.replies[str(board.ply())] = uci
+    given = session.replies.setdefault(str(board.ply()), [])
+    if uci in given:
+        return False
+    given.append(uci)
     return True
 
 
@@ -372,7 +377,7 @@ def unverified_bot_move(session: LadderSession, moves_uci: list[str], player_col
     board = chess.Board()
     for uci in moves_uci:
         bot_turn = (board.turn == chess.WHITE) != (player_color == "white")
-        if bot_turn and session.replies.get(str(board.ply())) != uci:
+        if bot_turn and uci not in session.replies.get(str(board.ply()), []):
             return True
         try:
             board.push_uci(uci)
