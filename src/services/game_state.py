@@ -1344,6 +1344,17 @@ class GameStateManager:
             "last_move_at": res.get("now_ms"),
         })
 
+    async def copy_clock_to_db(self, db: AsyncSession, game_id: int, state: JsonObject) -> bool:
+        """
+        A clock change outside a move (berserk, task 42.17) into the games row, by the rules of every copy: under the
+        row lock, and only while the row holds no newer state_version - a move copied meanwhile already carries it.
+        """
+        return await self._write_db_copy(db, game_id, {
+            "state_version": state.get("state_version"),
+            "white_time_ms": state.get("white_time_ms"),
+            "black_time_ms": state.get("black_time_ms"),
+        })
+
     @staticmethod
     async def _write_db_copy(db: AsyncSession, game_id: int, fields: JsonObject) -> bool:
         """

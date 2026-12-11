@@ -598,10 +598,11 @@ async def game_state_fields(db: AsyncSession, game_id: int) -> dict[str, str]:
 
 async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | None:
     """
-    A player's "berserk" in an arena game: a mark in the game record and a new clock in the game state. Returns
-    {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
+    A player's "berserk" in an arena game: the new clock in the game state (Redis, the source of truth), the mark in the
+    arena record (committed on its own), then the clock copy in the games row (task 42.17: locked and version-checked;
+    a failed copy is queued for the catch-up like a failed move copy, so the berserk still reaches both players).
+    Returns {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
     """
-    from src.models.game import Game
     from src.services.game_state import state_manager
 
     record = (await db.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one_or_none()
@@ -614,11 +615,16 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
         return None
     color = res["color"]
     setattr(record, f"{color}_berserk", True)
-    # Copy of the clock in the game record: until the first move nobody updates it, and the state is restored from it.
-    game = await db.get(Game, game_id)
-    if game is not None:
-        setattr(game, f"{color}_time_ms", int(res["state"][f"{color}_time_ms"]))
     await db.commit()
+    # Copy of the clock in the game record: until the first move nobody updates it, and the state is restored from it.
+    # Under the games row lock and never over a newer copy (task 42.17): a first move landing between the berserk in
+    # Redis and this write has already copied the clock after the move, which includes the berserk.
+    try:
+        await state_manager.copy_clock_to_db(db, game_id, res["state"])
+    except Exception:
+        logger.exception("Could not copy the berserk clock of game %s to the database; queued for catch-up", game_id)
+        await db.rollback()
+        await state_manager.mark_db_sync_pending(game_id)
     return {"color": color, "state": res["state"]}
 
 
