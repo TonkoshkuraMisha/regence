@@ -96,6 +96,13 @@ async def test_two_games_evaluated_at_once_lose_no_penalty(pg, real_redis, monke
 
 
 async def test_swapped_colours_evaluated_at_once_neither_deadlock_nor_lose_a_penalty(pg, real_redis, monkeypatch):
+    """
+    The gate sits between a session's first and second row lock (independent review of #853: a gate at the commit let
+    the first evaluation hold both rows before the second began, so the old colour order passed too). Each evaluation,
+    after its first lock, waits until the other has tried its own first lock: in colour order they would hold A and B
+    and then each wait for the other - PostgreSQL's deadlock detector would abort one. In id order the second waits on
+    the first's first row, holding nothing.
+    """
     a_id, b_id = await _users(pg, "ac_a", "ac_b")
     game_ids = await _games(pg, [(a_id, b_id), (b_id, a_id)], [a_id, b_id])
 
@@ -103,7 +110,33 @@ async def test_swapped_colours_evaluated_at_once_neither_deadlock_nor_lose_a_pen
         return {"penalty": PENALTY if moves else 0, "blur_ratio": 0.0, "timing_cv": 0.0}
 
     monkeypatch.setattr(anticheat, "compute_telemetry_penalty", penalised)
-    await _evaluate_overlapping(pg, game_ids, monkeypatch)          # a deadlock would raise here
+    real_execute = AsyncSession.execute
+    order: dict[int, int] = {}                 # session -> 0 or 1, in the order of their first lock attempt
+    tried = [asyncio.Event(), asyncio.Event()]
+
+    async def gated_execute(self, statement, *args, **kwargs):
+        if getattr(statement, "_for_update_arg", None) is None:
+            return await real_execute(self, statement, *args, **kwargs)
+        first = id(self) not in order
+        index = order.setdefault(id(self), len(order))
+        if first:
+            tried[index].set()
+        result = await real_execute(self, statement, *args, **kwargs)
+        if first and index < 2:
+            try:
+                await asyncio.wait_for(tried[1 - index].wait(), 1.0)
+            except TimeoutError:
+                pass
+            await asyncio.sleep(OVERLAP_S)
+        return result
+
+    monkeypatch.setattr(AsyncSession, "execute", gated_execute)
+
+    async def evaluate(game_id: int) -> None:
+        async with pg() as db:
+            await anticheat.evaluate_game_telemetry(db, game_id)
+
+    await asyncio.gather(*(evaluate(game_id) for game_id in game_ids))      # a deadlock would raise here
     async with pg() as db:
         for user_id in (a_id, b_id):
             assert (await db.get(User, user_id)).trust_factor == 100 - 2 * PENALTY

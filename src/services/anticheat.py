@@ -226,8 +226,6 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     values, the number of engine requests from their address during the game, the trust factor and the flag; no game or no
     moves — {}.
     """
-    from src.api.fair_play import engine_requesters_during_game
-
     game = await db.get(Game, game_id)
     if not game:
         return {}
@@ -241,6 +239,28 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
 
     claimed = force or await _claim_first_evaluation(game_id)
     already_evaluated = not claimed
+    try:
+        report = await _apply_evaluation(db, game, all_moves, already_evaluated)
+        await db.commit()
+    except BaseException:
+        # Any failure between the claim and the commit - not only the commit (independent review of #853): an error in
+        # flagging, a cancelled task at shutdown - gives the marker back, or the game's penalty is lost for 90 days.
+        if claimed and not force:
+            await _release_evaluation(game_id)
+        raise
+    return report
+
+
+async def _apply_evaluation(db: AsyncSession, game: Game, all_moves: list[Move],
+                            already_evaluated: bool) -> dict[int, JsonObject]:
+    """
+    The body of evaluate_game_telemetry after its marker is claimed (without commit): the summary, then for each player
+    the penalty under the row's lock and the engine-request signal. Redis is read for both players first, then rows are
+    locked in the order of their ids.
+    """
+    from src.api.fair_play import engine_requesters_during_game
+
+    game_id = game.id
     # The summary goes first: the raw moves will be deleted by the retention task after RETENTION_DAYS, while the summary stays
     # with the game.
     game.telemetry_summary = telemetry_summary(game, all_moves)
@@ -321,11 +341,4 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
             "trust_factor": user.trust_factor,
             "is_cheater": user.is_cheater,
         }
-
-    try:
-        await db.commit()
-    except Exception:
-        if claimed and not force:
-            await _release_evaluation(game_id)
-        raise
     return report

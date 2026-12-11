@@ -100,3 +100,25 @@ async def test_a_failed_commit_gives_the_marker_back_so_the_penalty_is_not_lost(
     await anticheat.evaluate_game_telemetry(db_session, gid)          # and a third call does not apply it again
     await db_session.refresh(low)
     assert low.trust_factor == 100 - PENALTY
+
+
+async def test_a_failure_before_the_commit_also_gives_the_marker_back(db_session, monkeypatch):
+    """Independent review of #853: not only a failed commit - an error while flagging must not lose the penalty either."""
+    low, high = await _pair(db_session)
+    gid = await _game(db_session, low, high)
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", _penalise_everyone)
+    import src.api.fair_play as fair_play
+
+    async def broken(game_id, user_id):
+        raise RuntimeError("redis gone mid-evaluation")
+
+    real = fair_play.engine_requesters_during_game
+    monkeypatch.setattr(fair_play, "engine_requesters_during_game", broken)
+    with pytest.raises(RuntimeError):
+        await anticheat.evaluate_game_telemetry(db_session, gid)
+    await db_session.rollback()
+
+    monkeypatch.setattr(fair_play, "engine_requesters_during_game", real)
+    await anticheat.evaluate_game_telemetry(db_session, gid)
+    await db_session.refresh(low)
+    assert low.trust_factor == 100 - PENALTY
