@@ -1167,6 +1167,8 @@ export const uk: Messages = {
         reasons: {
             engine_analysis: 'під час партії запитувався аналіз позиції',
             engine_hint: 'рушій підказав хід за вашу сторону',
+            bot_move_unverified: 'хід бота у збереженій партії не той, що дав сервер',
+            time_win_too_early: 'бот не міг вичерпати час так рано',
             opponent_swapped: 'ходи суперника робив інший бот',
             takeback: 'у партії було повернення ходу',
         },
@@ -4506,6 +4508,8 @@ export const uk: Messages = {
         forfeited: 'У турнірі партію зараховано поразкою: {reason}.',
         forfeitReasons: {
             engine_hint: 'рушій підказав хід за вашу сторону',
+            bot_move_unverified: 'хід бота у збереженій партії не той, що дав сервер',
+            time_win_too_early: 'бот не міг вичерпати час так рано',
             engine_analysis: 'під час партії запитували аналіз позиції',
             takeback: 'хід повертали',
             opponent_swapped: 'суперника підмінили',

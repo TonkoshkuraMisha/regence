@@ -1163,6 +1163,8 @@ export const en = {
         reasons: {
             engine_analysis: 'position analysis was requested during the game',
             engine_hint: 'the engine suggested a move for your side',
+            bot_move_unverified: 'a move of the bot in the saved game is not the one the server gave',
+            time_win_too_early: 'the bot could not have run out of time this early',
             opponent_swapped: 'the opponent’s moves were made by a different bot',
             takeback: 'a move was taken back during the game',
         },
@@ -4460,6 +4462,8 @@ export const en = {
         forfeited: 'The game counts as a loss in the tournament: {reason}.',
         forfeitReasons: {
             engine_hint: 'the engine suggested a move for your side',
+            bot_move_unverified: 'a move of the bot in the saved game is not the one the server gave',
+            time_win_too_early: 'the bot could not have run out of time this early',
             engine_analysis: 'position analysis was requested during the game',
             takeback: 'a move was taken back',
             opponent_swapped: 'the opponent was swapped',

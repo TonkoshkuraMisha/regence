@@ -12,6 +12,7 @@ import pytest
 
 from src.api.bots import BotGameSaveRequest, _resolve_personality_for_save
 from src.services.bots.guests import GUESTS, GUESTS_BY_ID
+from tests.bot_script import ask_tournament_bot
 
 API = "/api/v1/tournaments"
 SAVE = "/api/v1/bots/save-game"
@@ -50,6 +51,7 @@ def test_players_game_against_a_master_of_the_past_is_saved(client, token_user_1
 
     started = client.post(f"{API}/{t['id']}/games/{game['id']}/start", headers=auth(token_user_1))
     assert started.status_code == 200, started.text
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     # The client saves the game under the master's Latin name (CustomOpponent.savedName).
     saved = client.post(SAVE, headers=auth(token_user_1), json={
         "bot_id": "custom", "personality_name": guest.pgn_name, "player_color": color, "result": "0-1",
@@ -100,6 +102,7 @@ def test_knockout_win_against_a_master_takes_the_player_to_the_next_round(client
 
     assert client.post(f"{API}/{t['id']}/games/{game['id']}/start", headers=headers).status_code == 200
     moves, result = (SCHOLARS_MATE, "1-0") if color == "white" else (FOOLS_MATE, "0-1")
+    ask_tournament_bot(client, headers["Authorization"].removeprefix("Bearer "), opponent, color, moves)
     saved = client.post(SAVE, headers=headers, json={
         "bot_id": "custom", "personality_name": guest.pgn_name, "player_color": color, "result": result,
         "moves_uci": moves, "base_time_ms": game["base_time_ms"], "increment_ms": game["increment_ms"],
