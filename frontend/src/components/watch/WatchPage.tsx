@@ -3,7 +3,9 @@
 // archive with filters by player, years, opening and result, "fun collections".
 // Data - services/watch.ts (/api/v1/watch/* and /profile/games/live; open without sign-in). Route /watch (App.tsx);
 // the "Watch" button opens the main board with state.spectate = the game id.
-// Internal blocks: Live - games in progress (loaded once), Archive - a filter form (draft is applied by the button into
+// Internal blocks: Live - games in progress between people (loaded once) and against bots (a live diagram of each,
+// refreshed every BOT_GAMES_POLL_MS while the tab is open: a bot game runs in its player's browser, so there is no
+// socket to watch it by), Archive - a filter form (draft is applied by the button into
 // filters) with PAGE_SIZE paging, Collections - collections (empty ones are not shown).
 
 import {useEffect, useState} from 'react';
@@ -13,8 +15,16 @@ import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {COLLECTIONS, PAGE_SIZE, watchApi} from '../../services/watch';
-import type {ArchiveFilters, ArchiveGame, CollectionKey} from '../../services/watch';
+import type {ArchiveFilters, ArchiveGame, BotGameItem, CollectionKey} from '../../services/watch';
 import type {LiveGameItem} from '../chessboard/types';
+import {HISTORICAL_BOTS} from '../../config/champions';
+import type {HistoricalBotId} from '../../config/champions';
+import {MiniDiagram} from '../social/AttachmentCard';
+
+/** How often the games against bots are refreshed, ms: about one bot reply. */
+export const BOT_GAMES_POLL_MS = 3000;
+/** Size of a bot game's diagram, px. */
+const BOT_GAME_DIAGRAM_PX = 144;
 import {quietFailure} from '../../services/failures';
 
 /** Page tabs: games in progress, masters' archive, collections. */
@@ -32,7 +42,70 @@ function GameLine({game, extra}: { game: ArchiveGame; extra?: string }) {
     );
 }
 
+/** A game of a player against a bot: a live diagram, who plays whom and the move number. */
+function BotGameCard({game}: { game: BotGameItem }) {
+    const {t} = useI18n();
+    const bot = game.bot_id === 'custom' ? t('watch.workshopBot')
+        : HISTORICAL_BOTS[game.bot_id as HistoricalBotId]?.name ?? game.bot_id;
+    const [white, black] = game.player_color === 'white' ? [game.username, bot] : [bot, game.username];
+    return (
+        <li className="flex flex-col items-center gap-1 bg-black/30 rounded p-2 text-sm" data-testid="watch-bot-game">
+            <MiniDiagram fen={game.fen} size={BOT_GAME_DIAGRAM_PX}/>
+            <Link to={`/profile/${encodeURIComponent(game.username)}`} className="wrap-anywhere text-center hover:underline">
+                {white} — {black}
+            </Link>
+            <span className="text-xs text-boxwood/70">{t('watch.moveNumber', {n: game.move_number})}</span>
+        </li>
+    );
+}
+
+/**
+ * Games against bots, refreshed while the tab is open and visible (a hidden browser tab skips the refresh); nothing is
+ * shown while there are none. A failed load counts as none, so "nobody plays" is not held back by it.
+ */
+function BotGames({onLoaded}: { onLoaded: (count: number) => void }) {
+    const {t} = useI18n();
+    const [games, setGames] = useState<BotGameItem[]>([]);
+    useEffect(() => {
+        let alive = true;
+        const load = () => {
+            if (document.hidden) return;
+            watchApi.botGames()
+                .then((list) => { if (alive) { setGames(list); onLoaded(list.length); } })
+                .catch((err) => {
+                    quietFailure('games against bots')(err);
+                    if (alive) onLoaded(0);
+                });
+        };
+        load();
+        const timer = window.setInterval(load, BOT_GAMES_POLL_MS);
+        return () => { alive = false; window.clearInterval(timer); };
+    }, [onLoaded]);
+    if (games.length === 0) return null;
+    return (
+        <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-bold text-amber-200">{t('watch.botGames')}</h2>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2" data-testid="watch-bot-games">
+                {games.map((g) => <BotGameCard key={g.username} game={g}/>)}
+            </ul>
+        </section>
+    );
+}
+
+/** Games in progress: between people, then against bots. */
 function Live() {
+    // null - the games against bots are not loaded yet: "nobody plays" waits for them.
+    const [botCount, setBotCount] = useState<number | null>(null);
+    return (
+        <div className="flex flex-col gap-4">
+            <PeopleGames noBots={botCount === 0}/>
+            <BotGames onLoaded={setBotCount}/>
+        </div>
+    );
+}
+
+/** Games between people in progress; "nobody plays" only when there are no games against bots either. */
+function PeopleGames({noBots}: { noBots: boolean }) {
     const {t} = useI18n();
     const navigate = useNavigate();
     const [games, setGames] = useState<LiveGameItem[] | null>(null);
@@ -40,7 +113,9 @@ function Live() {
         watchApi.live().then(setGames).catch(() => setGames([]));
     }, []);
     if (games === null) return null;
-    if (games.length === 0) return <p className="text-sm text-boxwood/70" data-testid="watch-live-empty">{t('watch.noLive')}</p>;
+    if (games.length === 0) {
+        return noBots ? <p className="text-sm text-boxwood/70" data-testid="watch-live-empty">{t('watch.noLive')}</p> : null;
+    }
     return (
         <ul className="flex flex-col gap-1" data-testid="watch-live">
             {games.map((g) => (

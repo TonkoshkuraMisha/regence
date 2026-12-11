@@ -2,7 +2,7 @@
 // game badge, blocking buttons during one's own game, switching tabs, the filter by game type (chips, counters, the
 // "show all" reset, remembering the choice). The arena announcement is a fetch stub.
 
-import {fireEvent, render, screen} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {LobbyPanel} from '../LobbyPanel';
@@ -92,6 +92,14 @@ describe('LobbyPanel', () => {
         expect(screen.getByText(t('lobby.noLiveGames'))).toBeInTheDocument();
         fireEvent.click(screen.getAllByRole('button')[1]);
         expect(props.onLobbyTabChange).toHaveBeenCalledWith('live');
+    });
+
+    it('the Live tab leads to the games against bots on the Watch page (owner, 11.12.2026)', () => {
+        setup({lobbyTab: 'live'});
+        expect(screen.getByTestId('lobby-bot-games-link')).toHaveAttribute('href', '/watch');
+        cleanup();
+        setup({lobbyTab: 'lobby'});
+        expect(screen.queryByTestId('lobby-bot-games-link')).toBeNull();
     });
 
     it('during an own game in progress watching is unavailable', () => {
