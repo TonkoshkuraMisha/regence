@@ -16,7 +16,10 @@ for newcomers, task 41.40) also slips - a share of its moves is a beginner's con
 Each game is saved with a real PGN, without a rating, with the is_simulation mark: it does not enter Live,
 the archive and profile statistics and is opened in GameViewer by a link from the tournament. One tournament game is taken
 by one worker (tournament_games.started_at); if the worker crashed in the middle of a game, after CLAIM_TIMEOUT it can be
-taken again.
+taken again. While the engine plays, no database transaction is open (task 43.14, P2-17: a whole game used to hold one).
+A seat whose bot cannot be built (a broken saved configuration) loses the game by the arbiter's decision, with no moves
+(both broken - a draw): the error is in the data, not in the moment, so a retry would fail the same way, and the claimed
+game used to come back every CLAIM_TIMEOUT forever while the round never closed.
 
 Data: the tables tournament_games, tournament_players, games; the historical bots' opening experience - bots/memory.py;
 tuning of archetypes - bots/selfplay.py; Stockfish - only through the engine pool (engine_work "simulation").
@@ -36,8 +39,9 @@ from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
+from src.db.session import end_reads
 from src.models.game import Game, GameStatus
-from src.models.game_outcome import GameResult, InvalidOutcome, from_chess
+from src.models.game_outcome import GameResult, InvalidOutcome, Termination, from_chess
 from src.models.tournament import Tournament, TournamentGame, TournamentPlayer
 from src.services import tournaments
 from src.services.bots import memory as bot_memory
@@ -316,12 +320,18 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
     for seat in (white_seat, black_seat):
         if _historical_bot_key(seat):
             await bot_memory.refresh(db, seat.bot_key or "")
-    # A game is processor work: in a separate thread, so as not to hold the event loop.
+    built = {seat.seat: _built(seat, historic) for seat in (white_seat, black_seat)}
+    white, black = built[white_seat.seat], built[black_seat.seat]
+    if white is None or black is None:
+        result = forfeit_result(white_ok=white is not None, black_ok=black is not None)
+        logger.error("Tournament %s game %s: a bot cannot be built, decided as %s", tournament.id, tgame.id, result)
+        return await save_and_record(db, tournament, tgame, [], result, Termination.ADJUDICATION.value)
+    # A game is processor work: in a separate thread, so as not to hold the event loop - and with no transaction open, so
+    # the pool connection and the read snapshot are not held for the minutes it plays.
+    await end_reads(db)
     try:
         with engine_work("simulation"):
-            moves, result, termination = await asyncio.to_thread(
-                play, player_for(white_seat, historic), player_for(black_seat, historic),
-            )
+            moves, result, termination = await asyncio.to_thread(play, white, black)
     except EngineBusyError:
         await release(db, tournament_game_id)             # the task retries it (simulate_tournament_game_task)
         raise
@@ -329,6 +339,22 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
     following = await save_and_record(db, tournament, tgame, moves, result, termination)
     await _remember_openings(db, white_seat, black_seat, moves, result)
     return following
+
+
+def _built(seat: TournamentPlayer, historic: bool) -> SimulatedPlayer | None:
+    """The seat's simulation player, or None when its saved bot cannot be built (unknown kind or key, a broken config)."""
+    try:
+        return player_for(seat, historic)
+    except ValueError:                                  # pydantic's ValidationError is a ValueError too
+        logger.exception("Tournament %s seat %s: the bot cannot be built", seat.tournament_id, seat.seat)
+        return None
+
+
+def forfeit_result(*, white_ok: bool, black_ok: bool) -> str:
+    """The result of a game a broken seat cannot play: the playable side wins; neither playable - a draw."""
+    if white_ok:
+        return GameResult.WHITE_WINS.value
+    return GameResult.BLACK_WINS.value if black_ok else GameResult.DRAW.value
 
 
 def _historical_bot_key(player: TournamentPlayer) -> str | None:

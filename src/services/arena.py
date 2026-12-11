@@ -193,7 +193,9 @@ async def ensure_schedule(db: AsyncSession, now: datetime | None = None) -> None
     Brings the arenas of the nearest LOOKAHEAD in line with the conference schedule: creates missing ones (each — once), and
     removes arenas that have not
     started yet and are no longer in the schedule (it was changed or a conference was disabled) — if nobody
-    joined them.
+    joined them. The removal takes the same row lock as join (task 43.14, P2-16): the "nobody joined" check and the
+    delete are one step against a join, so a join either lands first and keeps the arena, or finds it gone
+    (arena_not_found) - it used to fail on the foreign key, or its entry was deleted with the arena (ON DELETE CASCADE).
     """
     now = now or _now()
     horizon = max(LOOKAHEAD, match_rules.MATCH_LOOKAHEAD)
@@ -224,6 +226,8 @@ async def ensure_schedule(db: AsyncSession, now: datetime | None = None) -> None
     stale = [arena_id for arena_id, key, starts_at in rows
              if as_utc(starts_at) > now and (key, as_utc(starts_at)) not in plan]
     if stale:
+        # In id order, so two schedule passes lock in the same order; the players are read after the lock.
+        await db.execute(select(Arena.id).where(Arena.id.in_(stale)).order_by(Arena.id).with_for_update())
         taken = set((await db.execute(select(ArenaPlayer.arena_id).where(ArenaPlayer.arena_id.in_(stale)))).scalars())
         empty = [arena_id for arena_id in stale if arena_id not in taken]
         if empty:
@@ -299,7 +303,9 @@ async def join(db: AsyncSession, arena: Arena, user: User, *, admitted: bool = F
     # one" choice and the "already a participant" check, so two joins on a full division open two numbered divisions and
     # a double click gives one entry instead of a unique-key error. Held until this transaction ends: the commit below,
     # or - for an existing entry or a refusal - the end of the request's session.
-    await db.execute(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update())
+    if await db.scalar(select(Arena.id).where(Arena.id == (arena.parent_id or arena.id)).with_for_update()) is None:
+        # Removed from the schedule a moment ago by ensure_schedule (it had nobody yet), under this same lock.
+        raise DomainError("arena_not_found")
     cap = await db.scalar(select(Event.max_players).where(Event.arena_id == (arena.parent_id or arena.id)))
     if cap is not None and not admitted:
         raise DomainError("event_entry_only")

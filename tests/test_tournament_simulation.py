@@ -148,3 +148,51 @@ def test_simulation_bots_search_shallower():
     with pytest.raises(ValueError):
         sim.bot_for(TournamentPlayer(seat=3, kind="user", rating=1200))
 
+
+
+async def _bot_game(client, db_session, token):
+    """The round-1 bot-vs-bot game of a fresh tournament, and its two seats."""
+    t = create(client, token)
+    tgame_id = next(g["id"] for g in t["games"] if g["round"] == 1 and t["my_seat"] not in (g["white_seat"], g["black_seat"]))
+    tgame = await db_session.get(TournamentGame, tgame_id)
+    seats = {p.seat: p for p in (await db_session.execute(
+        select(TournamentPlayer).where(TournamentPlayer.tournament_id == t["id"]))).scalars()}
+    return tgame, seats[tgame.white_seat], seats[tgame.black_seat]
+
+
+@pytest.mark.asyncio
+async def test_no_transaction_is_open_while_the_engine_plays(client, db_session, token_user_1):
+    """Task 43.14 (P2-17): a whole engine game used to run inside the session's open transaction."""
+    tgame, _, _ = await _bot_game(client, db_session, token_user_1)
+    seen: list[bool] = []
+
+    def play(white, black):
+        seen.append(db_session.in_transaction())
+        return fools_mate(white, black)
+
+    await sim.simulate(db_session, tgame.id, play=play)
+    assert seen == [False]
+    await db_session.refresh(tgame)
+    assert tgame.result == "0-1"
+
+
+@pytest.mark.asyncio
+async def test_a_broken_bot_loses_by_decision_instead_of_coming_back_forever(client, db_session, token_user_1):
+    """Task 43.14 (P2-17): an unbuildable bot left the game claimed, retried every CLAIM_TIMEOUT, the round open."""
+    tgame, white, _ = await _bot_game(client, db_session, token_user_1)
+    white.kind, white.config_json = "personality", "{not json"
+    await db_session.commit()
+
+    def must_not_play(white, black):
+        raise AssertionError("a game with a broken seat is not played")
+
+    assert await sim.simulate(db_session, tgame.id, play=must_not_play) == []
+    await db_session.refresh(tgame)
+    game = await db_session.get(Game, tgame.game_id)
+    assert tgame.result == "0-1" and game.termination == "adjudication" and game.is_simulation
+
+
+def test_the_forfeit_result_of_broken_seats():
+    assert sim.forfeit_result(white_ok=True, black_ok=False) == "1-0"
+    assert sim.forfeit_result(white_ok=False, black_ok=True) == "0-1"
+    assert sim.forfeit_result(white_ok=False, black_ok=False) == "1/2-1/2"

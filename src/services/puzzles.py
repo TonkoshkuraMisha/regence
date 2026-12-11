@@ -47,6 +47,7 @@ from sqlalchemy.orm import aliased
 from src.core.errors import DomainError, DomainValueError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
+from src.db.sampling import pick_random
 from src.models.puzzle import Puzzle, PuzzleAttempt, PuzzleTheme, ThemeProgress
 from src.models.user import User
 from src.services import product_metrics, puzzle_leaders
@@ -221,7 +222,8 @@ async def pick_puzzle(
 ) -> Puzzle:
     """
     A puzzle for the player's rating (the window widens until one is found), by theme, without recent ones. target_rating
-    replaces the player's rating (timed run). Within the window a puzzle is chosen randomly.
+    replaces the player's rating (timed run). Within the window a puzzle is chosen randomly (src/db/sampling.py: no
+    ORDER BY random() over the whole window, task 43.14).
     """
     if theme is not None and theme not in THEMES_BY_CODE:
         raise PuzzleError("unknown_theme", 400, theme=theme)
@@ -235,14 +237,14 @@ async def pick_puzzle(
             query = query.where(Puzzle.rating.between(target - window, target + window))
         if recent:
             query = query.where(Puzzle.id.not_in(recent))
-        puzzle: Puzzle | None = await db.scalar(query.order_by(func.random()).limit(1))
+        puzzle: Puzzle | None = await pick_random(db, query, Puzzle.id)
         if puzzle is not None:
             return puzzle
     # Everything suitable was solved recently (a narrow theme) - better to repeat than leave the player without a puzzle.
     query = select(Puzzle)
     if theme is not None:
         query = query.join(PuzzleTheme).where(PuzzleTheme.theme == theme)
-    puzzle = await db.scalar(query.order_by(func.random()).limit(1))
+    puzzle = await pick_random(db, query, Puzzle.id)
     if puzzle is not None:
         return puzzle
     raise PuzzleError("no_puzzles_available", 404)
@@ -373,7 +375,7 @@ async def pick_training(
             query = query.where(Puzzle.rating.between(user.puzzle_rating - window, user.puzzle_rating + window))
         if exclude and recent:
             query = query.where(Puzzle.id.not_in(recent))
-        puzzle = await db.scalar(query.order_by(func.random()).limit(1))
+        puzzle = await pick_random(db, query, Puzzle.id)
         if puzzle is not None:
             return puzzle, stage
     raise PuzzleError("no_puzzles_available", 404)
