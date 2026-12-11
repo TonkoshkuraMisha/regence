@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import WS_TICKET_PREFIX, get_current_user
+from src.api.fair_play import players_seen_at
 from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, client_ip, enforce_rate_limit
 from src.core.config import settings
 from src.core.errors import ApiError, error_payload
@@ -43,7 +44,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, password_policy, registration, turnstile, two_factor
+from src.services import auth_sessions, ban_evasion, password_policy, registration, turnstile, two_factor
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -77,7 +78,10 @@ async def register_user(user_in: UserCreate, request: Request, db: AsyncSession 
     password_policy.ensure_acceptable(user_in.password, user_in.username)
     hashed = await hash_password(user_in.password)  # before any DB work: no connection is held while it waits
     new_user = await registration.create_account(db, user_in, hashed)
-    return await registration.finish(db, new_user)
+    created = await registration.finish(db, new_user)
+    # Ban evasion goes to a moderator, never to a refusal (task 49.8): a shared address is common.
+    await ban_evasion.review_if_linked(db, created, await players_seen_at(client_ip(request)))
+    return created
 
 
 async def _find_login_user(db: AsyncSession, username: str) -> User | None:
