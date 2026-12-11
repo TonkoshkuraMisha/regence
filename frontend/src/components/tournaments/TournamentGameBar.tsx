@@ -8,11 +8,12 @@
 // confirmed by the player, counted as a loss - task 41.41), listTournaments (for
 // ContinueTournaments). Rendered in Chessboard.tsx; the prize-winner celebration - TournamentCelebration.tsx.
 
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {ListOrdered, Play, Trophy, X} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {I18n, UiMessage} from '../../i18n';
+import {useDialogFocus} from '../ui/useDialogFocus';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {
@@ -37,13 +38,16 @@ export function tournamentTitle(t: Pick<Tournament, 'event_key' | 'format' | 'si
 /** Table over the board: points and places (round robin, Swiss) or participants and eliminated (knockout bracket). */
 function StandingsOverlay({tournament, onClose}: { tournament: Tournament; onClose: () => void }) {
     const {t} = useI18n();
+    // A non-modal panel over the board (no aria-modal): focus goes in and back to the button, Tab may leave (task 48.8).
+    const panel = useRef<HTMLDivElement>(null);
+    useDialogFocus(panel, true, {trap: false});
     const name = (seat: number) => participantName(tournament.players.find((p) => p.seat === seat)!, t);
     const rows = tournament.standings.length > 0
         ? tournament.standings.map((s) => ({seat: s.seat, place: s.place, points: String(s.points)}))
         // Knockout bracket: no points table - participants and who was eliminated.
         : tournament.players.map((p) => ({seat: p.seat, place: p.place ?? p.seat, points: p.eliminated_round ? '×' : ''}));
     return (
-        <div role="dialog" aria-label={t('tournaments.crosstable')} data-testid="tournament-standings-overlay"
+        <div ref={panel} role="dialog" aria-label={t('tournaments.crosstable')} data-testid="tournament-standings-overlay"
              className="absolute inset-x-0 top-full mt-1 z-40 max-h-[60vh] overflow-y-auto rounded-md border border-amber-700/60 bg-[#1A120B] p-2 shadow-xl">
             <div className="flex items-center justify-between mb-1">
                 <strong className="text-amber-200 text-sm">{t('tournaments.crosstable')}</strong>

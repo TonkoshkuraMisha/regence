@@ -808,7 +808,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
   `a11y.*`). In blindfold play hidden pieces are not named.
-- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window) and the colour glyphs of
+- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window; `useDialogFocus` keeps the
+  keyboard inside every dialog, task 48.8) and the colour glyphs of
   site functions (`ui/glyphs/`: `glyphArt.tsx` holds the drawings and style rules, `Glyph.tsx` draws one); rules —
   `docs/ARCHITECTURE.md#regence-shared-design-components`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
 - `components/<section>/` — section pages; `services/<section>.ts` — calls to that section's API, all through

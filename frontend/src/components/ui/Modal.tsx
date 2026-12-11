@@ -1,13 +1,14 @@
 // --- FILE: frontend/src/components/ui/Modal.tsx ---
 // Modal window (shared design components, owner plan of 18.11; docs/ARCHITECTURE.md#regence-shared-design-components): backdrop, title with
-// icon, close cross, closing on Esc and on a click outside the window. The same look used to be repeated by the sign-in and "Report a
+// icon, close cross, closing on Esc and on a click outside the window, keyboard focus kept inside (useDialogFocus). The same look used to be repeated by the sign-in and "Report a
 // problem" windows; currently "Report a problem" (beta/ReportProblem.tsx) and "New game"
 // (chessboard/NewGameDialog.tsx) are built on the shared Modal, the sign-in window (AuthModal.tsx) still has its own markup. Texts come from the caller (both languages).
 
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import type {ReactNode} from 'react';
 import {X} from 'lucide-react';
 import {useI18n} from '../../i18n';
+import {useDialogFocus} from './useDialogFocus';
 
 /** Window width: md - a form, lg - a catalog pick (cards in two or three columns), xl - a catalog with a side panel
  * (the bot catalog of "New game": all masters and the chosen one side by side, no scroll). */
@@ -27,6 +28,8 @@ interface ModalProps {
 /** Window over the page; the title string becomes the dialog's aria-label. */
 export function Modal({open, onClose, title, icon, size = 'md', testId, children}: ModalProps) {
     const {t} = useI18n();
+    const dialog = useRef<HTMLDivElement>(null);
+    useDialogFocus(dialog, open);   // focus inside, Tab round, back to the opener (task 48.8)
     useEffect(() => {
         if (!open) return;
         const onKey = (event: KeyboardEvent) => {
@@ -41,7 +44,7 @@ export function Modal({open, onClose, title, icon, size = 'md', testId, children
              onMouseDown={(event) => {
                  if (event.target === event.currentTarget) onClose();
              }}>
-            <div role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} data-testid={testId}
+            <div ref={dialog} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} data-testid={testId}
                  className={`relative w-full ${SIZES[size]} bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-4 sm:p-5 shadow-heavy text-boxwood-light flex flex-col gap-3 max-h-[calc(100dvh-1.5rem)] overflow-y-auto`}>
                 <button type="button" onClick={onClose} title={t('common.closeEsc')} aria-label={t('common.close')}
                         data-testid={testId ? `${testId}-close` : undefined}

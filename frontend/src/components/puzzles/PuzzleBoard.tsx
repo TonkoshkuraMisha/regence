@@ -17,6 +17,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
+import {useDialogFocus} from '../ui/useDialogFocus';
 import {resolveMoveSound, soundEngine} from '../../services/soundEngine';
 import {AnnotationsOverlay, useBoardAnnotations} from '../chessboard/annotations';
 import {useBoardKeyboard} from '../chessboard/hooks/useBoardKeyboard';
@@ -120,6 +121,9 @@ export function PuzzleBoard({
     const {t} = useI18n();
     const [selection, setSelection] = useState<{ square: string; fen: string } | null>(null);
     const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
+    // The promotion choice is a dialog: focus on its pieces, Tab among them, back to the board after (task 48.8).
+    const promotionDialog = useRef<HTMLDivElement>(null);
+    useDialogFocus(promotionDialog, promotion !== null);
     const [drag, setDrag] = useState<Drag | null>(null);
     // The position editor (16.4) also shows an unfinished setup (without kings), which chess.js takes without validation.
     const game = useMemo(() => {
@@ -332,7 +336,7 @@ export function PuzzleBoard({
             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={orientation === 'black'}
                                 idPrefix="puzzle-notes"/>
             {promotion && (
-                <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-30" role="dialog"
+                <div ref={promotionDialog} className="absolute inset-0 bg-black/60 flex items-center justify-center z-30" role="dialog"
                      aria-label={t('puzzles.promotion')}>
                     <div className="flex gap-2 bg-acacia-dark p-3 rounded-md border border-amber-600">
                         {PROMOTIONS.map((type) => (
