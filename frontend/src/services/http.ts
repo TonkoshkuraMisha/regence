@@ -28,8 +28,21 @@ export const apiUrl = (path: string) => `${API_BASE_URL}/api/v1${path}`;
 
 /** HTTP "unauthorised": the access token was refused (expired, revoked). */
 const UNAUTHORISED = 401;
-/** Paths of the sign-in itself: their 401 is the answer (a wrong password), not an expired token. */
-const AUTH_PATHS = '/auth/';
+/**
+ * Paths of the sign-in itself: their 401 is the answer (a wrong password, no session), not an expired token. An exact
+ * list, not the /auth/ prefix (review of 11.12.2026): the signed-in /auth/sessions, /auth/logout-all,
+ * /auth/change-password, /auth/2fa/* and /auth/oauth/identities answer a wrong secret with 400, so their 401 is an
+ * expired token and deserves the refresh and the repeat like any other route.
+ */
+const SIGN_IN_PATHS = ['/auth/login', '/auth/register', '/auth/restore', '/auth/refresh', '/auth/logout'] as const;
+/** The Google sign-in flow (start, callback, sign-up): its own redirects and answers, never a refresh. */
+const SIGN_IN_PREFIX = '/auth/oauth/google/';
+
+/** Whether a 401 of this path is the sign-in's own answer (no refresh, no repeat). */
+export function isSignInPath(path: string): boolean {
+    const bare = path.split('?')[0];
+    return (SIGN_IN_PATHS as readonly string[]).includes(bare) || bare.startsWith(SIGN_IN_PREFIX);
+}
 
 /**
  * Request to /api/v1{path} without a status check: the caller reads the status itself. The token, Content-Type and request
@@ -43,7 +56,7 @@ export async function apiResponse(path: string, init: RequestInit = {}): Promise
     const res = await send(path, init, token);
     // Logged out meanwhile (this tab or another): a refresh now would sign the player back in with the cookie the logout
     // has not erased yet - the 401 stays the answer.
-    if (res.status !== UNAUTHORISED || !token || path.startsWith(AUTH_PATHS) || getToken() === null) return res;
+    if (res.status !== UNAUTHORISED || !token || isSignInPath(path) || getToken() === null) return res;
     const outcome = await refreshOutcome();
     return outcome.kind === 'token' ? send(path, init, outcome.token, true) : res;
 }

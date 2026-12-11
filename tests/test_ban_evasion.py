@@ -6,7 +6,7 @@ never refused, since a school, a family or a cafe shares one address.
 
 from sqlalchemy import select
 
-from src.db import redis as redis_module
+from src.api import fair_play
 from src.models.moderation import Report
 from src.models.user import User
 
@@ -21,7 +21,7 @@ async def test_an_account_from_a_banned_players_address_is_reviewed_not_refused(
     cheater = User(username="old_cheater", hashed_password="x", is_cheater=True)
     db_session.add(cheater)
     await db_session.commit()
-    await redis_module.redis_client.sadd("fairplay:ip:testclient", str(cheater.id))
+    await fair_play.remember_player_ip(cheater.id, "testclient")
 
     response = _register(client, "fresh_face")
     assert response.status_code in (200, 201), response.text
@@ -34,7 +34,7 @@ async def test_an_address_of_ordinary_players_opens_no_review(client, db_session
     honest = User(username="honest_one", hashed_password="x")
     db_session.add(honest)
     await db_session.commit()
-    await redis_module.redis_client.sadd("fairplay:ip:testclient", str(honest.id))
+    await fair_play.remember_player_ip(honest.id, "testclient")
     response = _register(client, "another_face")
     assert response.status_code in (200, 201), response.text
     assert (await db_session.execute(select(Report).where(Report.target_id == response.json()["id"]))).first() is None

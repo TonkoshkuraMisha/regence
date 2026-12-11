@@ -13,7 +13,11 @@ Invariants:
   waiting challenge widens with its wait (task 35.14, src/services/matchmaking_rules.py);
 - players blocked either way are never paired: not by auto-matching, not by accepting a lobby challenge, not by an
   invitation link (task 35.14, src/services/contact_rules.py);
-- colours are drawn from the matchmaker's own random source (Matchmaker.rng), so tests fix them with a seed.
+- colours are drawn from the matchmaker's own random source (Matchmaker.rng), so tests fix them with a seed;
+- a closing account (deletion requested, account_state.open_account) starts no game: its lobby challenge and its links
+  are dead (tasks 42.11, 51.4);
+- no database transaction is open while a start talks to the players (task 51.4): everything is read and committed
+  before match_found and the pings are sent, so a slow socket never holds a pool connection.
 
 Atomicity between workers is provided by Redis: a challenge or an invitation is "captured" by the one
 whose DELETE of the key returned 1.
@@ -25,7 +29,8 @@ Where the data lives. Redis:
 - ``active_queues`` -- names of the queues that have challenges (SET): the lobby list is built from it; an empty queue is
   pruned under WATCH on leave and on a lobby read (task 42.5 - it used to grow without bound);
 - ``matchmaking:reserve:{user_id}`` -- the player's reservation while a game starts (lives RESERVATION_TTL_MS);
-- ``invite:{code}`` -- an invitation by link (JSON, lives INVITE_TTL_S).
+- ``invite:{code}`` -- an invitation by link (JSON, lives INVITE_TTL_S); ``target_ids`` in it -- the players it was sent
+  to as a direct challenge (address_invite): an accept by one of them rechecks contact_rules.may_invite (task 51.5).
 PostgreSQL: the game record is created in ``games``; players' ratings are read from ``users`` by time control
 category (src/services/rating.classify_time_control). The state of a running game in Redis is created by
 src/services/game_state.py (``initialize_game``). Player actions come from src/api/websockets.py.
@@ -52,7 +57,7 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.redis import delete_if_equal
-from src.db.session import AsyncSessionLocal
+from src.db.session import AsyncSessionLocal, end_reads
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
 from src.models.user import RatingCategory, User
@@ -75,6 +80,8 @@ LIVE_SLOT_KEY = "active_game_players"
 # block the player for longer than 15 seconds.
 RESERVATION_TTL_MS = 15_000
 INVITE_TTL_S = 900  # an invitation by link is valid for 15 minutes
+# How many times address_invite rereads a link another client wrote between its read and its write (WATCH/MULTI).
+INVITE_ADDRESS_ATTEMPTS = 3
 UNBOUNDED_MAX_RATING = 10_000  # the upper bound of the "unlimited" range (above any rating)
 
 # The allowed time control of a game between humans: from 15 seconds to 3 hours per game, increment up to 3 minutes per move.
@@ -229,6 +236,12 @@ class Matchmaker:
     async def _fresh_rating(self, session: AsyncSession, user_id: int, category: RatingCategory) -> int | None:
         user = await self._fresh_user(session, user_id)
         return user.rating_for(category) if user else None
+
+    @staticmethod
+    async def _account_open(session: AsyncSession, user_id: int) -> bool:
+        """Whether the account exists and is open: not deleted, no deletion requested (account_state.open_account)."""
+        found = await session.scalar(select(User.id).where(User.id == int(user_id), *account_state.open_account()))
+        return found is not None
 
     async def _ensure_not_in_game(self, user_id: int, *, is_self: bool) -> None:
         """
@@ -496,7 +509,9 @@ class Matchmaker:
         from the game's base_time and inc_time, not from the time reduced by odds. odds (``_odds_start``) sets the starting
         position, the sides' starting time and the "hourglass" clock (the hourglass flag). record(session, game_id) adds the
         caller's own row (an arena game, task 42.6) to the game's transaction: it is committed with the game, before the
-        Redis state and match_found, or not at all.
+        Redis state and match_found, or not at all. Everything the start needs from the database (the players' marks too)
+        is read before the commit, so with commit=True no transaction is left open: the sends that follow never hold a
+        pool connection (task 51.4).
         """
         white_user = await self._fresh_user(session, white_id)
         black_user = await self._fresh_user(session, black_id)
@@ -535,6 +550,8 @@ class Matchmaker:
             # defect, not "players_busy".
             record(session, new_game.id)
             await session.flush()
+        # Read before the live slots are claimed: a query must not autoflush them outside the busy-player handling below.
+        marks = await player_marks.pair(session, white_user, black_user)
         # The database's own guard against two live games per player (task 35.6): the primary key of
         # active_game_players refuses a second row; a leftover row of a game no longer in progress is cleared first.
         if not commit:
@@ -549,7 +566,6 @@ class Matchmaker:
             except IntegrityError as exc:
                 await session.rollback()
                 raise MatchmakingError("players_busy") from exc
-        await session.refresh(new_game)
 
         return {
             "game_id": new_game.id,
@@ -559,7 +575,7 @@ class Matchmaker:
             "white_rating": white_rating,
             "black_username": black_user.username,
             "black_rating": black_rating,
-            **await player_marks.pair(session, white_user, black_user),
+            **marks,
             "is_rated": is_rated,
             "start_fen": start_fen,
             "white_time_ms": white_ms,
@@ -645,7 +661,12 @@ class Matchmaker:
             players: tuple[int, int],
             arena: JsonObject | None = None,
     ) -> JsonObject | None:
-        """The common part of the start: remove both from the queue, create the record, the Redis state, notify."""
+        """
+        The common part of the start: remove both from the queue, create the record, the Redis state, notify. The
+        session's transaction is over before the launch (task 51.4): match_found and the pings wait on the players'
+        sockets, and a pool connection must not wait with them (the same order as arena._launch_round: commit, then
+        launch). The game's first clock moment is the game clock's (state_manager.clock), as every later one is.
+        """
         from src.services.connection_manager import manager as ws_manager
         for uid in players:
             await self.leave_queue(uid)
@@ -653,9 +674,10 @@ class Matchmaker:
             # during their own game.
             await ws_manager.remove_user_from_all_spectating(uid)
 
-        created = await create(session, int(time.time() * 1000))
+        created = await create(session, self._state_manager.clock.now_ms())
         if not created:
             return None
+        await end_reads(session)
         return await self._launch(created, base_time, inc_time, connection_manager, arena)
 
     async def _launch(
@@ -834,12 +856,22 @@ class Matchmaker:
                     raise MatchmakingError("player_not_found")
                 if await contact_rules.blocked_either_way(session, c_id, a_id):
                     raise MatchmakingError("challenge_closed")
+                # A closing account's challenge is dead (task 51.4): account.request_deletion commits the request before
+                # it takes the challenge down, and in that window nobody may start a game with the account.
+                if not await self._account_open(session, c_id):
+                    await self.leave_queue(c_id)
+                    raise MatchmakingError("challenge_gone")
                 lo, hi = self._waiting_window(prefs)
                 if not lo <= acceptor_rating <= hi:
                     raise MatchmakingError("rating_out_of_range", rating=acceptor_rating, min=lo, max=hi)
 
                 # Capturing the challenge: only one of the competing accepters can delete the key.
                 if not await self.redis.delete(prefs_key):
+                    raise MatchmakingError("challenge_gone")
+                # Read again after the take (review of #858): a deletion committed between the first read and the take is
+                # seen here. The challenge is not put back - the account is closing - and the reservation is released.
+                if not await self._account_open(session, c_id):
+                    await self.leave_queue(c_id)
                     raise MatchmakingError("challenge_gone")
 
                 try:
@@ -953,6 +985,39 @@ class Matchmaker:
         invite: JsonObject = json.loads(raw)
         return invite
 
+    async def address_invite(self, code: str, creator_id: int, target_id: int) -> JsonObject | None:
+        """
+        Records that the author sent their link to target_id as a direct challenge (direct_challenge.send, task 51.5): the
+        addressee joins ``target_ids`` in the stored invitation, so its accept rechecks who may challenge whom
+        (start_game_from_invite) - a child who unfollows the author afterwards can no longer accept. The link keeps the
+        time it had left (expires_at). Under WATCH: a link accepted or withdrawn meanwhile is never written back, and a
+        concurrent write is reread (INVITE_ADDRESS_ATTEMPTS). Returns the updated invitation; None - no such live link, or
+        it is not creator_id's.
+        """
+        key = f"invite:{code}"
+        for _ in range(INVITE_ADDRESS_ATTEMPTS):
+            async with self.redis.pipeline(transaction=True) as pipe:
+                await pipe.watch(key)
+                raw = await pipe.get(key)
+                invite: JsonObject | None = json.loads(raw) if raw else None
+                left_s = 0.0
+                if invite is not None and int(invite.get("creator_id", 0)) == int(creator_id):
+                    expires_at = invite.get("expires_at")
+                    left_s = INVITE_TTL_S if expires_at is None else float(expires_at) - self.clock()
+                if invite is None or left_s < 1:
+                    await pipe.unwatch()
+                    return None
+                invite["target_ids"] = sorted({*(int(t) for t in invite.get("target_ids", [])), int(target_id)})
+                pipe.multi()
+                pipe.set(key, json.dumps(invite), ex=int(left_s))
+                try:
+                    await pipe.execute()
+                except WatchError:
+                    continue
+                return invite
+        logger.warning("Invitation %s kept changing while its addressee was recorded", code)
+        return None
+
     async def cancel_private_invite(self, code: str, user_id: int) -> bool:
         """
         The author withdraws their invitation (a link or a direct challenge, owner's report of 11.12.2026: a challenge
@@ -1018,6 +1083,8 @@ class Matchmaker:
             "increment_ms": int(invite.get("increment_ms", 0)),
             "rated": bool(invite.get("rated", True)),
             "odds": _odds_start(invite, creator_id, white_id),
+            # Whether it was sent to this acceptor as a direct challenge (address_invite): the start rechecks may_invite.
+            "addressed": int(acceptor_id) in {int(t) for t in invite.get("target_ids", [])},
             "_raw": raw,
         }
 
@@ -1045,8 +1112,12 @@ class Matchmaker:
             db: AsyncSession | None = None,
     ) -> JsonObject:
         """
-        Accepts the invitation and starts the game. If the start failed (for example, one of the players is already
-        in a game or busy with another start), the invitation is returned to Redis so that it can be
+        Accepts the invitation and starts the game. Between the two players: no block either way; and when the link was
+        sent to the acceptor as a direct challenge, the whole rule of personal invitations is checked again
+        (contact_rules.may_invite - a child only with players the child follows, task 51.5), as a rematch does: it was
+        checked when the challenge was sent, and follows change. A refusal is challenge_closed in both cases. An open link
+        accepted by someone it was not sent to keeps the block check only. If the start failed (for example, one of the
+        players is already in a game or busy with another start), the invitation is returned to Redis so that it can be
         used later -- with the time it had left (_put_back_invite, task 42.18).
         """
         await drain.ensure_accepting_games()  # no new live game while the server drains (task 35.10)
@@ -1059,11 +1130,19 @@ class Matchmaker:
             # An author who closed the account takes the link with them (task 42.11): it is not put back for anyone.
             author_open = await session.scalar(select(User.id).where(
                 User.id == accepted["creator_id"], *account_state.open_account()))
-            blocked = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
+            if author_open is None:
+                closed = False
+            elif accepted["addressed"]:
+                creator = await self._fresh_user(session, accepted["creator_id"])
+                acceptor = await self._fresh_user(session, acceptor_id)
+                closed = creator is None or acceptor is None or not await contact_rules.may_invite(session, creator, acceptor)
+            else:
+                closed = await contact_rules.blocked_either_way(session, accepted["creator_id"], int(acceptor_id))
         if author_open is None:
             raise MatchmakingError("invite_invalid")
-        if blocked:
-            # The link stays for others: a block closes it only between these two players (task 35.14).
+        if closed:
+            # The link stays: a block (task 35.14) or the kid rule (task 51.5) closes it only between these two players, and
+            # the author can still withdraw it.
             await self._put_back_invite(code, accepted["_raw"])
             raise MatchmakingError("challenge_closed")
 

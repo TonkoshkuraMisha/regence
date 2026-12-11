@@ -206,12 +206,22 @@ jobs:
             echo "/metrics is exposed through nginx"; exit 1
           fi
 
-      # The backup service takes a DB snapshot at start; an on-demand snapshot and its restore into a temporary
-      # database must pass - otherwise broken backups would only be discovered on the day of an outage.
+      # The backup service takes a DB snapshot at start; an on-demand snapshot and its restore into a throwaway side
+      # server must pass - otherwise broken backups would only be discovered on the day of an outage.
       - name: Database backup and restore check
         run: |
           set -e
           docker compose -f docker-compose.prod.yml ps backup | grep -q "Up"
+          # Task 51.9: the check and the drill restore into a side server inside the backup container, never into the
+          # live one. The old check dropped and re-created <db>_restore_check on the live server, so a sentinel database
+          # of that name has to come through both with the same oid.
+          live_psql() {
+            docker compose -f docker-compose.prod.yml exec -T db sh -c \
+              'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v check="${POSTGRES_DB}_restore_check" -v ON_ERROR_STOP=1 -tA'
+          }
+          echo 'CREATE DATABASE :"check";' | live_psql
+          sentinel=$(echo "SELECT oid FROM pg_database WHERE datname = :'check';" | live_psql)
+          test -n "$sentinel"
           docker compose -f docker-compose.prod.yml run --rm --no-deps backup once
           docker compose -f docker-compose.prod.yml run --rm --no-deps backup verify | tee verify.log
           grep -Eq "users=[1-9][0-9]* " verify.log
@@ -223,6 +233,11 @@ jobs:
           # The lines added since (the stack's own backup loop may add one too): all passed, at least one.
           tail -n +$((before + 1)) backups/drills.log | tee drill.log
           grep -q '"ok": true' drill.log && ! grep -q '"ok": false' drill.log
+          after=$(echo "SELECT oid FROM pg_database WHERE datname = :'check';" | live_psql)
+          if [ "$after" != "$sentinel" ]; then
+            echo "the check or the drill touched the live server: sentinel oid $sentinel, now '$after'"; exit 1
+          fi
+          echo 'DROP DATABASE :"check";' | live_psql
           ls -l backups/
           # The off-server copy (task 45.20, scripts/backup/offsite.sh) through its compose service, into a local folder
           # standing in for the storage: the snapshot arrives, and the retention check flags a file older than the

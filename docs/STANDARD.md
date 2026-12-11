@@ -1115,7 +1115,7 @@ The gaps cluster in five places:
 | Takeback in human games | ❌ | bots only (product choice) |
 | Abandonment / claim | ✅ | a claim after 30/60 s, an automatic loss after 3/3/5/10 min by category (updated 09.12, task 42.22) |
 | Versioned message schemas | ❌ | hand-parsed dicts, unknown actions silently skipped |
-| Idempotent duplicate move | ✅ | a resent move (the same `command_id`) gets `move_ack` with the position (`websockets._move_ack`; updated 09.12, task 42.22) |
+| Idempotent duplicate move | ✅ | the server applies a resent move (the same `command_id`) once and acks it with `move_ack` and the position (server: `websockets._move_ack`; updated 09.12, task 42.22); the client puts a newer position from the ack on its own game's board without advancing the version, so the clocks, the sound and the result still come from `move_made` and snapshots (client: `useGameSocket.handleMoveAck`, guarded by game id and version - tasks 51.3, 51.10) |
 | Snapshot on reconnect / on stale move | ✅ | `_send_active_game_snapshot_if_exists`, `version_mismatch` |
 | Spectator delay for tournament games | ❌ | not found |
 | WS Origin check | ❌ | auth by one-time ticket only |

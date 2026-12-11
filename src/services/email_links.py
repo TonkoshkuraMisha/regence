@@ -226,9 +226,12 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
         EmailToken.user_id == user.id, EmailToken.purpose == RESET, EmailToken.used_at.is_(None),
     ).values(used_at=_now()))
     await db.commit()
+    from src.services import auth_sessions
     from src.services.connection_manager import manager
 
     await manager.revoke_sessions(user.id)
+    # The signed-in devices and their refresh keys go too, like "log out everywhere" (task 51.8).
+    await auth_sessions.forget_all_after_revoke(user.id)
     return user
 
 

@@ -86,6 +86,27 @@ def test_a_snapshot_without_players_fails_the_check():
     assert '-lt 1' in verify and "holds no players" in verify
 
 
+def test_the_check_and_the_drill_restore_only_into_side_servers():
+    """
+    Task 51.9: verify and the drill's dump half ran CREATE DATABASE and pg_restore on the live server (PGHOST=db). Every
+    psql and pg_restore there now names the side server's socket; tests/test_backup_side_server.py runs the modes.
+    """
+    for start, end in (("verify_latest() {", "verify_if_due() {"), ("drill_dump() {", "drill() {"),
+                       ("drill_pitr() {", "drill_dump() {")):
+        body = SCRIPT[SCRIPT.index(start):SCRIPT.index(end)]
+        calls = re.findall(r"(?:^|[\s(\"$])(psql|pg_restore)\s+([^\n]*)", body)
+        assert all(args.startswith('-h "$SIDE_SOCKET"') for _, args in calls), (start, calls)
+        assert "DROP DATABASE" not in body
+    side = SCRIPT[SCRIPT.index("check_psql() {"):SCRIPT.index("# --- Snapshots")]
+    assert 'psql -h "$SIDE_SOCKET" -p "$CHECK_PORT"' in side
+    assert 'pg_restore --no-owner --no-privileges -h "$SIDE_SOCKET" -p "$CHECK_PORT"' in side
+    assert "listen_addresses=''" in SCRIPT and "archive_mode=off" in SCRIPT
+    assert "trap side_remove_all EXIT" in SCRIPT
+    # The shell runs the TERM trap only when its foreground command returns: the loop's day-long wait is a background
+    # sleep with `wait`, so docker stop between checks reaches the trap at once (review of #857).
+    assert re.search(r'sleep "\$\(\(INTERVAL_HOURS \* 3600\)\)" &\s+wait \$!', SCRIPT)
+
+
 def test_a_restore_drops_the_recovery_settings_of_an_earlier_one():
     """Task 42.21: appending alone kept an old recovery_target_time from a base taken after an earlier restore."""
     body = SCRIPT[SCRIPT.index("prepare_recovery() {"):SCRIPT.index("pitr_restore() {")]

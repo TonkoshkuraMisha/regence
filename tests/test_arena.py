@@ -245,3 +245,86 @@ async def test_leaving_the_page_leaves_the_line(client, db_session, running, tes
     client.post(f"{API}/{running.id}/ready", headers=auth(token_user_2))
     assert client.post(f"{API}/{running.id}/leave-waiting", headers=auth(token_user_2)).status_code == 200
     assert await arena.waiting_ids(running.id) == set()
+
+
+async def _entrants(db_session, item: Arena, *ratings: int) -> list:
+    """Players with these blitz ratings, joined to the arena."""
+    from src.models.user import User
+
+    users = [User(username=f"entrant{i}", hashed_password="fakehash", bullet_rating=r, blitz_rating=r, rapid_rating=r,
+                  classical_rating=r) for i, r in enumerate(ratings)]
+    db_session.add_all(users)
+    await db_session.commit()
+    for user in users:
+        await arena.join(db_session, item, user)
+    return users
+
+
+async def _waiting(item: Arena, *users) -> None:
+    """Puts these players on the arena's line as if their page had just pressed "Play"."""
+    for user in users:
+        await arena._mark_waiting(item.id, user.id, str(datetime.now(UTC).timestamp()))
+
+
+async def test_a_player_in_a_lobby_game_is_refused_and_does_not_wait(client, db_session, running, test_user_1,
+                                                                    token_user_1):
+    """
+    Task 51.6: "Play" checked only for a game of this arena, so a player in a lobby game was put on the line; the next
+    press paired them and its start failed on them. They are refused with the start's own code and stay off the line.
+    """
+    from src.core.security import create_user_token
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    (lobby_opponent,) = await _entrants(db_session, running, 1200)
+    await state_manager.initialize_game(90_001, test_user_1.id, lobby_opponent.id, 180_000, 0)   # a lobby game
+
+    refused = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1))
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == arena.SELF_BUSY
+    assert await arena.waiting_ids(running.id) == set()
+    second = client.post(f"{API}/{running.id}/ready", headers=auth(create_user_token(lobby_opponent)))
+    assert second.json()["detail"]["code"] == arena.SELF_BUSY       # the other player of that game too
+    assert await arena.waiting_ids(running.id) == set()
+
+
+async def test_a_busy_nearest_opponent_gives_way_to_the_next_one(client, db_session, running, test_user_1, token_user_1):
+    """
+    Task 51.6: "Play" tried only the nearest waiting opponent; one who had meanwhile sat down to a lobby game refused the
+    start and the presser was left waiting although another opponent was waiting too. The next one is tried now.
+    """
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    busy, free, outsider = await _entrants(db_session, running, 1200, 1700, 1300)
+    await _waiting(running, busy, free)
+    await state_manager.initialize_game(90_002, busy.id, outsider.id, 180_000, 0)   # the nearest one is in a lobby game
+
+    started = client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json()
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == started["game_id"]))).scalar_one()
+    assert {record.white_id, record.black_id} == {test_user_1.id, free.id}
+    assert await arena.waiting_ids(running.id) == set()        # the busy one is not put back on the line
+
+
+@pytest.mark.parametrize(("code", "presser_engaged", "attempts"), [
+    ("opponent_in_game", False, arena.MAX_PAIRING_ATTEMPTS),
+    ("players_busy", False, arena.MAX_PAIRING_ATTEMPTS),
+    ("players_busy", True, 1),                    # the presser is the one being started elsewhere: no next opponent
+])
+async def test_one_press_tries_a_bounded_number_of_opponents(client, db_session, running, test_user_1, token_user_1,
+                                                             monkeypatch, code, presser_engaged, attempts):
+    """Task 51.6: the next opponent is tried only when the last one could not start, and at most MAX_PAIRING_ATTEMPTS."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    assert client.post(f"{API}/{running.id}/join", headers=auth(token_user_1)).status_code == 200
+    crowd = await _entrants(db_session, running, *([1200] * (arena.MAX_PAIRING_ATTEMPTS + 2)))
+    await _waiting(running, *crowd)
+    tried: list[int] = []
+
+    async def refused(white, black, *args, **kwargs):
+        tried.append(black if white == test_user_1.id else white)
+        raise MatchmakingError(code)
+
+    async def engaged(user_id):
+        return presser_engaged and user_id == test_user_1.id
+
+    monkeypatch.setattr(matchmaker, "start_pvp_game", refused)
+    monkeypatch.setattr(matchmaker, "is_engaged", engaged)
+    assert client.post(f"{API}/{running.id}/ready", headers=auth(token_user_1)).json() == {"waiting": True}
+    assert len(tried) == len(set(tried)) == attempts

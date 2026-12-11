@@ -45,6 +45,44 @@ async def test_active_mark_goes_to_the_database_once_a_day(db_session, test_user
     assert await _count(db_session, kind=pm.ACTIVE, user_id=test_user_1.id) == 1
 
 
+async def test_the_days_first_request_frees_its_connection_before_the_activity_write(db_session, test_user_1):
+    """
+    Task 51.8: the day's first signed-in request opened a second pool connection for the ACTIVE event while its own
+    read transaction was still open - under load, requests holding one connection and waiting for another drain the
+    pool. Now the request's reads end first; later requests of the day only touch Redis and keep their transaction.
+    """
+    from sqlalchemy import text
+
+    from src.api import deps
+    from src.models.user import User
+
+    factory = app.dependency_overrides[get_session_factory]()
+    request_open_at_write: list[bool] = []
+
+    async with factory() as request_db:
+        def watching_factory():
+            request_open_at_write.append(request_db.in_transaction())
+            return factory()
+
+        user = await request_db.get(User, test_user_1.id)
+        assert request_db.in_transaction()
+        await deps._mark_active(user, request_db, watching_factory)
+        assert request_open_at_write == [False]                  # the request held no connection during the write
+
+        await request_db.execute(text("SELECT 1"))
+        await deps._mark_active(user, request_db, watching_factory)
+        assert request_open_at_write == [False]                  # no second write the same day
+        assert request_db.in_transaction()                       # and no extra commit on the hot path
+    assert await _count(db_session, kind=pm.ACTIVE, user_id=test_user_1.id) == 1
+
+
+async def test_a_signed_in_request_marks_the_day_through_the_real_path(client, db_session, token_user_1, test_user_1):
+    response = client.get("/api/v1/profile/me", headers={"Authorization": f"Bearer {token_user_1}"})
+    assert response.status_code == 200
+    assert response.json()["username"] == "player1"              # the user stays readable after the reads end
+    assert await _count(db_session, kind=pm.ACTIVE, user_id=test_user_1.id) == 1
+
+
 def _event(user_id: int, kind: str, at: datetime) -> ProductEvent:
     return ProductEvent(user_id=user_id, kind=kind, day=at.date(), created_at=at)
 

@@ -10,8 +10,10 @@ a position evaluation or an engine move: /analysis/position, /tablebase, /find-m
 the interface is not enough, the endpoint can be called directly.
 
 Where the data comes from (all in Redis): the player's game in progress - key user:{id}:current_game (written by
-src/services/game_state.py); player addresses - sets fairplay:ip:{address} with the ids of players who connected
-from this address by WebSocket during the last PLAYER_IP_TTL_S; anti-cheat signals - hashes
+src/services/game_state.py); player addresses - sorted sets fairplay:ip_seen:{address}, member = a player id, score =
+when that player last opened a game connection from this address (Unix seconds); a member counts for PLAYER_IP_TTL_S
+after its own last connection (task 51.8: the former set fairplay:ip:{address} renewed every member's lifetime on any
+connection, so a player who used a school network a week ago still counted there); anti-cheat signals - hashes
 fairplay:engine_requesters:{game id}:{player id}, requests per other account (read by src/services/anticheat.py).
 Ladder and tournament games with bots are noted separately - in their sessions (src/services/ladder.py).
 
@@ -32,6 +34,7 @@ so it is refused with engine_check_unavailable (503), as is any request when the
 """
 
 import logging
+import time
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -46,7 +49,7 @@ from src.models.active_game import ActiveGamePlayer
 
 logger = logging.getLogger(__name__)
 
-# How long we remember which address a player connected from (refreshed on every connection).
+# How long a player counts at an address after their last game connection from it (each member's own clock, task 51.8).
 PLAYER_IP_TTL_S = 12 * 60 * 60
 # How long the counts of engine requests from the player's address are kept during their game: anti-cheat reads it right after
 # the game, a day is a margin.
@@ -55,7 +58,9 @@ ENGINE_SIGNAL_TTL_S = 24 * 60 * 60
 
 
 def _ip_players_key(ip: str) -> str:
-    return f"fairplay:ip:{ip}"
+    # A sorted set {player id: last seen}; the name changed with the type (task 51.8), so a set left by the former code
+    # is never read as a sorted set (it expires by itself within PLAYER_IP_TTL_S).
+    return f"fairplay:ip_seen:{ip}"
 
 
 def _engine_signal_key(game_id: int, user_id: int) -> str:
@@ -64,32 +69,60 @@ def _engine_signal_key(game_id: int, user_id: int) -> str:
     return f"fairplay:engine_requesters:{int(game_id)}:{int(user_id)}"
 
 
-async def players_seen_at(ip: str | None) -> set[int]:
+def _forgotten_before(now: float) -> int:
+    """The newest last-seen time that no longer counts at `now`: a member counts while now - seen < PLAYER_IP_TTL_S
+    (scores are whole seconds)."""
+    return int(now) - PLAYER_IP_TTL_S
+
+
+async def _players_at(ip: str, now: float) -> set[int]:
     """
-    The players who opened a game connection from this address within PLAYER_IP_TTL_S (the ban evasion review of a new
-    account, src/services/ban_evasion.py, task 49.8). A Redis failure - an empty set (logged): nothing is reviewed.
+    The players seen at an address within PLAYER_IP_TTL_S before `now`, in one Redis round trip: the members past the
+    window are pruned, then the rest read by score (so a member is never counted past its window, pruned or not).
+    Redis errors propagate: the callers decide how to fail.
     """
-    if not ip or ip == "unknown":
-        return set()
-    try:
-        members = await redis_module.redis_client.smembers(_ip_players_key(ip))
-    except Exception as exc:
-        logger.warning("Could not read the players seen at an address: %s", exc)
-        return set()
+    key = _ip_players_key(ip)
+    forgotten = _forgotten_before(now)
+    pipe = redis_module.redis_client.pipeline(transaction=False)
+    pipe.zremrangebyscore(key, "-inf", forgotten)
+    pipe.zrangebyscore(key, forgotten + 1, "+inf")
+    _, members = await pipe.execute()
     return {int(member) for member in members if str(member).isdigit()}
 
 
-async def remember_player_ip(user_id: int, ip: str | None) -> None:
+async def players_seen_at(ip: str | None, now: float | None = None) -> set[int]:
+    """
+    The players who opened a game connection from this address within PLAYER_IP_TTL_S (the ban evasion review of a new
+    account, src/services/ban_evasion.py, task 49.8). now - the moment to judge at (default: the clock; tests pass it).
+    A Redis failure - an empty set (logged): nothing is reviewed.
+    """
+    if not ip or ip == "unknown":
+        return set()
+    try:
+        return await _players_at(ip, time.time() if now is None else now)
+    except Exception as exc:
+        logger.warning("Could not read the players seen at an address: %s", exc)
+        return set()
+
+
+async def remember_player_ip(user_id: int, ip: str | None, now: float | None = None) -> None:
     """
     Remembers the address from which the player opened a game connection (called by src/api/websockets.py on every
-    connection). A Redis failure is only written to the log: the connection is not broken because of it.
+    connection): the player's last-seen time at it becomes `now` (default: the clock), members past their window are
+    pruned and the key lives PLAYER_IP_TTL_S after the latest connection - one MULTI, so the key never stays without
+    an expiry. Another player's connection no longer renews anyone else (task 51.8). A Redis failure is only written
+    to the log: the connection is not broken because of it.
     """
     if not ip or ip == "unknown":
         return
+    seen = int(time.time() if now is None else now)
     try:
         key = _ip_players_key(ip)
-        await redis_module.redis_client.sadd(key, str(int(user_id)))
-        await redis_module.redis_client.expire(key, PLAYER_IP_TTL_S)
+        async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+            pipe.zadd(key, {str(int(user_id)): seen})
+            pipe.zremrangebyscore(key, "-inf", _forgotten_before(seen))
+            pipe.expire(key, PLAYER_IP_TTL_S)
+            await pipe.execute()
     except Exception as exc:
         logger.warning("Could not remember address of user %s: %s", user_id, exc)
 
@@ -167,10 +200,19 @@ async def _guard(request: Request, db: AsyncSession) -> None:
     (engine_locked_in_game) or, for a request without a token, someone's from the same address (engine_locked_guest_ip).
     A request of another account from the address of the player in a game is let through, but recorded as an anti-cheat signal.
     When Redis fails the check falls back to the database (_check_without_redis) and never simply lets the request through.
+    The other players at the address are looked up in one batch (state_manager.active_games_of, task 51.8). Unlike the
+    requester's own check (get_active_game_id), that batch does NOT recover a game whose Redis hash is missing (Redis
+    restarted before the game was restored from the database): for that short window such a game does not lock its
+    address and leaves no same-address signal. The requester's own live game is still found on that path.
     """
+    from src.services.game_state import state_manager
+
     requester_id: int | None = None
     try:
         requester_id = await optional_user_id(request, db)
+        # The database part is done (the token): the transaction ends before the Redis round trips, so no pool
+        # connection is held while they run (task 51.8). The fallback below opens a new one only if Redis fails.
+        await end_reads(db)
 
         if requester_id is not None and await active_rated_game_id(requester_id) is not None:
             raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_in_game")
@@ -178,15 +220,14 @@ async def _guard(request: Request, db: AsyncSession) -> None:
         ip = client_ip(request)
         if ip == "unknown":
             return
-        for raw_uid in await redis_module.redis_client.smembers(_ip_players_key(ip)):
-            player_id = int(raw_uid)
-            if player_id == requester_id:
-                continue
-            game_id = await active_rated_game_id(player_id)
-            if game_id is None:
-                continue
-            if requester_id is None:
-                raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_guest_ip")
+        others = {player for player in await _players_at(ip, time.time()) if player != requester_id}
+        # Every other player at the address in one batch (two pipelined round trips), not one lookup per member.
+        playing = await state_manager.active_games_of(others)
+        if not playing:
+            return
+        if requester_id is None:
+            raise ApiError(status.HTTP_409_CONFLICT, "engine_locked_guest_ip")
+        for player_id, (game_id, _opponent) in sorted(playing.items()):
             await _record_engine_signal(game_id, player_id, requester_id)
     except HTTPException:
         raise

@@ -1440,7 +1440,7 @@ first (section 5).
 ### 5. Restore from a snapshot: the drill of 28.11.2026
 
 Snapshots are made by the `backup` service (`scripts/backup/pg_backup.sh`, `pg_dump -Fc`), and every
-`BACKUP_VERIFY_EVERY_DAYS` days it restores the latest snapshot into a temporary database (DEPLOY.md, section 5). The drill
+`BACKUP_VERIFY_EVERY_DAYS` days it restores the latest snapshot into a throwaway side server (DEPLOY.md, section 5). The drill
 checked more than that automatic check does. It took a fresh snapshot of the local database, restored it into an empty
 database and compared the row count of every table with the live database.
 

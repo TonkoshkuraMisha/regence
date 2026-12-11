@@ -39,11 +39,11 @@ async def test_a_refresh_racing_a_sign_out_does_not_bring_the_session_back(real_
         return pipe
 
     monkeypatch.setattr(real_redis, "pipeline", pipeline_that_lets_a_revoke_in)
-    assert await auth_sessions.rotate(token, None) is None
+    assert await auth_sessions.rotate(token, None, version=0) is None
     assert revoked == [True]
     monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
     assert await real_redis.exists(auth_sessions._key(token)) == 0        # not recreated
-    assert await auth_sessions.rotate(token, None) is None
+    assert await auth_sessions.rotate(token, None, version=0) is None
     assert await real_redis.hgetall(auth_sessions._sessions_key(7)) == {}
 
 
@@ -53,12 +53,13 @@ async def test_two_tabs_refreshing_at_once_rotate_once(real_redis):
     import asyncio
 
     token = await auth_sessions.issue(8, 0, None)
-    first, second = await asyncio.gather(auth_sessions.rotate(token, None), auth_sessions.rotate(token, None))
+    first, second = await asyncio.gather(auth_sessions.rotate(token, None, version=0),
+                                         auth_sessions.rotate(token, None, version=0))
     fresh = [r[2] for r in (first, second) if r is not None and r[2] is not None]
     assert len(fresh) == 1 and None in (first[2], second[2])
     device = next(iter((await real_redis.hgetall(auth_sessions._sessions_key(8))).values()))
     assert auth_sessions._key(fresh[0]) in device
-    assert await auth_sessions.rotate(fresh[0], None) is not None              # the new one keeps working
+    assert await auth_sessions.rotate(fresh[0], None, version=0) is not None              # the new one keeps working
 
 
 async def test_a_sign_out_racing_a_refresh_never_leaves_the_new_token_alive(real_redis, monkeypatch):
@@ -77,7 +78,7 @@ async def test_a_sign_out_racing_a_refresh_never_leaves_the_new_token_alive(real
             value = await real_hget(name, key)
             if name == auth_sessions._sessions_key(9) and not rotated:     # only inside the revoke
                 monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
-                rotated.append((await auth_sessions.rotate(token, None))[2])
+                rotated.append((await auth_sessions.rotate(token, None, version=0))[2])
             return value
 
         pipe.hget = hget_then_refresh
@@ -87,4 +88,46 @@ async def test_a_sign_out_racing_a_refresh_never_leaves_the_new_token_alive(real
     assert await auth_sessions.revoke_session(9, sid) is True
     assert rotated and rotated[0] is not None
     assert await real_redis.exists(auth_sessions._key(rotated[0])) == 0          # the new token is gone too
-    assert await auth_sessions.rotate(rotated[0], None) is None
+    assert await auth_sessions.rotate(rotated[0], None, version=0) is None
+
+
+async def test_signing_out_everywhere_racing_a_refresh_leaves_no_refresh_key(real_redis, monkeypatch):
+    # Task 51.8: "log out everywhere" erased only the device list, so every refresh key lived on for 30 days and a refresh
+    # put the device back. Now the erase takes the listed keys too, in one WATCH/MULTI: a refresh that rotates between
+    # its read and its write makes it read again and erase the new key as well.
+    token = await auth_sessions.issue(10, 0, None)
+    other = await auth_sessions.issue(10, 0, None)
+    real_pipeline = real_redis.pipeline
+    rotated: list[str] = []
+
+    def pipeline_with_a_refresh_inside(*args, **kwargs):
+        pipe = real_pipeline(*args, **kwargs)
+        real_hgetall = pipe.hgetall
+
+        async def hgetall_then_refresh(name):
+            value = await real_hgetall(name)
+            if name == auth_sessions._sessions_key(10) and not rotated:      # only inside the erase
+                monkeypatch.setattr(real_redis, "pipeline", real_pipeline)
+                rotated.append((await auth_sessions.rotate(token, None, version=0))[2])
+            return value
+
+        pipe.hgetall = hgetall_then_refresh
+        return pipe
+
+    monkeypatch.setattr(real_redis, "pipeline", pipeline_with_a_refresh_inside)
+    await auth_sessions.forget_all(10)
+    assert rotated and rotated[0] is not None
+    for gone in (rotated[0], other):
+        assert await real_redis.exists(auth_sessions._key(gone)) == 0
+    assert await real_redis.exists(auth_sessions._sessions_key(10)) == 0
+    assert await auth_sessions.rotate(rotated[0], None, version=0) is None
+    assert await auth_sessions.devices(10, None, token_version=1) == []
+
+
+async def test_a_refresh_of_a_stale_version_writes_nothing_on_real_redis(real_redis):
+    # The version check runs before the MULTI: a record of a revoked version leaves Redis exactly as it was.
+    token = await auth_sessions.issue(11, 0, None)
+    before = sorted(await real_redis.keys("*"))
+    assert await auth_sessions.rotate(token, None, version=1) is None
+    assert sorted(await real_redis.keys("*")) == before
+    assert len(await real_redis.hgetall(auth_sessions._sessions_key(11))) == 1

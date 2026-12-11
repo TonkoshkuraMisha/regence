@@ -173,7 +173,7 @@ async def test_ws_error_is_a_code_with_params_and_english_message(game):
     (error,) = socket.events("error")
     assert error == {
         "event": "error", "code": "chat_forbidden", "params": {},
-        "message": "Only the players of the game can write in its chat",
+        "message": "Only the players of the game can write in its chat", "game_id": game,
     }
 
 
@@ -214,4 +214,81 @@ async def test_a_malformed_move_echoes_the_position_only_to_a_player(game):
     player = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0}])
     (back,) = player.events("error")
     assert back["code"] == "invalid_message" and back["fen"]
+
+
+# --- Task 51.3: every refusal about a game names it --------------------------------------------------------------
+# An error goes to every tab of the player (send_personal_message): a tab playing another game, a bot or watching
+# someone else's game tells "mine" from "not mine" only by game_id. The guard drives each refusal path of the endpoint -
+# a handler's ctx.error, a refused move (reject_move) and a refusal before the handler (_reject) - and requires the id.
+
+FINISHED_GAME_ID = 82
+
+
+@pytest.fixture
+async def finished_game():
+    await state_manager.initialize_game(game_id=FINISHED_GAME_ID, white_id=901, black_id=902, base_time_ms=60000,
+                                        increment_ms=0)
+    await state_manager.update_game_state(FINISHED_GAME_ID, {"status": "completed"})
+    return FINISHED_GAME_ID
+
+
+@pytest.mark.parametrize(("user_id", "message", "expected"), [
+    # A handler's refusal (ActionContext.error).
+    (950, {"action": "chat_message", "text": "hi"}, "chat_forbidden"),
+    (950, {"action": "chat_history"}, "chat_forbidden"),
+    (901, {"action": "offer_draw"}, "draw_offer_before_moves"),
+    (901, {"action": "accept_draw"}, "no_draw_offer"),
+    (901, {"action": "claim_abandoned", "claim": "win"}, "claim_too_early"),
+    # A refused move (ActionContext.reject_move): no code, the reason and the position.
+    (902, {"action": "make_move", "move": "e7e5", "state_version": 0}, None),
+    (901, {"action": "make_move", "move": "e2e4", "state_version": 5}, None),
+    # A refusal before the handler (_reject): a malformed message.
+    (901, {"action": "make_move", "move": "zz", "state_version": 0}, "invalid_message"),
+    (901, {"action": "offer_draw", "unexpected": 1}, "invalid_message"),
+])
+async def test_every_refusal_about_a_live_game_names_it(game, user_id, message, expected):
+    socket = await _run(_user(user_id), [{**message, "game_id": game}])
+    (error,) = socket.events("error")
+    assert error.get("code") == expected
+    assert error["game_id"] == game
+
+
+@pytest.mark.parametrize(("user_id", "message", "expected"), [
+    (950, {"action": "spectate_game"}, "spectate_unavailable"),
+    (901, {"action": "accept_rematch"}, "no_rematch_offer"),
+    (901, {"action": "make_move", "move": "e2e4", "state_version": 0}, None),     # game_inactive
+])
+async def test_every_refusal_about_a_finished_game_names_it(finished_game, user_id, message, expected):
+    socket = await _run(_user(user_id), [{**message, "game_id": finished_game}])
+    (error,) = socket.events("error")
+    assert error.get("code") == expected
+    assert error["game_id"] == finished_game
+
+
+async def test_a_rate_limited_action_names_its_game(game, monkeypatch):
+    monkeypatch.setitem(ws_module.WS_RATE_LIMITS, "offers", (1, 10))
+    offer = {"action": "offer_draw", "game_id": game}
+    socket = await _run(_user(901), [offer, offer])
+    refused = [e for e in socket.events("error") if e.get("code") == "rate_limited"]
+    assert refused and all(e["game_id"] == game for e in refused)
+
+
+async def test_a_refused_move_of_a_finished_game_carries_no_empty_version(finished_game):
+    """game_inactive has no position: the refusal must not carry state_version null (the client read it as 0)."""
+    socket = await _run(_user(901), [{"action": "make_move", "game_id": finished_game, "move": "e2e4"}])
+    (error,) = socket.events("error")
+    assert error["reason"] == "game_inactive"
+    assert "state_version" not in error and "fen" not in error
+
+
+async def test_an_action_without_a_game_has_no_game_id():
+    """A lobby refusal concerns no game: no id is made up."""
+    socket = await _run(_user(906), [{"action": "accept_invite", "code": "nope"}])
+    for error in socket.events("error"):
+        assert "game_id" not in error
+
+
+def test_decline_rematch_shares_the_offers_limit():
+    """Task 51.3: a decline sounds on the opponent's side, so it is limited like the offers it answers."""
+    assert ws_module._ACTION_GROUPS["decline_rematch"] == "offers"
 

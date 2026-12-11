@@ -18,7 +18,8 @@ both counted as rejected. The handler (registered in ACTION_HANDLERS) receives o
 General rules: an action on a game is accepted only from its participant and only in a suitable status
 (_participant_game), otherwise it is silently ignored; a resent move (the same command_id) gets move_ack;
 a refusal with an explanation goes as an error code
-(src/core/errors.py).
+(src/core/errors.py). Every refusal of an action that names a game carries that game_id (task 51.3): an error goes to
+every tab of the player, and a tab with another game, a bot or someone else's game on its board tells "mine" by the id.
 The database session is opened for one action and released before sending to the network (ActionContext.release_db) - otherwise
 a slow client would hold a pool connection. Message frequency is limited by group (WS_RATE_LIMITS: moves, chat,
 offers, lobby, probe, other), size - WS_MAX_MESSAGE_CHARS; for a stream of rejected messages (WS_MAX_STRIKES per
@@ -227,6 +228,13 @@ class ActionContext:
     db: AsyncSession
     # The socket the action came on - for the actions about the connection itself ("board").
     websocket: WebSocket | None = None
+    # The game the action names (its game_id, checked by the schema), None for a lobby action: every refusal carries it
+    # (task 51.3), since the error reaches all tabs of the player and only the id tells a tab whether it concerns its board.
+    game_id: int | None = None
+
+    def _game_ref(self) -> JsonObject:
+        """{"game_id": id} for a refusal of an action on a game, {} for a lobby one."""
+        return {} if self.game_id is None else {"game_id": self.game_id}
 
     async def send(self, payload: JsonObject, *, keep: bool = True) -> None:
         """
@@ -277,16 +285,18 @@ class ActionContext:
         client. It rolls the transaction back (task 42.17), which expires every row loaded in ctx.db: a handler returns
         right after a refusal and never reads those rows again.
         """
-        await self.send({"event": "error", **error_payload(code, **params)}, keep=False)
+        await self.send({"event": "error", **error_payload(code, **params), **self._game_ref()}, keep=False)
 
-    async def reject_move(self, res: JsonObject) -> None:
+    async def reject_move(self, game_id: int, res: JsonObject) -> None:
         """
-        A refusal of a move (illegal_move, not_your_turn, version_mismatch, game_inactive) together with
-        the current position: the client returns it to the board. No text is shown to the player.
+        A refusal of a move (illegal_move, not_your_turn, version_mismatch, game_inactive) of game game_id together with
+        the current position: the client returns it to the board of that game only, and only if the version is not
+        older than its own (task 51.3). No text is shown to the player. A refusal without a position (game_inactive,
+        a move by an outsider) carries none - a null state_version used to be read by the client as version 0.
         """
+        position = {key: res[key] for key in ("fen", "pgn", "state_version") if res.get(key) is not None}
         await self.send({
-            "event": "error", "reason": res["reason"], "message": res["reason"],
-            "fen": res.get("fen"), "pgn": res.get("pgn"), "state_version": res.get("state_version"),
+            "event": "error", "game_id": game_id, "reason": res["reason"], "message": res["reason"], **position,
         }, keep=False)
 
 
@@ -903,12 +913,27 @@ async def _accept_rematch(ctx: ActionContext, data: JsonObject) -> None:
 
 @action("decline_rematch")
 async def _decline_rematch(ctx: ActionContext, data: JsonObject) -> None:
-    """Decline (or withdraw one's own) rematch offer: the mark is erased, the opponent gets rematch_declined."""
-    game = await _participant_game(ctx, data, in_progress=None)
-    await state_manager.set_rematch_offer(game.game_id, "")
+    """
+    Decline the opponent's rematch offer (or withdraw one's own) on a finished game: the offer is taken atomically
+    (take_rematch_offer, as accept does), so only an existing offer is answered and only once - a double click or two
+    tabs tell the opponent once. No offer or a game in progress - silently nothing. Across a block either way between
+    the two (task 51.3: a blocked ex-opponent used to make the other board sound with declines at will) nothing reaches
+    the other side, and the opponent's offer is left alone; one's own offer is still withdrawn (review of #863: whoever
+    offered and then blocked could not take the stale mark back). Rate-limited with the offers (_ACTION_GROUPS).
+    """
+    game = await _participant_game(ctx, data, in_progress=False)
+    opponent = game.opponent_of(ctx.user.id)
+    blocked = await contact_rules.blocked_either_way(ctx.db, ctx.user.id, opponent)
+    await ctx.release_db()      # the block check read the database; the Redis transactions below must not hold it
+    # take_rematch_offer takes an offer made by anyone but the id it is given, and only the game's two players ever
+    # offer: given the opponent's id it takes one's own offer (a withdrawal), given one's own - the opponent's (a decline).
+    withdrawn = await state_manager.take_rematch_offer(game.game_id, opponent) is not None
+    if not withdrawn and (blocked or await state_manager.take_rematch_offer(game.game_id, ctx.user.id) is None):
+        raise _Ignore
+    if blocked:
+        raise _Ignore           # one's own offer is gone; the other side is told nothing across a block
     await manager.send_personal_message(
-        {"event": "rematch_declined", "game_id": game.game_id, "player_id": ctx.user.id},
-        game.opponent_of(ctx.user.id),
+        {"event": "rematch_declined", "game_id": game.game_id, "player_id": ctx.user.id}, opponent,
     )
 
 
@@ -998,7 +1023,7 @@ async def _make_move(ctx: ActionContext, data: JsonObject) -> None:
         await ctx.send(await _move_ack(gid, command_id))
         return
     if res["status"] == "error":
-        await ctx.reject_move(res)
+        await ctx.reject_move(gid, res)
         return
 
     game = GameRef(gid, {}, res["white_id"], res["black_id"])
@@ -1071,9 +1096,10 @@ async def _dispatch_action(
     outcome = obs.OUTCOME_OK
     # Log context: the game the action refers to (game_id in the message) - all lines of the action carry it.
     game_id = data.get("game_id")
-    bind_log_context(game_id=game_id if isinstance(game_id, int) else None, action=action_name)
+    named_game = game_id if type(game_id) is int else None     # the schema made it an int; a bool is never an id
+    bind_log_context(game_id=named_game, action=action_name)
     async with session_factory() as db:
-        ctx = ActionContext(user=user, db=db, websocket=websocket)
+        ctx = ActionContext(user=user, db=db, websocket=websocket, game_id=named_game)
         try:
             await handler(ctx, data)
         except _Ignore:
@@ -1121,7 +1147,8 @@ WS_RATE_LIMITS: dict[str, tuple[int, int]] = {
 _ACTION_GROUPS = {
     "make_move": "moves",
     "chat_message": "chat",
-    "offer_draw": "offers", "offer_rematch": "offers", "claim_abandoned": "offers",
+    # A rematch decline sounds on the opponent's side like the offers it answers (task 51.3).
+    "offer_draw": "offers", "offer_rematch": "offers", "claim_abandoned": "offers", "decline_rematch": "offers",
     "pong": "probe",
     "join_queue": "lobby", "leave_queue": "lobby", "accept_challenge": "lobby", "board": "lobby",
     "create_invite": "lobby", "accept_invite": "lobby",
@@ -1163,13 +1190,17 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     A refusal of a whole message before its handler (rate_limited, unknown_action, invalid_message); for a move -
     together with the current position so that the client returns it to the board. data is the raw message, so its
     game id is used only if it is a plain integer, and the position goes only to a player of that game (task 43.13,
-    P2-04: a malformed move naming any game id used to echo that game's moves to anyone).
+    P2-04: a malformed move naming any game id used to echo that game's moves to anyone). A plain positive game id is
+    echoed as game_id (task 51.3): the refusal reaches every tab of the player and names the game it concerns.
     """
     payload: dict[str, Any] = {
         "event": "error", "action": action_name[:MAX_ECHOED_ACTION_CHARS], **error_payload(code, **params),
     }
-    game_id = data.get("game_id")
-    if action_name == "make_move" and type(game_id) is int and game_id > 0:
+    raw_game_id = data.get("game_id")
+    game_id = raw_game_id if type(raw_game_id) is int and raw_game_id > 0 else None
+    if game_id is not None:
+        payload["game_id"] = game_id
+    if action_name == "make_move" and game_id is not None:
         # The client has already shown the move on the board - we return the current position to it. Redis only: a
         # refusal (even rate_limited) must not restore any named game from the database (owner's review of 11.12.2026).
         # The price: right after a Redis loss a refused move carries no position; the reconnect snapshot or the next

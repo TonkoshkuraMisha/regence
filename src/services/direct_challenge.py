@@ -4,7 +4,10 @@ A direct challenge: one player's private invitation sent to another as a notific
 
 Who may challenge whom is the shared rule of personal invitations (src/services/contact_rules.py may_invite): no block
 in either direction, and a child in kid mode is challenged only by players the child follows. A refusal is the code
-challenge_closed in every case, so a blocked player does not learn they were blocked.
+challenge_closed in every case, so a blocked player does not learn they were blocked. The rule is checked when the
+challenge is sent and again when it is accepted (task 51.5): the addressee is recorded in the stored invitation
+(matchmaker.address_invite), and matchmaker.start_game_from_invite rechecks may_invite for them - a child who unfollows the
+challenger meanwhile can no longer accept.
 
 Limits against invitation spam (one notification per challenge): CHALLENGES_PER_SENDER per CHALLENGE_WINDOW_S for a
 sender, and CHALLENGES_PER_TARGET per TARGET_WINDOW_S for one sender-target pair (code too_many_challenges with the wait
@@ -36,8 +39,9 @@ async def send(db: AsyncSession, sender: User, target: User, code: str) -> None:
         raise ApiError(400, "cannot_challenge_self")
     if not await contact_rules.may_invite(db, sender, target):
         raise ApiError(403, "challenge_closed")
-    invite = await matchmaker.get_private_invite(code)
-    if not invite or int(invite.get("creator_id", 0)) != sender.id:
+    # The addressee is recorded in the link before they hear of it: their accept checks may_invite again (task 51.5).
+    invite = await matchmaker.address_invite(code, sender.id, target.id)
+    if invite is None:
         raise ApiError(404, "invite_invalid")
     await notifications.push(db, target.id, "challenge", {
         "from": sender.username, "code": code, "base_time_ms": invite.get("base_time_ms"),
