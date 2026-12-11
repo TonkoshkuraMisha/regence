@@ -74,6 +74,12 @@ describe('Watch', () => {
         vi.useRealTimers();
     });
 
+    it('a failed list of games against bots does not hold back "nobody plays" (review of #849)', async () => {
+        stub([], () => { throw new Error('offline'); });
+        renderPage();
+        expect(await screen.findByTestId('watch-live-empty')).toBeInTheDocument();
+    });
+
     it('"Watch" opens the game in spectator mode on the main board', async () => {
         stub([{game_id: 9, white_username: 'a', white_rating: 1500, black_username: 'b', black_rating: 1490,
             base_time_ms: 180000, increment_ms: 2000, spectators_count: 3}]);

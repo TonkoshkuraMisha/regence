@@ -87,6 +87,17 @@ async def test_nothing_across_a_block(client, db_session, test_user_1, test_user
     assert len(client.get("/api/v1/watch/bot-games").json()) == 1
 
 
+async def test_a_ladder_or_tournament_game_is_never_listed(client, test_user_1, token_user_1):
+    """Fair play (review of #849): a rated game against a bot is not followed live by someone who could advise."""
+    from src.services import ladder
+
+    for scope in ladder.SCOPES:
+        await ladder.open_session(test_user_1.id, "morphy", "white", scope=scope)
+        assert _bot_replies_e5(client, token_user_1).status_code == 200
+        assert client.get("/api/v1/watch/bot-games").json() == []
+        await ladder.clear_session(test_user_1.id, scope)
+
+
 def test_redis_down_does_not_cost_the_move(client, token_user_1, monkeypatch):
     class Down:
         def pipeline(self, transaction=True):

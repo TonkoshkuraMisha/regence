@@ -59,15 +59,24 @@ function BotGameCard({game}: { game: BotGameItem }) {
     );
 }
 
-/** Games against bots, refreshed while the tab is open; nothing is shown while there are none. */
+/**
+ * Games against bots, refreshed while the tab is open and visible (a hidden browser tab skips the refresh); nothing is
+ * shown while there are none. A failed load counts as none, so "nobody plays" is not held back by it.
+ */
 function BotGames({onLoaded}: { onLoaded: (count: number) => void }) {
     const {t} = useI18n();
     const [games, setGames] = useState<BotGameItem[]>([]);
     useEffect(() => {
         let alive = true;
-        const load = () => watchApi.botGames()
-            .then((list) => { if (alive) { setGames(list); onLoaded(list.length); } })
-            .catch(quietFailure('games against bots'));
+        const load = () => {
+            if (document.hidden) return;
+            watchApi.botGames()
+                .then((list) => { if (alive) { setGames(list); onLoaded(list.length); } })
+                .catch((err) => {
+                    quietFailure('games against bots')(err);
+                    if (alive) onLoaded(0);
+                });
+        };
         load();
         const timer = window.setInterval(load, BOT_GAMES_POLL_MS);
         return () => { alive = false; window.clearInterval(timer); };

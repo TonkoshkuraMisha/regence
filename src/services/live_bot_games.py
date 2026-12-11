@@ -10,7 +10,9 @@ after the reply and the reply itself, which is exactly what is on the player's b
 Storage (Redis): ``live_bot_game:{user_id}`` - the JSON row, expiring after LIVE_TTL_S without a bot move; the sorted
 set ``live_bot_games`` - user ids by the time of their last bot move, for the list (members older than LIVE_TTL_S are
 pruned on every write and read, so the set is bounded by the players of the last LIVE_TTL_S). A saved game ends its row
-at once (finish). Only signed-in players are listed: a guest has no name to show.
+at once (finish). Only signed-in players are listed: a guest has no name to show. A ladder or tournament game is never
+listed (fair play: nobody follows a rated game live to advise the player). A bot reply still in flight when the game is
+saved may write the row back; it then lives out its LIVE_TTL_S - bounded, so not ordered against finish on purpose.
 
 Who sees what is the caller's rule (src/api/watch.py): a child's game only for the players the child follows
 (kid_mode.hidden_kids), as for live games between people. No engine data is stored: only the position the player
@@ -29,6 +31,7 @@ import chess
 from redis.exceptions import RedisError
 
 from src.core.types import JsonObject
+from src.services import ladder
 
 logger = logging.getLogger(__name__)
 
@@ -71,14 +74,18 @@ class LiveBotGames:
 
     async def note_reply(self, user_id: int | None, bot_id: str, fen_before: str, uci: str, fen_after: str) -> None:
         """
-        Records the position after a bot reply. A guest (no user_id) is not recorded. A Redis failure is logged and
-        swallowed on purpose: the list for spectators must never cost the player their bot's move.
+        Records the position after a bot reply. A guest (no user_id) is not recorded, nor a ladder or tournament game
+        (ladder.in_fair_session): a rated game against a bot must not be followed live by a friend who could advise
+        (review of 11.12.2026). A Redis failure is logged and swallowed on purpose: the list for spectators must never
+        cost the player their bot's move.
         """
         if user_id is None:
             return
         now = self.clock()
         row = row_for(user_id, bot_id, fen_before, uci, fen_after, now)
         try:
+            if await ladder.in_fair_session(user_id):
+                return
             async with self.redis.pipeline(transaction=True) as pipe:
                 pipe.set(ROW_KEY.format(user_id=int(user_id)), json.dumps(row), ex=LIVE_TTL_S)
                 pipe.zadd(INDEX_KEY, {str(int(user_id)): now})

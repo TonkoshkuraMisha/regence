@@ -213,7 +213,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
 - **Opening explorer** (in the analysis board): moves from a position with statistics and master games.
 - **Live games** (`/watch`): watch games in progress, the game of the day, themed collections. Games of players
   against bots are shown there too, as a live diagram refreshed after each bot move (the lobby's "Live" tab links to
-  them). A child's game is shown only to the players the child follows, as with games between people.
+  them). Ladder and tournament games against bots are not shown (fair play). A child's game is shown only to the
+  players the child follows, as with games between people.
 - **Game library** (`/library`): collections of master games, filters by pawn structure and tactical theme.
 - **Chess legends** (`/champions`): the world champions and their games.
 - **Import** (`/import`): your games from lichess and chess.com by nickname or pasted PGN; an optional daily import.
