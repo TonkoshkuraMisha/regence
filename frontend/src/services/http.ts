@@ -41,13 +41,24 @@ const AUTH_PATHS = '/auth/';
 export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
     const token = getToken();
     const res = await send(path, init, token);
-    if (res.status !== UNAUTHORISED || !token || path.startsWith(AUTH_PATHS)) return res;
+    // Logged out meanwhile (this tab or another): a refresh now would sign the player back in with the cookie the logout
+    // has not erased yet - the 401 stays the answer.
+    if (res.status !== UNAUTHORISED || !token || path.startsWith(AUTH_PATHS) || getToken() === null) return res;
     const outcome = await refreshOutcome();
-    return outcome.kind === 'token' ? send(path, init, outcome.token) : res;
+    return outcome.kind === 'token' ? send(path, init, outcome.token, true) : res;
 }
 
-/** One request to /api/v1{path} with this token (or none), traced in the breadcrumbs. */
-async function send(path: string, init: RequestInit, token: string | null): Promise<Response> {
+/** A caller's headers, without its Authorization when the repeat must carry the new token instead. */
+function withoutAuth(headers: Record<string, string> | undefined, drop: boolean): Record<string, string> | undefined {
+    if (!drop || !headers) return headers;
+    return Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'authorization'));
+}
+
+/**
+ * One request to /api/v1{path} with this token (or none), traced in the breadcrumbs. replaceAuth - the repeat after a
+ * refresh: a caller's own Authorization header (many pass the token they read) would carry the refused token again.
+ */
+async function send(path: string, init: RequestInit, token: string | null, replaceAuth = false): Promise<Response> {
     // End-to-end request number: the server writes it to every log line and returns it in X-Request-ID; it is also in the reports
     // of page errors (clientErrors.ts). Requests of the reports themselves are not traced.
     const requestId = newRequestId();
@@ -61,7 +72,7 @@ async function send(path: string, init: RequestInit, token: string | null): Prom
                 ...(typeof init.body === 'string' ? {'Content-Type': 'application/json'} : {}),
                 ...(token ? {Authorization: `Bearer ${token}`} : {}),
                 'X-Request-ID': requestId,
-                ...(init.headers as Record<string, string> | undefined),
+                ...withoutAuth(init.headers as Record<string, string> | undefined, replaceAuth),
             },
         });
     } catch (err) {

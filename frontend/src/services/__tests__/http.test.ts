@@ -142,6 +142,33 @@ describe('a refused token is refreshed once (task 43.10)', () => {
         expect(seen.filter((s) => s.url.endsWith('/auth/refresh'))).toHaveLength(1);
     });
 
+    it('a caller that passes the refused token itself gets the repeat with the new one', async () => {
+        setToken('old');
+        const seen = serve([{status: 401}, {status: 200}], {status: 200, body: {access_token: 'fresh'}});
+        await apiResponse('/games/save', {method: 'POST', body: '{}', headers: {Authorization: 'Bearer old'}});
+        expect(seen.filter((s) => !s.url.endsWith('/auth/refresh')).map((s) => s.auth)).toEqual(['Bearer old', 'Bearer fresh']);
+    });
+
+    it('a logout while the request was on its way is not undone by a refresh', async () => {
+        setToken('old');
+        let answer: (value: Response) => void = () => undefined;
+        const seen: string[] = [];
+        vi.stubGlobal('fetch', vi.fn((url: string) => {
+            seen.push(String(url));
+            if (String(url).endsWith('/auth/refresh')) {
+                return Promise.resolve({ok: true, status: 200, json: async () => ({access_token: 'fresh'})} as Response);
+            }
+            return new Promise<Response>((resolve) => { answer = resolve; });
+        }));
+        const pending = apiResponse('/profile/me');
+        setToken(null);                                    // the player logs out meanwhile
+        answer({ok: false, status: 401, json: async () => ({})} as Response);
+        expect((await pending).status).toBe(401);
+        const {getToken} = await import('../authToken');
+        expect(getToken()).toBeNull();
+        expect(seen.some((u) => u.endsWith('/auth/refresh'))).toBe(false);
+    });
+
     it('no token, or the sign-in itself: the 401 is the answer, no refresh', async () => {
         const seen = serve([{status: 401}, {status: 401}], {status: 200, body: {access_token: 'x'}});
         await apiResponse('/profile/me');
