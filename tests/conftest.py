@@ -123,6 +123,9 @@ class MockPipeline:
     def zrem(self, name, *values):
         self.commands.append(("zrem", name, values))
 
+    def zremrangebyscore(self, name, min_score, max_score):
+        self.commands.append(("zremrangebyscore", name, min_score, max_score))
+
     def delete(self, *names):
         self.commands.append(("delete", names))
 
@@ -163,6 +166,8 @@ class MockPipeline:
                 await self.redis.zadd(cmd[1], cmd[2])
             elif cmd[0] == "zrem":
                 await self.redis.zrem(cmd[1], *cmd[2])
+            elif cmd[0] == "zremrangebyscore":
+                await self.redis.zremrangebyscore(cmd[1], cmd[2], cmd[3])
             elif cmd[0] == "set":
                 await self.redis.set(cmd[1], cmd[2], ex=cmd[3])
             elif cmd[0] == "rpush":

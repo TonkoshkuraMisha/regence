@@ -4,7 +4,7 @@ Login checks - route dependencies.
 * get_current_user - for HTTP: the player by the token from the "Authorization: Bearer" header. The token is accepted only
   while its version matches users.token_version (user_from_token): a password change and "log out everywhere" revoke all
   earlier tokens. On the way the player is marked as active for the day - for metrics (src/core/observability.py,
-  src/services/product_metrics.py).
+  src/services/product_metrics.py); the day's first mark ends the request's reads before its own short write session.
 * get_current_user_ws - for WebSocket: login by a one-time ticket. The ticket is issued by POST /auth/ws-ticket and put into
   Redis (key ws_ticket:<ticket>, TTL WS_TICKET_TTL_S); here it is taken by the GETDEL command and therefore works
   exactly once. A token in the WebSocket address is not used: addresses end up in server and proxy logs.
@@ -29,7 +29,7 @@ from src.core.logging_setup import bind_log_context
 from src.core.observability import note_active_player
 from src.core.security import InvalidTokenError, decode_user_token
 from src.db import redis as redis_module
-from src.db.session import get_db, get_session_factory
+from src.db.session import end_reads, get_db, get_session_factory
 from src.models.user import User
 from src.services import kid_mode, product_metrics
 
@@ -69,7 +69,7 @@ async def get_current_user(
     user = await user_from_token(db, token)
     if user is None:
         raise _not_authenticated()
-    await _mark_active(user, session_factory)
+    await _mark_active(user, db, session_factory)
     return user
 
 
@@ -77,11 +77,18 @@ def _not_authenticated() -> ApiError:
     return ApiError(status.HTTP_401_UNAUTHORIZED, "not_authenticated", headers={"WWW-Authenticate": "Bearer"})
 
 
-async def _mark_active(user: User, session_factory: async_sessionmaker[AsyncSession]) -> None:
-    """A signed-in request: the player goes into the log context and the daily activity metrics."""
+async def _mark_active(user: User, db: AsyncSession, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    """
+    A signed-in request: the player goes into the log context and the daily activity metrics. The day's first request
+    writes the ACTIVE event in a short session of its own; the request's read transaction (db) ends first, so one
+    request never holds two pool connections at once (task 51.8: under load every request waiting for a second
+    connection while holding its first could drain the pool). Later requests of the day only touch Redis.
+    """
     bind_log_context(user_id=user.id)  # every log line of this request carries the player (src/core/logging_setup.py)
     await note_active_player(user.id)  # for the "CPU per active player" metric (task 23.3)
-    await product_metrics.mark_active(session_factory, user.id)  # D1/D7/D30 retention (task 23.5)
+    if await product_metrics.first_mark_today(user.id):  # D1/D7/D30 retention (task 23.5)
+        await end_reads(db)
+        await product_metrics.record_active(session_factory, user.id)
 
 
 async def optional_user(request: Request, db: AsyncSession = Depends(get_db)) -> User | None:
@@ -103,7 +110,7 @@ async def get_user_or_guest_id(
     """
     user = await optional_user(request, db)
     if user is not None:
-        await _mark_active(user, session_factory)
+        await _mark_active(user, db, session_factory)
         return user
     try:
         return uuid.UUID(request.headers.get(GUEST_ID_HEADER, "")).hex

@@ -456,7 +456,7 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     await matchmaker.leave_queue(user.id)
     await manager.revoke_sessions(user.id)
     # The long-login sessions too, like "log out everywhere": the version bump already refuses them; this erases them.
-    await auth_sessions.forget_all(user.id)
+    await auth_sessions.forget_all_after_revoke(user.id)   # a Redis failure after the commit is only logged
     return delete_after(requested, settings.ACCOUNT_DELETION_GRACE_DAYS)
 
 
