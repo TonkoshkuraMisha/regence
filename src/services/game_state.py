@@ -1518,8 +1518,9 @@ class GameStateManager:
             return False
         if cap <= 0 or policy != REQUIRED_REDIS_EVICTION_POLICY:
             log = logger.error if settings.is_production else logger.info
-            log("Redis maxmemory is %s with policy %s, required a cap with %s: at the container limit Redis is killed",
-                cap, policy, REQUIRED_REDIS_EVICTION_POLICY)
+            log("Redis maxmemory is %s with policy %s, required a cap (> 0) with %s: without a cap the kernel kills "
+                "Redis at the container limit, an evicting policy can drop a game state", cap, policy,
+                REQUIRED_REDIS_EVICTION_POLICY)
             return False
         return True
 

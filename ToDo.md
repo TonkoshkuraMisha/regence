@@ -86,7 +86,7 @@
 Зроблено 09.12 (#755): відновлення скидає ціль попереднього, збій офсайт-копії — тривога, версії в nightly. Залишилось: `maxmemory` Redis — від пам'яті сервера (власник).
 - `pg_backup.sh prepare_recovery` лише дописує `recovery_target_time` у `postgresql.auto.conf` — після PITR старі
   параметри відновлення лишаються, наступне відновлення «до кінця архіву» зупиниться на старій цілі.
-- Redis без `maxmemory` (будь-який витік — OOM хоста): `maxmemory` з `noeviction` і тривога на ~80 %.
+- ~~Redis без `maxmemory`~~ — зроблено в таску 50.4 (11.12: `maxmemory` 600 МБ з `noeviction`, тривоги на 85 % межі й на її відсутність).
 - `backup-offsite` при збої `rclone copy` лише пише в журнал — тривога на `BACKUP_ALERT_WEBHOOK_URL`.
 - `nightly.yml`: `pip install websockets httpx chess` без версій.
 

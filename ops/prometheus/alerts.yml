@@ -149,6 +149,17 @@ groups:
           description: "No heartbeat for {{ $value | humanizeDuration }}: look at `docker compose ps beat worker-notify`."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencebeatstopped"
 
+      - alert: RegenceRedisNoMemoryCap
+        # Review of 11.12.2026: Redis runs without its own cap (maxmemory 0) - it would grow until the kernel kills the
+        # container, and RegenceRedisMemoryHigh (measured against the cap) cannot fire.
+        expr: max(regence_redis_maxmemory_bytes) == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Redis has no memory cap (maxmemory 0)"
+          description: "Set it at once: redis-cli CONFIG SET maxmemory 600mb; CONFIG SET maxmemory-policy noeviction."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regenceredisnomemorycap"
+
       - alert: RegenceRedisMemoryHigh
         # Task 43.7, review of 11.12.2026: Redis uses more than 85% of its own cap (REDIS_MAXMEMORY); at the cap it
         # refuses new writes (noeviction) - new games, moves and logins fail until memory is freed.

@@ -80,11 +80,11 @@ def _bytes(size: str) -> int:
 def test_redis_has_a_memory_cap_below_its_container_and_evicts_nothing():
     """
     Owner decision of 11.12.2026 (review item 4, option "a"): without its own cap Redis grew until the kernel killed the
-    container. The cap sits at most ~75% of mem_limit (room for the AOF rewrite fork) and nothing is evicted.
+    container. The cap sits at most ~65% of mem_limit (fragmentation, the AOF rewrite fork) and nothing is evicted.
     """
     command = SERVICES["redis"]["command"]
     cap = command[command.index("--maxmemory") + 1]
     assert command[command.index("--maxmemory-policy") + 1] == "noeviction"
     default_cap = cap.split(":-")[1].rstrip("}")
     default_limit = SERVICES["redis"]["mem_limit"].split(":-")[1].rstrip("}")
-    assert 0 < _bytes(default_cap) <= 0.75 * _bytes(default_limit)
+    assert 0 < _bytes(default_cap) <= 0.65 * _bytes(default_limit)
