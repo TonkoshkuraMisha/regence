@@ -15,6 +15,10 @@ export const MAX_TEXT = 32 * 1024;
 const EMAIL = /\b([A-Za-z0-9])[A-Za-z0-9._%+-]{0,63}(?:@|%40)((?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24})\b/g;
 const IPV4 = /\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b/g;
 const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g;
+// A player's name after a path that carries one (task 49.3) - the same rule as src/core/privacy_scrub.NAME_IN_PATH:
+// /profile/<name>, /messages/<name>, /messages/with|block/<name>, /feed/user/<name>, /members/<name>, /consents/<name>.
+const NAME_IN_PATH = new RegExp(String.raw`(/(?:profile/(?!(?:me|games|leaderboard|matchmaking)(?:[/?#\s"']|$))|messages/(?:with/|block/)?(?!(?:with|block|unread|settings)(?:[/?#\s"']|$))|feed/user/|members/|consents/))[^/?#\s"']+`, 'g');
+export const NAME_MASK = '[name]';
 const BEARER = /\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
 /** A secret-like name: anything ending in token, secret or password, or one of the short link parameters. */
 const SECRET_NAME = String.raw`[\w-]{0,40}(?:token|secret|password|passwd)|code|key|signature|sig|api_key`;
@@ -28,6 +32,7 @@ export function scrubText(text: string): string {
     const bounded = text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}...[cut]` : text;
     return bounded
         .replace(JWT, MASK)
+        .replace(NAME_IN_PATH, (_, path: string) => `${path}${NAME_MASK}`)
         .replace(BEARER, (_, word: string) => `${word} ${MASK}`)
         .replace(SECRET_PARAM, (_, name: string, separator: string) => `${name}${separator}${MASK}`)
         .replace(EMAIL, (_, first: string, domain: string) => `${first}***@${domain}`)

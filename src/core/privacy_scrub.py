@@ -18,6 +18,10 @@ Here is one set of rules for both channels:
 Cost: every pattern is linear in the text (bounded repeats around "@"; a review measured the first version quadratic
 on long lines); texts above MAX_TEXT are cut before masking, since a log line or an event that long is itself a defect.
 
+* A player's name in an address (task 49.3): the paths that carry one - the profile, a conversation, a block, a feed,
+  a club member or consent, on the page and in the API - keep the path and lose the name (/profile/[name]), so no
+  error report names a player, a child included.
+
 Kept on purpose: numeric ids (user_id, game_id) and request ids - they link a report to the log and are not personal on
 their own. The page masks its own Sentry events by the same rules (frontend/src/services/sentryScrub.ts).
 """
@@ -38,6 +42,13 @@ IPV4 = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\b")
 # 12:30:45 stays), keeping the first two groups.
 IPV6_CANDIDATE = re.compile(r"(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")
 JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
+# A player's name after a path that carries one (task 49.3): /profile/<name> (not its own routes me, games, leaderboard,
+# matchmaking), /messages/with|block/<name>, the page's /messages/<name>, /feed/user/<name>, a club's
+# /members/<name> and /consents/<name>. The same rule is in frontend/src/services/sentryScrub.ts.
+NAME_IN_PATH = re.compile(
+    r"(/(?:profile/(?!(?:me|games|leaderboard|matchmaking)(?:[/?#\s\"']|$))|messages/(?:with/|block/)?"
+    r"(?!(?:with|block|unread|settings)(?:[/?#\s\"']|$))|feed/user/|members/|consents/))[^/?#\s\"']+")
+NAME_MASK = "[name]"
 BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}")
 # A secret-like name: anything ending in token, secret or password (refresh_token, csrf-token), or one of the short
 # link parameters. Shared by the text pattern and by the dict keys of scrub_value.
@@ -56,6 +67,7 @@ def scrub_text(text: str) -> str:
     if len(text) > MAX_TEXT:
         text = text[:MAX_TEXT] + "...[cut]"
     text = JWT.sub(MASK, text)
+    text = NAME_IN_PATH.sub(lambda m: m.group(1) + NAME_MASK, text)
     text = BEARER.sub(lambda m: f"{m.group(1)} {MASK}", text)
     text = SECRET_PARAM.sub(lambda m: f"{m.group(1)}{m.group(2)}{MASK}", text)
     text = EMAIL.sub(lambda m: f"{m.group(1)}***@{m.group(2)}", text)

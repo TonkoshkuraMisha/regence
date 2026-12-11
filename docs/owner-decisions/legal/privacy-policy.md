@@ -49,7 +49,10 @@ will not add analytics or advertising cookies without asking for your consent fi
 | Hosting provider {{HOSTING_PROVIDER}} | all data of the Service (servers) | {{HOSTING_COUNTRY}} |
 | Backup storage {{BACKUP_PROVIDER}} | copies of the database | {{BACKUP_COUNTRY}} |
 | Cloudflare, Inc. | traffic passes through its network (DNS, protection, caching); technical request data | worldwide; its safeguards: {{CLOUDFLARE_TRANSFER_BASIS}} |
-| Sentry (error tracking), if enabled | error reports | {{SENTRY_REGION}} |
+| Sentry (error tracking), if enabled | error reports - without names, e-mail or IP addresses (masked before sending) | {{SENTRY_REGION}} |
+| Grafana Labs (Grafana Cloud monitoring), if enabled | service metrics and the server's log lines - account numbers, never names, e-mail or full IP addresses | {{GRAFANA_REGION}} |
+| Google (only if you sign in with Google) | the sign-in exchange: your Google account's e-mail and name, which you approve on Google's page | as in Google's policy |
+| Your browser's push service (only if you turn on notifications) | the notification text, sent to the service your browser uses (Google, Mozilla, Apple) | as in that service's policy |
 | E-mail provider {{EMAIL_PROVIDER}} | your e-mail address and the message, when we send you mail | {{EMAIL_COUNTRY}} |
 | lichess.org and chess.com (only when you import games) | **only the username you typed**, to fetch your public games through their open interfaces; no password, no token, no other data | their servers, under their own policies |
 | Public endgame tables (Lichess) | only chess positions, never player data | — |

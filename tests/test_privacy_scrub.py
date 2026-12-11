@@ -124,3 +124,18 @@ def test_uvicorn_errors_use_the_masking_handlers():
     logging_setup.setup_logging("api")
     for name in ("uvicorn", "uvicorn.error"):
         assert logging.getLogger(name).handlers == [] and logging.getLogger(name).propagate is True
+
+
+def test_a_players_name_in_an_address_is_masked_and_the_routes_are_kept():
+    """Task 49.3: no error report or log line names a player (a child included) through a page or API address."""
+    from src.core.privacy_scrub import scrub_text
+
+    assert scrub_text("GET /api/v1/profile/kid_anna/stats") == "GET /api/v1/profile/[name]/stats"
+    assert scrub_text("https://regence.club/profile/Kid-1?tab=games") == "https://regence.club/profile/[name]?tab=games"
+    assert scrub_text("/api/v1/messages/with/bob/read") == "/api/v1/messages/with/[name]/read"
+    assert scrub_text("/messages/carol") == "/messages/[name]"
+    assert scrub_text("/api/v1/feed/user/dave") == "/api/v1/feed/user/[name]"
+    assert scrub_text("/api/v1/clubs/3/members/eve") == "/api/v1/clubs/3/members/[name]"
+    for kept in ("/profile/me", "/api/v1/profile/games/5/pgn", "/profile/leaderboard?x=1", "/api/v1/messages/unread",
+                 "/api/v1/messages/settings", "/api/v1/messages"):
+        assert scrub_text(kept) == kept
