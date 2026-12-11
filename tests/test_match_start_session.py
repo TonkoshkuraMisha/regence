@@ -12,7 +12,7 @@ injected game clock, not the wall clock.
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from src.models.game import Game
 from src.models.user import User
@@ -118,6 +118,29 @@ async def test_the_challenge_of_a_closing_account_cannot_be_accepted(db_session,
     assert a.id not in [p["user_id"] for p in await matchmaker.get_queue_players()]   # taken down, not left for others
     # A queue join of the other player skips it too and publishes their own challenge.
     assert await matchmaker.join_queue(b.id, "close_b", 1500, 180000, 0, db=db_session) is None
+
+
+async def test_a_deletion_committed_between_the_check_and_the_take_still_refuses(db_session, sends, monkeypatch):
+    """Review of #858: the first open-account read passes, the deletion commits, then the acceptor takes the challenge."""
+    a, b = await _users(db_session, "late_a", "late_b")
+    await matchmaker.join_queue(a.id, "late_a", 1500, 180000, 0, db=db_session)
+    real_delete = matchmaker.redis.delete
+
+    async def deletion_lands_before_the_take(*names):
+        if f"queue:prefs:{a.id}" in names:
+            # account.request_deletion's commit (the in-memory SQLite has one connection, so it is written through it).
+            await db_session.execute(update(User).where(User.id == a.id).values(deletion_requested_at=datetime.now(UTC)))
+            await db_session.commit()
+        return await real_delete(*names)
+
+    monkeypatch.setattr(matchmaker.redis, "delete", deletion_lands_before_the_take)
+    with pytest.raises(MatchmakingError) as err:
+        await matchmaker.accept_challenge(a.id, b.id, manager, db=db_session)
+    assert err.value.code == "challenge_gone"
+    assert not sends
+    assert await state_manager.get_active_game_id(b.id) is None
+    assert a.id not in [p["user_id"] for p in await matchmaker.get_queue_players()]   # not put back in the lobby
+    assert await matchmaker.redis.get(f"matchmaking:reserve:{b.id}") is None         # the reservation is released
 
 
 async def test_the_game_starts_at_the_injected_clock(db_session, monkeypatch):

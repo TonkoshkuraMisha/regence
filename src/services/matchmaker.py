@@ -234,6 +234,12 @@ class Matchmaker:
         user = await self._fresh_user(session, user_id)
         return user.rating_for(category) if user else None
 
+    @staticmethod
+    async def _account_open(session: AsyncSession, user_id: int) -> bool:
+        """Whether the account exists and is open: not deleted, no deletion requested (account_state.open_account)."""
+        found = await session.scalar(select(User.id).where(User.id == int(user_id), *account_state.open_account()))
+        return found is not None
+
     async def _ensure_not_in_game(self, user_id: int, *, is_self: bool) -> None:
         """
         Refusal if the player has a running game (key user:{id}:current_game, game_state.py): self_in_game -- when
@@ -849,7 +855,7 @@ class Matchmaker:
                     raise MatchmakingError("challenge_closed")
                 # A closing account's challenge is dead (task 51.4): account.request_deletion commits the request before
                 # it takes the challenge down, and in that window nobody may start a game with the account.
-                if await session.scalar(select(User.id).where(User.id == c_id, *account_state.open_account())) is None:
+                if not await self._account_open(session, c_id):
                     await self.leave_queue(c_id)
                     raise MatchmakingError("challenge_gone")
                 lo, hi = self._waiting_window(prefs)
@@ -858,6 +864,11 @@ class Matchmaker:
 
                 # Capturing the challenge: only one of the competing accepters can delete the key.
                 if not await self.redis.delete(prefs_key):
+                    raise MatchmakingError("challenge_gone")
+                # Read again after the take (review of #858): a deletion committed between the first read and the take is
+                # seen here. The challenge is not put back - the account is closing - and the reservation is released.
+                if not await self._account_open(session, c_id):
+                    await self.leave_queue(c_id)
                     raise MatchmakingError("challenge_gone")
 
                 try:
