@@ -737,7 +737,8 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     """
     Advances a Swiss or a conference match: after the start — the first round; a round is played — the next one or the
     end. Ending the tournament or starting a custom pause is left to the caller's commit; an opened round is committed
-    by _launch_round before its games go live. Fewer than two participants at the start (for a match — no boards) — the tournament ends without games.
+    by _launch_round before its games go live. Fewer than two participants at the start (for a match — no boards) — the
+    tournament ends without games.
     Only pairable_ids players get a game or the bye; fewer than two of them also end it (task 39.55). In a custom
     tournament (task 47.4) a player who left gets neither, nor, with check-in, one who never confirmed presence.
 
