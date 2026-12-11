@@ -68,3 +68,42 @@ async def test_a_late_restoration_never_undoes_an_accepted_move(pg, real_redis, 
     await state_manager._recover_state_from_db(game_id)
     state = await state_manager.get_game_state(game_id)
     assert (int(state["state_version"]), state["moves_uci"]) == (1, "e2e4")
+
+
+async def test_an_aborted_game_read_later_comes_back_finished_and_holds_nobody(pg, real_redis, monkeypatch):
+    monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", pg)
+    game_id, white, black = await _players_and_game(pg)
+    await state_manager.initialize_game(game_id, white, black, 180_000, 0)
+    async with pg() as db:
+        await state_manager.abort_game(db, game_id)
+    state = await state_manager.get_game_state(game_id)                    # a rematch offer or the post-game chat
+    assert state["status"] == "aborted"
+    assert await real_redis.ttl(f"game:{game_id}:state") > 0
+    assert not await real_redis.sismember("active_games", str(game_id))
+    assert await real_redis.get(f"user:{white}:current_game") is None
+
+
+async def test_a_restoration_overtaken_by_an_abort_writes_no_ghost_game(pg, real_redis, monkeypatch):
+    """
+    The review of #805: the restoration read the row while the game ran; the abort committed and cleared Redis before the
+    restoration wrote. It reads the row again before writing and restores the final state - no running ghost game
+    holding both players until the deadline pinger.
+    """
+    from sqlalchemy import update
+
+    from src.services import arena
+
+    monkeypatch.setattr("src.services.game_state.AsyncSessionLocal", pg)
+    game_id, white, black = await _players_and_game(pg)
+
+    async def aborted_meanwhile(db, wanted):
+        async with pg() as other:
+            await other.execute(update(Game).where(Game.id == wanted).values(status=GameStatus.ABORTED, result="*"))
+            await other.commit()
+        return {}
+
+    monkeypatch.setattr(arena, "game_state_fields", aborted_meanwhile)
+    state = await state_manager._recover_state_from_db(game_id)
+    assert state is not None and state["status"] == "aborted"
+    assert not await real_redis.sismember("active_games", str(game_id))
+    assert [await real_redis.get(f"user:{uid}:current_game") for uid in (white, black)] == [None, None]

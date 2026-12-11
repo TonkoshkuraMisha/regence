@@ -799,7 +799,10 @@ class GameStateManager:
         Restores the game state hash in Redis from the games table (disconnects, draw and rematch offers are not
         saved); the move list moves_uci is replayed from the stored PGN (recovered_moves_uci, task 42.13). For a
         running game it sets active_games, the check deadline and the players' links anew; for a finished one -- the
-        hash lifetime. Returns the state or None if the game is not in the DB or a failure occurred.
+        hash lifetime. All of it in one WATCH/MULTI and only while there is no hash (task 43.11): a restoration that
+        lost the race reads the hash that is there, and one whose row changed meanwhile (an abort or a finish that
+        cleared Redis) starts again from the final row. Returns the state or None if the game is not in the DB or a
+        failure occurred.
         """
         try:
             async with AsyncSessionLocal() as db:
@@ -859,12 +862,21 @@ class GameStateManager:
                 # reconnect, the pinger, reconciliation after Redis was lost) and a move between them - a plain HSET of
                 # the later one wrote the older database row over the move. The loser reads the hash that is there.
                 key = self._get_key(game_id)
+                restart = False
                 async with self.redis.pipeline(transaction=True) as pipe:
                     while True:
                         try:
                             await pipe.watch(key)
                             if await pipe.exists(key):
                                 await pipe.unwatch()
+                                break
+                            # The row may have changed since it was read: an abort or a finish committed meanwhile and
+                            # cleared Redis - a running snapshot written now would be a ghost game holding both players.
+                            fresh = await db.scalar(select(Game.status).where(Game.id == game_id)
+                                                    .execution_options(populate_existing=True))
+                            if fresh != db_game.status:
+                                await pipe.unwatch()
+                                restart = True
                                 break
                             pipe.multi()
                             pipe.hset(key, mapping=state)
@@ -881,7 +893,10 @@ class GameStateManager:
                             break
                         except WatchError:
                             continue
-                return await self.get_game_state(game_id)
+                if restart:
+                    return await self._recover_state_from_db(game_id)       # once more, from the final row
+                raw = await self.redis.hgetall(key)
+                return _coerce_state(raw) if raw else None
         except Exception as e:
             logger.error("Failed to recover game %s from DB: %s", game_id, e)
             return None
@@ -935,8 +950,8 @@ class GameStateManager:
     async def clear_game_state(self, game_id: int) -> None:
         """
         Removes the game from Redis after the result is written: the state, the command and move logs, the "player in game"
-        marks, the clock
-        check deadline.
+        marks (only while they still name this game - forget_current_game, task 43.3; with the hash already gone there
+        are no players to read, and a stale mark is overwritten by the player's next game), the clock check deadline.
         """
         state = await self.redis.hgetall(self._get_key(game_id))
         if state:
