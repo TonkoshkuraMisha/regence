@@ -194,6 +194,7 @@ Prometheus/Alertmanager не запущено, правила `alerts.yml` жо�
 **Зроблено 11.12:** сторож «модуль із `with_for_update`/`.watch(`/`nx=True`/`delete_if_equal` має тест у `tests/integration`» (`tests/test_lock_integration_guard.py`); знайдено й виправлено два «перевір, потім видали» (замок кімнати міні-ігор, резерв гравців матчмейкера) — спільний `redis.delete_if_equal`. Залишилось: решта пунктів вище.
 **Зроблено 11.12 (двійник Redis):** `MockAsyncRedis.conflict_next_watched` — транзакція після WATCH падає з `WatchError` на замовлення тесту; гілки повтору перевірено (`tests/test_watch_retries.py`).
 **Зроблено 11.12 (реєстр):** `docs/RULE_GUARDS.md` — для кожного правила `CLAUDE.md` сторож або «не охоронено» з причиною (`tests/test_rule_guards.py`); сторож описів модулів `tests/test_module_descriptions.py` (правило 6).
+**Зроблено 11.12 (храповики клієнта):** вимкнення правил лінтера без причини (35) і `any` (43) — лише вниз (`tests/test_client_ratchets.py`).
 
 ## СПРИНТ 44. Запити власника 08.12.2026 — нові функції
 
