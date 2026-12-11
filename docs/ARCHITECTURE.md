@@ -356,7 +356,9 @@ For each section: what it does → files → where the data comes from → how i
 ### 4.8. Arenas between humans and conferences
 
 - **What.** Timed tournaments: a player plays game after game against whoever is also waiting. A win is 2 points, a
-  draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds.
+  draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
+  pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
+  a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players.
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.
@@ -365,7 +367,7 @@ For each section: what it does → files → where the data comes from → how i
   is 0 points.
 - **Entry is open to everyone.** Any registered player can enter any arena: there is no threshold of games played and
   no arenas "only up to such-and-such rating" (owner's decision of 17.11.2026) — a beginner may meet the strongest
-  player. Only a player with the unfair-play flag is barred. At 500 participants the next division opens — that is the
+  player. Only a player with the unfair-play flag is barred. At 500 participants (256 in a Swiss) the next division opens — that is the
   capacity of the table, not a selection.
 - **Awards** (`arena_awards.py`, the `arena_awards` table): when the results are final, the top three of the table
   (those who played at least one game) receive places — a notification, trophies in the profile, the achievements

@@ -29,7 +29,8 @@ Arenas (task 17.2): time-based tournaments between humans. Rules:
   only to a player with the unfair-play flag, and a player flagged (or closed) after joining gets no new game in any
   format - the lobby, a Swiss round, a match board (pairable_ids, task 39.55). One can join while the arena is not closed
   for pairing (scheduled / running);
-* divisions: a division holds at most DIVISION_SIZE participants; the next joiner goes to the first non-full division
+* divisions: a division holds at most DIVISION_SIZE participants (a Swiss SWISS_DIVISION_SIZE - its round is paired by
+  a matching, swiss_pairing.py, task 47.3); the next joiner goes to the first non-full division
   of the same arena (its own table, the same time and rules), and if there is none — to a new one;
 * "berserk" (task 33.3): before their first move the player takes half the base time without increment; a win brings
   BERSERK_BONUS on top of the regular points (after the "fire" doubling). Unavailable in the fastest bullet without increment
@@ -51,6 +52,7 @@ the games of all boards are created at once, the next round starts when the curr
 draw or berserk); the match score is match_view. There are no trophies for a match (src/services/arena_awards.py).
 """
 
+import asyncio
 import logging
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -81,6 +83,9 @@ FIRE_AFTER = 2
 GAME_MOVES = 40
 # Participant cap of one division; the next joiner opens a new division of the same arena.
 DIVISION_SIZE = 500
+# A Swiss division is smaller (owner, 10.12.2026: "better open Swiss 1 and Swiss 2 than hang"): a round of 256 players is
+# paired in about 3 s (swiss_pairing.py, the matching grows with the cube of the field), so the 257th opens division 2.
+SWISS_DIVISION_SIZE = 256
 # A draw by agreement before this number of half-moves (20 is 10 moves) brings no points in an arena.
 EARLY_DRAW_PLIES = 20
 # How many points a win with "berserk" adds.
@@ -273,7 +278,8 @@ async def join(db: AsyncSession, arena: Arena, user: User) -> ArenaPlayer:
     check_entry(user)
     counts = dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
         ArenaPlayer.arena_id.in_(family_ids)).group_by(ArenaPlayer.arena_id))).tuples().all())
-    target = next((a for a in family if counts.get(a.id, 0) < DIVISION_SIZE), None)
+    size = SWISS_DIVISION_SIZE if arena.format == "swiss" else DIVISION_SIZE
+    target = next((a for a in family if counts.get(a.id, 0) < size), None)
     if target is None:
         root = family[0]
         target = Arena(schedule_key=None, base_time_ms=root.base_time_ms, increment_ms=root.increment_ms,
@@ -674,7 +680,9 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
                                .execution_options(populate_existing=True))).scalar_one()
     if locked.finished_at is not None or await _round_in_progress(db, locked):
         return
+    # In the order of rounds: the pairing replays them (a player's colours in a row, the last float).
     games = list((await db.execute(select(ArenaGame).where(ArenaGame.arena_id == arena.id)
+                                   .order_by(ArenaGame.round, ArenaGame.id)
                                    .execution_options(populate_existing=True))).scalars())
     players = list((await db.execute(
         select(ArenaPlayer).where(ArenaPlayer.arena_id == arena.id)
@@ -705,8 +713,15 @@ async def advance_swiss(db: AsyncSession, arena: Arena, now: datetime | None = N
     # Only played games between pairable players feed the pairing (as with the bye before): a win over a player flagged
     # since weighs nothing in the order of pairs - the pairs stay valid; the table keeps its own points (arena_results).
     records = pairing_records(games, seat_of, seats)
+    # The real points of the table (a Swiss win is 2 arena points): a bye and a game against a player no longer pairable
+    # count, though neither is a record of the replay (task 47.3).
+    table_points = {seat_of[p.user_id]: p.score / points(1.0, 0) for p in pairable}
+    # The matching is CPU work (about 3 s for a full division of 256, task 47.3). In a thread the event loop keeps
+    # serving - moves and clocks go on - though slower for those seconds, as the pure-Python matching shares the GIL;
+    # the arena row stays locked, so nobody else opens this round.
+    pairs = await asyncio.to_thread(rules.swiss_pairings, seats, records, table_points)
     prepared = [await _start_swiss_game(db, arena, user_of[white_seat], user_of[black_seat])
-                for white_seat, black_seat in rules.swiss_pairings(seats, records)]
+                for white_seat, black_seat in pairs]
     await _launch_round(db, arena, prepared)
 
 
