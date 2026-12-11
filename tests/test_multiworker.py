@@ -208,13 +208,26 @@ async def test_challenge_accepted_once_across_workers(monkeypatch):
 
     monkeypatch.setattr(matchmaker, "_create_match_record", fake_create)
     monkeypatch.setattr(matchmaker, "_fresh_rating", fake_rating)
-    # The block check reads the database; this race test has no session (db=object()).
+    # The block check reads the database; this race test has no session (a stand-in with no open transaction, so the
+    # release of the reads before the start is sent - task 51.4, matchmaker._start_reserved_game - has nothing to do).
     monkeypatch.setattr("src.services.matchmaker.contact_rules.blocked_either_way", not_blocked)
+
+    class _NoTransaction:
+        """A session stand-in: no transaction is open, so end_reads leaves it alone."""
+
+        def in_transaction(self):
+            return False
+
+    async def account_open(session, user_id):
+        return True
+
+    # The closing-account check (task 51.4) reads the database too; the race under test is the challenge's take.
+    monkeypatch.setattr(matchmaker, "_account_open", account_open)
     await matchmaker.join_queue(1, "challenger", 1500, 180000, 0, 0, 3000)
 
     results = await asyncio.gather(
-        matchmaker.accept_challenge(1, 2, _Silent(), state_manager, db=object()),
-        matchmaker.accept_challenge(1, 3, _Silent(), state_manager, db=object()),
+        matchmaker.accept_challenge(1, 2, _Silent(), state_manager, db=_NoTransaction()),
+        matchmaker.accept_challenge(1, 3, _Silent(), state_manager, db=_NoTransaction()),
         return_exceptions=True,
     )
 

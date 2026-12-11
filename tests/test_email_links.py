@@ -103,15 +103,45 @@ async def test_password_reset_by_link(client, db_session, test_user_1, token_use
     to, subject, body = outbox[-1]
     assert subject == "Скидання пароля regence" and "/reset-password?token=" in body
     token = link_token(body)
+    from src.db import redis as redis_module
+    from src.services import auth_sessions
+    signed_in = await auth_sessions.issue(test_user_1.id, test_user_1.token_version or 0)
 
     assert client.post(f"{API}/password-reset/confirm",
                        json={"token": token, "new_password": "brand-new-pass"}).status_code == 204
     # Old sessions are revoked, the new password works, the link does not work a second time.
     assert client.get("/api/v1/profile/me", headers=auth(token_user_1)).status_code == 401
+    # The signed-in devices and their refresh keys are erased too, like "log out everywhere" (task 51.8).
+    assert await redis_module.redis_client.get(auth_sessions._key(signed_in)) is None
+    assert await redis_module.redis_client.hgetall(auth_sessions._sessions_key(test_user_1.id)) == {}
     login = client.post("/api/v1/auth/login", data={"username": test_user_1.username, "password": "brand-new-pass"})
     assert login.status_code == 200
     reused = client.post(f"{API}/password-reset/confirm", json={"token": token, "new_password": "another-pass-1"})
     assert reused.status_code == 400
+
+
+async def test_a_redis_failure_erasing_devices_after_a_reset_still_answers_success(
+        client, db_session, test_user_1, token_user_1, outbox, monkeypatch,
+):
+    # Review of #860: the reset is committed (the password changed, the link consumed) before the devices are erased; a
+    # failure there used to answer 500. The version bump already refuses the old cookie.
+    from src.services import auth_sessions
+
+    await verified(client, db_session, test_user_1, token_user_1, outbox)
+    assert client.post(f"{API}/password-reset", json={"email": "alice@example.com", "language": "en"}).status_code == 202
+    token = link_token(outbox[-1][2])
+    old_cookie = await auth_sessions.issue(test_user_1.id, test_user_1.token_version or 0)
+
+    async def unreachable(user_id):
+        raise auth_sessions.SessionStoreUnavailable("Redis is restarting")
+
+    monkeypatch.setattr(auth_sessions, "forget_all", unreachable)
+    assert client.post(f"{API}/password-reset/confirm",
+                       json={"token": token, "new_password": "brand-new-pass"}).status_code == 204
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, old_cookie, path="/api/v1/auth")
+    assert client.post("/api/v1/auth/refresh").status_code == 401
+    login = client.post("/api/v1/auth/login", data={"username": test_user_1.username, "password": "brand-new-pass"})
+    assert login.status_code == 200
 
 
 async def test_reset_answer_does_not_reveal_unknown_addresses(client, outbox):

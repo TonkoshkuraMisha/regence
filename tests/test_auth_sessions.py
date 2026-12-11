@@ -140,7 +140,7 @@ async def test_a_legacy_record_is_read_and_rotated():
     from src.db import redis as redis_module
     await redis_module.redis_client.set(auth_sessions._key("legacy"), "5:2")
     assert await auth_sessions.lookup("legacy") == (5, 2)
-    user_id, version, fresh = await auth_sessions.rotate("legacy")
+    user_id, version, fresh = await auth_sessions.rotate("legacy", version=2)
     assert (user_id, version) == (5, 2) and fresh
     assert await auth_sessions.lookup(fresh) == (5, 2)
 
@@ -225,8 +225,177 @@ async def test_a_sign_in_ends_after_its_absolute_lifetime_however_often_refreshe
     token = await auth_sessions.issue(1, 0, "Mozilla/5.0 Firefox/120.0")
     for _ in range(4):                                          # refreshed every 20 days, always within the slide
         clock[0] += 20 * 86400
-        _, _, token = await auth_sessions.rotate(token)
+        _, _, token = await auth_sessions.rotate(token, version=0)
     assert token is not None                                    # day 80: still signed in
     clock[0] += 20 * 86400                                      # day 100: past REFRESH_SESSION_MAX_DAYS (90)
-    assert await auth_sessions.rotate(token) is None
-    assert await auth_sessions.devices(1, None) == []
+    assert await auth_sessions.rotate(token, version=0) is None
+    assert await auth_sessions.devices(1, None, token_version=0) == []
+
+
+# --- Task 51.8: a revoked device stays gone ---------------------------------------------------------------------------
+
+def _refresh_records() -> dict[str, dict]:
+    """Every refresh-token record in the in-memory Redis double, by key."""
+    import json
+
+    from src.db import redis as redis_module
+    return {key: json.loads(value) for key, value in redis_module.redis_client.kv.items()
+            if key.startswith(auth_sessions.REFRESH_PREFIX)}
+
+
+def _devices(client, access_token: str) -> list[dict]:
+    return client.get("/api/v1/auth/sessions", headers={"Authorization": f"Bearer {access_token}"}).json()["sessions"]
+
+
+def test_after_logout_everywhere_an_old_cookie_brings_no_device_back(client):
+    # Before: the refresh with the old cookie rotated first (a fresh refresh key for 30 days, the device back in the list)
+    # and only then compared the version and answered 401 - a phantom device the player had just signed out.
+    token = _login(client).json()["access_token"]
+    old_cookie = _cookie(client)
+    assert client.post("/api/v1/auth/logout-all", headers={"Authorization": f"Bearer {token}"}).status_code == 204
+    assert _refresh_records() == {}                                   # the listed devices' keys are erased too
+
+    assert _use(client, old_cookie).status_code == 401
+    assert _refresh_records() == {}                                   # no new refresh key was written
+    client.cookies.clear()                                            # the old cookie set by hand stays in the jar
+    fresh = client.post(LOGIN, data={"username": "Sessioner", "password": PASSWORD})
+    sessions = _devices(client, fresh.json()["access_token"])
+    assert len(sessions) == 1 and sessions[0]["current"]              # only the new sign-in
+
+
+def test_after_a_password_change_an_old_cookie_brings_no_device_back(client):
+    token = _login(client).json()["access_token"]
+    old_cookie = _cookie(client)
+    res = client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token}"},
+                      json={"current_password": PASSWORD, "new_password": "another-secret"})
+    assert res.status_code == 200
+    new_cookie, new_token = _cookie(client), res.json()["access_token"]
+    kept = _refresh_records()
+    assert list(kept) == [auth_sessions._key(new_cookie)]             # only this client's new session
+
+    assert _use(client, old_cookie).status_code == 401
+    assert _refresh_records() == kept                                 # the refused refresh wrote nothing
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, new_cookie, path="/api/v1/auth")
+    sessions = _devices(client, new_token)
+    assert len(sessions) == 1 and sessions[0]["current"]
+
+
+async def test_a_rotation_with_a_stale_version_writes_nothing():
+    from src.db import redis as redis_module
+    token = await auth_sessions.issue(11, 0, None)
+    before = dict(redis_module.redis_client.kv), {k: dict(v) for k, v in redis_module.redis_client.store.items()}
+    assert await auth_sessions.rotate(token, None, version=1) is None
+    after = dict(redis_module.redis_client.kv), {k: dict(v) for k, v in redis_module.redis_client.store.items()}
+    assert after == before
+
+
+async def test_the_device_list_drops_a_device_of_an_old_token_version():
+    # A device whose token carries a version the player has since revoked is not signed in: it leaves the list and its
+    # key goes, even if something left them behind.
+    from src.db import redis as redis_module
+    stale = await auth_sessions.issue(12, 0, None)
+    current = await auth_sessions.issue(12, 1, None)
+    listed = await auth_sessions.devices(12, current, token_version=1)
+    assert [device["current"] for device in listed] == [True]
+    assert await redis_module.redis_client.get(auth_sessions._key(stale)) is None
+    assert len(await redis_module.redis_client.hgetall(auth_sessions._sessions_key(12))) == 1
+
+
+# --- Review of #860 ---------------------------------------------------------------------------------------------------
+
+def _user_id(client, access_token: str) -> int:
+    return _me(client, access_token).json()["id"]
+
+
+def test_a_redis_failure_erasing_devices_after_a_password_change_still_answers_success(client, monkeypatch):
+    # The new password is committed before the devices are erased: a failure there used to answer 500 and never set the
+    # new cookie, signing the player out. The version bump already refuses the old cookie.
+    token = _login(client).json()["access_token"]
+    old_cookie = _cookie(client)
+
+    async def unreachable(user_id):
+        raise auth_sessions.SessionStoreUnavailable("Redis is restarting")
+
+    monkeypatch.setattr(auth_sessions, "forget_all", unreachable)
+    res = client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token}"},
+                      json={"current_password": PASSWORD, "new_password": "another-secret"})
+    assert res.status_code == 200 and res.json()["access_token"]
+    new_cookie = _cookie(client)
+    assert auth_sessions.REFRESH_COOKIE in res.headers["set-cookie"] and new_cookie != old_cookie
+    assert _use(client, old_cookie).status_code == 401
+    assert _use(client, new_cookie).status_code == 200
+
+
+async def test_a_record_newer_than_the_database_read_is_refused_but_kept(client):
+    # Only an older version is revoked (as in the device list); a newer one means the read lagged a commit.
+    from src.db import redis as redis_module
+    user_id = _user_id(client, _login(client).json()["access_token"])
+    newer = await auth_sessions.issue(user_id, 5, None)
+    assert _use(client, newer).status_code == 401
+    assert await redis_module.redis_client.get(auth_sessions._key(newer)) is not None
+
+
+def test_a_second_tab_within_the_grace_gets_an_access_token_through_the_owner_check(client):
+    _login(client)
+    first = _cookie(client)
+    assert client.post(REFRESH).status_code == 200                    # tab 1 rotates
+    second = _cookie(client)
+    other_tab = _use(client, first)                                    # tab 2, a moment later, with the old cookie
+    assert other_tab.status_code == 200 and other_tab.json()["access_token"]
+    assert "set-cookie" not in other_tab.headers                       # the jar already holds the new one
+    assert _use(client, second).status_code == 200
+
+
+def test_a_redis_blip_reading_the_owner_answers_503_and_keeps_the_cookie(client, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    from src.db import redis as redis_module
+
+    _login(client)
+    cookie = _cookie(client)
+    real_get = redis_module.redis_client.get
+
+    async def get_failing_for_sessions(name):
+        if str(name).startswith(auth_sessions.REFRESH_PREFIX):
+            raise RedisConnectionError("Redis is restarting")
+        return await real_get(name)
+
+    monkeypatch.setattr(redis_module.redis_client, "get", get_failing_for_sessions)
+    res = client.post(REFRESH)
+    assert res.status_code == 503 and res.json()["detail"]["code"] == "session_store_unavailable"
+    assert "set-cookie" not in res.headers and _cookie(client) == cookie
+    monkeypatch.setattr(redis_module.redis_client, "get", real_get)
+    assert client.post(REFRESH).status_code == 200
+
+
+async def test_a_legacy_record_refreshes_through_the_route(client):
+    # A "<user_id>:<version>" record issued before rotation passes the owner check and is rotated into the JSON form.
+    from src.db import redis as redis_module
+    user_id = _user_id(client, _login(client).json()["access_token"])
+    await redis_module.redis_client.set(auth_sessions._key("legacy-cookie"), f"{user_id}:0")
+    res = _use(client, "legacy-cookie")
+    assert res.status_code == 200 and res.json()["access_token"]
+    rotated = res.cookies.get(auth_sessions.REFRESH_COOKIE)
+    assert rotated and rotated != "legacy-cookie"
+    client.cookies.clear()                                             # the jar holds the hand-set cookie too
+    assert _use(client, rotated).status_code == 200
+
+
+async def test_the_new_session_of_a_password_change_survives_a_racing_refresh_of_the_old_cookie():
+    # Both orders of an old-cookie refresh around a password change (the version bump, forget_all, the new session):
+    # the old cookie ends refused, the new session keeps working and is the only device listed.
+    old = await auth_sessions.issue(21, 0, None)
+    assert await auth_sessions.owner_of(old) == (21, 0)                # the refresh read the owner and version 0 ...
+    await auth_sessions.forget_all(21)                                 # ... the change commits version 1 and erases
+    new = await auth_sessions.issue(21, 1, None)
+    assert await auth_sessions.rotate(old, None, version=0) is None    # ... the late swap finds nothing
+    _, _, new = await auth_sessions.rotate(new, None, version=1)
+    assert new is not None
+
+    old = await auth_sessions.issue(22, 0, None)
+    _, _, swapped = await auth_sessions.rotate(old, None, version=0)   # the old refresh swaps first ...
+    await auth_sessions.forget_all(22)                                 # ... then the change erases the list
+    new = await auth_sessions.issue(22, 1, None)
+    assert await auth_sessions.owner_of(swapped) is None               # the swapped-in key went with the list
+    assert (await auth_sessions.rotate(new, None, version=1))[2] is not None
+    assert len(await auth_sessions.devices(22, None, token_version=1)) == 1

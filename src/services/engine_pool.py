@@ -113,6 +113,10 @@ class EngineUnavailableError(RuntimeError):
     """The Stockfish binary is missing or does not start."""
 
 
+# The log text of EngineUnavailableError for a hand-out from a closed pool (not shown to players).
+_POOL_CLOSED = "Engine pool is closed"
+
+
 # How many seconds a client is advised to wait before retrying after EngineBusyError (the Retry-After of the 503).
 ENGINE_BUSY_RETRY_AFTER_S = 5
 
@@ -233,7 +237,7 @@ class EnginePool:
         (current_engine_work).
         """
         if self._closed:
-            raise EngineUnavailableError("Engine pool is closed")
+            raise EngineUnavailableError(_POOL_CLOSED)
 
         wait = self.acquire_timeout_s if timeout_s is None else timeout_s
         kind = current_engine_work()
@@ -241,6 +245,11 @@ class EnginePool:
         if not self._slots.acquire(timeout=wait):
             ENGINE_BUSY.labels(kind).inc()
             raise EngineBusyError("All chess engines are busy")
+        if self._closed:
+            # The pool closed while this call waited for a slot (a shutdown, task 51.10): a process spawned now would
+            # outlive close(), which only quits the idle ones.
+            self._slots.release()
+            raise EngineUnavailableError(_POOL_CLOSED)
         held_since = time.perf_counter()
         ENGINE_ACQUIRE_WAIT_SECONDS.labels(kind).observe(held_since - waiting_since)
 
@@ -274,7 +283,7 @@ class EnginePool:
     def close(self) -> None:
         """
         Closes the pool: terminates idle engines and forbids new hand-outs. An engine handed out at this moment
-        terminates when it is returned.
+        terminates when it is returned; a call still waiting for a slot gets EngineUnavailableError, not a new process.
         """
         self._closed = True
         while True:

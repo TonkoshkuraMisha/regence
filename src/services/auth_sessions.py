@@ -10,10 +10,11 @@ Previously the JWT lived a day in localStorage — any script injected into the 
   a JSON record {u: user_id, v: token_version, s: session id}, lifetime REFRESH_TOKEN_EXPIRE_DAYS.
 * Revocation: logout deletes the record; "log out everywhere", password change, turning two-step sign-in on (task 39.4)
   and account deletion increase token_version (revoke_everywhere) —
-  all
-  refresh tokens with the old version stop working. The version from the record is compared with users.token_version by the
-  refresh
-  route (src/api/auth.py); this module only stores and reads the record.
+  all refresh tokens with the old version stop working, and the listed devices' tokens are erased with the list
+  (forget_all). The refresh route (src/api/auth.py) reads the record's owner (owner_of), compares its version with
+  users.token_version and passes that version to rotate, which writes nothing for a record of another version (task
+  51.8: the rotation ran first and put a revoked device back in the list for 30 days). The device list also drops a
+  device whose token carries an older version.
 
 Absolute lifetime (task 43.15): a sign-in ends REFRESH_SESSION_MAX_DAYS after it began, however often it is refreshed
 (the device's first sign-in time "c" in its entry); the next refresh answers "no session".
@@ -181,11 +182,32 @@ class SessionStoreUnavailable(Exception):
     """The session store (Redis) could not be reached: the session is neither confirmed nor refused (task 42.3)."""
 
 
-async def rotate(token: str | None, user_agent: str | None = None) -> tuple[int, int, str | None] | None:
+async def owner_of(token: str | None) -> tuple[int, int] | None:
+    """
+    (user_id, token_version) written in a token's record, whatever its state (current, within or past its grace); None -
+    no such record. Changes nothing: the refresh route reads it to check the version against the database before any
+    write (task 51.8). SessionStoreUnavailable - Redis could not be reached.
+    """
+    if not token:
+        return None
+    try:
+        record = _parse(await redis_module.redis_client.get(_key(token)))
+    except (RedisError, OSError) as exc:
+        logger.warning("Refresh session store unavailable: %s", exc)
+        raise SessionStoreUnavailable from exc
+    return (record["u"], record["v"]) if record is not None else None
+
+
+async def rotate(token: str | None, user_agent: str | None = None, *,
+                 version: int) -> tuple[int, int, str | None] | None:
     """
     A refresh: (user_id, token_version, the new token) - or None for the new token when this one was replaced moments ago
     (within GRACE_S: the cookie already holds the new one). None - no session (never issued, signed out, revoked); a
     replaced token used after its grace closes the device's session (theft).
+    version - the player's current users.token_version: a record of another version is refused before anything is
+    written (task 51.8: the rotation used to run first and wrote a fresh 30-day token and the device's entry back for a
+    device just signed out everywhere; the route only then compared versions and answered 401, leaving a phantom device
+    in the list).
     SessionStoreUnavailable - Redis could not be reached: nothing is known about the session, so the caller answers 503
     and keeps the cookie (task 42.3: a Redis blip at the moment the access token ran out answered 401 and erased the
     cookie - the player was signed out for good in the middle of a game).
@@ -197,21 +219,23 @@ async def rotate(token: str | None, user_agent: str | None = None) -> tuple[int,
         return None
     now = int(time.time())
     try:
-        return await _rotate(redis_module.redis_client, token, user_agent, now)
+        return await _rotate(redis_module.redis_client, token, user_agent, now, version)
     except (RedisError, OSError) as exc:
         logger.warning("Refresh session store unavailable: %s", exc)
         raise SessionStoreUnavailable from exc
 
 
-async def _rotate(redis: Any, token: str, user_agent: str | None, now: int) -> tuple[int, int, str | None] | None:
+async def _rotate(redis: Any, token: str, user_agent: str | None, now: int,
+                  version: int) -> tuple[int, int, str | None] | None:
     """The swap of rotate: WATCH the token, read it, then the grace mark, the new token and the device in one MULTI;
-    another tab's rotation or a revoke in between makes it read again."""
+    another tab's rotation or a revoke in between makes it read again. A record of another token version ends it with
+    None before the MULTI - nothing is written for a revoked sign-in."""
     key = _key(token)
     for _ in range(ROTATE_ATTEMPTS):
         async with redis.pipeline(transaction=True) as pipe:
             await pipe.watch(key)
             record = _parse(await pipe.get(key))
-            if record is None:
+            if record is None or record["v"] != version:
                 return None                                   # never issued, signed out or revoked
             if "g" in record:
                 return await _replaced(record, now)           # another tab has just rotated it
@@ -243,7 +267,7 @@ async def _rotate(redis: Any, token: str, user_agent: str | None, now: int) -> t
                 continue                                      # changed meanwhile: decide on the fresh record
             return user_id, version, fresh
     record = _parse(await redis.get(key))
-    if record is None:
+    if record is None or record["v"] != version:
         return None                                       # deleted meanwhile: signed out
     if "g" in record:
         return await _replaced(record, now)
@@ -320,8 +344,54 @@ async def revoke_session(user_id: int, sid: str) -> bool:
 
 
 async def forget_all(user_id: int) -> None:
-    """Empty the device list ("log out everywhere", a password change: the token version already revokes the tokens)."""
-    await redis_module.redis_client.delete(_sessions_key(user_id))
+    """
+    Erase every listed device and its current refresh token ("log out everywhere", a password change, an account
+    deletion). The token version already refuses those tokens; erasing them keeps no record of a revoked sign-in for up
+    to REFRESH_TOKEN_EXPIRE_DAYS (task 51.8: only the list went, the refresh:<sha256> keys stayed). One WATCH/MULTI on
+    the device list: a refresh that rotates meanwhile points an entry at a new key, so the erase reads the list again
+    and erases that key too - it never leaves a fresh token behind.
+    """
+    redis = redis_module.redis_client
+    sessions_key = _sessions_key(user_id)
+    for _ in range(ROTATE_ATTEMPTS):
+        async with redis.pipeline(transaction=True) as pipe:
+            await pipe.watch(sessions_key)
+            entries = await pipe.hgetall(sessions_key)
+            token_keys = [key for key in (_token_key_of(raw) for raw in entries.values()) if key]
+            pipe.multi()
+            if token_keys:
+                pipe.delete(*token_keys)
+            pipe.delete(sessions_key)
+            try:
+                await pipe.execute()
+            except WatchError:
+                continue                                  # a refresh moved an entry meanwhile: erase its new key
+            return
+    raise SessionStoreUnavailable("the device list kept changing while being erased")
+
+
+async def forget_all_after_revoke(user_id: int) -> None:
+    """
+    forget_all after the token version bump is committed (revoke_everywhere, the e-mail password reset, the account
+    deletion). The bump already refuses every old token, and the refresh route and the device list erase what is left
+    when it is next seen - so a failure here (Redis unreachable, or the list kept changing) is logged with the player
+    and swallowed: the committed password change still answers success and gives the client its new session (review
+    of #860: a SessionStoreUnavailable here answered 500 after the change, or signed the player out).
+    """
+    try:
+        await forget_all(user_id)
+    except (SessionStoreUnavailable, RedisError, OSError) as exc:
+        logger.warning("Signed-in devices of user %s not erased after a revoke (the token version refuses them): %r",
+                       user_id, exc)
+
+
+def _token_key_of(entry: str | None) -> str | None:
+    """The Redis key of a device's current refresh token, from its stored entry; None - unreadable."""
+    try:
+        key = json.loads(entry)["k"] if entry else None
+    except (ValueError, KeyError, TypeError):
+        return None
+    return key if isinstance(key, str) and key.startswith(REFRESH_PREFIX) else None
 
 
 async def revoke_everywhere(db: AsyncSession, user: User) -> None:
@@ -341,23 +411,32 @@ async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     await web_push.forget_all(db, user.id)
     await db.commit()
     await manager.revoke_sessions(user.id)
-    await forget_all(user.id)
+    await forget_all_after_revoke(user.id)             # the listed devices' refresh keys too (task 51.8)
 
 
-async def devices(user_id: int, current_token: str | None) -> list[JsonObject]:
+async def devices(user_id: int, current_token: str | None, *, token_version: int) -> list[JsonObject]:
     """
     The player's signed-in devices, the latest used first: id, browser and system codes, when signed in and last used,
-    and whether it is this one. A device whose token has expired is dropped from the list on the way.
+    and whether it is this one. A device whose token has expired, or carries a version older than the player's
+    token_version (revoked by "log out everywhere" or a password change, task 51.8), is dropped from the list on the way
+    and its token key erased. Only an older version is dropped: a newer one belongs to a sign-in made after this request
+    read the player.
     """
     redis = redis_module.redis_client
     current = _parse(await redis.get(_key(current_token))) if current_token else None
     out = []
-    for sid, raw in (await redis.hgetall(_sessions_key(user_id))).items():
+    for sid, raw in list((await redis.hgetall(_sessions_key(user_id))).items()):
         try:
             entry = json.loads(raw)
         except ValueError:
             entry = None
-        if not entry or await redis.get(entry["k"]) is None:
+        stored = await redis.get(entry["k"]) if entry else None
+        record = _parse(stored) if stored is not None else None
+        if entry is None or record is None or record["v"] < token_version:
+            if entry is not None and stored is not None:
+                # Only the stale value just read (merge train 17: a GET then a DELETE could erase a key rewritten in
+                # between - tests/test_no_get_then_delete.py).
+                await redis_module.delete_if_equal(redis, entry["k"], stored)
             await redis.hdel(_sessions_key(user_id), sid)
             continue
         out.append({"id": sid, "browser": entry["b"], "system": entry["o"], "signed_in_at": entry["c"],

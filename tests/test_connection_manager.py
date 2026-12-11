@@ -353,6 +353,119 @@ async def test_deliver_local_drops_dead_sockets(mgr):
 
 
 @pytest.mark.asyncio
+async def test_a_socket_dropped_on_a_send_timeout_leaves_every_map(mgr, monkeypatch, no_game_side_effects):
+    """
+    Task 51.6: a socket dropped on a send timeout left only the player's sockets; it stayed a board, a connection and an
+    address entry until the handler noticed the close, so is_at_board() said True and the heartbeat renewed the dead
+    socket's presence. It leaves every map at once now, and its disconnect still counts the board as left.
+    """
+    from types import SimpleNamespace
+
+    class Stuck(FakeSocket):
+        async def send_text(self, text):
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0)
+    board, plain = Stuck(), FakeSocket()
+    for ws in (board, plain):
+        ws.client = SimpleNamespace(host="10.0.0.5")
+        await mgr.connect(ws, 5, announces_boards=True)
+    await mgr.set_board(board, 5, True)
+    dead_conn = mgr._connections[board][1]
+    assert await mgr.is_at_board(5) is True
+
+    assert await mgr._deliver_local(5, "hi") is True          # the plain tab got it; the board tab did not
+
+    assert board not in mgr._connections and board not in mgr._socket_ip
+    assert mgr._ip_sockets["10.0.0.5"] == {plain} and mgr._user_sockets[5] == {plain}
+    assert mgr.active_connections[5] is plain
+    assert await mgr.is_at_board(5) is False
+    await mgr._heartbeat_once()
+    assert await mgr.redis.zscore("presence:user:5", dead_conn) is None    # the heartbeat no longer renews it
+    assert await mgr.redis.zcard("presence:board:5") == 0
+
+    await mgr.disconnect(5, board)                                  # the connection handler notices the close later
+    assert no_game_side_effects["disconnect"] == [5]                # the last board went: the game hears it once
+    assert mgr._lost_boards == {}
+
+
+@pytest.mark.asyncio
+async def test_a_disconnect_inside_the_dead_sockets_redis_cleanup_still_sees_the_lost_board(mgr, monkeypatch,
+                                                                                           no_game_side_effects):
+    """
+    Review of #865: the dead-socket path took the socket off the boards, then awaited Redis before remembering the lost
+    board. The handler's disconnect running in that window saw no board - the "left the board" judgment (task 45.13) was
+    lost with other tabs open - and the mark stayed for ever. The local part now runs before any await.
+    """
+    from types import SimpleNamespace
+
+    class Stuck(FakeSocket):
+        async def send_text(self, text):
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0)
+    board, plain = Stuck(), FakeSocket()
+    for ws in (board, plain):
+        ws.client = SimpleNamespace(host="10.0.0.6")
+        await mgr.connect(ws, 8, announces_boards=True)
+    await mgr.set_board(board, 8, True)
+
+    in_redis, release = asyncio.Event(), asyncio.Event()
+    real_zrem = mgr.redis.zrem
+    held: list[str] = []
+
+    async def zrem(key, *members):
+        if key == "presence:board:8" and not held:   # the dead-socket path's first Redis call waits here
+            held.append(key)
+            in_redis.set()
+            await release.wait()
+        return await real_zrem(key, *members)
+
+    monkeypatch.setattr(mgr.redis, "zrem", zrem)
+    delivery = asyncio.create_task(mgr._deliver_local(8, "hi"))
+    await asyncio.wait_for(in_redis.wait(), timeout=2)
+
+    await mgr.disconnect(8, board)                                  # the handler gets there inside that window
+    assert no_game_side_effects["disconnect"] == [8]                # the last board went: judged, once
+    assert mgr._lost_boards == {}
+
+    release.set()
+    assert await delivery is True
+    assert mgr._lost_boards == {}                                    # the late path does not bring the entry back
+    assert no_game_side_effects["disconnect"] == [8]
+    assert await mgr.is_at_board(8) is False and mgr._user_sockets[8] == {plain}
+
+
+@pytest.mark.asyncio
+async def test_closing_every_socket_takes_the_lost_boards_too(mgr, monkeypatch):
+    class Stuck(FakeSocket):
+        async def send_text(self, text):
+            await asyncio.sleep(60)
+
+    monkeypatch.setattr(cm.settings, "WS_SEND_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(cm, "BOARD_GRACE_S", 0)
+    board, plain = Stuck(), FakeSocket()
+    for ws in (board, plain):
+        await mgr.connect(ws, 9, announces_boards=True)
+    await mgr.set_board(board, 9, True)
+    await mgr._deliver_local(9, "hi")
+    assert board in mgr._lost_boards
+    await mgr.disconnect(9)                                          # websocket=None: all of the player's sockets
+    assert mgr._lost_boards == {}
+
+
+@pytest.mark.asyncio
+async def test_a_last_socket_dropped_on_a_send_failure_leaves_no_empty_entries(mgr):
+    dead = FakeSocket(fail_send=True)
+    await mgr.connect(dead, 6)
+    assert await mgr._deliver_local(6, "hi") is False
+    assert 6 not in mgr._user_sockets and 6 not in mgr.active_connections and dead not in mgr._connections
+    assert await mgr.is_user_online(6) is False
+
+
+@pytest.mark.asyncio
 async def test_revoke_sessions_notifies_and_closes(mgr):
     ws = FakeSocket()
     mgr._user_sockets[15] = {ws}

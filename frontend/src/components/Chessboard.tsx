@@ -439,7 +439,7 @@ export default function Chessboard() {
     });
 
     const selectedBotProfile = HISTORICAL_BOTS[selectedBotId];
-    // A guest (no token; the board is recreated on sign-in, App.tsx keys it by the token) plays bots and the free board;
+    // A guest (no token; the board is recreated on sign-in, App.tsx keys it by the player - boardKey) plays bots and the free board;
     // games against people, the ladder and watching need an account (task 23.7).
     const guest = !getToken();
     // The bots' memory of the player (GET /bots/rivalry): when the board opens and after every saved bot game.

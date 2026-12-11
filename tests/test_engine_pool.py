@@ -163,6 +163,29 @@ def test_engine_returned_to_closed_pool_is_quit(pool):
     assert e.quit_called
 
 
+def test_a_call_that_waited_through_close_spawns_no_engine_and_frees_its_slot(pool):
+    """
+    Task 51.10: _closed was checked only before the wait for a slot. A call that waited while the pool closed (a
+    shutdown) then spawned a Stockfish that close() never quits. The slot it got is given back and nothing is spawned.
+    """
+    real = pool._slots
+
+    class SlotsClosingDuringTheWait:
+        def acquire(self, timeout=None):
+            got = real.acquire(timeout=timeout)
+            pool.close()             # the shutdown arrives while this call waits
+            return got
+
+        def release(self):
+            real.release()
+
+    pool._slots = SlotsClosingDuringTheWait()
+    with pytest.raises(EngineUnavailableError, match="closed"), pool.acquire():
+        pass
+    assert pool.spawned == []
+    assert real.acquire(blocking=False)  # the slot went back
+
+
 def test_lease_holds_one_engine_across_uses(monkeypatch, pool):
     monkeypatch.setattr(engine_pool, "get_engine_pool", lambda path: pool)
     with EngineLease("x") as lease:

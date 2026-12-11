@@ -155,6 +155,15 @@ const TERMS_WINDOW_FREE_PATHS = new Set(['/terms', '/rules', '/privacy', '/setti
 /** How long to wait for sign-in restoration before showing the page without it. */
 export const SESSION_RESTORE_WAIT_MS = 3000;
 
+/**
+ * The main board's key: the player, not the token string (review of 11.12.2026). The board is recreated on sign-in,
+ * sign-out and a change of player; a refreshed token of the same player (every ~14 minutes and on waking up) used to
+ * remount it mid-game, losing a premove, the selection, the chat draft and the analysis.
+ */
+export function boardKey(token: string | null): string {
+    return auth.tokenSubject(token) ?? (token ? 'signed-in' : 'guest');
+}
+
 export default function App() {
     const {t, language, setLanguage} = useI18n();
     // The token is in memory (services/authToken): on load sign-in is restored by the httpOnly cookie (task 17.5).
@@ -589,8 +598,8 @@ export default function App() {
                 // A page chunk is still downloading: the same quiet empty place as while the session is restored.
                 <Suspense fallback={<div className="flex-1" data-testid="page-loading" aria-busy="true"/>}>
                 <Routes>
-                    <Route path="/" element={<Chessboard key={token ? token : 'guest'}/>}/>
-                    <Route path="/challenge/:inviteCode" element={<Chessboard key={token ? token : 'guest'}/>}/>
+                    <Route path="/" element={<Chessboard key={boardKey(token)}/>}/>
+                    <Route path="/challenge/:inviteCode" element={<Chessboard key={boardKey(token)}/>}/>
                     <Route path="/leaderboard" element={<Leaderboard/>}/>
                     <Route path="/puzzles" element={<PuzzlesPage/>}/>
                     <Route path="/learn" element={<LearnPage/>}/>
