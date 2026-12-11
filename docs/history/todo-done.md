@@ -4811,6 +4811,14 @@ S-6: `_overturn` скидав `chat_banned_until` повністю; тепер �
 `nav/useDocumentTitle.ts`), змінюється з мовою. Тести: `useDocumentTitle.test.tsx`, `browserLanguage.test.ts`;
 сторож `tests/test_page_meta.py`.
 
+### Таск 48.9. Власне вікно підтвердження (12.12.2026)
+`confirmAction(текст)` (`services/confirm.ts`) повертає `Promise<boolean>` з нашого вікна `ui/ConfirmHost.tsx` (на основі
+`Modal`: наш вигляд, Esc, фокус усередині — 48.8; Esc, хрестик і тло — «ні»; питання стають у чергу), змонтованого в
+`App.tsx`. Усі 14 місць (здатися, видалити, розпустити клуб, заблокувати, вийти з турніру, перенести гостьових ботів
+тощо) переведено; без вікна на сторінці (компонент у тесті) — запасний `window.confirm`, тож тести кожного місця
+(підтвердити/скасувати) працюють як були. Ключі `common.confirmTitle`, `common.confirmAction`. Тести:
+`ui/__tests__/ConfirmHost.test.tsx`; сторож `tests/test_confirm_guard.py`.
+
 ## СПРИНТ 49. Прогалини перевірки 11.12
 
 ### Таск 49.5. Відповідальне розкриття й ротація секретів (11.12.2026)

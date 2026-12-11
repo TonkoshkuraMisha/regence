@@ -38,6 +38,7 @@ import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import {showFailure} from './services/failures';
 import {FailureToasts} from './components/ui/FailureToasts';
+import {ConfirmHost} from './components/ui/ConfirmHost';
 import {dropPushSubscription} from './services/push';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 
@@ -721,6 +722,7 @@ export default function App() {
             </main>
             <TranslationHelper/>
             <FailureToasts/>
+            <ConfirmHost/>
             {/* Each window loads on demand (task 48.10) under its own boundary: nothing else waits for it. */}
             {showReport && <Suspense fallback={null}><ReportProblem onClose={() => setShowReport(false)}/></Suspense>}
             {showAuthModal && (

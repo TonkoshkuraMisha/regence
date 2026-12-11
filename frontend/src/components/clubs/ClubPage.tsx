@@ -24,6 +24,7 @@ import {HomeworkList} from './HomeworkList';
 import {TextReportButton} from '../social/Civility';
 import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
+import {confirmAction} from '../../services/confirm';
 
 const FIELD = 'px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light';
 
@@ -146,7 +147,7 @@ export function ClubPage() {
     };
 
     const disband = async () => {
-        if (!window.confirm(t('clubs.disbandConfirm'))) return;
+        if (!(await confirmAction(t('clubs.disbandConfirm')))) return;
         try {
             await clubsApi.disband(id);
             navigate('/clubs');

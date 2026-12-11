@@ -21,6 +21,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {clickStep} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
+import {confirmAction} from '../../services/confirm';
 
 // Game snapshot for rendering: clocks (ms) are values as of the last server message; the state version is needed for make_move.
 interface LiveState {
@@ -323,7 +324,7 @@ export function Chess960LiveGame() {
                                         <Handshake size={14}/> {t('chess960.live.offerDraw')}
                                     </button>
                                     <button type="button" data-testid="c960-live-resign"
-                                            onClick={() => { if (window.confirm(t('chess960.live.resignConfirm'))) action('resign'); }}
+                                            onClick={() => { void confirmAction(t('chess960.live.resignConfirm')).then((yes) => yes && action('resign')); }}
                                             className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-rose-900/60 hover:border-rose-500">
                                         <Flag size={14}/> {t('chess960.live.resign')}
                                     </button>

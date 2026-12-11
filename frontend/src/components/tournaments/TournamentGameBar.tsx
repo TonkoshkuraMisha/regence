@@ -26,6 +26,7 @@ import {eventTitle} from '../../services/timeMachine';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
 import {quietFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 // Server polling period (ms) while after the game we wait for the result to be recorded and the bots to finish the round.
 export const BAR_POLL_MS = 3000;
@@ -124,7 +125,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
         if (!next) return;
         try {
             const outcome = await playMyGame(tournament.id, next.id, tournamentGameHeldHere,
-                () => window.confirm(t('tournaments.abandonedConfirm')));
+                () => confirmAction(t('tournaments.abandonedConfirm')));
             if (outcome === 'cancelled') return;
             if (outcome === 'resume') {
                 navigate('/');

@@ -17,6 +17,7 @@ import {apiRequest} from './http';
 import {UiError} from './apiErrors';
 import {tp, uiMessage} from '../i18n';
 import type {MessageKey} from '../i18n';
+import {confirmAction} from './confirm';
 
 /** How a personality values pieces (in pawns): affects the choice of exchanges, not the engine evaluation. */
 export interface PieceValues {
@@ -216,10 +217,10 @@ export async function importGuestPersonalities(token: string): Promise<ImportRes
  */
 export async function offerGuestPersonalityTransfer(
     token: string,
-    confirm: (message: string) => boolean = (message) => window.confirm(message),
+    askConfirm: (message: string) => boolean | Promise<boolean> = confirmAction,
 ): Promise<ImportResult | null> {
     const count = readGuestPersonalities().length;
-    if (!count || !confirm(tp('auth.importConfirm', count))) {
+    if (!count || !(await askConfirm(tp('auth.importConfirm', count)))) {
         return null;
     }
     return importGuestPersonalities(token);

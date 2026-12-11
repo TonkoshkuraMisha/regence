@@ -25,6 +25,7 @@ import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 
 /** New post field with an attachment; on a filter refusal it shows FlaggedNotice and lets one send it for review. */
@@ -91,8 +92,8 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
 }) {
     const {t, date} = useI18n();
     const loggedIn = Boolean(getToken());
-    const remove = () => {
-        if (!window.confirm(t('feed.deleteConfirm'))) return;
+    const remove = async () => {
+        if (!(await confirmAction(t('feed.deleteConfirm')))) return;
         feedApi.remove(post.id).then(() => onRemoved(post.id)).catch(showFailure());
     };
     return (
