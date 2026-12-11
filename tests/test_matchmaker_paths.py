@@ -347,6 +347,35 @@ async def test_a_cancel_landing_inside_the_restore_is_not_undone(db_session, mon
     assert not await matchmaker.redis.exists(f"queue:prefs:{a.id}")
 
 
+async def test_a_challenge_published_after_the_cancel_survives_the_put_back(db_session, monkeypatch):
+    """
+    Review of #884: the put-back sees the cancel mark on its second check, but the player has published a new challenge
+    right after - only the row the put-back wrote may go, never the new one.
+    """
+    from src.services.matchmaker import _withdrawn_key
+
+    a, = await _users(db_session, 1500)
+    key = f"queue:prefs:{a.id}"
+    prefs = {"user_id": str(a.id), "username": "a", "rating": "1500", "min_rating": "1300", "max_rating": "1700",
+             "base_time_ms": "180000", "increment_ms": "2000", "rated": "0", "published_at": "1000"}
+    await matchmaker.redis.set(_withdrawn_key(a.id), "1")           # the cancel was pressed
+    original_exists = matchmaker.redis.exists
+    calls = 0
+
+    async def scripted_exists(name):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return 0                                                # the first check ran before the cancel
+        found = await original_exists(name)                         # the second one sees the mark...
+        await matchmaker.redis.hset(key, mapping={"published_at": "2000"})   # ...and the player published again
+        return found
+
+    monkeypatch.setattr(matchmaker.redis, "exists", scripted_exists)
+    await matchmaker._restore_challenge(a.id, prefs)
+    assert await matchmaker.redis.hget(key, "published_at") == "2000"
+
+
 async def test_challenges_of_absent_players_are_pruned_and_present_ones_kept(db_session):
     """Task 43.13 (P2-02): a crashed worker ran no cleanup - its players' challenges stayed and gave games against nobody."""
     from tests.test_casual_games import _users
