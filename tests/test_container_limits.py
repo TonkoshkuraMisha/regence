@@ -62,3 +62,9 @@ def test_an_answer_resets_the_count_and_a_database_outage_never_restarts(tmp_pat
     for _ in range(api_healthcheck.RESTART_AFTER * 2):
         assert api_healthcheck.check(live_only, lambda *a: killed.append(a), path) == 1
     assert killed == []
+
+
+def test_the_workers_and_beat_have_health_checks():
+    """Task 43.7: every background service reports its health (`docker compose ps`), not only the API."""
+    for name in ("worker", "worker-simulation", "worker-notify", "beat"):
+        assert SERVICES[name].get("healthcheck", {}).get("test"), name
