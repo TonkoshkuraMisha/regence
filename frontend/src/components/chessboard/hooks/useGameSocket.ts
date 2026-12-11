@@ -43,6 +43,7 @@ import {serverErrorMessage} from '../../../services/apiErrors';
 import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
+import {useLater} from './useLater';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
@@ -311,6 +312,9 @@ export function useGameSocket({
     const [inviteCopied, setInviteCopied] = useState(false);
     const [berserk, setBerserk] = useState<BerserkState>(NO_BERSERK);
 
+    // Self-clearing statuses: their timers die with the board (task 42.20).
+    const later = useLater();
+
     // WebSocket handlers outlive a single render, so current values are read from refs.
     const spectatingRef = useRef<number | null>(spectatingGameId);
     // Whether the watched game is a Chess960 one (spectate_started variant): its positions load without castling (42.16).
@@ -494,13 +498,13 @@ export function useGameSocket({
             setDrawOfferStatus(hasIncomingDrawOffer ? DRAW_OFFER_INCOMING : startMessage);
             playAudio('start');
             // We remove only our own message: within 3 s another status could have taken its place.
-            setTimeout(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), 3000);
+            later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), 3000);
         } else if (hasIncomingDrawOffer) {
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
-    }, [playAudio, navigate]);
+    }, [playAudio, navigate, later]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -604,7 +608,7 @@ export function useGameSocket({
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setDrawOfferStatus(DRAW_DECLINED);
             playAudio('decline');
-            setTimeout(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), 3000);
+            later(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), 3000);
         };
 
         const handleRematchOffered = (data: any) => {
@@ -638,7 +642,7 @@ export function useGameSocket({
                 }
                 setInviteCopied(true);
                 playAudio('offer');
-                setTimeout(() => setInviteCopied(false), 3000);
+                later(() => setInviteCopied(false), 3000);
             }
         };
 
@@ -833,7 +837,7 @@ export function useGameSocket({
             gameSocket.off('move_ack', handleMoveAck);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
-        exitBotGame, playAudio]);
+        exitBotGame, playAudio, later]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
@@ -1145,8 +1149,8 @@ export function useGameSocket({
             navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
         }
         setInviteCopied(true);
-        setTimeout(() => setInviteCopied(false), 2500);
-    }, [createdInviteCode]);
+        later(() => setInviteCopied(false), 2500);
+    }, [createdInviteCode, later]);
 
     const cancelPrivateInvite = useCallback((code?: string | null) => {
         const withdrawn = code ?? createdInviteCode;

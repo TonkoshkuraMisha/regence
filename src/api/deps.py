@@ -118,13 +118,17 @@ async def get_user_or_guest_id(
         raise _not_authenticated() from None
 
 
-def ws_origin_allowed(origin: str | None, allowed: set[str], host: str | None = None) -> bool:
+def ws_origin_allowed(origin: str | None, allowed: set[str], host: str | None = None, scheme: str | None = None) -> bool:
     """
     Whether a WebSocket handshake may proceed by its Origin header (task 35.8). A browser always sends Origin, so a page
     of another site trying to open our socket is refused. Allowed: the same site (the Origin's host name is the host the
     socket was opened on - the site behind nginx under any domain or port), the configured origins (the development
     client on another port) and a client without the header (a native app, a test, the load test: not a browser, no
     cross-site risk).
+
+    scheme - how the socket reached the server ("https" or "http"; None - unknown). On the same-site rule a plain-text
+    page (http) may not open a socket that came over TLS (task 42.18): that page is what a network attacker can
+    rewrite. The other way round stays allowed - a page on https behind a proxy that ends TLS before nginx.
     """
     if origin is None:
         return True
@@ -132,15 +136,24 @@ def ws_origin_allowed(origin: str | None, allowed: set[str], host: str | None = 
         return True
     # The same site: the Origin's host and port are the host the socket was opened on (review 03.12.2026 - comparing
     # the host name alone let another port of the same host through).
-    origin_netloc = urlsplit(origin).netloc.lower()
+    parts = urlsplit(origin)
+    if scheme == "https" and parts.scheme.lower() != "https":
+        return False
+    origin_netloc = parts.netloc.lower()
     return bool(origin_netloc) and host is not None and origin_netloc == host.lower()
+
+
+# The page scheme that matches a socket's own scheme, when no proxy reports it.
+_PAGE_SCHEME = {"wss": "https", "ws": "http"}
 
 
 async def check_ws_origin(websocket: WebSocket) -> None:
     """The WebSocket dependency that runs before the ticket is spent: a foreign Origin closes with 1008."""
     # nginx sets X-Forwarded-Host itself (api_proxy.inc), so a client cannot choose it; the development proxy sets it too.
     host = websocket.headers.get("x-forwarded-host") or websocket.headers.get("host")
-    if not ws_origin_allowed(websocket.headers.get("origin"), settings.ws_allowed_origins, host):
+    # nginx sets X-Forwarded-Proto to its own $scheme (api_proxy.inc); without a proxy the socket's scheme tells it.
+    scheme = websocket.headers.get("x-forwarded-proto") or _PAGE_SCHEME.get(websocket.url.scheme)
+    if not ws_origin_allowed(websocket.headers.get("origin"), settings.ws_allowed_origins, host, scheme):
         raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
 
 

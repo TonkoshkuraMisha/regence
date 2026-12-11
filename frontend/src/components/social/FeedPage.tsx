@@ -26,10 +26,6 @@ import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} fro
 import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
 
-/** Date and time of a post in the player's locale. */
-function when(iso: string | null, code: string): string {
-    return iso ? new Date(iso).toLocaleString(code, {dateStyle: 'short', timeStyle: 'short'}) : '';
-}
 
 /** New post field with an attachment; on a filter refusal it shows FlaggedNotice and lets one send it for review. */
 export function Composer({initial, onPosted}: { initial: AttachmentDraft | null; onPosted: (post: Post) => void }) {
@@ -93,7 +89,7 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
     onRemoved: (id: number) => void;
     linkToPost?: boolean;
 }) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const loggedIn = Boolean(getToken());
     const remove = () => {
         if (!window.confirm(t('feed.deleteConfirm'))) return;
@@ -108,7 +104,7 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
                         <PlayerMarks sponsor={post.sponsor} podium={post.podium}/>
                     </span>
                 ) : <span/>}
-                <span className="text-xs text-boxwood/60 shrink-0">{when(post.created_at, dateLocale.code)}</span>
+                <span className="text-xs text-boxwood/60 shrink-0">{post.created_at ? date(post.created_at, 'short') : ''}</span>
             </header>
             {post.hidden && <p className="text-xs text-rose-300" data-testid="feed-hidden">{t('feed.hidden')}</p>}
             {post.held && <HeldNote/>}
@@ -215,7 +211,7 @@ export function FeedPage() {
 
 /** Post with comments. A held comment is not counted in the counter. */
 export function PostPage() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const {postId} = useParams<{ postId: string }>();
     const navigate = useNavigate();
     const [post, setPost] = useState<Post | null>(null);
@@ -266,7 +262,7 @@ export function PostPage() {
                             <div className="flex items-center justify-between gap-2 text-xs text-boxwood/60">
                                 {c.author ? <Link to={`/profile/${encodeURIComponent(c.author)}`} className="font-bold text-boxwood/90 hover:underline">{c.author}</Link> : <span/>}
                                 <span className="flex items-center gap-2">
-                                    {when(c.created_at, dateLocale.code)}
+                                    {c.created_at ? date(c.created_at, 'short') : ''}
                                     {c.can_delete && (
                                         <button type="button" onClick={() => void removeComment(c.id)} aria-label={t('feed.delete')} title={t('feed.delete')}
                                                 className="text-rose-300"><Trash2 size={12}/></button>

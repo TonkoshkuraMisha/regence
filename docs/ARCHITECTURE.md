@@ -653,6 +653,10 @@ For each section: what it does → files → where the data comes from → how i
   server code or in component markup: the server returns codes, the client returns texts from the catalogs. This is
   checked by the tests `language_policy` (no Russian anywhere), `error_codes`, `bot_content_keys` and the catalog tests on
   the client (identical keys and parameters in both languages).
+- **Dates and numbers** become text only in `frontend/src/i18n/format.ts` (task 49.10): a screen names a style of the
+  `DATE_STYLES` registry (`useI18n().date(value, style)`, `.number(value)`), and the text follows the site's language, not
+  the browser's. The guard `tests/test_date_format_guard.py` fails on `toLocale*String`, `Intl.*Format` or `date-fns`
+  anywhere else in the client.
 - **Appearance:** boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).
@@ -814,7 +818,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/hooks/useBoardKeyboard.ts` (the main board and the puzzle boards), game chat — `chessboard/gameChat.ts`
   (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
-- `i18n/` — the three message catalogs and the translation functions; `test/` — shared test fixtures.
+- `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); `test/` — shared test fixtures.
 
 ## 7. Rules that must not be broken, and how they are checked
 

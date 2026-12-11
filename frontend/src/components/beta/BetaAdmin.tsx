@@ -25,7 +25,7 @@ function positiveInt(raw: string): number | undefined {
 
 /** Invitations: the registration mode (closed by invitation or open), a new code form and a list of codes. */
 export function InvitesPanel() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [invites, setInvites] = useState<Invite[]>([]);
     const [inviteOnly, setInviteOnly] = useState(false);
     const [note, setNote] = useState('');
@@ -100,7 +100,7 @@ export function InvitesPanel() {
                     </span>
                     {invite.expires_at && (
                         <span className="text-boxwood/70">
-                            {t('beta.invites.expires', {date: new Date(invite.expires_at).toLocaleDateString(dateLocale.code)})}
+                            {t('beta.invites.expires', {date: date(invite.expires_at, 'numericDate')})}
                         </span>
                     )}
                     {invite.note && <span className="text-boxwood/85">{invite.note}</span>}
@@ -123,7 +123,7 @@ export function InvitesPanel() {
 
 /** Queue of player messages: tabs by status with counters, the message context and a status change. */
 export function FeedbackPanel() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     // null means unprocessed (new and taken into work).
     const [filter, setFilter] = useState<FeedbackStatus | null>(null);
     const [items, setItems] = useState<FeedbackItem[]>([]);
@@ -161,7 +161,7 @@ export function FeedbackPanel() {
                     <div className="flex flex-wrap gap-x-2 gap-y-0.5 items-baseline">
                         <span className="font-bold">{t(`beta.feedback.statuses.${item.status}`)}</span>
                         <span className="text-boxwood/80">{item.author ?? t('beta.feedback.guest')}</span>
-                        {item.created_at && <span className="text-xs text-boxwood/60">{new Date(item.created_at).toLocaleString(dateLocale.code)}</span>}
+                        {item.created_at && <span className="text-xs text-boxwood/60">{date(item.created_at, 'numericDateTime')}</span>}
                     </div>
                     <p className="whitespace-pre-wrap break-words select-text">{item.message}</p>
                     <span className="font-mono text-xs text-amber-200/80 break-all" data-testid={`beta-feedback-context-${item.id}`}>

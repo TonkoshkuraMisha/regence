@@ -3,6 +3,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket, WS_TICKET_TIMEOUT_MS} from '../gameSocket';
 import {getToken, setToken} from '../authToken';
+import {CONNECTION_STATE_EVENT} from '../connectionState';
 
 class FakeWebSocket {
     static OPEN = 1;
@@ -260,6 +261,37 @@ describe('gameSocket: connecting by a one-time ticket', () => {
         await flush();
         expect(getToken()).toBe(renewed);
         expect(events).not.toContain('regence-auth-expired');
+    });
+
+    it('after a 1008 close the socket is not reported online while the session is being checked (task 42.20)', async () => {
+        let answerRefresh: (value: unknown) => void = () => undefined;
+        vi.stubGlobal('fetch', vi.fn((url: string) => (String(url).endsWith('/auth/refresh')
+            ? new Promise((resolve) => {
+                answerRefresh = resolve;
+            })
+            : Promise.resolve(ticketFor()))));
+        const states: string[] = [];
+        const onState = (data: unknown) => states.push(String((data as {state: string}).state));
+        gameSocket.on(CONNECTION_STATE_EVENT, onState);
+        try {
+            const token = jwtOf(7, 1);
+            setToken(token);
+            gameSocket.connect(token);
+            await flush();
+            FakeWebSocket.instances[0].onopen?.();
+            expect(states.at(-1)).toBe('online');
+
+            FakeWebSocket.instances[0].onclose?.({code: 1008});
+            await flush();
+            // The refresh has not answered yet: the board must already show that the connection is gone.
+            expect(states.at(-1)).not.toBe('online');
+
+            answerRefresh({ok: true, status: 200, json: async () => ({access_token: jwtOf(7, 2)})});
+            await flush();
+            expect(states).not.toContain('offline');
+        } finally {
+            gameSocket.off(CONNECTION_STATE_EVENT, onState);
+        }
     });
 });
 

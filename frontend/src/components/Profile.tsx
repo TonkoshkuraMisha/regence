@@ -8,7 +8,6 @@
 
 import {useState, useEffect} from 'react';
 import {useParams, Link, useNavigate} from 'react-router-dom';
-import {format, parseISO} from 'date-fns';
 import {ratingAxis, type AxisPoint} from './ratingChartAxis';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
@@ -22,12 +21,11 @@ import {
     Target
 } from 'lucide-react';
 import {API_BASE_URL} from '../config/api';
-import type {Locale} from 'date-fns';
 import {gameDisplayDate} from '../services/gameDates';
 import {errorMessage} from '../services/apiErrors';
 import {formatRatingDelta, profileApi} from '../services/profile';
 import type {PlayerStats, ProfileGame, RatingCategory, RatingPoint, UserProfile} from '../services/profile';
-import {getDateLocale, renderUiMessage, useI18n} from '../i18n';
+import {dayKey, formatDate, getLanguage, renderUiMessage, useI18n, type Language} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {displayPlayerName} from '../config/players';
 import {PlayerNameLink} from './PlayerNameLink';
@@ -70,18 +68,17 @@ export interface RatingChartPoint extends AxisPoint {
 
 /** Prepares a graph point: axis and tooltip labels in the interface language. */
 export function toRatingChartPoint(
-    point: RatingPoint, locale: Locale = getDateLocale(), seq: number = 0,
+    point: RatingPoint, language: Language = getLanguage(), seq: number = 0,
 ): RatingChartPoint {
-    const finished = parseISO(point.finished_at);
     return {
         seq,
         game_id: point.game_id,
         rating: point.rating,
         delta: point.delta,
-        dayKey: format(finished, 'yyyy-MM-dd'),
-        date: format(finished, 'd MMM', {locale}),
-        time: format(finished, 'HH:mm'),
-        fullDate: format(finished, 'PPP, HH:mm', {locale}),
+        dayKey: dayKey(point.finished_at),
+        date: formatDate(language, point.finished_at, 'day'),
+        time: formatDate(language, point.finished_at, 'time'),
+        fullDate: formatDate(language, point.finished_at, 'longTime'),
     };
 }
 
@@ -152,7 +149,7 @@ function mostPlayedCategory(stats: PlayerStats | null): RatingCategory {
 
 /** Player profile page by the name from the address; loading the profile, results, games and rating history. */
 export default function Profile() {
-    const {t, dateLocale} = useI18n();
+    const {t, language, date} = useI18n();
     const {targetUsername} = useParams<{ targetUsername: string }>();
     const navigate = useNavigate();
     const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -262,7 +259,7 @@ export default function Profile() {
     const losses = stats?.losses ?? 0;
     const winRate = totalGames > 0 ? Math.round((wins / totalGames) * 100) : 0;
 
-    const chartData = ratingPoints.map((point, seq) => toRatingChartPoint(point, dateLocale, seq));
+    const chartData = ratingPoints.map((point, seq) => toRatingChartPoint(point, language, seq));
     const axis = ratingAxis(chartData);
     const openGame = (gameId: number) => navigate(`/game/${gameId}`);
     const totalPages = Math.max(1, Math.ceil(gamesTotal / GAMES_PAGE_SIZE));
@@ -283,7 +280,7 @@ export default function Profile() {
 
                     <div className="flex items-center gap-2 mt-3 text-boxwood-light/80 text-sm z-10">
                         <Calendar size={16} className="text-amber-600"/>
-                        {t('profile.memberSince', {date: format(parseISO(profile.created_at), 'PPP', {locale: dateLocale})})}
+                        {t('profile.memberSince', {date: date(profile.created_at, 'long')})}
                     </div>
                 </div>
 
@@ -514,7 +511,7 @@ export default function Profile() {
                                             {game.site || '—'}
                                         </td>
                                         <td className="px-4 py-4 text-center text-boxwood/70 font-mono">
-                                            {gameDisplayDate(game.pgn_date, game.finished_at, dateLocale) ?? '—'}
+                                            {gameDisplayDate(game.pgn_date, game.finished_at, language) ?? '—'}
                                         </td>
                                         <td className="px-4 py-4 text-right">
                                             <a

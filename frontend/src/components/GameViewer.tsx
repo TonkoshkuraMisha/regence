@@ -98,7 +98,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     /** The numeric id resolved from a public link (SiteGameRoute, task 35.14b); otherwise the route's own. */
     gameId?: string;
 }) {
-    const {t, dateLocale} = useI18n();
+    const {t, language} = useI18n();
     // Kid mode (task 23.1): no sharing to the feed.
     const kidMode = useKidMode();
     const {gameId: routeId} = useParams<{ gameId: string }>();
@@ -447,7 +447,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const bottomIconBg = isFlipped ? 'bg-acacia text-amber-200' : 'bg-boxwood text-acacia-dark';
 
     const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
-        dateLocale) ?? t('viewer.archivedGame');
+        language) ?? t('viewer.archivedGame');
 
     const squareToSvgCoords = (sq: string): { x: number; y: number } | null => {
         if (!sq || sq.length < 2) return null;

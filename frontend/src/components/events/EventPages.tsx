@@ -23,10 +23,10 @@ const SCOPES: readonly EventScope[] = ['open', 'for_me', 'mine'];
 const REFRESH_MS = 10_000;
 
 /** The one-line facts of a card: format, control, start, players. */
-function facts(event: EventCard, {t, tp}: ReturnType<typeof useI18n>): string {
+function facts(event: EventCard, {t, tp, date}: ReturnType<typeof useI18n>): string {
     const format = event.arena.format === 'swiss'
         ? t('events.swissFacts', {rounds: tp('events.rounds', event.arena.rounds ?? 0)}) : t('events.arenaFacts');
-    const start = new Date(event.arena.starts_at).toLocaleString();
+    const start = date(event.arena.starts_at, 'numericDateTime');
     return `${format} · ${controlLabel(event.arena)} · ${start} · ${t('events.playersOf', {n: event.players, max: event.max_players})}`;
 }
 
