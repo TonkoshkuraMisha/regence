@@ -386,7 +386,11 @@ async def leave_matchmaking_http(current_user: User = Depends(get_current_user))
     return {"status": "left"}
 
 
-@router.post("/matchmaking/invite/{code}/cancel", response_model=None)
+@router.post(
+    "/matchmaking/invite/{code}/cancel", response_model=None,
+    # Each call may write a short-lived withdrawal mark: bounded like the lobby join it pairs with.
+    dependencies=[Depends(rate_limit("invite_cancel", "RATE_LIMIT_MATCHMAKING_JOIN", code="rate_limited"))],
+)
 async def cancel_invite_http(code: str = Path(..., min_length=4, max_length=16),
                              current_user: User = Depends(get_current_user)) -> JsonObject:
     """

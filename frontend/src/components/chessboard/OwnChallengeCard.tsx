@@ -29,6 +29,8 @@ export interface OwnChallenge {
     rated: boolean;
     /** When the challenge was made (Date.now()), for the waiting time. */
     since: number;
+    /** The invitation code of a direct challenge: cancelling withdraws exactly this one. */
+    code?: string;
 }
 
 interface Props {

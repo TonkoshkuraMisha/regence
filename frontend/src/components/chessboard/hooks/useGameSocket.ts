@@ -215,10 +215,12 @@ export interface UseGameSocketResult {
     handleCopyInviteLink: () => void;
     /**
      * Withdraws the player's own invitation (a link or a direct challenge, owner's report of 11.12.2026): POST
-     * /profile/matchmaking/invite/{code}/cancel. The link is dropped at once; a 404 (accepted or expired meanwhile) is
-     * quiet - an accepted one arrives as match_found anyway.
+     * /profile/matchmaking/invite/{code}/cancel. ``code`` - the invitation to withdraw (a direct challenge keeps its
+     * own: the link in the panel is cleared when the game type changes, the sent challenge is not); without it, the link
+     * in the panel. The link is dropped at once; a 404 (accepted or expired meanwhile) is quiet - an accepted one
+     * arrives as match_found anyway.
      */
-    cancelPrivateInvite: () => void;
+    cancelPrivateInvite: (code?: string | null) => void;
     /** Asks the server to make the player a spectator of a game; the board switches on the spectate_started event. */
     handleSpectateGame: (targetGameId: number) => void;
     handleSendChatMessage: () => void;
@@ -1056,10 +1058,11 @@ export function useGameSocket({
         setTimeout(() => setInviteCopied(false), 2500);
     }, [createdInviteCode]);
 
-    const cancelPrivateInvite = useCallback(() => {
-        if (!createdInviteCode) return;
-        setCreatedInviteCode(null);
-        apiResponse(`/profile/matchmaking/invite/${encodeURIComponent(createdInviteCode)}/cancel`, {method: 'POST'})
+    const cancelPrivateInvite = useCallback((code?: string | null) => {
+        const withdrawn = code ?? createdInviteCode;
+        if (!withdrawn) return;
+        if (withdrawn === createdInviteCode) setCreatedInviteCode(null);
+        apiResponse(`/profile/matchmaking/invite/${encodeURIComponent(withdrawn)}/cancel`, {method: 'POST'})
             .catch(quietFailure('withdraw the invitation'));
     }, [createdInviteCode]);
 

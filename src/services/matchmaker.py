@@ -903,8 +903,10 @@ class Matchmaker:
         if raw and int(json.loads(raw).get("creator_id", 0)) != int(user_id):
             return False
         withdrawn = f"invite_withdrawn:{code}"
-        await self.redis.sadd(withdrawn, str(int(user_id)))
-        await self.redis.expire(withdrawn, INVITE_TTL_S)
+        async with self.redis.pipeline(transaction=True) as pipe:  # the mark never exists without its expiry (G-6)
+            pipe.sadd(withdrawn, str(int(user_id)))
+            pipe.expire(withdrawn, INVITE_TTL_S)
+            await pipe.execute()
         return bool(await self.redis.delete(key))
 
     async def accept_private_invite(self, code: str, acceptor_id: int) -> JsonObject | None:

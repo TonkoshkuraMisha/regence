@@ -318,6 +318,15 @@ describe('useGameSocket: game events', () => {
         expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/cancel'))).toHaveLength(1);
     });
 
+    it('cancelPrivateInvite(code) withdraws a sent challenge even after the panel link was cleared (review of #848)', async () => {
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await flush();
+        expect(result.current.createdInviteCode).toBeNull();  // e.g. the game type changed after the challenge was sent
+        await act(async () => result.current.cancelPrivateInvite('sent123'));
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/profile/matchmaking/invite/sent123/cancel'))).toBe(true);
+    });
+
     it('spectate_started: the board switches to another game; during one\'s own — a refusal', async () => {
         const {opts} = mount();
         await flush();
