@@ -299,7 +299,9 @@ class GameWebSocketService {
             if (event.code === 1008) {
                 // 1008: the tokens were revoked (password change, logout everywhere) - or only this ticket was refused (too
                 // old after a slow connect, lost in a Redis restart). The refresh cookie tells which: a refused session logs
-                // out, a working one reconnects, no answer retries (independent review of C-03).
+                // out, a working one reconnects, no answer retries (independent review of C-03). The socket is gone already:
+                // the board shows it at once, not after the refresh answers (task 42.20).
+                if (this.currentToken) this.setState(this.lostState());
                 void this.recheckSession();
                 return;
             }
