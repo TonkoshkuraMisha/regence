@@ -304,6 +304,20 @@ describe('useGameSocket: game events', () => {
         expect(writeText).toHaveBeenCalledTimes(2);
     });
 
+    it('cancelPrivateInvite withdraws the link on the server and drops it at once (owner, 11.12.2026)', async () => {
+        const fetchMock = stubFetch();
+        const {result} = mount();
+        await flush();
+        await emit('invite_created', {code: 'abc'});
+        await act(async () => result.current.cancelPrivateInvite());
+        expect(result.current.createdInviteCode).toBeNull();
+        const cancel = fetchMock.mock.calls.find(([url]) => String(url).includes('/profile/matchmaking/invite/abc/cancel'));
+        expect(cancel?.[1]?.method).toBe('POST');
+        // Nothing to withdraw: no second request.
+        await act(async () => result.current.cancelPrivateInvite());
+        expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/cancel'))).toHaveLength(1);
+    });
+
     it('spectate_started: the board switches to another game; during one\'s own — a refusal', async () => {
         const {opts} = mount();
         await flush();

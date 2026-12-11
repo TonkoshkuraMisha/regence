@@ -582,6 +582,8 @@ export const uk: Messages = {
         casualHint: 'Рейтинг не змінюється',
         findOpponent: 'Знайти суперника',
         cancelSearch: 'Скасувати пошук',
+        cancelLink: 'Скасувати',
+        cancelLinkHint: 'Відкликати посилання: прийняти його вже ніхто не зможе',
         withFriend: 'З другом',
         withFriendHint: 'Створити посилання для гри з другом',
         gameFinished: 'Партію завершено ({result})',

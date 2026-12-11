@@ -466,7 +466,7 @@ export default function Chessboard() {
     const {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
-        handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
+        handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
         berserk, handleBerserk,
     } = useGameSocket({
@@ -1880,7 +1880,11 @@ export default function Chessboard() {
                 )}
 
                 {challengeSent && !gameId && (
-                    <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}/>
+                    <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}
+                                      onCancel={() => {
+                                          cancelPrivateInvite();
+                                          setChallengeSent(null);
+                                      }}/>
                 )}
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
@@ -1961,6 +1965,10 @@ export default function Chessboard() {
                                 handleCreatePrivateInvite();
                             }}
                             onCopyInviteLink={handleCopyInviteLink}
+                            onCancelInvite={() => {
+                                cancelPrivateInvite();
+                                setChallengeSent(null);
+                            }}
                         />
                     )}
                     bots={(

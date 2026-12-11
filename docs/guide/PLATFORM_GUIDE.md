@@ -117,7 +117,8 @@ On **Play → New game** (`/`):
   lobby. If nobody takes it within 30 seconds, the card of your challenge offers a bot instead (the challenge is then
   withdrawn).
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
-- **Challenge a player** from their profile.
+  **Cancel** next to the link withdraws it: nobody can accept it any more.
+- **Challenge a player** from their profile. The card of your challenge has **Cancel** until the player answers.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
   does not change ratings.
 

@@ -18,7 +18,8 @@ The player's profile and everything that pages read about games over HTTP (/prof
 * /games/ref/{ref} - a game link's numeric and public ids (task 35.14b).
 * /games/{id}/pgn - the game record as a file. /games/{id}/blindfold - the "blindfold" mark on one's own casual game.
 
-Login is required for /me, /me/settings, /games/my-active, /matchmaking/join, /leave and /accept and /games/{id}/blindfold;
+Login is required for /me, /me/settings, /games/my-active, /matchmaking/join, /leave, /accept and /invite/{code}/cancel
+and /games/{id}/blindfold;
 the rest is open to everyone. Where the data comes from: profiles and archive - tables users and games, games in progress and
 the lobby - Redis.
 
@@ -383,6 +384,19 @@ async def leave_matchmaking_http(current_user: User = Depends(get_current_user))
     from src.services.matchmaker import matchmaker
     await matchmaker.leave_queue(current_user.id)
     return {"status": "left"}
+
+
+@router.post("/matchmaking/invite/{code}/cancel", response_model=None)
+async def cancel_invite_http(code: str = Path(..., min_length=4, max_length=16),
+                             current_user: User = Depends(get_current_user)) -> JsonObject:
+    """
+    The author withdraws their invitation by link or direct challenge (matchmaker.cancel_private_invite). A code that is
+    gone, already accepted or someone else's - 404 challenge_gone: the client drops its card either way.
+    """
+    from src.services.matchmaker import matchmaker
+    if not await matchmaker.cancel_private_invite(code, current_user.id):
+        raise ApiError(404, "challenge_gone")
+    return {"status": "cancelled"}
 
 
 @router.post("/matchmaking/accept/{target_user_id}", response_model=None)

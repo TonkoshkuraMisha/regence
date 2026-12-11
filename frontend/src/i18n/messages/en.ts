@@ -578,6 +578,8 @@ export const en = {
         casualHint: 'Your rating does not change',
         findOpponent: 'Find an opponent',
         cancelSearch: 'Cancel search',
+        cancelLink: 'Cancel',
+        cancelLinkHint: 'Withdraw the link: nobody can accept it any more',
         withFriend: 'With a friend',
         withFriendHint: 'Create a link to play with a friend',
         gameFinished: 'Game over ({result})',

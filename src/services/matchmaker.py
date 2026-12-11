@@ -887,6 +887,26 @@ class Matchmaker:
         invite: JsonObject = json.loads(raw)
         return invite
 
+    async def cancel_private_invite(self, code: str, user_id: int) -> bool:
+        """
+        The author withdraws their invitation (a link or a direct challenge, owner's report of 11.12.2026: a challenge
+        could not be cancelled). Only the author may: anyone else's code - False, as for a code that does not exist, so
+        the answer does not tell whose a code is. The DELETE is the same single winner as in accept_private_invite: if
+        the opponent has just accepted, the delete finds nothing and the game goes on (False). A code that is not in
+        Redis may be held by a start that will put it back (_put_back_invite), so the withdrawal is written first, as a
+        member of the set ``invite_withdrawn:{code}`` for INVITE_TTL_S, and the delete comes second; the put-back writes
+        first and reads the set second. Whatever the interleaving, a link its author withdrew does not come back. A set,
+        not a value: anyone else's withdrawal (the addressee knows the code) cannot overwrite the author's.
+        """
+        key = f"invite:{code}"
+        raw = await self.redis.get(key)
+        if raw and int(json.loads(raw).get("creator_id", 0)) != int(user_id):
+            return False
+        withdrawn = f"invite_withdrawn:{code}"
+        await self.redis.sadd(withdrawn, str(int(user_id)))
+        await self.redis.expire(withdrawn, INVITE_TTL_S)
+        return bool(await self.redis.delete(key))
+
     async def accept_private_invite(self, code: str, acceptor_id: int) -> JsonObject | None:
         """
         Atomically consumes the invitation and assigns colours (without starting the game). None -- no invitation, it has
@@ -936,13 +956,18 @@ class Matchmaker:
     async def _put_back_invite(self, code: str, raw: str) -> None:
         """
         Returns an invitation consumed by a start that was refused, with the time it had left (expires_at; a link from
-        before that field gets INVITE_TTL_S). A link whose time ran out meanwhile is not returned. NX: a code is random,
+        before that field gets INVITE_TTL_S). A link whose time ran out meanwhile, or that its author withdrew meanwhile
+        (invite_withdrawn, cancel_private_invite), is not returned. NX: a code is random,
         nothing else can have taken it meanwhile, and a put-back never overwrites.
         """
-        expires_at = json.loads(raw).get("expires_at")
+        invite = json.loads(raw)
+        expires_at = invite.get("expires_at")
         left_s = INVITE_TTL_S if expires_at is None else float(expires_at) - self.clock()
         if left_s >= 1:
             await self.redis.set(f"invite:{code}", raw, ex=int(left_s), nx=True)
+            # Written first, read second (see cancel_private_invite): the author withdrew it while the start held it.
+            if await self.redis.sismember(f"invite_withdrawn:{code}", str(int(invite.get("creator_id", 0)))):
+                await self.redis.delete(f"invite:{code}")
 
     async def start_game_from_invite(
             self,
