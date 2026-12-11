@@ -35,6 +35,12 @@ const RECONNECT_DELAY_MS = 1500;
 export const HALF_OPEN_MS = 16_000;
 /** How often the half-open watchdog looks. */
 const WATCHDOG_TICK_MS = 2_000;
+/**
+ * Replacements in a row after which the watchdog stops while no ping arrives (the review of #828): a game the server no
+ * longer counts as live (its link gone, game_over lost) is not pinged, and replacing the socket every 18 s would never
+ * end - the game hooks conclude such a game by their poll.
+ */
+const MAX_SILENT_REPLACEMENTS = 2;
 /** The longest pause between reconnects, however many failed in a row. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
@@ -95,6 +101,8 @@ class GameWebSocketService {
     // A live game is on (setLiveGame): the server pings, so silence means a dead connection (task 43.13, P2-09).
     private liveGame = false;
     private lastFrameAt = 0;
+    // Watchdog replacements since the server last pinged (MAX_SILENT_REPLACEMENTS).
+    private silentReplacements = 0;
     private watchdog: ReturnType<typeof setInterval> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
@@ -267,6 +275,7 @@ class GameWebSocketService {
             // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
             // listener, so the round trip is not stretched by the page's own work.
             if (eventType === 'ping') {
+                this.silentReplacements = 0;         // the server pings: the watchdog may act again
                 this.send('pong', {n: data.n});
                 return;
             }
@@ -303,6 +312,7 @@ class GameWebSocketService {
      * watchdog replaces a socket silent for HALF_OPEN_MS (task 43.13, P2-09).
      */
     setLiveGame(on: boolean) {
+        if (on && !this.liveGame) this.silentReplacements = 0;      // a new live game: the watchdog may act again
         this.liveGame = on;
         if (on) {
             this.lastFrameAt = Date.now();
@@ -317,6 +327,8 @@ class GameWebSocketService {
         const socket = this.ws;
         if (!this.liveGame || !socket || socket.readyState !== WebSocket.OPEN) return;
         if (Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
+        if (this.silentReplacements >= MAX_SILENT_REPLACEMENTS) return;      // the server is not pinging this game
+        this.silentReplacements += 1;
         addBreadcrumb('socket', 'half-open: replaced');
         console.warn(`No frame from the server for ${HALF_OPEN_MS} ms during a game: reconnecting`);
         this.ws = null;                       // its late close event is ignored (onclose checks the socket)
@@ -425,6 +437,7 @@ class GameWebSocketService {
 
     /** Close the connection for good (player logout): the message queue and the scheduled reconnect are dropped. */
     disconnect() {
+        this.setLiveGame(false);
         this.currentToken = null;
         this.currentUser = null;
         this.failures = 0;

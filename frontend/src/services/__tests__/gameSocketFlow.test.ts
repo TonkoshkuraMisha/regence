@@ -76,8 +76,22 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);   // then silence: half-open
         await vi.advanceTimersByTimeAsync(10_000);                // the reconnect pause
         expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
-        gameSocket.setLiveGame(false);
         FakeWebSocket.instances[FakeWebSocket.instances.length - 1].onclose?.({code: 1006});
+    });
+
+    it('a live game the server does not ping stops the watchdog after two replacements (review of #828)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].open();
+        gameSocket.setLiveGame(true);
+        for (let round = 0; round < 5; round += 1) {          // silence, a replacement, the new socket opens - again
+            await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);
+            await vi.advanceTimersByTimeAsync(10_000);
+            FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
+        }
+        expect(FakeWebSocket.instances).toHaveLength(3);      // the first and two replacements, then it gives up
+        FakeWebSocket.instances[2].onclose?.({code: 1006});
     });
 
     it('the connection state: online when open, reconnecting after a drop, offline without network, at once back', async () => {
