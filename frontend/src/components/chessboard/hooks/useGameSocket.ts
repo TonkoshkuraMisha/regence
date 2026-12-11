@@ -190,7 +190,23 @@ function berserkFrom(data: any): BerserkState {
  * claim_after_ms, max_wait_ms (src/services/game_state.opponent_gone_fields); null when the snapshot has none - both
  * players are there.
  */
-export function opponentGoneFrom(data: any): OpponentGone | null {
+/** A position as the server sends it in a refusal, a move_ack or a snapshot (only the fields read from it). */
+export interface ServerPosition {
+    game_id?: number | string | null;
+    state_version?: number | string | null;
+    fen?: string;
+    pgn?: string;
+}
+
+/** The "opponent gone" fields of a game snapshot (websockets / GET /profile/games/my-active). */
+export interface OpponentGoneFields {
+    game_id?: number | string | null;
+    opponent_gone_ms?: number | string | null;
+    claim_after_ms?: number | string | null;
+    max_wait_ms?: number | string | null;
+}
+
+export function opponentGoneFrom(data: OpponentGoneFields | null | undefined): OpponentGone | null {
     const goneMs = Number(data?.opponent_gone_ms);
     if (data?.game_id == null || data.opponent_gone_ms == null || !Number.isFinite(goneMs)) return null;
     return {
@@ -206,7 +222,7 @@ export function opponentGoneFrom(data: any): OpponentGone | null {
  * already shows - a late answer never takes the board back. A position without a version (an old server) is trusted
  * on the game id alone.
  */
-export function isOwnGamePosition(data: any, ownGameId: number | null, watchingGameId: number | null,
+export function isOwnGamePosition(data: ServerPosition | null | undefined, ownGameId: number | null, watchingGameId: number | null,
                                   shownVersion: number): boolean {
     if (ownGameId === null || watchingGameId !== null) return false;
     if (data?.game_id == null || Number(data.game_id) !== ownGameId) return false;
@@ -699,7 +715,7 @@ export function useGameSocket({
 
         // A position of one's own game from outside move_made - a refused move or a move_ack - checked by the caller
         // with isOwnGamePosition: the board, its history and the version the next move is sent with.
-        const putServerPosition = (data: any) => {
+        const putServerPosition = (data: ServerPosition) => {
             const synced = loadSnapshot(data, false);
             if (synced) {
                 setGame(synced);
@@ -718,7 +734,7 @@ export function useGameSocket({
         // this tab's own game, and only the pieces: the ack carries no clocks, san or game_over, so the version is NOT
         // advanced - the move_made of that version (if it still comes) or the next poll applies in full, with clocks,
         // sound, the draw-offer reset and the result (review of #863). A sound was already played for the move.
-        const handleMoveAck = (data: any) => {
+        const handleMoveAck = (data: ServerPosition) => {
             if (!isOwnGamePosition(data, gameIdRef.current, spectatingRef.current, stateVersionRef.current)) return;
             if (data.state_version == null || Number(data.state_version) <= stateVersionRef.current) return;
             const synced = loadSnapshot(data, false);
