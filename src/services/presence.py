@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.types import JsonObject
 from src.db.session import end_reads
 from src.models.user import User
-from src.services import kid_mode, presence_rules
+from src.services import contact_rules, kid_mode, presence_rules
 from src.services.connection_manager import manager
 from src.services.game_state import state_manager
 
@@ -49,9 +49,11 @@ async def visible_to(db: AsyncSession, viewer_id: int, users: Sequence[User]) ->
     when the opponent is a child the viewer may not see.
     """
     hidden_children = await kid_mode.hidden_kids(db, viewer_id, [user.id for user in users])
+    blocked = await contact_rules.blocked_among(db, viewer_id, [user.id for user in users])
     visible = [user.id for user in users
                if presence_rules.may_see(is_self=user.id == viewer_id, shows_presence=user.show_presence,
-                                         is_kid=user.kid_mode, kid_follows_viewer=user.id not in hidden_children)]
+                                         is_kid=user.kid_mode, kid_follows_viewer=user.id not in hidden_children,
+                                         blocked=user.id in blocked)]
     # The status dots are asked by every open page every few seconds: no pool connection is held across the Redis
     # reads below (task 45.20, class 3). Only a read is ended - a caller's pending write is never committed here.
     if not (db.new or db.dirty or db.deleted):

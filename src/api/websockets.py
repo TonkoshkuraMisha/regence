@@ -469,6 +469,10 @@ async def _spectate_game(ctx: ActionContext, data: JsonObject) -> None:
         # game, so the refusal does not tell a stranger that a child plays here.
         await ctx.error("spectate_unavailable")
         return
+    if await contact_rules.blocked_among(ctx.db, ctx.user.id, (game.white_id, game.black_id)):
+        # A block between the viewer and a player (task 45.16, A-8): no watching - the same answer, so it is not told.
+        await ctx.error("spectate_unavailable")
+        return
     await ctx.release_db()      # the check read the database; the Redis round trips below must not hold the connection
 
     if not await manager.add_spectator(game.game_id, ctx.user.id):
