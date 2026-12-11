@@ -3,7 +3,7 @@
 #
 #   pg_backup.sh loop     - a snapshot right away and then every BACKUP_INTERVAL_HOURS hours (default)
 #   pg_backup.sh once     - one snapshot
-#   pg_backup.sh verify   - restore the latest snapshot into a temporary database and check it (at least one player)
+#   pg_backup.sh verify   - restore the latest snapshot into a throwaway side server and check it (at least one player)
 #   pg_backup.sh restore FILE - restore a snapshot into the working database (stop api and worker first!)
 #   pg_backup.sh base     - one base backup for point-in-time recovery
 #   pg_backup.sh drill    - the restore drill: the latest snapshot and the latest base backup + WAL are restored on
@@ -28,9 +28,20 @@
 # The restore drill runs once every BACKUP_DRILL_EVERY_DAYS days (30; 0 - off): both restores run on the side, the
 # database itself is not touched; each run appends a JSON line to BACKUP_DIR/drills.log (the record DEPLOY.md asks for).
 #
+# Side servers (task 51.9): the weekly check and both restores of the drill run in a throwaway PostgreSQL server
+# started inside this container (initdb or a base backup in BACKUP_SIDE_DIR, its own port and socket, no TCP, no WAL
+# archiving), stopped and removed when the check ends, also when it fails. A stop of the container (TERM) is handled at
+# once while the loop waits for the next snapshot; during a restore the shell handles it only when the restore's command
+# returns, so docker stop may kill the container first - then the next check removes the leftover files before it
+# starts (check_server_start, drill_pitr). A restore
+# into the live db server would write WAL as large as the database (archived and shipped off the server by
+# offsite.sh), double its disk for the duration and take the I/O of live games. The only query the live server sees
+# from a check is the drill's read-only count of users and games.
+#
 # Variables: POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, PGHOST (db), BACKUP_DIR (/backups),
 # BACKUP_INTERVAL_HOURS (24), BACKUP_KEEP_DAYS (14), BACKUP_VERIFY_EVERY_DAYS (7), BACKUP_DRILL_EVERY_DAYS (30),
-# BACKUP_ALERT_WEBHOOK_URL; PGDATA_RESTORE (/pgdata - the db volume, for pitr-restore only).
+# BACKUP_ALERT_WEBHOOK_URL, BACKUP_SIDE_DIR (/tmp - the side servers; set only by tests); PGDATA_RESTORE (/pgdata - the
+# db volume, for pitr-restore only).
 set -eu
 
 : "${POSTGRES_USER:?}" "${POSTGRES_PASSWORD:?}" "${POSTGRES_DB:?}"
@@ -48,9 +59,19 @@ CHECK_DB="${POSTGRES_DB}_restore_check"
 WAL_DIR="$BACKUP_DIR/wal"
 BASE_DIR="$BACKUP_DIR/base"
 PGDATA_RESTORE="${PGDATA_RESTORE:-/pgdata}"
-# The side instance of the drill: its own port and socket directory, so it never meets the real database.
+# The side servers: their own ports and data directories and a socket directory with no TCP listener, so they never
+# meet the real database. CHECK_* is the empty server a snapshot is restored into (verify, the drill's dump half),
+# DRILL_* the base backup + WAL of the drill's point-in-time half. BACKUP_SIDE_DIR holds their files and sockets
+# and needs free space about the size of the database while a check runs.
+SIDE_DIR="${BACKUP_SIDE_DIR:-/tmp}"
+SIDE_SOCKET="$SIDE_DIR"
+CHECK_PORT=5434
+CHECK_DATA="$SIDE_DIR/check_pgdata"
 DRILL_PORT=5433
-DRILL_DATA=/tmp/drill_pgdata
+DRILL_DATA="$SIDE_DIR/drill_pgdata"
+# A throwaway server needs no crash safety: without fsync, full-page writes and WAL beyond the minimum a restore is
+# faster and writes less to the disk the live database shares.
+CHECK_SERVER_OPTIONS="-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c wal_level=minimal -c max_wal_senders=0"
 # The longest wait for a side restore before the drill counts as failed.
 DRILL_TIMEOUT_S=3600
 
@@ -67,6 +88,66 @@ alert() {
 wait_for_db() {
     until pg_isready -q -d "$POSTGRES_DB"; do sleep 2; done
 }
+
+# --- Side servers -----------------------------------------------------------------------------------
+
+# Starts a side server on data directory $1 and port $2 with extra server options $3; its log is $1.log.
+side_start() {
+    data="$1" port="$2" options="${3:-}"
+    if ! su-exec postgres pg_ctl -D "$data" -l "$data.log" -w -t "$DRILL_TIMEOUT_S" \
+            -o "-p $port -c listen_addresses='' -k $SIDE_SOCKET -c archive_mode=off $options" start >/dev/null; then
+        tail -n 20 "$data.log" >&2
+        return 1
+    fi
+}
+
+# Stops the side server on data directory $1 and port $2 if it runs and removes its files: a throwaway server needs
+# no clean shutdown. Files left by a killed server (the container's /tmp survives a restart) go too; their process
+# number is stopped only if it is still a postgres process - after a restart it may belong to another one.
+side_remove() {
+    data="$1" port="$2"
+    pid="$(head -n 1 "$data/postmaster.pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" = postgres ]; then
+        su-exec postgres pg_ctl -D "$data" -m immediate -w stop >/dev/null 2>&1 || true
+    fi
+    rm -rf "$data" "$data.log" "$SIDE_SOCKET/.s.PGSQL.$port" "$SIDE_SOCKET/.s.PGSQL.$port.lock"
+}
+
+side_remove_all() {
+    side_remove "$CHECK_DATA" "$CHECK_PORT"
+    side_remove "$DRILL_DATA" "$DRILL_PORT"
+}
+
+# A failed command under set -e, TERM or INT ends the script through the EXIT trap, which removes the side servers. The
+# shell runs a TERM/INT trap only after its foreground command returns: the loop's long wait is a background sleep
+# with `wait`, so a docker stop between checks is handled at once; one that lands during a restore may end in SIGKILL
+# first, and the next check_server_start / drill_pitr clears what was left.
+trap side_remove_all EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+# psql against the check server; never PGHOST, which is the live server.
+check_psql() { psql -h "$SIDE_SOCKET" -p "$CHECK_PORT" "$@"; }
+
+# A fresh, empty check server with the database CHECK_DB. Its superuser has the live owner's name, so pg_restore
+# --no-owner creates everything as that user; a local socket only, so trust needs no password.
+check_server_start() {
+    side_remove "$CHECK_DATA" "$CHECK_PORT"
+    mkdir -p "$CHECK_DATA"
+    chown postgres:postgres "$CHECK_DATA"
+    chmod 700 "$CHECK_DATA"
+    su-exec postgres initdb -D "$CHECK_DATA" -U "$POSTGRES_USER" --auth=trust -E UTF8 --locale=C >/dev/null \
+        && side_start "$CHECK_DATA" "$CHECK_PORT" "$CHECK_SERVER_OPTIONS" \
+        && check_psql -q -d postgres -c "CREATE DATABASE \"$CHECK_DB\""
+}
+
+# Restores snapshot $1 into the check server. The grants of the live roles (the application role of task 35.13) are
+# left out: those roles do not exist on the side server, and the check is about the data, not the rights.
+restore_into_check() {
+    pg_restore --no-owner --no-privileges -h "$SIDE_SOCKET" -p "$CHECK_PORT" -d "$CHECK_DB" "$1"
+}
+
+# --- Snapshots --------------------------------------------------------------------------------------
 
 latest_backup() {
     ls -1 "$BACKUP_DIR"/regence_*.dump 2>/dev/null | sort | tail -n 1
@@ -90,19 +171,22 @@ backup_once() {
 }
 
 # A snapshot that cannot be restored is worse than no snapshot: the problem is discovered on the day of an outage.
+# The restore runs in the check server (task 51.9), never in the live one.
 verify_latest() {
     file="$(latest_backup)"
     [ -n "$file" ] || { alert "no snapshots in $BACKUP_DIR"; return 1; }
-    psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$CHECK_DB\"" -c "CREATE DATABASE \"$CHECK_DB\""
     status=0
     reason="failed to restore"
-    if pg_restore --no-owner -d "$CHECK_DB" "$file"; then
-        summary="$(psql -At -d "$CHECK_DB" -c \
+    if ! check_server_start; then
+        status=1
+        reason="could not be checked: the side server did not start"
+    elif restore_into_check "$file"; then
+        summary="$(check_psql -At -d "$CHECK_DB" -c \
             "SELECT (SELECT version_num FROM alembic_version) || ' users=' || (SELECT count(*) FROM users)
                     || ' games=' || (SELECT count(*) FROM games)")" || status=1
         # A snapshot of an empty database restores fine and is useless (task 45.20, F-8): a schema without a single
         # player means pg_dump read the wrong database or the data was gone before the snapshot.
-        users="$(psql -At -d "$CHECK_DB" -c "SELECT count(*) FROM users")" || { status=1; reason="could not be read"; }
+        users="$(check_psql -At -d "$CHECK_DB" -c "SELECT count(*) FROM users")" || { status=1; reason="could not be read"; }
         if [ "$status" -eq 0 ] && [ "${users:-0}" -lt 1 ]; then
             status=1
             reason="holds no players (revision $summary)"
@@ -111,7 +195,7 @@ verify_latest() {
     else
         status=1
     fi
-    psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$CHECK_DB\""
+    side_remove "$CHECK_DATA" "$CHECK_PORT"
     [ "$status" -eq 0 ] || alert "snapshot $(basename "$file") $reason"
     return "$status"
 }
@@ -204,56 +288,56 @@ pitr_restore() {
 
 now_s() { date -u '+%s'; }
 
-# Restores the latest base backup + WAL on a side instance (its own port and socket, no archiving) and prints
-# "seconds users games last_game_id base"; the side instance is removed afterwards.
+# Restores the latest base backup + WAL on a side server and prints "seconds users games last_game_id base"; the side
+# server is removed afterwards.
 drill_pitr() {
     base="$(latest_base)"
     [ -n "$base" ] || { log "drill: no base backups in $BASE_DIR"; return 1; }
-    rm -rf "$DRILL_DATA"
+    side_remove "$DRILL_DATA" "$DRILL_PORT"
     mkdir -p "$DRILL_DATA"
     started="$(now_s)"
     prepare_recovery "$base" "$DRILL_DATA" "$WAL_DIR" ""
     # Recovery refuses to start with fewer connections than the primary had (task 43.6 sets them on the command line, so
     # they are not in the copied files): the primary's number is read from the backup's control file.
     connections="$(su-exec postgres pg_controldata "$DRILL_DATA" | awk -F: '/max_connections setting/ {gsub(/ /, "", $2); print $2}')"
-    if ! su-exec postgres pg_ctl -D "$DRILL_DATA" -l /tmp/drill_pg.log -w -t "$DRILL_TIMEOUT_S" \
-            -o "-p $DRILL_PORT -c listen_addresses='' -k /tmp -c archive_mode=off -c max_connections=${connections:-100}" \
-            start >/dev/null; then
-        tail -n 20 /tmp/drill_pg.log
-        rm -rf "$DRILL_DATA"
+    if ! side_start "$DRILL_DATA" "$DRILL_PORT" "-c max_connections=${connections:-100}"; then
+        side_remove "$DRILL_DATA" "$DRILL_PORT"
         return 1
     fi
     status=0
-    until [ "$(psql -h /tmp -p "$DRILL_PORT" -At -d "$POSTGRES_DB" -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = "f" ]; do
+    until [ "$(psql -h "$SIDE_SOCKET" -p "$DRILL_PORT" -At -d "$POSTGRES_DB" -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = "f" ]; do
         [ $(( $(now_s) - started )) -lt "$DRILL_TIMEOUT_S" ] || { status=1; break; }
         sleep 2
     done
     seconds=$(( $(now_s) - started ))
-    counts="$(psql -h /tmp -p "$DRILL_PORT" -At -F ' ' -d "$POSTGRES_DB" -c \
+    counts="$(psql -h "$SIDE_SOCKET" -p "$DRILL_PORT" -At -F ' ' -d "$POSTGRES_DB" -c \
         "SELECT count(*), (SELECT count(*) FROM games), coalesce((SELECT max(id) FROM games), 0) FROM users")" || status=1
-    su-exec postgres pg_ctl -D "$DRILL_DATA" -m fast -w stop >/dev/null || true
-    rm -rf "$DRILL_DATA"
+    side_remove "$DRILL_DATA" "$DRILL_PORT"
     [ "$status" -eq 0 ] || return 1
     echo "$seconds $counts $(basename "$base")"
 }
 
-# Restores the latest snapshot into a temporary database; prints "seconds users games file".
+# Restores the latest snapshot into the check server; prints "seconds users games file". The seconds count the
+# restore and the count, not the start of the empty server (a real restore goes into a server that already runs).
 drill_dump() {
     file="$(latest_backup)"
     [ -n "$file" ] || return 1
+    check_server_start || { side_remove "$CHECK_DATA" "$CHECK_PORT"; return 1; }
     started="$(now_s)"
-    psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$CHECK_DB\"" -c "CREATE DATABASE \"$CHECK_DB\""
     status=0
-    pg_restore --no-owner -d "$CHECK_DB" "$file" || status=1
-    counts="$(psql -At -F ' ' -d "$CHECK_DB" -c "SELECT count(*), (SELECT count(*) FROM games) FROM users")" || status=1
-    psql -q -d postgres -c "DROP DATABASE IF EXISTS \"$CHECK_DB\""
+    restore_into_check "$file" || status=1
+    counts="$(check_psql -At -F ' ' -d "$CHECK_DB" -c "SELECT count(*), (SELECT count(*) FROM games) FROM users")" \
+        || status=1
+    side_remove "$CHECK_DATA" "$CHECK_PORT"
     [ "$status" -eq 0 ] || return 1
     echo "$(( $(now_s) - started )) $counts $(basename "$file")"
 }
 
-# The drill: both ways back, timed, with the live counts next to them; one JSON line in drills.log per run.
+# The drill: both ways back, timed, with the live counts next to them; one JSON line in drills.log per run. The live
+# counts are the drill's only query to the live server, in a read-only transaction.
 drill() {
-    live="$(psql -At -F ' ' -d "$POSTGRES_DB" -c "SELECT count(*), (SELECT count(*) FROM games) FROM users")"
+    live="$(PGOPTIONS='-c default_transaction_read_only=on' psql -At -F ' ' -d "$POSTGRES_DB" -c \
+        "SELECT count(*), (SELECT count(*) FROM games) FROM users")"
     ok=true
     dump="$(drill_dump)" || { ok=false; dump="failed"; }
     pitr="$(drill_pitr)" || { ok=false; pitr="failed"; }
@@ -288,7 +372,7 @@ case "${1:-loop}" in
         backup_once
         ;;
     verify)
-        wait_for_db
+        # The check needs nothing from the live server: the snapshot file and the side server are enough.
         verify_latest
         ;;
     restore)
@@ -317,7 +401,9 @@ case "${1:-loop}" in
             base_once || true
             verify_if_due
             drill_if_due
-            sleep "$((INTERVAL_HOURS * 3600))"
+            # In the background with wait, so a TERM (docker stop) is handled now, not when the sleep would end.
+            sleep "$((INTERVAL_HOURS * 3600))" &
+            wait $!
         done
         ;;
     *)

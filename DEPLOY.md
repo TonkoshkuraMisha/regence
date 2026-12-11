@@ -261,9 +261,22 @@ The `backup` service takes a DB snapshot immediately at start and then every `BA
 on the same disk will not survive the loss of the disk or the server.
 
 **Restore verification runs by itself:** after a snapshot the `backup` service, once every `BACKUP_VERIFY_EVERY_DAYS` days (7;
-0 — disabled), restores the latest snapshot into a temporary database; a snapshot without a single player counts as failed (task 45.20). A snapshot or verification failure is written to the log as an
+0 — disabled), restores the latest snapshot into a throwaway side server; a snapshot without a single player counts as failed (task 45.20). A snapshot or verification failure is written to the log as an
 `ERROR` line and sent by POST request to `BACKUP_ALERT_WEBHOOK_URL`, if set (the receiver can be anything: Slack, a bridge to Telegram,
 a monitoring service).
+
+**The check and the drill never restore into the live database server (task 51.9).** Each restore goes into a
+throwaway PostgreSQL server started inside the `backup` container: a fresh `initdb` (or the base backup) in
+the container's `/tmp`, its own port and a local socket, no TCP, no WAL archiving, no fsync. It is
+stopped and deleted when the check ends, also when it fails. A `docker stop` while the service waits for the next
+snapshot stops it at once; one that lands in the middle of a restore may kill the container before the cleanup runs
+(the shell handles the signal only when the restore's command returns), and then the next check deletes the leftover
+files before it starts. A restore into the live `db` server would write WAL as large as the whole database (archived into `BACKUP_DIR/wal` and shipped off the server),
+double its disk for the duration and take the disk I/O of live games. The only query the live server sees is the
+drill's read-only count of users and games. What it costs instead: free space on the Docker disk about the size of the
+database while a check runs, within the `backup` container's own limits (1 CPU, 1 GB of memory). CI's production stack
+job proves it: a database named like the old check's (`<POSTGRES_DB>_restore_check`) comes through `verify` and `drill`
+on the live server with the same oid.
 
 **An off-server copy** is the optional service `backup-offsite` (rclone), enabled by a profile:
 
@@ -282,7 +295,7 @@ lifecycle rule are on the owner.
     # a snapshot right now (for example, before an update with migrations)
     docker compose run --rm --no-deps backup once
 
-    # check: the latest snapshot is restored into a temporary database and readable
+    # check: the latest snapshot is restored into a throwaway side server and readable
     docker compose run --rm --no-deps backup verify
 
 Check restoration regularly (at least once a week, for example with a cron job running `verify`):
