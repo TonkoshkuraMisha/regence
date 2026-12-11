@@ -253,9 +253,12 @@ export default function App() {
             setSessionChecked(true);
             if (inviteCode && !restored) setShowAuthModal(true);
         });
+        // A page back from a laptop's sleep or an offline spell refreshes a due session at once (task 43.10).
+        const stopWakeRefresh = auth.installWakeRefresh();
         return () => {
             clearTimeout(giveUp);
             unsubscribe();
+            stopWakeRefresh();
         };
     }, [inviteCode]);
 

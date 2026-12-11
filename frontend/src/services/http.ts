@@ -4,15 +4,17 @@
 // with a Content-Type header. A server refusal becomes a UiError with text by error code (apiErrors.ts, codes —
 // src/core/errors.py); network unavailable — UiError "no connection". Components do not hit the network themselves: they call a service,
 // and the service calls apiRequest (JSON response) or apiFetch (whole response: PGN text, headers) (project rule: a component
-// renders, services/*.ts goes to the network). apiResponse leaves the status to the caller: the game hooks read 401, 409, 429
-// and 5xx themselves (refresh the session, retry the bot move). The only other fetch is in authToken.ts: http.ts reads the
-// token from it, and its refresh and logout requests carry the cookie, not the token.
+// renders, services/*.ts goes to the network). apiResponse leaves the status to the caller: the game hooks read 409, 429
+// and 5xx themselves (retry the bot move). A 401 to a request that carried a token is answered here (task 43.10): one
+// session refresh (shared by every request that got it at once) and one repeat with the new token - after a laptop's
+// sleep the first actions used to fail until the refresh timer woke up. The only other fetch is in authToken.ts: http.ts
+// reads the token from it, and its refresh and logout requests carry the cookie, not the token.
 
 import {API_BASE_URL} from '../config/api';
 import {uiMessage} from '../i18n';
 import type {MessageKey} from '../i18n';
 import {readApiErrorOr, UiError} from './apiErrors';
-import {getToken} from './authToken';
+import {getToken, refreshOutcome} from './authToken';
 import {addBreadcrumb, CLIENT_ERRORS_PATH, newRequestId} from './breadcrumbs';
 
 /** HTTP "no content" response: such a request returns undefined, it has no body. */
@@ -24,12 +26,39 @@ export type Fallback = MessageKey | ((status: number) => MessageKey);
 /** Full address of an API path — for links (href of a PGN download etc.), not for requests from code. */
 export const apiUrl = (path: string) => `${API_BASE_URL}/api/v1${path}`;
 
+/** HTTP "unauthorised": the access token was refused (expired, revoked). */
+const UNAUTHORISED = 401;
+/** Paths of the sign-in itself: their 401 is the answer (a wrong password), not an expired token. */
+const AUTH_PATHS = '/auth/';
+
 /**
  * Request to /api/v1{path} without a status check: the caller reads the status itself. The token, Content-Type and request
  * number are added as in apiFetch, headers from init extend them (not replace); a network failure is rethrown as fetch does.
+ * A 401 to a request that carried a token gets one session refresh and one repeat (task 43.10); with no new token (no
+ * session - the player is logged out by authToken, or no answer) the 401 is returned as it came. Repeating is safe: a 401
+ * means the server refused the request before doing anything.
  */
 export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
     const token = getToken();
+    const res = await send(path, init, token);
+    // Logged out meanwhile (this tab or another): a refresh now would sign the player back in with the cookie the logout
+    // has not erased yet - the 401 stays the answer.
+    if (res.status !== UNAUTHORISED || !token || path.startsWith(AUTH_PATHS) || getToken() === null) return res;
+    const outcome = await refreshOutcome();
+    return outcome.kind === 'token' ? send(path, init, outcome.token, true) : res;
+}
+
+/** A caller's headers, without its Authorization when the repeat must carry the new token instead. */
+function withoutAuth(headers: Record<string, string> | undefined, drop: boolean): Record<string, string> | undefined {
+    if (!drop || !headers) return headers;
+    return Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'authorization'));
+}
+
+/**
+ * One request to /api/v1{path} with this token (or none), traced in the breadcrumbs. replaceAuth - the repeat after a
+ * refresh: a caller's own Authorization header (many pass the token they read) would carry the refused token again.
+ */
+async function send(path: string, init: RequestInit, token: string | null, replaceAuth = false): Promise<Response> {
     // End-to-end request number: the server writes it to every log line and returns it in X-Request-ID; it is also in the reports
     // of page errors (clientErrors.ts). Requests of the reports themselves are not traced.
     const requestId = newRequestId();
@@ -43,7 +72,7 @@ export async function apiResponse(path: string, init: RequestInit = {}): Promise
                 ...(typeof init.body === 'string' ? {'Content-Type': 'application/json'} : {}),
                 ...(token ? {Authorization: `Bearer ${token}`} : {}),
                 'X-Request-ID': requestId,
-                ...(init.headers as Record<string, string> | undefined),
+                ...withoutAuth(init.headers as Record<string, string> | undefined, replaceAuth),
             },
         });
     } catch (err) {
