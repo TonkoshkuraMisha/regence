@@ -4,7 +4,7 @@
 // The players register once for the whole file: registration is limited to 5 accounts per hour per IP.
 
 import {expect, test, type Browser, type Page} from '@playwright/test';
-import {openNewGame, uniqueName} from './helpers.ts';
+import {openNewGame, uniqueName, confirmInPage} from './helpers.ts';
 
 const PASSWORD = 'e2e-pass-12345';
 
@@ -43,12 +43,9 @@ async function move(mover: Page, opponent: Page, from: string, to: string) {
 }
 
 async function resign(page: Page) {
-    // Resignation is confirmed by a system dialog; Playwright dismisses it by default.
-    page.once('dialog', (dialog) => {
-        expect(dialog.message()).toBe('Do you really want to resign?');
-        void dialog.accept();
-    });
+    // Resignation is confirmed in the site's own window (task 48.9), with the question checked.
     await page.getByRole('button', {name: 'Resign'}).click();
+    await confirmInPage(page, 'Do you really want to resign?');
 }
 
 async function startFriendGame(creator: Page, acceptor: Page, color: 'white' | 'black') {

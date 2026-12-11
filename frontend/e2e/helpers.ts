@@ -102,3 +102,15 @@ export async function playFirstMove(page: Page): Promise<void> {
     await cell(move!.to).click();
     await expect(abort).toBeHidden({timeout: 15_000});      // the move counted: "Resign" replaces "Abort game"
 }
+
+/**
+ * Answers the site's own confirmation window (task 48.9: no browser window.confirm any more): checks the question when
+ * one is given, presses "Confirm" and waits for the window to close.
+ */
+export async function confirmInPage(page: Page, question?: string | RegExp): Promise<void> {
+    const dialog = page.getByTestId('confirm-dialog');
+    await expect(dialog).toBeVisible();
+    if (question) await expect(page.getByTestId('confirm-message')).toHaveText(question);
+    await page.getByTestId('confirm-ok').click();
+    await expect(dialog).toBeHidden();
+}
