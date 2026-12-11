@@ -231,7 +231,7 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
 
     await manager.revoke_sessions(user.id)
     # The signed-in devices and their refresh keys go too, like "log out everywhere" (task 51.8).
-    await auth_sessions.forget_all(user.id)
+    await auth_sessions.forget_all_after_revoke(user.id)
     return user
 
 

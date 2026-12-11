@@ -200,6 +200,10 @@ async def _guard(request: Request, db: AsyncSession) -> None:
     (engine_locked_in_game) or, for a request without a token, someone's from the same address (engine_locked_guest_ip).
     A request of another account from the address of the player in a game is let through, but recorded as an anti-cheat signal.
     When Redis fails the check falls back to the database (_check_without_redis) and never simply lets the request through.
+    The other players at the address are looked up in one batch (state_manager.active_games_of, task 51.8). Unlike the
+    requester's own check (get_active_game_id), that batch does NOT recover a game whose Redis hash is missing (Redis
+    restarted before the game was restored from the database): for that short window such a game does not lock its
+    address and leaves no same-address signal. The requester's own live game is still found on that path.
     """
     from src.services.game_state import state_manager
 

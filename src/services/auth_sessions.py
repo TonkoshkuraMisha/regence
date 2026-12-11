@@ -370,6 +370,21 @@ async def forget_all(user_id: int) -> None:
     raise SessionStoreUnavailable("the device list kept changing while being erased")
 
 
+async def forget_all_after_revoke(user_id: int) -> None:
+    """
+    forget_all after the token version bump is committed (revoke_everywhere, the e-mail password reset, the account
+    deletion). The bump already refuses every old token, and the refresh route and the device list erase what is left
+    when it is next seen - so a failure here (Redis unreachable, or the list kept changing) is logged with the player
+    and swallowed: the committed password change still answers success and gives the client its new session (review
+    of #860: a SessionStoreUnavailable here answered 500 after the change, or signed the player out).
+    """
+    try:
+        await forget_all(user_id)
+    except (SessionStoreUnavailable, RedisError, OSError) as exc:
+        logger.warning("Signed-in devices of user %s not erased after a revoke (the token version refuses them): %r",
+                       user_id, exc)
+
+
 def _token_key_of(entry: str | None) -> str | None:
     """The Redis key of a device's current refresh token, from its stored entry; None - unreadable."""
     try:
@@ -396,7 +411,7 @@ async def revoke_everywhere(db: AsyncSession, user: User) -> None:
     await web_push.forget_all(db, user.id)
     await db.commit()
     await manager.revoke_sessions(user.id)
-    await forget_all(user.id)                          # the listed devices' refresh keys too (task 51.8)
+    await forget_all_after_revoke(user.id)             # the listed devices' refresh keys too (task 51.8)
 
 
 async def devices(user_id: int, current_token: str | None, *, token_version: int) -> list[JsonObject]:

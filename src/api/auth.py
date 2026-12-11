@@ -199,8 +199,9 @@ async def refresh_session(request: Request, response: Response,
     the token expires. 401 - there is no session or it was revoked (logout, "log out everywhere", password change, account
     deletion).
     The version is checked before anything is written (task 51.8): the token's owner is read, compared with the
-    database, and only a token of the player's current version is rotated - a revoked one is erased and refused, it no
-    longer gets a fresh 30-day key and its device back in the list first.
+    database, and only a token of the player's current version is rotated - a revoked (older) one is erased and refused,
+    it no longer gets a fresh 30-day key and its device back in the list first; a newer one (the read lagged) is
+    refused but kept.
     """
     token = auth_sessions.read_refresh_cookie(request.cookies)
     try:
@@ -208,9 +209,12 @@ async def refresh_session(request: Request, response: Response,
         user = await db.get(User, owner[0]) if owner else None
         await end_reads(db)                       # the read is done: no pool connection held across the Redis swap
         version = (user.token_version or 0) if user is not None else None
-        if owner is not None and (user is None or user.deleted_at is not None or version != owner[1]):
+        if owner is not None and (user is None or user.deleted_at is not None
+                                  or (version is not None and owner[1] < version)):
             await auth_sessions.revoke(token)     # a revoked sign-in: its key and its device go, nothing new is written
             return _refresh_refused()
+        # A record NEWER than the version just read means the database read lagged a commit: it is not erased (as in
+        # the device list, only an older version is), rotate refuses it without writing and the answer is 401.
         found = await auth_sessions.rotate(token, request.headers.get("user-agent"),
                                            version=version) if version is not None else None
     except auth_sessions.SessionStoreUnavailable:
