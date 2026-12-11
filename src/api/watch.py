@@ -1,8 +1,9 @@
 # --- FILE: src/api/watch.py ---
 """
 "Watch" (task 16.3): the archive of masters' games with filters, the "Game of the day" and "fun collections". Games in progress
-now -
-GET /profile/games/live. Filters are in SQL: player name, years (pgn_date starts with the year), opening code (eco), result.
+now between people - GET /profile/games/live; games of players against bots - GET /watch/bot-games (owner's report of
+11.12.2026; the positions come from src/services/live_bot_games.py). Filters are in SQL: player name, years (pgn_date
+starts with the year), opening code (eco), result.
 """
 
 import datetime as dt
@@ -15,6 +16,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from src.api.deps import optional_user
 from src.api.rate_limit import rate_limit
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -22,8 +24,9 @@ from src.models.collection import CollectionEntry
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import FINISHED_RESULTS, GameResult
 from src.models.user import User
-from src.services import player_kinds
+from src.services import contact_rules, kid_mode, player_kinds
 from src.services.collections import COLLECTIONS
+from src.services.live_bot_games import live_bot_games
 
 router = APIRouter(dependencies=[Depends(rate_limit("watch", "RATE_LIMIT_PUZZLES"))])
 
@@ -109,3 +112,24 @@ async def collections(db: AsyncSession = Depends(get_db)) -> JsonObject:
         if collection in result:
             result[collection].append({**_item(game), "value": value})
     return {"collections": result}
+
+
+@router.get("/bot-games", response_model=None)
+async def bot_games(db: AsyncSession = Depends(get_db), viewer: User | None = Depends(optional_user)) -> list[JsonObject]:
+    """
+    Games of players against bots going on now (moved within live_bot_games.LIVE_TTL_S), the most recently moved first:
+    the player's name and colour, the bot id (its name is in the client catalogue), the position, the last move and the
+    move number. The same viewing rules as for live games between people: a child's game only for the players the child
+    follows (kid_mode.hidden_kids), and nothing across a block in either direction (contact_rules.blocked_among).
+    """
+    rows = await live_bot_games.current()
+    if not rows:
+        return []
+    ids = {int(row["user_id"]) for row in rows}
+    names = dict((await db.execute(select(User.id, User.username).where(User.id.in_(ids)))).tuples().all())
+    hidden = await kid_mode.hidden_kids(db, viewer.id if viewer else None, ids)
+    if viewer is not None:
+        hidden |= await contact_rules.blocked_among(db, viewer.id, ids)
+    return [{"username": names[uid], "bot_id": row["bot_id"], "player_color": row["player_color"], "fen": row["fen"],
+             "last_move": row["last_move"], "move_number": row["move_number"]}
+            for row in rows if (uid := int(row["user_id"])) in names and uid not in hidden]

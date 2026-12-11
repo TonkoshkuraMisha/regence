@@ -1,6 +1,6 @@
 // --- FILE: frontend/src/services/watch.ts ---
-// "Watch" (task 16.3): ongoing games (/profile/games/live), master archive with filters, "Game of the day" and "fun
-// collections" (/watch/*).
+// "Watch" (task 16.3): ongoing games (/profile/games/live), games of players against bots (/watch/bot-games, owner's
+// report of 11.12.2026), master archive with filters, "Game of the day" and "fun collections" (/watch/*).
 // Routes - src/api/watch.py and src/api/profile.py (ongoing games); all open without sign-in. The archive - historical
 // master games loaded from PGN (src/db/seed.py); collections are precomputed by scripts/build_collections.py
 // (table collection_entries), the server only serves them.
@@ -17,6 +17,19 @@ export interface ArchiveGame {
     site: string | null;
     result: string | null;
     eco: string | null;
+}
+
+/**
+ * A game of a player against a bot going on now (GET /watch/bot-games, src/services/live_bot_games.py): the position
+ * after the bot's last reply, refreshed on every bot move. bot_id - a historical bot or "custom" (a workshop opponent).
+ */
+export interface BotGameItem {
+    username: string;
+    bot_id: string;
+    player_color: 'white' | 'black';
+    fen: string;
+    last_move: string;
+    move_number: number;
 }
 
 /** Archive filters (GET /watch/archive): part of a player's name, years, opening code, result and page offset. */
@@ -42,6 +55,8 @@ export const PAGE_SIZE = 20;
 export const watchApi = {
     /** Games between humans in progress right now. */
     live: () => get<LiveGameItem[]>('/profile/games/live'),
+    /** Games of players against bots in progress (positions after the bots' last replies). */
+    botGames: () => get<BotGameItem[]>('/watch/bot-games'),
     archive: (filters: ArchiveFilters) => {
         const params = new URLSearchParams({limit: String(PAGE_SIZE)});
         for (const [key, value] of Object.entries(filters)) {

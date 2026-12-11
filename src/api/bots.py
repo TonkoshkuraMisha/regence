@@ -9,7 +9,9 @@ Bots (/bots): the catalogue of opponents, the bot's move, the reply to a draw of
   (src/services/bots/personality.py). Both are under the RATE_LIMIT_BOT_MOVE limit and the fair-play rule: during
   one's own game with a human an engine move cannot be obtained. The bot's "thinking" time is computed by the server
   (calculate_authentic_thinking_time_ms), the client keeps the pause.
-* A game with a bot runs on the client and is saved in full after it ends (/save-game). The result is determined by the server,
+* A game with a bot runs on the client and is saved in full after it ends (/save-game). For spectators every bot reply
+  of a signed-in player also records the position in src/services/live_bot_games.py (listed by GET /watch/bot-games);
+  the save takes the game off that list. The result is determined by the server,
 not
   the client: the moves are replayed, the result is taken from the board; resignation gives only a loss to the player; on a
   fallen
@@ -65,6 +67,7 @@ from src.services.bots.philidor import resolve_stockfish_path
 from src.services.bots.repetition import MAX_SEEN_POSITIONS
 from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, engine_work
 from src.services.game_engine import board_from_start_fen, flag_outcome, is_standard_start, legal_move, terminal_outcome
+from src.services.live_bot_games import live_bot_games
 from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
 
@@ -749,6 +752,7 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
     )
     # The reply is kept in a ladder or tournament session: the saved game's bot moves must be these (task 43.5).
     await ladder_service.note_bot_reply(user_id, board, payload.bot_id, result["uci"])
+    await live_bot_games.note_reply(user_id, payload.bot_id, payload.fen, result["uci"], result["fen_after"])
 
     return BotMoveResponse(
         bot_id=payload.bot_id,
@@ -792,6 +796,7 @@ async def get_custom_bot_move(
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
     await ladder_service.note_bot_reply(user_id, board, requested_key, result["uci"])   # task 43.5
+    await live_bot_games.note_reply(user_id, CUSTOM_BOT_ID, payload.fen, result["uci"], result["fen_after"])
     return BotMoveResponse(
         bot_id=bot.bot_id,
         uci=result["uci"],
@@ -954,6 +959,7 @@ async def save_bot_game(
     # A repeat of a save whose answer was lost (task 41.44): the game is already written - its answer again, before the
     # ladder or tournament checks, which would refuse the closed session.
     user_id = current_user.id  # read now: a refused copy below rolls the session back and expires the row
+    await live_bot_games.finish(user_id)  # the game is over whatever the save answers: off the spectators' list
     if payload.save_id is not None and (saved := await _already_saved(db, user_id, payload.save_id)) is not None:
         return saved
     if payload.bot_id != CUSTOM_BOT_ID and payload.bot_id not in BOT_METADATA:

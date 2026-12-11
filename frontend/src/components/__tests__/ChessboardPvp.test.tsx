@@ -736,6 +736,7 @@ describe('a direct challenge from the profile (17.1)', () => {
             '/profile/games/live': () => [],
             '/profile/games/my-active': () => ({active: false}),
             '/social/challenge/magnus': () => ({sent: true, online: true}),
+            '/profile/matchmaking/invite/abc12345/cancel': () => ({status: 'cancelled'}),
         });
         vi.stubGlobal('fetch', fetchMock);
         render(
@@ -751,9 +752,15 @@ describe('a direct challenge from the profile (17.1)', () => {
         expect(card).toHaveTextContent('TestPlayer');
         expect(card).toHaveTextContent('magnus');
         expect(screen.getByTestId('own-challenge-terms')).toHaveTextContent('3 min + 2 sec/move · Blitz · Rated');
-        expect(screen.queryByTestId('own-challenge-cancel')).toBeNull();
-        const call = (fetchMock as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls
-            .find(([url]) => String(url).includes('/social/challenge/magnus'))!;
+        const calls = () => (fetchMock as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls;
+        const call = calls().find(([url]) => String(url).includes('/social/challenge/magnus'))!;
         expect(JSON.parse(String(call[1].body))).toEqual({code: 'abc12345'});
+
+        // The owner's report of 11.12.2026: a direct challenge can be cancelled - the invitation is withdrawn on the
+        // server (nobody can accept the link any more) and the card goes away.
+        await act(async () => { fireEvent.click(screen.getByTestId('own-challenge-cancel')); });
+        const cancel = calls().find(([url]) => String(url).includes('/profile/matchmaking/invite/abc12345/cancel'));
+        expect(cancel?.[1].method).toBe('POST');
+        expect(screen.queryByTestId('own-challenge')).toBeNull();
     });
 });

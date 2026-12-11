@@ -7,9 +7,11 @@
 // it is counted in the tab and not hidden by the filter. One cannot accept a challenge or start spectating while one's
 // own game against a human is in progress.
 // Under the tabs is the filter by game type (time-control category and rated/casual, rules in lobbyFilter.ts); it
-// applies to both lists, and the tab counters show what passes it.
+// applies to both lists, and the tab counters show what passes it. Under the games a link leads to the Watch page, where
+// the games of players against bots are shown (they have no game id to spectate by; owner's report of 11.12.2026).
 
 import {useState} from 'react';
+import {Link} from 'react-router-dom';
 import {Radio, Play, Eye, Swords} from 'lucide-react';
 import {ArenaBanner} from '../arena/ArenaPages';
 import {BotMark} from '../PlayerMarks';
@@ -194,8 +196,8 @@ export function LobbyPanel({
                             </div>
                         ))
                     )
-                ) : (
-                    shownGames.length === 0 ? (hiddenByFilter ? filteredOut : (
+                ) : (<>
+                    {shownGames.length === 0 ? (hiddenByFilter ? filteredOut : (
                         <div className="h-full flex flex-col items-center justify-center p-4 text-boxwood/60 text-center text-xs sm:text-sm">
                             <span>{t('lobby.noLiveGames')}</span>
                         </div>
@@ -232,8 +234,13 @@ export function LobbyPanel({
                                 </button>
                             </div>
                         ))
-                    )
-                )}
+                    )}
+                    {/* Games against bots run in their players' browsers: they are watched on the Watch page. */}
+                    <Link to="/watch" data-testid="lobby-bot-games-link"
+                          className="text-center text-xs text-amber-300/90 hover:text-amber-200 underline py-1">
+                        {t('lobby.botGamesLink')}
+                    </Link>
+                </>)}
             </div>
         </div>
     );
