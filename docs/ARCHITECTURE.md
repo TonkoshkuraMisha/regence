@@ -253,7 +253,21 @@ For each section: what it does → files → where the data comes from → how i
   draw (WebSocket `claim_abandoned`, reason `abandoned_draw` for a draw) once the opponent has been gone 30 s in bullet
   and blitz or 60 s in rapid and classical (`game_state.abandon_claim`, task 41.4). Only one of the claimants can finish the game
   (`claim_game_end`). The result is written by `finish_game`: rating (with its `rating_history` ledger rows in the same transaction — task 35.4; a moderator's cheater mark compensates the victims, `rating_ledger.py`), archive, anti-cheat telemetry, arena points,
-  position index and review — in the background.
+  position index and review — in the background. A game claimed in Redis but not written (a crash between the two) is
+  finished by `reconcile_unfinished_games` from the claimed state; a claimed first-move abort there blames the side to
+  move, as `abort_game` does, so an arena no-show still scores the opponent and counts the no-show (task 51.6).
+- **Keys released by their owner (task 51.6).** A key a process releases after reading it - the player's game link
+  `user:{id}:current_game`, the outage lock, the spectating back reference, a reservation or a lock - goes through
+  `redis.delete_if_equal` (compare and delete in one WATCH/MULTI), and the timeouts leader renews its key through
+  `redis.pexpire_if_equal`: a value someone else wrote in between is never deleted or extended. The guard
+  `tests/test_no_get_then_delete.py` reads the syntax tree of `src/` and fails on a Redis GET followed by a DELETE of
+  the same key (the safe exceptions are listed in it with their reasons); `tests/integration/test_key_release_real_redis.py`
+  races a rival writer against each release on a real Redis.
+- **A dead socket (task 51.6).** A socket that cannot take a message in `WS_SEND_TIMEOUT_S` is closed and leaves every
+  local map at once (`connection_manager._forget_socket`: sockets, boards, connections - the heartbeat's source - and
+  the per-address count, before any await; then its presence marks in Redis), so `is_at_board()` and the presence
+  heartbeat never count it. A board it showed waits in `_lost_boards` until the connection handler's `disconnect`,
+  which judges the leave of the last board once.
 - **Rating.** Separate for bullet, blitz, rapid and classical; the rating category is determined by the estimated
   duration "base + 40 × increment" (boundaries 3, 8 and 25 minutes). The Elo formula, K = 40 for the first 30 games in
   a category, then 20, from 2400 — 10.

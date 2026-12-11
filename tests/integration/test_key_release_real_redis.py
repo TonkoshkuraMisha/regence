@@ -2,9 +2,10 @@
 Key releases that must not remove a newer value, on a real Redis (task 51.6): the player's game link
 (game_state.get_active_game_id), the outage lock (game_state.compensate_outage) and the spectating back reference
 (connection_manager.remove_spectator) used a GET, then a DELETE - a value written between the two was deleted with the
-stale one. They compare and delete in one WATCH/MULTI now (redis.delete_if_equal). A rival client writes the newer
-value at the last moment before the release - right before a plain DELETE, or right after the key is read under WATCH -
-and the newer value must survive.
+stale one. They compare and delete in one WATCH/MULTI now (redis.delete_if_equal); the timeouts leader's renewal
+(game_state._hold_timeouts_leadership) compares and renews the same way (redis.pexpire_if_equal). A rival client writes
+the newer value at the last moment - right before a plain DELETE or PEXPIRE, or right after the key is read under WATCH -
+and the newer value must survive untouched.
 """
 
 import os
@@ -12,8 +13,9 @@ from typing import Any
 
 import pytest
 
+from src.core.instance import WORKER_ID
 from src.services.connection_manager import manager
-from src.services.game_state import OUTAGE_LOCK_KEY, state_manager
+from src.services.game_state import OUTAGE_LOCK_KEY, TIMEOUTS_LEADER_KEY, TIMEOUTS_LEADER_TTL_MS, state_manager
 
 pytestmark = [
     pytest.mark.integration,
@@ -24,7 +26,7 @@ pytestmark = [
 class _RacingClient:
     """
     The real client, except that a rival writes `rival` into `key` once, at the last moment before our release: right
-    before a plain DELETE of the key, or right after the key is read inside a WATCH (where the write must abort the
+    before a plain DELETE or PEXPIRE of the key, or right after the key is read inside a WATCH (where the write must abort the
     transaction rather than be deleted). Everything else goes to the real client unchanged.
     """
 
@@ -44,6 +46,11 @@ class _RacingClient:
         if self.key in keys:
             await self.race()
         return int(await self._real.delete(*keys))
+
+    async def pexpire(self, key: str, ttl_ms: int) -> bool:
+        if key == self.key:
+            await self.race()
+        return bool(await self._real.pexpire(key, ttl_ms))
 
     def pipeline(self, *args: Any, **kwargs: Any) -> _RacingPipeline:
         return _RacingPipeline(self._real.pipeline(*args, **kwargs), self)
@@ -115,3 +122,20 @@ async def test_a_game_the_spectator_began_watching_meanwhile_keeps_its_back_refe
     assert racer.raced
     assert await real_redis.get(key) == "77"
     assert await real_redis.smembers("game:50:spectators") == set()
+
+
+async def test_a_leadership_taken_over_after_ours_expired_is_not_renewed_by_us(real_redis, monkeypatch):
+    await real_redis.set(TIMEOUTS_LEADER_KEY, WORKER_ID, px=TIMEOUTS_LEADER_TTL_MS)   # we lead
+    racer = _RacingClient(real_redis, TIMEOUTS_LEADER_KEY, "another-worker")       # ours expires, another takes it
+    monkeypatch.setattr(state_manager, "redis", racer)
+
+    assert await state_manager._hold_timeouts_leadership() is False
+    assert racer.raced
+    assert await real_redis.get(TIMEOUTS_LEADER_KEY) == "another-worker"
+    assert await real_redis.pttl(TIMEOUTS_LEADER_KEY) == -1                          # its lifetime is not ours to set
+
+
+async def test_the_leader_still_renews_its_own_key(real_redis):
+    await real_redis.set(TIMEOUTS_LEADER_KEY, WORKER_ID, px=1_000)
+    assert await state_manager._hold_timeouts_leadership() is True
+    assert await real_redis.pttl(TIMEOUTS_LEADER_KEY) > 1_000

@@ -78,7 +78,7 @@ from src.core.observability import (
     bounded_label,
 )
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, redis_client
+from src.db.redis import delete_if_equal, pexpire_if_equal, redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -1875,10 +1875,9 @@ class GameStateManager:
         try:
             if await self.redis.set(TIMEOUTS_LEADER_KEY, WORKER_ID, nx=True, px=TIMEOUTS_LEADER_TTL_MS):
                 return True
-            if await self.redis.get(TIMEOUTS_LEADER_KEY) == WORKER_ID:
-                await self.redis.pexpire(TIMEOUTS_LEADER_KEY, TIMEOUTS_LEADER_TTL_MS)
-                return True
-            return False
+            # Renewed only while still ours, in one transaction (task 51.6): a GET then a PEXPIRE extended the key of a
+            # worker that took it over after ours expired between the two, and both ran the loop.
+            return await pexpire_if_equal(self.redis, TIMEOUTS_LEADER_KEY, WORKER_ID, TIMEOUTS_LEADER_TTL_MS)
         except Exception as exc:
             logger.warning("Timeouts leadership check failed, running loop anyway: %s", exc)
             return True

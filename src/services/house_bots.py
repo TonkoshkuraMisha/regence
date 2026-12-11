@@ -381,16 +381,20 @@ class HouseBotRunner:
         user = await db.get(User, bot_id)
         if user is None:
             return
+        # Plain values: the rollback after a refusal expires every loaded row, and reading one after it is a lazy load -
+        # MissingGreenlet in async code (task 51.6: a refusal such as self_in_game crashed the arena step here).
+        arena_id, name = row.id, user.username
         try:
             answer = await arena.ready(db, row, user, partners={partner} if partner is not None else set())
         except DomainError as exc:
             await db.rollback()
-            logger.info("House bot %s could not take a pair in arena %s: %s", user.username, row.id, exc.code)
+            await db.refresh(row)   # the caller goes on with this arena row (the second bot of a pair)
+            logger.info("House bot %s could not take a pair in arena %s: %s", name, arena_id, exc.code)
             answer = {"waiting": True}
         if partner is not None and answer.get("waiting"):
-            await arena.leave_waiting(row.id, bot_id)
+            await arena.leave_waiting(arena_id, bot_id)
             if partner in self.bots:
-                await arena.leave_waiting(row.id, partner)
+                await arena.leave_waiting(arena_id, partner)
 
     async def _play_moves(self) -> None:
         """Every live game of a house bot whose turn it is gets its move scheduled, once per state version."""

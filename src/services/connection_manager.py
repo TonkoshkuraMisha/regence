@@ -15,7 +15,13 @@ State that must be shared by all workers is kept in Redis:
   plain tab - means "back" to the game. A board that goes is judged after BOARD_GRACE_S, so a reload or a remount of the
   board (which comes back at once) never shows the opponent "left". WS_MAX_SOCKETS_* bound all sockets; there is no
   separate board limit, so a board is never refused. One heartbeat per player, not per tab;
-- game spectators: `game:{gid}:spectators` and the reverse index `user:{uid}:spectating`.
+- game spectators: `game:{gid}:spectators` and the reverse index `user:{uid}:spectating` (released by compare and
+  delete, redis.delete_if_equal: a game the player began watching meanwhile keeps its reference).
+
+A closed socket leaves every local map at once (_forget_socket: sockets, boards, connections, the per-address count),
+before any await, and then its presence marks in Redis. A socket that fails a send is dropped the same way at once
+(task 51.6), ahead of the connection handler; a board it showed waits in _lost_boards until the handler's disconnect,
+which still judges the leave of the last board.
 
 Delivery: a message is sent at once to the user's local sockets and is always published
 to the channel `user:{uid}` with the id of the sending worker. The other workers deliver it to their
@@ -123,8 +129,9 @@ class ConnectionManager:
         self._board_sockets: dict[int, set[WebSocket]] = {}
         # The deferred "left the last board" checks of a board turned off (set_board): kept so they are not collected.
         self._board_checks: set[asyncio.Task[None]] = set()
-        # Board sockets a failed send already forgot (_drop_dead_socket): their disconnect still counts a board as left.
-        self._lost_boards: set[WebSocket] = set()
+        # Board sockets a failed send already forgot (_drop_dead_socket) -> (user_id, connection_id): their disconnect
+        # still counts a board as left and takes the entry.
+        self._lost_boards: dict[WebSocket, tuple[int, str]] = {}
         # websocket -> (user_id, connection_id in the Redis presence)
         self._connections: dict[WebSocket, tuple[int, str]] = {}
         self.redis = redis_client
@@ -297,18 +304,26 @@ class ConnectionManager:
 
     async def _drop_board(self, uid: int, websocket: WebSocket) -> None:
         """Forgets that this socket shows a board (locally and in Redis)."""
+        conn = self._connections.get(websocket)
+        if self._unboard_local(uid, websocket) and conn is not None:
+            await self._board_mark_remove(uid, conn[1])
+
+    def _unboard_local(self, uid: int, websocket: WebSocket) -> bool:
+        """Takes the socket off the player's local boards, without an await; returns whether it showed one."""
         boards = self._board_sockets.get(uid)
         if boards is None or websocket not in boards:
-            return
+            return False
         boards.discard(websocket)
         if not boards:
             self._board_sockets.pop(uid, None)
-        conn = self._connections.get(websocket)
-        if conn is not None:
-            try:
-                await self.redis.zrem(_board_key(uid), conn[1])
-            except Exception as exc:
-                logger.warning("Board presence remove failed for user %s: %s", uid, exc)
+        return True
+
+    async def _board_mark_remove(self, uid: int, conn_id: str) -> None:
+        """Removes a connection's board mark from Redis (idempotent)."""
+        try:
+            await self.redis.zrem(_board_key(uid), conn_id)
+        except Exception as exc:
+            logger.warning("Board presence remove failed for user %s: %s", uid, exc)
 
     async def _left_boards(self, uid: int, *, any_socket_is_back: bool = False) -> None:
         """
@@ -456,7 +471,11 @@ class ConnectionManager:
         """
         uid = int(user_id)
 
-        closing = list(self._user_sockets.pop(uid, set())) if websocket is None else [websocket]
+        if websocket is None:   # every local socket, and the lost boards a failed send already forgot
+            lost = [ws for ws, (owner, _) in self._lost_boards.items() if owner == uid]
+            closing = list(self._user_sockets.pop(uid, set())) + lost
+        else:
+            closing = [websocket]
         closed_board = False
         for ws in closing:
             closed_board = await self._forget_socket(uid, ws) or closed_board
@@ -492,25 +511,29 @@ class ConnectionManager:
         await self._left_boards(uid, any_socket_is_back=True)
         logger.info("User %s disconnected.", uid)
 
-    async def _forget_socket(self, uid: int, ws: WebSocket) -> bool:
+    async def _forget_socket(self, uid: int, ws: WebSocket, *, dead: bool = False) -> bool:
         """
         Removes one closed socket from every local map - the player's sockets, boards, connections (the heartbeat's
-        source) and the per-address count - and its marks from the Redis presence. Returns whether it showed a board: now,
-        or when a failed send already forgot it (_drop_dead_socket), so disconnect still judges the last board's leave.
+        source) and the per-address count - then its marks from the Redis presence. Returns whether it showed a board:
+        now, or when a failed send already forgot it (_lost_boards), so disconnect still judges the last board's leave.
+        The local part runs before any await (task 51.6): a disconnect of the same socket that runs while this one waits
+        on Redis sees the board as lost, never as "no board". dead - a failed send forgets the socket ahead of the
+        connection handler: a board it showed is recorded in _lost_boards for the handler's disconnect, which takes it.
         """
-        closed_board = ws in self._lost_boards
-        self._lost_boards.discard(ws)
-        if ws in self._board_sockets.get(uid, ()):
-            closed_board = True
-            await self._drop_board(uid, ws)
+        lost = self._lost_boards.pop(ws, None)
+        showed_board = self._unboard_local(uid, ws)
         sockets = self._user_sockets.get(uid)
         if sockets is not None:
             sockets.discard(ws)
-        conn = self._connections.pop(ws, None)
+        conn = self._connections.pop(ws, None) or lost
         self._forget_ip(ws)
+        if dead and showed_board and conn is not None:
+            self._lost_boards[ws] = conn
         if conn is not None:
+            if showed_board or lost is not None:
+                await self._board_mark_remove(uid, conn[1])   # idempotent: a lost board's disconnect repeats it
             await self._presence_remove(uid, conn[1])
-        return closed_board
+        return showed_board or lost is not None
 
     async def _drop_dead_socket(self, uid: int, ws: WebSocket) -> None:
         """
@@ -519,8 +542,7 @@ class ConnectionManager:
         heartbeat kept renewing a dead socket's presence. The leave itself (the game's "left", spectating, the lobby) is
         still judged by disconnect when the handler gets there: a board this socket showed is remembered for it.
         """
-        if await self._forget_socket(uid, ws):
-            self._lost_boards.add(ws)
+        await self._forget_socket(uid, ws, dead=True)
         sockets = self._user_sockets.get(uid)
         if sockets:
             if self.active_connections.get(uid) not in sockets:
