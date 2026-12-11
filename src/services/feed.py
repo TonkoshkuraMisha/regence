@@ -185,11 +185,14 @@ def _comment_view(c: PostComment, author: User | None, viewer: User | None, post
 async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[JsonObject]:
     """
     Comments on a post from oldest to newest, no more than COMMENTS_PAGE. A comment held back by the filter is visible only to
-    its author; comments of deleted accounts are not shown.
+    its author; comments of deleted accounts are not shown, nor those of players the viewer blocked (cold audit 10.12,
+    task 39.66: the feed hid their posts but showed their comments).
     """
     post = await _post(db, post_id, viewer)
+    blocked = select(Block.blocked_id).where(Block.blocker_id == (viewer.id if viewer else 0))
     rows = (await db.execute(select(PostComment, User).join(User, User.id == PostComment.author_id)
                              .where(PostComment.post_id == post.id, *account_state.open_account(),
+                                    PostComment.author_id.not_in(blocked),
                                     or_(User.kid_mode.is_(False), User.id == (viewer.id if viewer else 0)),
                                     or_(PostComment.held.is_(False), PostComment.author_id == (viewer.id if viewer else 0)))
                              .order_by(PostComment.id).limit(COMMENTS_PAGE))).all()
