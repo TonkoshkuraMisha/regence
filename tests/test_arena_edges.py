@@ -101,3 +101,27 @@ async def test_berserk_never_overwrites_a_move_already_copied(db_session, test_u
     db_session.expire_all()
     assert (await db_session.get(Game, game_id)).white_time_ms == 88_500
     assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
+
+
+async def test_a_failed_berserk_clock_copy_is_queued_and_the_berserk_still_holds(
+        db_session, test_user_1, test_user_2, monkeypatch):
+    from src.models.arena import ArenaGame
+    from src.services.game_state import state_manager
+
+    game_id = await _arena_game_with_copy(db_session, test_user_1, test_user_2, version=0, white_ms=180_000)
+    _berserk_applied(monkeypatch, 90_000)
+    queued: list[int] = []
+
+    async def broken(db, gid, state):
+        raise RuntimeError("database hiccup")
+
+    async def pending(gid, now_ms=None):
+        queued.append(gid)
+
+    monkeypatch.setattr(state_manager, "copy_clock_to_db", broken)
+    monkeypatch.setattr(state_manager, "mark_db_sync_pending", pending)
+    # The player still gets the berserk (the caller broadcasts it), the mark stays, the copy waits for the catch-up.
+    assert (await arena.berserk(db_session, game_id, test_user_1.id))["color"] == "white"
+    db_session.expire_all()
+    assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
+    assert queued == [game_id]
