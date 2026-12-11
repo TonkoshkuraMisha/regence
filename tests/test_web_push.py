@@ -157,3 +157,71 @@ def test_every_push_kind_has_a_client_template():
     block = re.search(r"PUSH_TEXTS[^=]*= \{(.*?)\n\};", source, re.S)
     assert block is not None
     assert set(re.findall(r"^    ([a-z_]+): \{", block.group(1), re.M)) == set(web_push.PUSH_KINDS)
+
+
+async def test_signing_out_everywhere_drops_the_push_subscriptions(client, push_on, token_user_1, token_user_2,
+                                                                    test_user_1, db_session):
+    """
+    Task 39.63 (cold audit 10.12): "log out everywhere" and a password change (both auth_sessions.revoke_everywhere) used to
+    leave the player's browsers subscribed, so a device signed out after a leak kept receiving the notifications.
+    Another player's subscription stays.
+    """
+    mine = {"endpoint": ENDPOINT, "keys": KEYS}
+    theirs = {"endpoint": ENDPOINT + "-other", "keys": KEYS}
+    assert client.post(f"{API}/subscriptions", json=mine, headers=_auth(token_user_1)).status_code == 204
+    assert client.post(f"{API}/subscriptions", json=theirs, headers=_auth(token_user_2)).status_code == 204
+
+    assert client.post("/api/v1/auth/logout-all", headers=_auth(token_user_1)).status_code == 204
+    db_session.expire_all()
+    left = (await db_session.execute(select(PushSubscription.endpoint))).scalars().all()
+    assert left == [theirs["endpoint"]]
+
+
+async def test_a_password_reset_and_a_deletion_request_drop_the_push_subscriptions(push_on, test_user_1, db_session):
+    """
+    Independent review of #783: a reset by e-mail link and a deletion request revoke the tokens on their own path, not
+    through revoke_everywhere; they drop the subscriptions too (web_push.forget_all), so no signed-out device - even
+    during the deletion grace period - receives the player's notifications.
+    """
+    from src.models.user import User
+    from src.services import email_links
+
+    user_id = test_user_1.id
+
+    async def player() -> User:
+        found = await db_session.get(User, user_id, populate_existing=True)
+        assert found is not None
+        return found
+
+    async def subscriptions() -> int:
+        return len((await db_session.execute(select(PushSubscription.id))).scalars().all())
+
+    await web_push.subscribe(db_session, await player(), endpoint=ENDPOINT, **KEYS)
+    owner = await player()
+    owner.email = "owner@example.com"
+    await db_session.commit()
+    token = await email_links._issue(db_session, await player(), email_links.RESET, "owner@example.com", 3600)
+    await db_session.commit()
+    await email_links.confirm_reset(db_session, token, "a-brand-new-secret-77")
+    assert await subscriptions() == 0
+
+    await web_push.subscribe(db_session, await player(), endpoint=ENDPOINT, **KEYS)
+    await account.request_deletion(db_session, await player())
+    assert await subscriptions() == 0
+
+
+async def test_no_transaction_is_held_while_the_push_services_answer(push_on, test_user_1, db_session):
+    """
+    Task 39.64 (cold audit 10.12): the requests ran with the read transaction still open - up to MAX_SUBSCRIPTIONS x
+    SEND_TIMEOUT_S with a pool connection held. Now the transaction ends before the first request.
+    """
+    db_session.add_all([PushSubscription(user_id=test_user_1.id, endpoint=f"{ENDPOINT}/{n}", **KEYS) for n in (1, 2)])
+    await db_session.commit()
+    in_transaction: list[bool] = []
+
+    def sender(target, data):
+        in_transaction.append(db_session.in_transaction())
+
+    notification = {"id": 3, "kind": "correspondence_move", "payload": {}}
+    assert await web_push.send(db_session, test_user_1.id, notification, sender=sender) == 2
+    assert in_transaction == [False, False]

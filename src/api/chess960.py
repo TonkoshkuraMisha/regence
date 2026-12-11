@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.fair_play import forbid_engine_help_during_game
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -24,6 +24,8 @@ from src.services import chess960 as c960
 from src.services.engine_pool import ENGINE_BUSY_RETRY_AFTER_S, EngineBusyError, EngineUnavailableError, engine_work
 
 router = APIRouter()
+# The engine-free routes (task 43.12): one counter; the engine routes keep their own limits.
+SECTION_LIMIT = [Depends(section_limit("chess960"))]
 BOT_DEPENDENCIES = [Depends(rate_limit("bot_move", "RATE_LIMIT_BOT_MOVE")), Depends(forbid_engine_help_during_game)]
 
 
@@ -70,7 +72,7 @@ def _replay(payload: GameIn) -> c960.Game:
         raise exc.to_http(status.HTTP_400_BAD_REQUEST) from None
 
 
-@router.get("/new", response_model=None)
+@router.get("/new", response_model=None, dependencies=SECTION_LIMIT)
 async def new_game(number: int | None = Query(None, ge=0, le=959)) -> JsonObject:
     """A setup: a number (0-959; 518 is the standard one) or a random one."""
     game = c960.replay(c960.random_number() if number is None else number, [])
@@ -105,7 +107,7 @@ async def _archive_record(game_id: int, db: AsyncSession) -> c960.Record:
         raise exc.to_http(status.HTTP_400_BAD_REQUEST) from None
 
 
-@router.get("/archive/{game_id}", response_model=None)
+@router.get("/archive/{game_id}", response_model=None, dependencies=SECTION_LIMIT)
 async def archive_game(game_id: int, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """A finished Fischer game for the archive viewer: positions after every ply (Shredder-FEN), moves and the result."""
     return (await _archive_record(game_id, db)).view(game_id)

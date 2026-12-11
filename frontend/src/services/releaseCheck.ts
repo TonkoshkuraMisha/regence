@@ -13,6 +13,7 @@
 // In development (Vite, no hashed entry script) the check is off.
 
 import {useEffect, useId} from 'react';
+import {addBreadcrumb} from './breadcrumbs';
 
 /** How often an open page checks for a new release, ms. */
 export const CHECK_EVERY_MS = 10 * 60_000;
@@ -88,7 +89,10 @@ export async function checkForNewRelease(
         return;  // no network or the site is restarting: try again next time
     }
     if (!isNewer(current, served)) return;
-    if (holds.size === 0) reload();
+    if (holds.size > 0) return;
+    // The reason survives the reload in the event trail: the new page's "reload" report says why (task 39.60).
+    addBreadcrumb('reload', `new release ${served}`);
+    reload();
 }
 
 /** Starts the checks (main.tsx): when the tab is shown again and on a timer. */

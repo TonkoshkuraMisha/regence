@@ -11,7 +11,7 @@ import {notificationText} from '../../components/social/SocialHeader';
 import {notificationLink} from '../social';
 import type {AppNotification} from '../social';
 import {PUSH_TEXTS, pushTemplates} from '../pushTexts';
-import {PUSH_CACHE, PUSH_TEXTS_URL, enablePush, keyBytes} from '../push';
+import {PUSH_CACHE, PUSH_TEXTS_URL, dropPushSubscription, enablePush, keyBytes} from '../push';
 
 const PAYLOADS: Record<string, Record<string, unknown>> = {
     correspondence_challenge: {from: 'anna', days: 3},
@@ -24,6 +24,8 @@ const PAYLOADS: Record<string, Record<string, unknown>> = {
     club_assignment: {club: 'Juniors', title: 'Pins', club_id: 2},
     club_joined: {club: 'Juniors', username: 'ann', club_id: 2},
     post_comment: {from: 'carl', post_id: 12},
+    event_invite: {title: 'Club Friday', event_id: 7},
+    event_cancelled: {title: 'Club Friday', event_id: 7},
 };
 
 type Handler = (event: unknown) => void;
@@ -147,5 +149,28 @@ describe('enablePush', () => {
         expect(subscribe).toHaveBeenCalledWith({userVisibleOnly: true, applicationServerKey: keyBytes('BAEC')});
         expect(JSON.parse(stored[`${PUSH_CACHE}${PUSH_TEXTS_URL}`]).texts.correspondence_move.template).toContain('{opponent}');
         expect(posted).toEqual([{endpoint: 'https://push.example/1', keys: {p256dh: 'p', auth: 'a'}}]);
+    });
+});
+
+describe('logging out on this device (task 39.63)', () => {
+    const browser = (registration: unknown) => ({
+        Notification: {}, PushManager: {},
+        navigator: {serviceWorker: {getRegistration: async () => registration}},
+    }) as unknown as Window;
+
+    it('the browser drops its subscription, without a call to the server', async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        const unsubscribe = vi.fn(async () => true);
+        await dropPushSubscription(browser({pushManager: {getSubscription: async () => ({unsubscribe})}}));
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('no worker, no subscription or a failure: the logout goes on', async () => {
+        await expect(dropPushSubscription(browser(undefined))).resolves.toBeUndefined();
+        await expect(dropPushSubscription(browser({pushManager: {getSubscription: async () => null}}))).resolves.toBeUndefined();
+        const failing = {pushManager: {getSubscription: async () => ({unsubscribe: async () => { throw new Error('x'); }})}};
+        await expect(dropPushSubscription(browser(failing))).resolves.toBeUndefined();
     });
 });

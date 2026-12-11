@@ -89,7 +89,8 @@ def _forget_worker_process(pid: int | None = None, **_: Any) -> None:
 
 ANALYSIS_QUEUE = "analysis"
 SIMULATION_QUEUE = "simulation"
-# Letters and Web Push (task 39.22): short network calls with no engine, on their own light worker.
+# Letters and Web Push (task 39.22) and the minute-sharp arena tasks (39.66): short work with no engine, on their own
+# light worker.
 NOTIFY_QUEUE = "notify"
 # Every queue a task can be routed to: each needs a worker in production and in development (tests/test_celery_queues.py),
 # and each is measured (regence_celery_queue_length) and shown by scripts/site_switches.py status.
@@ -102,7 +103,25 @@ celery_app = Celery(
     include=["src.worker.tasks"]
 )
 
+# Tasks that legitimately run long (task 43.9): their (soft, hard) limits in seconds, instead of the default
+# CELERY_TASK_SOFT_TIME_LIMIT_S / CELERY_TASK_TIME_LIMIT_S - self-play plays many games, a tournament game of two bots is a
+# whole game of engine moves, the daily batches walk large tables or remote services.
+LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
+    "bot_selfplay": (3300, 3600),
+    "simulate_tournament_game": (1500, 1800),
+    "import_subscriptions": (1500, 1800),
+    "archive_move_telemetry": (1500, 1800),
+    "index_missed_positions": (1500, 1800),
+    "purge_deleted_accounts": (1500, 1800),
+}
+
 celery_app.conf.update(
+    # Every task has a time limit (task 43.9): a hung one - an engine, a network call, a lock - no longer holds a worker
+    # child for ever; the soft limit lets the task log and clean up, the hard one replaces the child.
+    task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT_S,
+    task_time_limit=settings.CELERY_TASK_TIME_LIMIT_S,
+    task_annotations={name: {"soft_time_limit": soft, "time_limit": hard}
+                      for name, (soft, hard) in LONG_TASK_LIMITS.items()},
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
@@ -129,13 +148,18 @@ celery_app.conf.update(
         "analyze_imported_game": {"queue": ANALYSIS_QUEUE},
         "simulate_tournament_game": {"queue": SIMULATION_QUEUE},
         "workout_reminders": {"queue": ANALYSIS_QUEUE},
-        "arena_reminders": {"queue": ANALYSIS_QUEUE},
+        # Minute-sharp arena work (task 39.66, cold audit 10.12): a round that starts or a reminder before the start
+        # must not wait behind Stockfish reviews in the analysis queue.
+        "arena_reminders": {"queue": NOTIFY_QUEUE},
         "archive_move_telemetry": {"queue": ANALYSIS_QUEUE},
+        "index_missed_positions": {"queue": ANALYSIS_QUEUE},
         "purge_deleted_accounts": {"queue": ANALYSIS_QUEUE},
         "arena_awards": {"queue": ANALYSIS_QUEUE},
+        "arena_rounds": {"queue": NOTIFY_QUEUE},
         "import_subscriptions": {"queue": ANALYSIS_QUEUE},
         # Task 39.22: what a player waits for does not queue behind engine work.
         "send_web_push": {"queue": NOTIFY_QUEUE},
+        "beat_heartbeat": {"queue": NOTIFY_QUEUE},
         "send_mail": {"queue": NOTIFY_QUEUE},
         "bot_selfplay": {"queue": SIMULATION_QUEUE},
     },
@@ -148,15 +172,22 @@ celery_app.conf.update(
         # Arena start reminders (task 33.4): every minute - the notification goes out five minutes before the start
         # (arena.REMIND_BEFORE).
         "arena-reminders": {"task": "arena_reminders", "schedule": crontab()},
+        # Swiss and match rounds (task 39.56): every minute - a round held back by a restart or with no game to finish
+        # moves on even when nobody has the arena page open.
+        "arena-rounds": {"task": "arena_rounds", "schedule": crontab()},
         # Move telemetry retention (task 9 of the 18.11 plan): once a day at night UTC, at minute 41 - not together with
         # others.
         "archive-move-telemetry": {"task": "archive_move_telemetry", "schedule": crontab(hour=3, minute=41)},
+        # Games the analysis task did not index (task 45.20, F-1): every hour, at minute 47 - not with the others.
+        "index-missed-positions": {"task": "index_missed_positions", "schedule": crontab(minute=47)},
         # Arena awards (task 33.5): every 5 minutes - winners get their places soon after the results are final.
         "arena-awards": {"task": "arena_awards", "schedule": crontab(minute="*/5")},
         # Correspondence deadlines (task 17.2): every 10 minutes - a missed day ends the game soon after it passes.
         "expire-correspondence": {"task": "expire_correspondence", "schedule": crontab(minute="3-59/10")},
         # Correspondence deadline reminders (task 35.19): every 10 minutes, five minutes after the expiry pass.
         "remind-correspondence": {"task": "remind_correspondence", "schedule": crontab(minute="8-59/10")},
+        # The scheduler's heartbeat (task 43.7): every minute, on the light notify queue - RegenceBeatStopped watches it.
+        "beat-heartbeat": {"task": "beat_heartbeat", "schedule": crontab()},
         # Review of old unfair-play flags (task 26.4): on Monday mornings UTC.
         "review-cheater-flags": {"task": "review_cheater_flags", "schedule": crontab(day_of_week=1, hour=6, minute=7)},
         # Accounts past the deletion grace period are anonymised (task 23.1): once a day, at 04:23 UTC.

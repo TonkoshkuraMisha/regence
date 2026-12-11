@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard
+from src.api.rate_limit import FailedAttemptGuard, account_attempt_guard, section_limit
 from src.core.errors import ApiError, DomainError
 from src.core.security import check_password, create_user_token
 from src.core.types import JsonObject
@@ -23,7 +23,7 @@ from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, username_key
 from src.services import auth_sessions, two_factor
 
-router = APIRouter(prefix="/auth/2fa", tags=["Authentication"])
+router = APIRouter(prefix="/auth/2fa", tags=["Authentication"], dependencies=[Depends(section_limit("two_factor"))])
 
 # The longest code accepted: a 6-digit app code or a recovery code with its hyphen.
 CODE_MAX_LENGTH = 32

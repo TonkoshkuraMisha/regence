@@ -42,10 +42,13 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
    token from that module).
 2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`), the request rate limit
-   (`src/api/rate_limit.py`) and, if the endpoint returns an evaluation or an engine move, the fair play rule
+   (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
+   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
-   `src/models/`.
+   `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
+   statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
+   them is `db_busy` (503, a WebSocket refusal), not a 500.
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.
@@ -59,7 +62,11 @@ no unknown fields, strict types, limits; an unknown action gets `unknown_action`
 protocol has a version (`v` in every message, `protocol_version` in `connected`; version 2 requires the half-move number
 `ply` of a move; a message without `v` is an old tab, still served). Each action has its own handler function in `ACTION_HANDLERS`,
 a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action — the database connection is released
-before the response is sent to the network (`ActionContext.release_db`).
+before the response is sent to the network (`ActionContext.release_db`). Every signed-in tab holds a socket (task 44.1);
+a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
+on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
+`connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
+sockets and a board is never refused.
 
 ## 3. Where the data lives
 
@@ -74,6 +81,7 @@ before the response is sent to the network (`ActionContext.release_db`).
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
+| Custom tournaments (sprint 47) | `events`, `event_invites` | `events.py` |
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
@@ -129,7 +137,8 @@ covered by a database snapshot: a Redis reset signs everyone out.
 | `frontend/src/content/lessons/*.json` | School lessons in two languages (en, uk) | by hand; checked by `validate.ts` and `scripts/verify_lessons.py` |
 | `frontend/src/i18n/messages/{en,uk}.ts` | All interface texts in two languages (en, uk); English is in the first bundle, every other catalog is a chunk loaded for its language (`CATALOG_LOADERS`, task 36.13) | by hand; keys are checked by a test |
 
-Puzzles are loaded into the database by the `migrate` service at every deployment (`scripts/import_puzzles.py`). The
+Puzzles are loaded into the database by the one-off `puzzles` service at every deployment, after `migrate`
+(`scripts/import_puzzles.py`); nothing waits for it, so a failed import never keeps the site down (task 45.20). The
 owner's library games and the masters' archive are not part of the repository — they are loaded by scripts (`DEPLOY.md`,
 section 9).
 
@@ -203,7 +212,7 @@ For each section: what it does → files → where the data comes from → how i
   `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
-- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_CONNECTIONS_PER_USER` sockets;
+- **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
   every event of the game goes to all of them, and a move may come from any - the server applies the first for a
   half-move and refuses the rest (`ply_mismatch`, with the position). Premoves are one queue per game across the
   player's tabs (`usePremoves`, a `BroadcastChannel` per game): a change in any tab shows in all, only the tab that
@@ -355,7 +364,9 @@ For each section: what it does → files → where the data comes from → how i
 ### 4.8. Arenas between humans and conferences
 
 - **What.** Timed tournaments: a player plays game after game against whoever is also waiting. A win is 2 points, a
-  draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds.
+  draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
+  pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
+  a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players.
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.
@@ -364,7 +375,7 @@ For each section: what it does → files → where the data comes from → how i
   is 0 points.
 - **Entry is open to everyone.** Any registered player can enter any arena: there is no threshold of games played and
   no arenas "only up to such-and-such rating" (owner's decision of 17.11.2026) — a beginner may meet the strongest
-  player. Only a player with the unfair-play flag is barred. At 500 participants the next division opens — that is the
+  player. Only a player with the unfair-play flag is barred. At 500 participants (256 in a Swiss) the next division opens — that is the
   capacity of the table, not a selection.
 - **Awards** (`arena_awards.py`, the `arena_awards` table): when the results are final, the top three of the table
   (those who played at least one game) receive places — a notification, trophies in the profile, the achievements
@@ -659,6 +670,51 @@ For each section: what it does → files → where the data comes from → how i
   (task 38.2), linked from the transparency page.
 - **The beta** (`beta.py`): invitation codes, "Report a problem", the weekly summary.
 - **Tests.** `observability`, `product_metrics`, `public_api`, `beta`, `deploy_config`.
+
+### 4.16. Custom tournaments (sprint 47, being built)
+
+- **What.** Any player organises a tournament (owner decisions of 10.12.2026; the concept, the wizard and the stages -
+  `docs/owner-decisions/README.md`, section 15). Behind `CUSTOM_EVENTS_ENABLED` until stage 1 is complete: while it is
+  off, `/events` answers `events_off`.
+- **How.** An `events` row (organiser, name, description, audience, participant cap) over an arena row of its own: the
+  games, clocks, points and Swiss rounds are the arena engine's (4.8). The site's schedule only touches arenas with a
+  schedule key; the site's arena lists, the monthly league and the site's trophies leave custom ones and their
+  divisions out (`arena.site_arena()`).
+- **Who may organise** (`event_rules.py`, pure rules): anyone without the fair-play flag; the limits grow with the games
+  played (rated games plus club-ladder games): 0-19 games - one tournament ahead, 16 players; 20-199 - three, 64;
+  200+ - five, the format's cap (arena 500, Swiss 256); at most 10 new tournaments a day (counted from the tournaments
+  created, so a refusal does not use up the day). The organiser's row is locked and read afresh while they are counted (`tests/integration/test_event_races.py`).
+- **Who may enter** (task 47.2, `events.AUDIENCE_CHECKS`): open - anyone; club - its coach and confirmed students
+  (a club tournament is announced by the coach, who gets at least the second level); team - the league team's members;
+  invited - the players of `event_invites` (usernames, up to the level's cap); code - whoever gives `entry_code`. Never
+  by strength (rule 7); the organiser always may; the fair-play flag still refuses. `POST /events/{id}/join` checks the
+  audience and joins the arena with `admitted=True`: no divisions, the cap counted under the arena's root lock
+  (`event_full`); the site's `/arenas/{id}/join` refuses a custom tournament (`event_entry_only`).
+  The card tells a signed-in viewer `joined`, `may_enter` (entering would work now) and `needs_code`; the club or team
+  id only to those the audience lets in, the code only to the organiser.
+- **Rounds of a custom Swiss** (task 47.4a): optional check-in (`checkin_minutes` before the start; round one pairs only
+  those who confirmed, `POST /events/{id}/check-in`), late entry while the current round is at most `late_rounds`
+  (default half the rounds; paired from the next round), leaving (`POST /events/{id}/leave`): before the start the seat
+  is freed, after it `arena_players.withdrawn_at` - no new pairing, the results stay; entering again while entry is open
+  brings the player back. Task 47.4b: a requested bye (`POST /events/{id}/skip`, the next round, half a point, at most
+  two), withdrawal after two no-shows in a row (`arena_players.missed_in_row`, custom tournaments only), and the
+  organiser's pause between rounds (`events.round_gap_s` up to 30 minutes; `arenas.next_round_at`, opened by the
+  minute's beat task).
+- **Lists and the organiser** (task 47.5a): `GET /events?scope=open|for_me|mine` (open - anyone may enter; for_me -
+  the club, team and invitation tournaments that let the viewer in, never a code one; mine - organised or entered,
+  30 days back); `POST /events/{id}/cancel` before the start. Notifications `event_invite` and `event_cancelled`
+  (push too) carry the title only. The organiser's name is masked like any hidden child's; a child organises without
+  free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
+  hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
+  under its root lock.
+- **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
+  event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
+  - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code and cancel). The games and
+  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). No menu link
+  until the flag is on. `frontend/src/components/events/`, `services/events.ts`, `services/eventWizard.ts`.
+- **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
+  `src/api/events.py`.
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.
 
 ## 5. Background and scheduled tasks
 

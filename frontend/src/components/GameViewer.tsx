@@ -240,6 +240,8 @@ export default function GameViewer({library = false, imported = false, gameId: r
 
     useEffect(() => {
         const mine = epoch.advance();
+        // Another game: an analysis still on its way belongs to the previous one, so this game starts not analysing.
+        setIsAnalyzing(false);
         const loadGame = async () => {
             setLoading(true);
             setError(null);
@@ -303,7 +305,9 @@ export default function GameViewer({library = false, imported = false, gameId: r
         } catch (err) {
             if (!isStale(err)) setAnalysisError(errorMessage(err, 'viewer.analysisUnavailable'));
         } finally {
-            setIsAnalyzing(false);
+            // Only this game's own analysis ends the indicator (task 39.59): a late answer for the previous game used to
+            // clear the flag of an analysis the new game had started meanwhile.
+            if (epoch.current() === mine) setIsAnalyzing(false);
         }
     };
 

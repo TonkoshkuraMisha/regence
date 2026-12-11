@@ -189,7 +189,7 @@ async def test_rejected_move_has_no_code_but_returns_the_position(game):
 async def test_probe_answers_never_use_up_the_resignation_bucket(game):
     """Task 39.19: many tabs answering the lag probe used to share "other" with resign and accept_draw."""
     probe_limit = ws_module.WS_RATE_LIMITS["probe"][0]
-    assert probe_limit >= 2 * ws_module.settings.WS_MAX_CONNECTIONS_PER_USER  # two pings per window on every tab
+    assert probe_limit >= 2 * ws_module.settings.WS_MAX_SOCKETS_PER_USER  # two pings per window on every socket
     pongs = [{"action": "pong", "n": f"nonce{i}"} for i in range(ws_module.WS_RATE_LIMITS["other"][0] + 1)]
     assert len(pongs) <= probe_limit
     flooded = await _run(_user(901), pongs)
@@ -204,3 +204,13 @@ def test_telemetry_keys_unknown_to_the_model_are_dropped():
 
     rows = GameStateManager.move_rows(5, [{"move_number": 1, "notation": "e2e4", "future_key": 1}])
     assert rows[0].game_id == 5 and rows[0].notation == "e2e4" and not hasattr(rows[0], "future_key")
+
+
+async def test_a_malformed_move_echoes_the_position_only_to_a_player(game):
+    """Task 43.13 (P2-04): a malformed move naming another game's id gets the refusal, never that game's moves."""
+    outsider = await _run(_user(950), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0}])
+    (refused,) = outsider.events("error")
+    assert refused["code"] == "invalid_message" and "pgn" not in refused and "fen" not in refused
+    player = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0}])
+    (back,) = player.events("error")
+    assert back["code"] == "invalid_message" and back["fen"]

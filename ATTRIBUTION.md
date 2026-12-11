@@ -149,7 +149,7 @@ Removed: `Move.mp3`, `Capture.mp3`, `GenericNotify.mp3` (lichess sounds that its
 ## Software libraries
 
 Full lists — `uv.lock` and `frontend/package.json`. Main ones: FastAPI, SQLAlchemy, Pydantic, Celery,
-redis-py (MIT / BSD); React, React Router, Tailwind CSS, Recharts, date-fns (MIT); lucide (ISC); chess.js
+redis-py (MIT / BSD), NetworkX (BSD-3-Clause, the Swiss pairing matching); React, React Router, Tailwind CSS, Recharts, date-fns (MIT); lucide (ISC); chess.js
 (BSD-2-Clause); **python-chess (GPL-3.0)**. Interface font: Inter by Rasmus Andersson, bundled from
 `@fontsource-variable/inter` (SIL Open Font License 1.1).
 
@@ -192,7 +192,7 @@ client dependency is added.
 
 ### Permissive components
 
-Everything else is MIT, BSD, ISC, Apache-2.0, PSF or similar: FastAPI, SQLAlchemy, Pydantic, Celery, redis-py,
+Everything else is MIT, BSD, ISC, Apache-2.0, PSF or similar: FastAPI, SQLAlchemy, Pydantic, Celery, redis-py, NetworkX,
 React, React Router, Tailwind CSS, Recharts, date-fns, lucide (ISC), chess.js (BSD-2-Clause), and others. Their licence
 texts are shipped with the packages. Keep their copyright notices when redistributing.
 

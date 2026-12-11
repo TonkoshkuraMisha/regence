@@ -2,9 +2,27 @@
 # Site routes (API, WebSocket, static files): shared by the server on 80 (nginx.conf) and on 443 (nginx-tls.conf), so that
 # they do not diverge. Included inside server.
 
+# Text files are compressed (task 45.20, cold review 08.12): the build's scripts and styles, the SVG pieces and boards, the
+# translations; images already compressed (webp, png) and API answers (api_proxy.inc) are not. Level 5 of 9: nearly the
+# size of 9 at a fraction of the CPU. text/html is always on the list.
+gzip on;
+gzip_vary on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types text/css text/plain application/javascript application/json application/manifest+json image/svg+xml;
+
 # --- API and WebSocket ------------------------------------------------------------------
+# An HTTP request gets nginx's default 60 s to answer (task 45.20): a stuck request is cut, not held for an hour.
 location /api/ {
     include /etc/nginx/conf.d/api_proxy.inc;
+}
+
+# The game WebSocket (/api/v1/ws/matchmaking) lives long; the server itself drops dead connections by ping/pong, so the
+# hour is only an upper bound for a silent connection.
+location /api/v1/ws/ {
+    include /etc/nginx/conf.d/api_proxy.inc;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
 }
 
 # Login, registration, account restore, password change and reset (task 35.13, standard section 10): limited per address
@@ -17,6 +35,7 @@ location ~ ^/api/v1/(auth/(login|register|restore|change-password|oauth/google/s
 
 # /health (old name of readiness), /health/live and /health/ready (task 35.10) - for an external uptime check.
 location ~ ^/health(/live|/ready)?$ {
+    limit_req zone=health burst=10 nodelay;
     proxy_pass http://regence_api;
     proxy_http_version 1.1;
     proxy_set_header Host $host;

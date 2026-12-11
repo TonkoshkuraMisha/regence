@@ -1,7 +1,9 @@
 """
 Club admissions on a real PostgreSQL (cold audit, task 39.20): two parallel joins of one player both answer the club (the
 loser of the unique key used to end in a 500 after its rollback), and two players racing for the last place - exactly
-one gets it (the club row's lock, clubs._lock_club; SQLite cannot prove either).
+one gets it (the club row's lock, clubs._lock_club; SQLite cannot prove either). Two clubs opened at once by a coach
+one short of club_rules.MAX_CLUBS_COACHED: the limit was a count, then an insert, so both passed (found while building
+custom tournaments, 10.12.2026); a gate after the count makes the race certain, the coach's row lock closes it.
 """
 
 import asyncio
@@ -11,7 +13,7 @@ import pytest
 from sqlalchemy import func, select
 
 from src.core.errors import DomainError
-from src.models.club import ClubMember
+from src.models.club import Club, ClubMember
 from src.models.user import User
 from src.services import club_rules, clubs
 
@@ -54,3 +56,43 @@ async def test_two_players_racing_for_the_last_place_one_gets_it(pg, real_redis,
     assert sorted(outcomes) == ["club_full", "joined"]
     async with pg() as db:
         assert await db.scalar(select(func.count(ClubMember.id))) == 1
+
+
+GATE_S = 1.0
+
+
+async def test_two_clubs_opened_at_once_keep_the_coachs_limit(pg, real_redis, monkeypatch):
+    monkeypatch.setattr(club_rules, "MAX_CLUBS_COACHED", 1)
+    async with pg() as db:
+        coach = User(username="race_founder", hashed_password="pw")
+        db.add(coach)
+        await db.commit()
+        coach_id = coach.id
+    arrived: list[int] = []
+    both = asyncio.Event()
+    real_coached = clubs._clubs_coached
+
+    async def counted_then_gated(db, user_id):
+        found = await real_coached(db, user_id)
+        arrived.append(1)
+        if len(arrived) >= 2:
+            both.set()
+        try:
+            await asyncio.wait_for(both.wait(), GATE_S)
+        except TimeoutError:
+            pass
+        return found
+
+    monkeypatch.setattr(clubs, "_clubs_coached", counted_then_gated)
+
+    async def open_club(name: str) -> str:
+        async with pg() as db:
+            try:
+                await clubs.create(db, await db.get(User, coach_id), name=name, about=None)
+                return "opened"
+            except DomainError as refused:
+                return refused.code
+
+    assert sorted(await asyncio.gather(open_club("First club"), open_club("Second club"))) == ["club_limit", "opened"]
+    async with pg() as db:
+        assert await db.scalar(select(func.count(Club.id))) == 1

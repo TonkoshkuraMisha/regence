@@ -16,7 +16,8 @@ What the mode changes (each check sits where the action is; the codes are in src
   written to (dm_closed, the same answer as a closed setting); the whole /messages section answers dm_kid_mode;
 - the feed (src/services/feed.py, src/api/feed.py): no posts, comments or likes (feed_kid_mode); the player's own posts
   and comments are not shown to others while the mode is on;
-- the shared study room chat (src/api/study.py): refused (chat_kid_mode);
+- the shared study room (src/api/study.py): the chat is refused (chat_kid_mode) and not shown; the host's question text
+  only from a host the child follows (otherwise text_hidden); a child's name in the room masked as in the tables below;
 - the public profile (src/api/profile.py): the country is not shown, and the profile carries kid_mode so the client
   hides the "Message" button.
 - strangers (owner decision 9.1 of 02.12.2026, tasks 36.1 and 36.2): a personal invitation - a direct or a correspondence

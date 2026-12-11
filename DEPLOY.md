@@ -6,13 +6,14 @@ The stack comes up with one command via `docker-compose.prod.yml`:
 
 | Service   | What it does                                                      | Exposed      |
 |-----------|-------------------------------------------------------------------|--------------|
-| `web`     | nginx: frontend static files, proxy for `/api/` and WebSocket, CSP, per-address limit on login and password reset | port 80      |
+| `web`     | nginx: frontend static files (gzip), proxy for `/api/` (60 s per request) and WebSocket (1 h), CSP, per-address limit on login and password reset | port 80      |
 | `api`     | FastAPI (uvicorn, `WEB_CONCURRENCY` processes)                     | —            |
 | `worker`  | Celery, `analysis` queue: background analysis of finished games     | —            |
 | `worker-simulation` | Celery, `simulation` queue: bot-vs-bot games in tournaments, bot self-play | — |
 | `worker-notify` | Celery, `notify` queue: letters and Web Push, never behind game analysis (task 39.22) | — |
 | `beat`    | Celery beat: scheduled tasks (section 8c); exactly one process per stack | —            |
-| `migrate` | one-shot: applies Alembic migrations and loads puzzles before api and worker start | — |
+| `migrate` | one-shot: applies Alembic migrations before api and worker start | — |
+| `puzzles` | one-shot after `migrate`: loads the puzzle database and defence drills; nothing waits for it | — |
 | `db`      | PostgreSQL 16                                                      | —            |
 | `redis`   | Redis 7.4 with AOF (game state, queues, limits, Celery broker)     | —            |
 | `backup`  | scheduled `pg_dump` into `BACKUP_DIR`, deletion of old copies       | —            |
@@ -110,6 +111,14 @@ You must change in `.env`:
 
 ## 2. Launch
 
+**Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
+container over it is restarted) and a process cap; PostgreSQL and Redis are the last the host's OOM killer picks
+(`oom_score_adj`); the backend containers run without Linux capabilities (`cap_drop: ALL`, `no-new-privileges`). The
+API's health check (`scripts/api_healthcheck.py`) restarts an API that has not answered `/health/live` for a minute -
+Docker alone never restarts a merely "unhealthy" container; a database or Redis outage only marks it unhealthy. A
+restart shows in `docker compose ps` (the uptime resets) and in the API log as
+`api_healthcheck: /health/live failed 6 times in a row`.
+
     docker compose up -d --build
     docker compose ps
     curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}
@@ -119,9 +128,14 @@ Loading the archive of world champions' games (optional; run it again after an u
 the load - for example task 29.3, which reads the own files of nine champions skipped before; games already in the
 database are not added twice):
 
-    docker compose exec api python -m src.db.seed
+    docker compose run --rm -e DB_STATEMENT_TIMEOUT_MS=0 -e DB_IDLE_TX_TIMEOUT_MS=0 api python -m src.db.seed
 
 ## 3. Updating
+
+> **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
+> the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
+> archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
+> and workers keep running - drain, then `docker compose run --rm migrate` and `docker compose up -d`.
 
 An update restarts the API, so it is done without losing games (task 35.10): first a drain - no new live games, every
 player sees "the server restarts soon", the running games finish - then the restart.
@@ -144,7 +158,9 @@ player sees "the server restarts soon", the running games finish - then the rest
 - Risky changes ship behind feature flags (`src/core/feature_flags.py`): `FEATURES_OFF=<name>` in `.env` and
   `up -d` switch one off without a new release.
 
-Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted.
+Migrations are applied automatically by the `migrate` service before `api` and `worker` are restarted. The puzzle
+import (`puzzles`) runs after it, beside the started site: `docker compose ps -a puzzles` shows `Exited (0)` when it
+succeeded; on another code read `docker compose logs puzzles`, fix the cause and rerun `docker compose up -d puzzles`.
 
 > The release from sprint 7 changes the token format: all users will log in again once.
 
@@ -245,7 +261,7 @@ The `backup` service takes a DB snapshot immediately at start and then every `BA
 on the same disk will not survive the loss of the disk or the server.
 
 **Restore verification runs by itself:** after a snapshot the `backup` service, once every `BACKUP_VERIFY_EVERY_DAYS` days (7;
-0 — disabled), restores the latest snapshot into a temporary database. A snapshot or verification failure is written to the log as an
+0 — disabled), restores the latest snapshot into a temporary database; a snapshot without a single player counts as failed (task 45.20). A snapshot or verification failure is written to the log as an
 `ERROR` line and sent by POST request to `BACKUP_ALERT_WEBHOOK_URL`, if set (the receiver can be anything: Slack, a bridge to Telegram,
 a monitoring service).
 
@@ -255,9 +271,13 @@ a monitoring service).
 
 The storage is described in `.env`: `BACKUP_OFFSITE_PATH=offsite:<bucket>` and the `RCLONE_CONFIG_OFFSITE_*` variables (an example
 for an S3-compatible one is in `.env.example`; the list of storage types is in the rclone documentation). Every `BACKUP_OFFSITE_INTERVAL_MIN`
-minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files); deletion of old snapshots in the storage is configured by the storage's
-own policy - keep at least `BACKUP_KEEP_DAYS` days of `base/` and `wal/`. A storage account and keys are needed —
-that is on the owner.
+minutes (5) the new snapshots, base backups and archived WAL are copied (rclone sends only new files;
+`scripts/backup/offsite.sh`). Old files are deleted by the storage's own **lifecycle rule**, set to
+`BACKUP_OFFSITE_KEEP_DAYS` days (30; at least `BACKUP_KEEP_DAYS`, so `base/` and its `wal/` age out together) - not by the
+server: its key needs only the rights to list and write, so a compromised server cannot wipe its own off-server copy.
+Once a day the service lists the storage, and files older than `BACKUP_OFFSITE_KEEP_DAYS` + 2 days (a missing or broken
+rule - the copy would grow forever) are an `ERROR` line and an alert (task 45.20). A storage account, the key and the
+lifecycle rule are on the owner.
 
     # a snapshot right now (for example, before an update with migrations)
     docker compose run --rm --no-deps backup once
@@ -320,8 +340,34 @@ Redis loss restarts the mover's clock at that moment. The log line `Server outag
 
 ## 6. Monitoring
 
-**At launch, before Prometheus** (cold audit 06.12, task 39.36): the stack has no Prometheus or Alertmanager of its own,
-so the alerts in `ops/prometheus/alerts.yml` fire only once one scrapes the server. Until then two alarms must exist:
+**Grafana Cloud: metrics, logs and alerts (owner decision 09.12.2026).** Logs used to live only in the containers, and
+`docker compose logs` lost them on every deploy (a reload report of 09.12 could not be read back); the alert rules had
+no Prometheus to run them. The agent `alloy` (Grafana Alloy, `ops/alloy/config.alloy`) now sends three things to a
+free Grafana Cloud stack: the metrics of `api:8000` and the three workers (`:9101`), the host's CPU, memory and disk
+(job `node`), and the backend's JSON log lines - already masked by `src/core/privacy_scrub.py`; nginx lines with the
+players' IP addresses, PostgreSQL and Redis stay on the server. It reads Docker's log files and the host's `/proc` and
+`/sys` read-only, not the Docker socket, and is limited to 0.25 CPU and 256 MB. Setup, once:
+
+1. Grafana Cloud: create a stack in the **EU** region (players' log lines stay in the EU). On its page note the
+   Prometheus "Remote Write Endpoint" and "Username", and Loki's URL (append `/loki/api/v1/push`) and "User".
+2. Administration -> Access policies: a policy `regence-agent` with `metrics:write` and `logs:write`, a token of it in
+   a file outside the repository (`chmod 600`); a second policy `regence-rules` with `rules:read` and `rules:write`,
+   its token in another file.
+3. In `.env`: `COMPOSE_PROFILES=observability`, the four `GRAFANA_CLOUD_*` addresses and users,
+   `GRAFANA_CLOUD_TOKEN_FILE` and `GRAFANA_CLOUD_RULES_TOKEN_FILE` (the file paths), then `docker compose up -d`.
+4. `bash scripts/deploy/load_alert_rules.sh` - the rules of `ops/prometheus/alerts.yml` go into the namespace `regence`
+   (rerun it after every change of the file). Alerting -> Contact points: an e-mail or Telegram receiver; the default
+   notification policy sends every alert there.
+5. Explore -> Loki: `{component="api"} |= "client_error"` finds the page error reports; `| json | game_id="20767"`
+   follows one game. The developer reads the same data through the Grafana Cloud connector of the owner's claude.ai
+   account (WORKFLOW.md section 6).
+
+The agent checks: `docker compose logs alloy` (no "error" lines; "connection refused" means a wrong address), and in
+Grafana Cloud `up{job="regence"}` is 1 for four targets.
+
+**At launch, before Prometheus** (cold audit 06.12, task 39.36; still true until the Grafana Cloud setup above is done):
+the stack has no Prometheus or Alertmanager of its own, so the alerts in `ops/prometheus/alerts.yml` fire only once one
+scrapes the server. Until then two alarms must exist:
 an outside uptime check (any free monitor, every minute) on `https://regence.club/health/ready` (UptimeRobot since
 06.12.2026; the free plan checks every 5 minutes, so an outage shorter than that may pass unreported), and
 `BACKUP_ALERT_WEBHOOK_URL` in `.env` for failed backups (section 5).
@@ -342,8 +388,10 @@ The container console is rotated by the Docker driver (5 files of 20 MB). Analys
 The chain for a complaint: find the `client_error`, take `related_request_ids` and analyze each number with the same script.
 `LOG_FILE` (optional) writes a json file with rotation — in development `start_dev.ps1` sets it (`logs/`).
 
-**Errors — Sentry.** Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
-GlitchTip) and restart `api` and `worker`. Sentry receives unhandled exceptions and everything that
+**Errors — Sentry** (owner decision 09.12.2026: sentry.io, the free plan, EU data region; two projects - `regence-api`
+(Python) and `regence-web` (React)). Set `SENTRY_DSN` in `.env` (a Python project in Sentry or a compatible
+GlitchTip) and restart `api` and `worker`. The Sentry connector of the owner's claude.ai account lets the developer
+read the same issues. Sentry receives unhandled exceptions and everything that
 is logged as an error: failures of WS actions, of the timeout loop, of background analysis. Cookies, authorization
 headers, request bodies and IPs are not sent; the user is only a numeric id, and e-mail addresses, IPs, tokens and
 link tokens are masked in every message, stack and breadcrumb (`src/core/privacy_scrub.py`, on the page
@@ -415,8 +463,11 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 
 **Alerts.** The ready rules are in `ops/prometheus/alerts.yml` (verified with `promtool`): a target not responding, 5xx share > 2%,
 95th percentile of a move > 0.5 s, the `analysis` queue > 50 (10 min) and `simulation` > 500 (30 min), the DB pool 80% busy
-(60 connections with `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes), engine pool refusals, host CPU > 85%
-(needs `node_exporter`, job `node`), failures of the flag check. Include the file in `prometheus.yml`:
+(of the API's 60 connections: `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes; the workers keep their own
+small pools), engine pool refusals, host CPU > 85%
+(needs `node_exporter`, job `node`), failures of the flag check, the DB copy lagging, the event loop lagging, the
+`notify` queue backlog, timeout checks failing and game records failing (`RegenceDbCopyLagging`,
+`RegenceEventLoopLagHigh`, `CeleryNotifyQueueBacklog`, `RegenceTimeoutChecksFailing`, `RegenceGameRecordFailing`). Include the file in `prometheus.yml`:
 `rule_files: ["/etc/prometheus/alerts.yml"]` and add Alertmanager with a receiver (email, Telegram, etc.) — without it
 Prometheus only shows the rules that fired. The thresholds are for a single server; adjust them to the load. Check:
 `docker run --rm --entrypoint promtool -v "$PWD/ops/prometheus:/r" prom/prometheus check rules /r/alerts.yml`.
@@ -481,7 +532,13 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
 #### RegenceDbPoolNearLimit
 - **Players:** requests start to wait and time out.
 - **Check:** slow queries (`pg_stat_activity`, `pg_stat_statements`); a request holding a session across a network call.
-- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with Postgres `max_connections`.
+- **Mitigate:** end stuck queries; raise `DB_POOL_SIZE` together with `DB_MAX_CONNECTIONS` (PostgreSQL's
+  `max_connections`, 120 by default; `tests/test_db_budget.py` checks that every process's pool fits).
+- **Limits (task 43.6):** every connection runs under `statement_timeout` (`DB_STATEMENT_TIMEOUT_MS`, 60 s for the API,
+  15 min for the workers, none for the migrations and the puzzle import), `lock_timeout` (`DB_LOCK_TIMEOUT_MS`, 10 s) and
+  `idle_in_transaction_session_timeout` (`DB_IDLE_TX_TIMEOUT_MS`, 5 min). A migration waits for a lock at most
+  `MIGRATION_LOCK_TIMEOUT_MS` (5 s) and the `migrate` service retries it five times, 10 s apart, while the old version
+  serves; the workers and beat keep small pools (2 + 3).
 - **Follow-up:** fix the query or the session scope; a test for it.
 
 #### RegenceEnginePoolBusy
@@ -510,6 +567,22 @@ serious incident (a wrong result, a lost move, a rating error, a false ban, data
   refused by the ledger, task 35.4); `kind="error"` — the database itself.
 - **Mitigate:** the reconciliation retries every 30 s (`reconcile_unfinished_games`); fix the database if it is down.
 - **Follow-up:** a rating error is a serious incident — a post-mortem.
+
+#### RegenceBeatStopped
+- **Players:** nothing breaks at once, but arena reminders, Swiss rounds held back by a restart, awards, the
+  correspondence deadlines and the nightly jobs stop (task 43.7).
+- **Check:** `docker compose ps beat worker-notify` - the heartbeat is sent by `beat` and recorded by `worker-notify`;
+  `docker compose logs --tail 50 beat`.
+- **Mitigate:** `docker compose up -d beat worker-notify` (exactly one beat process per stack).
+- **Follow-up:** why it stopped (out of memory, a crash loop) - the container's exit code and log.
+
+#### RegenceRedisMemoryHigh
+- **Players:** nothing yet; at the cap (`REDIS_MEM_LIMIT`) Redis is restarted and every live game and queue stalls for
+  seconds (the data survives in the AOF).
+- **Check:** `docker compose exec redis redis-cli --bigkeys`; `redis-cli info memory`; a growing Celery queue
+  (`CeleryAnalysisQueueBacklog`) is the usual cause.
+- **Mitigate:** drain the queue (more workers), or raise `REDIS_MEM_LIMIT` together with this alert's threshold.
+- **Follow-up:** a key without a lifetime (task 45.20, F-14) - give it one.
 
 ## 7. Load test
 
@@ -594,6 +667,9 @@ If the frontend and the API are on different addresses, the frontend address mus
 
 ## 8i. Incidents: pausing a heavy feature, announcing maintenance
 
+**Players' data may have leaked?** Follow `docs/DATA_BREACH.md` (task 49.2): contain, keep the evidence, the 72-hour
+notice to the authority, the letter to players, the record.
+
 Without a deploy or a restart (task 41.10, `src/services/switches.py`):
 
     docker compose exec api python scripts/site_switches.py status
@@ -631,7 +707,7 @@ A player's e-mail is optional; it is linked via a link from an email and is need
 forgotten. Emails go out over ordinary SMTP — any transactional mail provider or your own server will do. A letter is
 queued for the worker (the Celery task `send_mail`, task 41.1): a temporary failure (network, a 4xx answer) is retried
 after 1, 2, 4 ... minutes up to an hour apart, eight times; a permanent refusal (5xx: no such mailbox) is logged once and
-dropped. With Redis (the broker) down a letter goes directly. So the `worker` service must run for mail to go out.
+dropped. With Redis (the broker) down a letter goes directly. So the `worker-notify` service (queue `notify`) must run for mail to go out.
 The letter's body waits in the queue sealed with a key derived from `SECRET_KEY` (task 39.24): Redis's append-only file
 never holds a reset or guardian link in the clear. Rotating `SECRET_KEY` drops the letters still waiting (one log line
 each; the player asks for a new link). Letters go to the `notify` queue, which only `worker-notify` of the same release
@@ -684,18 +760,26 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 | Task | When | Queue | What it does |
 |---|---|---|---|
 | `workout_reminders` | once a day, 16:00 UTC | `analysis` | a warm-up reminder to players with an ongoing streak |
+| `beat_heartbeat` | every minute | `notify` | the scheduler's heartbeat (task 43.7): `RegenceBeatStopped` fires when it stops |
 | `bot_selfplay` | every 6 hours, at minute 17 | `simulation` | the workshop archetypes play each other and tune their strength |
-| `arena_reminders` | every minute | `analysis` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
+| `arena_reminders` | every minute | `notify` | a notification of an arena start to those who pressed "remind me" (5 minutes ahead) |
+| `arena_rounds` | every minute | `notify` | the next round of a running Swiss or conference match, also after a restart and with nobody on the page |
 | `archive_move_telemetry` | once a day, 03:41 UTC | `analysis` | the raw `moves` of games older than 90 days — into the summary `games.telemetry_summary`, then delete |
+| `index_missed_positions` | every hour, minute 47 | `analysis` | finished games the analysis task did not lay out into the position index (it failed or was lost), at most 500 a run |
 | `arena_awards` | every 5 minutes | `analysis` | prize places of finished arenas: record, notification, trophies and achievements |
 | `legends_week_start` | Monday 08:11 UTC | `analysis` | "the legends week is open" notification to players who finished a legends run in the last 4 weeks |
 | `review_cheater_flags` | Monday 06:07 UTC | `analysis` | old unfair-play flags (without a decision for over 60 days) go back into the moderator queue |
 | `import_subscriptions` | every hour, at minute 29 | `analysis` | the opt-in daily import from lichess and chess.com: each subscription once a day, at most 50 per run, a busy or unavailable site is left for the next hour; new games go to the background review |
-| `purge_deleted_accounts` | once a day, 04:23 UTC | `analysis` | accounts whose deletion was requested more than `ACCOUNT_DELETION_GRACE_DAYS` (10) days ago are anonymised: personal and social data erased, games kept without the name |
+| `purge_deleted_accounts` | once a day, 04:23 UTC | `analysis` | accounts whose deletion was requested more than `ACCOUNT_DELETION_GRACE_DAYS` (10) days ago are anonymised: personal and social data erased, games kept without the name. The setting may not be below 3 (`ACCOUNT_DELETION_MIN_GRACE_DAYS`): a smaller value stops the start, since the 2-day game chat copy in Redis must expire first |
 | `expire_correspondence` | every 10 minutes (minute 3, 13, …) | `analysis` | correspondence games past the deadline of the side to move end on time (a draw if the opponent cannot mate); simul boards have no deadline |
 | `remind_correspondence` | every 10 minutes (minute 8, 18, …) | `analysis` | the side to move is reminded once per deadline, a day before it (12 hours in one-day games) - the bell and a system notification |
 
 There must be exactly one beat process per stack: two processes will send every task twice.
+
+**Time limits (task 43.9).** Every task has a soft and a hard time limit (`CELERY_TASK_SOFT_TIME_LIMIT_S` 600 s,
+`CELERY_TASK_TIME_LIMIT_S` 900 s; the long ones - self-play 55/60 min, a tournament game of two bots and the daily
+batches 25/30 min, `LONG_TASK_LIMITS`): a hung task is stopped and its worker child replaced instead of holding the
+queue. A task over its limit shows in the worker log as `SoftTimeLimitExceeded` / `TimeLimitExceeded`.
 
 ## 8e. Arenas and conferences
 
@@ -755,7 +839,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 
 | Secret | How to rotate | What players notice |
 |---|---|---|
-| `SECRET_KEY` | section 1 (a new random value) | everyone signs in again; two-step secrets need a new setup (recovery codes work) |
+| `SECRET_KEY` | section 1 (a new random value); drain first and let the `notify` queue empty | everyone signs in again; two-step secrets need a new setup (recovery codes work); a letter still queued, sealed with the old key, is dropped (logged) |
 | `POSTGRES_PASSWORD` (owner role) | `docker compose ... exec db psql -U <owner> -d postgres -c "ALTER ROLE <owner> PASSWORD '<new>'"`, then `.env`, then `up -d` | nothing |
 | `POSTGRES_APP_PASSWORD`, `POSTGRES_READONLY_PASSWORD` | change in `.env`, then `up -d`: `migrate` reruns `scripts/db_roles.py`, which sets the new passwords before the API starts | nothing |
 | `SMTP_PASSWORD` | a new SMTP key at the provider, `.env`, `up -d`, then delete the old key | nothing (queued letters retry) |
@@ -765,6 +849,13 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
 | `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
+| `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
+| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`, `GRAFANA_CLOUD_RULES_TOKEN_FILE`) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
+
+**Security reports (task 49.5).** Vulnerabilities are reported privately through GitHub (the repository's Security tab,
+`SECURITY.md`); the site publishes the contact at `/.well-known/security.txt` (`frontend/public/.well-known/`), whose
+`Expires` date `tests/test_security_txt.py` keeps within a year - renew it when that test fails. A confirmed report that
+exposes players' data follows the data breach procedure as well.
 
 ## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
 

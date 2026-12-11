@@ -15,6 +15,7 @@ from src.services import ladder
 from src.services.bots import base as bots_base
 from src.services.bots import calibration
 from src.services.bots.archetypes import ARCHETYPES
+from tests.bot_script import script_line
 
 API = "/api/v1/bots"
 FOOLS_MATE = ["f2f3", "e7e5", "g2g4", "d8h4"]  # mate for White on ply 4
@@ -56,7 +57,11 @@ def fens_along(moves: list[str]) -> list[chess.Board]:
 
 
 def play_ladder_moves(client, token, opponent: dict, moves: list[str], player_color: str):
-    """Opponent move requests, as the client makes them, for positions where the opponent is to move."""
+    """
+    Opponent move requests, as the client makes them, for positions where the opponent is to move - the opponent
+    answering the line's moves (tests/bot_script.py): the server keeps the replies it gave (task 43.5).
+    """
+    script_line(moves)
     for board in fens_along(moves):
         bot_to_move = (board.turn == chess.WHITE) != (player_color == "white")
         if not bot_to_move:
@@ -159,6 +164,24 @@ def test_position_analysis_voids_the_game(client, token_user_1, fake_calibration
     play_ladder_moves(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white")
     outcome = save(client, token_user_1, start["opponent"], SCHOLARS_MATE, "white", "1-0").json()["ladder"]
     assert not outcome["counted"] and outcome["reason"] == "engine_analysis"
+
+
+def test_analysis_that_cannot_mark_the_session_is_refused(client, token_user_1, fake_calibration, monkeypatch):
+    """
+    A session change that keeps losing the race (task 39.54) refuses the analysis with 503 game_session_busy: the help
+    is never served without its mark - the fair-play check fails closed.
+    """
+    from redis.exceptions import WatchError
+
+    client.post(f"{API}/ladder/start", headers=auth(token_user_1), json={"color": "white"})
+
+    async def always_raced(pipe, key):
+        raise WatchError(key)
+
+    monkeypatch.setattr(ladder, "_watched", always_raced)
+    monkeypatch.setattr(ladder, "UPDATE_BACKOFF_S", 0)
+    refused = client.post("/api/v1/analysis/position", headers=auth(token_user_1), json={"moves": ["e2e4"]})
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (503, "game_session_busy")
 
 
 def test_takeback_voids_the_game(client, token_user_1, fake_calibration):

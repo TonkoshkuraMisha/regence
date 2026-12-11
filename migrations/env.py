@@ -42,10 +42,18 @@ async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section, {})
     configuration["sqlalchemy.url"] = settings.async_database_url
 
+    # Task 43.6: the migration's own connection waits for a table lock at most MIGRATION_LOCK_TIMEOUT_MS - queued behind a
+    # long player query, a migration holds every later query of that table behind itself; refused, it fails fast and the
+    # deploy retries (docker-compose.prod.yml, migrate). No statement or idle limit: a big migration must finish. Set on the
+    # connection, not SET LOCAL: a migration that commits on its own (CONCURRENTLY) keeps them.
+    postgres = settings.async_database_url.startswith("postgresql")
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args={"server_settings": {
+            "lock_timeout": str(settings.MIGRATION_LOCK_TIMEOUT_MS), "statement_timeout": "0",
+            "idle_in_transaction_session_timeout": "0"}} if postgres else {},
     )
 
     async with connectable.connect() as connection:

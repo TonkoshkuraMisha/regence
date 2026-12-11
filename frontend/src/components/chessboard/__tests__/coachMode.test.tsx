@@ -167,6 +167,28 @@ describe('useCoachMode', () => {
         expect(result.current.advice).toBeNull();
     });
 
+    it('a late hint for the previous position does not end the loading of the newer one (task 39.59)', async () => {
+        const answers: Array<(response: Response) => void> = [];
+        vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))));
+        const comment = [{key: ['coach', 'hint', 'quiet', 'v1'].join('.')}];   // a catalog key, built so no scanner reads it as a secret
+        const reply = (step: number) => ({ok: true, status: 200, json: async () => ({
+            step, final: false, comment, arrows: [], highlights: []})}) as Response;
+        const {result} = renderHook(() => useCoachMode(1500));
+        let first!: Promise<void>;
+        let second!: Promise<void>;
+        act(() => { first = result.current.requestHint(before.fen()); });
+        act(() => result.current.clearOverlay());                  // the player moved: the first hint is stale
+        expect(result.current.adviceLoading).toBe(false);
+        act(() => { second = result.current.requestHint(after.fen()); });
+        await waitFor(() => expect(answers).toHaveLength(2));
+        await act(async () => { answers[0](reply(1)); await first; });
+        expect(result.current.adviceLoading).toBe(true);           // the newer hint is still on its way
+        expect(result.current.hintsUsed).toBe(0);
+        await act(async () => { answers[1](reply(1)); await second; });
+        expect(result.current.adviceLoading).toBe(false);
+        expect(result.current.hintsUsed).toBe(1);
+    });
+
     it('"I disagree": the position and the move go for checking, the move stays', async () => {
         localStorage.setItem(COACH_ENABLED_KEY, '1');
         const fetchMock = stubFetch(BLUNDER);

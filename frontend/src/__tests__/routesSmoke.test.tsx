@@ -10,7 +10,7 @@ import App from '../App';
 import {setToken} from '../services/authToken';
 
 vi.mock('../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 const SOURCE = readFileSync(join(__dirname, '..', 'App.tsx'), 'utf-8');

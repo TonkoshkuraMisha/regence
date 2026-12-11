@@ -147,6 +147,8 @@ export interface ArenaDetail extends ArenaInfo {
      * podium_place: prize place 1–3 after the final results (33.5); null — not a prizewinner or no results yet.
      * username: the player's name — the results screen uses it to highlight their row in the standings.
      */
+    /** The custom tournament this arena runs (sprint 47): it is entered from /events/:id, not here. */
+    event_id?: number | null;
     me: {
         username?: string;
         joined: boolean; waiting: boolean; current_game_id: number | null; division_arena_id?: number | null;
@@ -200,7 +202,8 @@ export const arenasApi = {
     /** «Play»: either an immediate pairing (game_id) or waiting (waiting) — then the client repeats the request. */
     ready: (id: number) => call<{ waiting?: boolean; game_id?: number }>(`/${id}/ready`, {method: 'POST'}),
     /** Leave the pairing queue while remaining an arena participant. */
-    leaveWaiting: (id: number) => call<{ waiting: boolean }>(`/${id}/leave-waiting`, {method: 'POST'}),
+    leaveWaiting: (id: number, keepalive = false) =>
+        call<{ waiting: boolean }>(`/${id}/leave-waiting`, {method: 'POST', ...(keepalive ? {keepalive: true} : {})}),
     /** «Remind»: a notification arrives shortly before the arena starts; forgetReminder — cancel. */
     remind: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'POST'}),
     forgetReminder: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'DELETE'}),

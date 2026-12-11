@@ -37,4 +37,21 @@ describe('teams', () => {
         expect(await screen.findByTestId('my-team')).toHaveTextContent('captain');
         expect(screen.queryByTestId('join-1')).toBeNull();
     });
+
+    it("another team's name can be reported, one's own cannot (task 46.2)", async () => {
+        const league = {season: '2026-11', teams: [...LEAGUE.teams, {id: 2, name: 'Kings of Rook', members: 1, points: 6, place: 2}]};
+        const fetchMock = vi.fn(async (url: string) => {
+            const u = String(url);
+            const body = u.endsWith('/league') ? league : u.endsWith('/mine') ? {team: MINE} : {id: 7};
+            return {ok: true, status: 200, json: async () => body} as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        render(<MemoryRouter><TeamsPage/></MemoryRouter>);
+        await screen.findByTestId('my-team');
+        expect(screen.getAllByTestId('text-report')).toHaveLength(1);
+        fireEvent.click(screen.getByTestId('text-report'));
+        await act(async () => fireEvent.click(screen.getByTestId('text-report-spam')));
+        const post = (fetchMock.mock.calls as unknown as [string, RequestInit][]).find(([, i]) => i?.method === 'POST')!;
+        expect(JSON.parse(String(post[1].body))).toEqual({subject: 'team:1', reason: 'spam'});
+    });
 });

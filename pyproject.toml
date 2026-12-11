@@ -5,7 +5,7 @@
 
 [project]
 name = "regence"
-version = "0.10.0"
+version = "0.11.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "alembic==1.20.1",
@@ -38,6 +38,7 @@ dependencies = [
     "kombu==5.6.2",
     "mako==1.4.3",
     "markupsafe==3.0.3",
+    "networkx==3.7",
     "packaging==26.3",
     "prometheus-client==0.26.0",
     "prompt-toolkit==3.0.53",

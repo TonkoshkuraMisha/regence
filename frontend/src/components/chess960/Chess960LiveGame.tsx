@@ -128,6 +128,12 @@ export function Chess960LiveGame() {
     const gameRef = useRef(game);
     gameRef.current = game;
 
+    // A live Fischer game is a board (task 45.13): leaving this page is leaving the game for the opponent.
+    useEffect(() => {
+        gameSocket.setBoard(true);
+        return () => gameSocket.setBoard(false);
+    }, []);
+
     useEffect(() => {
         const token = getToken();
         if (token) gameSocket.connect(token);

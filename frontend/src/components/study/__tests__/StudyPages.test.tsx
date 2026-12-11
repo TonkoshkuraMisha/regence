@@ -34,6 +34,21 @@ afterEach(() => {
 });
 
 describe('joint review', () => {
+    it("a report on another participant's chat line carries the room code; one's own line has no flag (task 46.2)", async () => {
+        const fetchMock = stub(room({chat: [
+            {from: 'coach', text: 'mine', at: 1, mine: true},
+            {from: 'student', text: 'rude words', at: 2, mine: false},
+        ]}));
+        open();
+        await screen.findByTestId('study-chat');
+        expect(screen.getAllByTestId('text-report')).toHaveLength(1);
+        fireEvent.click(screen.getByTestId('text-report'));
+        await act(async () => fireEvent.click(screen.getByTestId('text-report-abuse')));
+        const report = calls(fetchMock, 'POST').find(([url]) => String(url).endsWith('/moderation/reports'))!;
+        expect(JSON.parse(String(report[1].body))).toEqual(
+            {target: 'student', kind: 'message', reason: 'abuse', message_text: 'rude words', study_code: 'abc12345'});
+    });
+
     it('the host: an arrow by two clicks in the chosen colour and a question with options', async () => {
         const fetchMock = stub(room());
         open();
@@ -52,6 +67,16 @@ describe('joint review', () => {
             kind: 'choice', prompt: 'Which plan?', options: ['Attack', 'Defence'], correct: 1,
         });
         expect(screen.getByTestId('study-lesson')).toHaveTextContent('1 steps');
+    });
+
+    it('a child sees a question without its text as numbered options and a masked host as a hidden player (task 43.2)', async () => {
+        stub(room({is_host: false, host: null, host_hidden: true, participants: [null, 'kid'],
+            question: {id: 'q', kind: 'choice', prompt: '', options: ['', ''], text_hidden: true, deadline: Date.now() / 1000 + 60, revealed: false}}));
+        open();
+        expect(await screen.findByTestId('study-question')).toHaveTextContent('Choose an answer');
+        expect(screen.getByTestId('option-0')).toHaveTextContent('Option 1');
+        expect(screen.getByTestId('option-1')).toHaveTextContent('Option 2');
+        expect(screen.queryByText(/null/)).not.toBeInTheDocument();
     });
 
     it('the student: an answer to a "find the move" question — by a move on their own board', async () => {

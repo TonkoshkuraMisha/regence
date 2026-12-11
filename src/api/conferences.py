@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
+from src.api.rate_limit import section_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -18,7 +19,7 @@ from src.services import arena as arena_service
 from src.services import conferences as service
 from src.services.arena_schedule import CONFERENCE_ZONES
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("conferences"))])
 
 SEASON = r"^\d{4}-(0[1-9]|1[0-2])$"
 _CODES = {"country_unknown": status.HTTP_400_BAD_REQUEST}

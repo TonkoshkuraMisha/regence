@@ -22,11 +22,27 @@ const GUARDIAN_CODE_MAX = 32;
 const boxClass = 'w-full max-w-md bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy text-boxwood-light flex flex-col gap-3';
 const inputClass = 'w-full px-3 py-2 rounded bg-black/40 border border-amber-900/60 text-boxwood-light text-sm outline-none focus:border-amber-500';
 
+/**
+ * The link's token, read once and then taken out of the address (task 43.15): it no longer stays in the browser history,
+ * on a shared screen or in the page address of an error report. Other parameters of the address are kept.
+ */
+function useLinkToken(): string {
+    const [params] = useSearchParams();
+    const [token] = useState(() => params.get('token') ?? '');
+    useEffect(() => {
+        const query = new URLSearchParams(window.location.search);
+        if (!query.has('token')) return;
+        query.delete('token');
+        const rest = query.toString();
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+    }, []);
+    return token;
+}
+
 /** E-mail confirmation: on opening, sends the token from the address once and shows the result. */
 export function VerifyEmailPage() {
     const {t} = useI18n();
-    const [params] = useSearchParams();
-    const token = params.get('token') ?? '';
+    const token = useLinkToken();
     const [state, setState] = useState<{ email?: string; error?: UiMessage } | null>(null);
     const sent = useRef(false);
 
@@ -58,8 +74,7 @@ export function VerifyEmailPage() {
  */
 export function ResetPasswordPage() {
     const {t} = useI18n();
-    const [params] = useSearchParams();
-    const token = params.get('token') ?? '';
+    const token = useLinkToken();
     const [password, setPassword] = useState('');
     const [repeat, setRepeat] = useState('');
     const [error, setError] = useState<UiMessage | null>(null);
@@ -120,8 +135,7 @@ export function ResetPasswordPage() {
  */
 export function GuardianCodePage() {
     const {t} = useI18n();
-    const [params] = useSearchParams();
-    const token = params.get('token') ?? '';
+    const token = useLinkToken();
     const [code, setCode] = useState('');
     const [repeat, setRepeat] = useState('');
     const [error, setError] = useState<UiMessage | null>(null);

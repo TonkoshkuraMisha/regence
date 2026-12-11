@@ -11,7 +11,7 @@ import {setLanguage} from '../i18n';
 import {SLOW_FLOW_TIMEOUT_MS} from '../test/timeouts';
 
 vi.mock('../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 const PROFILE = {

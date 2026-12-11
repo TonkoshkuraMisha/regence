@@ -486,8 +486,8 @@ async def test_a_pasted_game_longer_than_any_real_one_is_not_imported(client, to
     assert long_real.status_code == 200 and len(long_real.json()["added"]) == 1
 
 
-async def test_a_pasted_pgn_is_parsed_off_the_event_loop(client, token_user_1, monkeypatch):
-    """Task 45.12: parsing up to MAX_PGN_CHARS of PGN is CPU work - it runs in a worker thread, not on the event loop."""
+def _thread_spy(monkeypatch) -> list[str]:
+    """Records where each read_games call ran: on the event loop or in a worker thread (asyncio.to_thread)."""
     import asyncio
 
     seen: list[str] = []
@@ -502,5 +502,23 @@ async def test_a_pasted_pgn_is_parsed_off_the_event_loop(client, token_user_1, m
         return original(pgn_text, limit)
 
     monkeypatch.setattr(game_import, "read_games", spy)
+    return seen
+
+
+async def test_a_pasted_pgn_is_parsed_off_the_event_loop(client, token_user_1, monkeypatch):
+    """Task 45.12: parsing up to MAX_PGN_CHARS of PGN is CPU work - it runs in a worker thread, not on the event loop."""
+    seen = _thread_spy(monkeypatch)
     client.post(f"{API}/pgn", json={"pgn": _pgn("misha", "rival"), "player": "misha"}, headers=_auth(token_user_1))
     assert seen == ["worker thread"]
+
+
+async def test_chesscom_games_are_parsed_off_the_event_loop(client, sites, token_user_1, monkeypatch):
+    """Task 39.58 (cold audit 09.12): 45.12 moved lichess and pasted PGN off the loop, chess.com still parsed on it."""
+    base = settings.GAME_IMPORT_CHESSCOM_URL
+    sites["archives"] = {f"{base}/pub/player/player1/games/2026/11": [
+        {"rules": "chess", "uuid": f"u-{i}", "time_class": "blitz", "pgn": _pgn("player1", f"o{i}", site="cc")}
+        for i in range(2)]}
+    seen = _thread_spy(monkeypatch)
+    response = client.post(f"{API}/fetch", json={"source": "chesscom", "username": "player1"}, headers=_auth(token_user_1))
+    assert len(response.json()["added"]) == 2
+    assert seen == ["worker thread"] * 2

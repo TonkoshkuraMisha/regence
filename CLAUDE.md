@@ -39,6 +39,9 @@
 - Do not re-read a file you already read in this session unless it changed.
 - Do not print whole files in answers; show only changed fragments.
 - Tests: first targeted (the needed file/test); full run only before the commit.
+- Tools (owner decision of 09.12.2026, `WORKFLOW.md` section 6): production errors - Sentry, logs and metrics -
+  Grafana Cloud, library docs - Context7 (connectors of the owner's claude.ai account); a visible change - before/after screenshots from the UI stand
+  `frontend/scripts/ui-stand.mjs` in the pull request.
 - Do not edit this `CLAUDE.md` in the middle of a session unless asked (it resets the prompt cache).
 
 **GitHub is the only shelf (owner decision of 02.12.2026 — always, without being reminded).** The owner works from three
@@ -75,7 +78,7 @@ the latest test errors (error text only) and the next step. Drop: full test and 
 that were read, intermediate diffs, rejected options.
 
 ## 1. Stack and running checks (save output tokens!)
-- Backend: Python 3.14, FastAPI, SQLAlchemy 2.0 (asyncpg), Redis 7.4, Celery, python-chess, Stockfish 19.
+- Backend: Python 3.14, FastAPI, SQLAlchemy 2.0 (asyncpg), Redis 7.4, Celery, python-chess, Stockfish (production - the Debian package of the image, 17.x; development - the release `start_dev.ps1` downloads).
 - Frontend: React 19, TypeScript, Vite 6, Tailwind CSS v4, chess.js, Vitest, Playwright.
 - Check commands (ALWAYS quiet, so the context is not flooded):
   - Environment: `uv sync` (Python 3.14 from `.python-version`, packages strictly from `uv.lock`); run the commands
@@ -114,9 +117,12 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
    setting, external source). If you change behaviour, fix the description in the same pull request. Comments are in
    **English**; they must not contain player-facing strings, but rule 1 also applies to `assert` and exception
    messages.
-7. **Openness (owner decision of 17.11.2026):** no splitting of players by strength. Any registered player may enter
-   any tournament and any arena; any player may challenge any other. Do not add rating or game-count thresholds or
-   "only for peers" tournaments. The only restriction is fair play (the `is_cheater` flag). Pairing by closeness of
+7. **Openness (owner decisions of 17.11.2026 and 10.12.2026):** no splitting of players by strength. Public tournaments
+   and every arena of the site's schedule are open to any registered player; any player may challenge any other. An
+   organiser of a custom tournament may limit entry by membership (club, team), invitation or entry code - never by
+   rating, strength or game count. Do not add rating or game-count thresholds or "only for peers" tournaments. The only
+   restriction is fair play (the `is_cheater` flag). Forbid as little as possible: whatever can be done without a ban is
+   allowed (owner, 10.12.2026). Pairing by closeness of
    points and rating inside an arena and the own rating range of a player challenge are not a ban but an order of
    choice.
 
@@ -132,14 +138,16 @@ against it and their order are sprint 35 in `ToDo.md`; the owner's choices are `
 - **Puzzles and trainers:** `src/services/puzzles.py`, `personal_puzzles.py`, `defense_drills.py`,
   `drill_generator.py`, `generated_drills.py`, `mate_patterns.py`.
 - **Tournaments and ladder:** `src/services/tournaments.py`, `tournament_rules.py`, `tournament_simulation.py`
-  (Celery queue `simulation`), `tournament_career.py`, `time_machine.py`, `ladder.py`.
+  (Celery queue `simulation`), `tournament_career.py`, `time_machine.py`, `ladder.py`; custom tournaments any player
+  organises (sprint 47) - `src/services/events.py`, `event_rules.py` (over an arena row, `src/api/events.py`); client
+  `components/events/`, `services/events.ts`, `services/eventWizard.ts`.
 - **Arenas and conferences:** `src/services/arena.py` (rules, points, berserk, reminders), `arena_schedule.py`
   (schedule by conference), `conferences.py` (countries, standings, Cup), `src/api/arenas.py`,
   `src/api/conferences.py`; frontend `components/arena/`, `services/arenas.ts`, `services/conferences.ts`. The
   design — `docs/RESEARCH.md#arenas-between-players-fair-rules-schedule-time-controls-groups`.
 - **Communication:** `src/services/notifications.py`, `direct_messages.py`, `feed.py`, `attachments.py`,
   `civility.py`, `moderation.py`, `league.py` (teams), `study_room.py`; frontend `components/social/`.
-- **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation`, beat
+- **Background tasks:** `src/worker/tasks.py`, `src/worker/celery_app.py` (queues `analysis` / `simulation` / `notify`, beat
   schedule), enqueueing from the API — `src/services/task_dispatch.py`.
 - **PvP and WebSocket:** `src/api/websockets.py`, `src/services/game_state.py` (atomic moves in Redis, clocks and
   lag quota, `game_deadlines`, `reconcile_unfinished_games`), `matchmaker.py`, `connection_manager.py`, `rating.py`,
@@ -198,7 +206,7 @@ The reviews of 03.12 found defects that green tests and task-by-task work had le
 
 1. **Feature freeze, then all features, then launch.** No new features, only defects, proof and operations, until
    the defects of the reviews are closed and the existing features are proved (sprint 40 in `ToDo.md`). Only the owner
-   lifts the freeze, by name. The owner confirmed (03.12.2026): the launch needs **all** features - the remaining ones
+   lifts the freeze, by name (lifted 10.12.2026 for custom tournaments, sprint 47). The owner confirmed (03.12.2026): the launch needs **all** features - the remaining ones
    are built after the freeze under these same rules - and every item of the launch gate (`docs/STANDARD.md`, "Launch
    readiness gate") green.
 2. **Risk areas need a mini-spec and a failure test first.** Live game, clocks, rating, auth and sessions, kids and

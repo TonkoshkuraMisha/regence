@@ -24,6 +24,20 @@ describe('links from e-mails', () => {
             .toEqual({token: 'abcdefghijkl'});
     });
 
+    it('the token leaves the address once read and is still the one sent (task 43.15)', async () => {
+        const fetchMock = vi.fn(async () => response(204));
+        vi.stubGlobal('fetch', fetchMock);
+        window.history.pushState(null, '', '/reset-password?token=abcdefghijkl&lang=uk');
+        render(<MemoryRouter initialEntries={['/reset-password?token=abcdefghijkl&lang=uk']}><ResetPasswordPage/></MemoryRouter>);
+        expect(window.location.search).toBe('?lang=uk');                 // no token in the history or a report's address
+        fireEvent.change(screen.getByLabelText(/New password \(at least/), {target: {value: 'brand-new-pass'}});
+        fireEvent.change(screen.getByLabelText('New password again'), {target: {value: 'brand-new-pass'}});
+        fireEvent.click(screen.getByRole('button', {name: 'Save password'}));
+        expect(await screen.findByRole('status')).toHaveTextContent('Password changed');
+        expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body)).token).toBe('abcdefghijkl');
+        window.history.pushState(null, '', '/');
+    });
+
     it('an outdated link — the server text', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => response(400, {detail: {code: 'email_link_invalid'}})));
         render(<MemoryRouter initialEntries={['/verify-email?token=abcdefghijkl']}><VerifyEmailPage/></MemoryRouter>);

@@ -40,7 +40,7 @@ import chess.engine
 
 from src.core.types import JsonObject
 from src.services.bots import memory
-from src.services.bots.repetition import avoid_repetition
+from src.services.bots.repetition import avoid_repetition, substitute_reference
 from src.services.bots.style import CENTER_SQUARES, EXTENDED_CENTER, Style
 from src.services.engine_pool import EngineBusyError, EngineLease, get_engine_pool
 
@@ -527,7 +527,7 @@ class HistoricalBot:
         candidates = self._candidate_scores(board)
         used_stockfish, engine_path = candidates.used_engine, candidates.engine_path
         scores = avoid_repetition(board, candidates.scores, seen_positions)
-        reference = candidates.reference if candidates.reference in scores else None
+        reference = substitute_reference(candidates.reference, candidates.scores, scores)
         best_move, note = self._select_move(board, scores, reference)
         comment = self._comment_for(board, best_move, note)
 

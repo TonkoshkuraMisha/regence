@@ -1120,7 +1120,7 @@ The gaps cluster in five places:
 | Spectator delay for tournament games | ❌ | not found |
 | WS Origin check | ❌ | auth by one-time ticket only |
 | Connection cap per account / IP | ❌ | not found |
-| Backpressure for slow sockets | ❌ | sequential `await ws.send_text` (`connection_manager.py:293-298`) |
+| Backpressure for slow sockets | ✅ | every send is bounded by `WS_SEND_TIMEOUT_S` (`connection_manager.py`; updated 11.12.2026 - the other file:line references of this table date from #398) |
 | Heartbeat ping/pong with RTT | ❌ | presence heartbeat only |
 | Durable write before ack | ❌ | best-effort DB sync after the Redis commit; Redis AOF (`appendonly yes`, default fsync every second) is the real safety net |
 | Transactional outbox | 🟡 | `PENDING_FINISH_KEY` + `reconcile_unfinished_games` every 30 s substitutes for game ends |
@@ -1141,7 +1141,7 @@ The gaps cluster in five places:
 | One active game per player, atomically | 🟡 | Redis `SET NX` reservation; no DB constraint |
 | Double accept → one game | ✅ | first `DELETE` wins; tested on real Redis |
 | Colour from an injected RNG | 🟡 | module-level `random.random()` |
-| Swiss by FIDE Dutch or verified against it | ✅ | a recorded simplification (ADR-010): own backtracking pairer, repeats only as a last resort |
+| Swiss by FIDE Dutch or verified against it | ✅ | Dutch criteria in their order through a maximum weight matching (ADR-010, task 47.3); not certified against an endorsed engine |
 | Tie-breaks pure and tested | 🟡 | Buchholz/SB pure with tests; reference tournaments not verified |
 | Idempotent round generation | ✅ | row lock plus database keys: `uq_tournament_games_slot`, one game per player per Swiss round in `arena_games` (35.19) |
 | Engine in a bounded pool, hung process replaced | ✅ | `engine_pool.py` |
@@ -1174,7 +1174,7 @@ The gaps cluster in five places:
 | Password hashing | ✅ | Argon2id (argon2-cffi); old bcrypt hashes move to it at login (35.13) |
 | 2FA for moderators | ❌ | `is_moderator` is a plain flag |
 | Rate limiting | ✅/🟡 | broad coverage; fails open when Redis is down |
-| CSP, HSTS, CORS | ✅ | strict CSP; HSTS 30 days without preload |
+| CSP, HSTS, CORS | ✅ | strict CSP; HSTS one year with subdomains, without preload (`frontend/nginx.conf`) |
 | Secret scanning, pip-audit, npm audit, SAST in CI | ❌ | not in `ci.yml` |
 | Least-privilege DB roles | ❌ | one role for app and migrations |
 | Logs without PII | ✅ | JSON logs with request/game ids; IP retention not documented |
@@ -1362,7 +1362,18 @@ Format — Appendix C.1. Recorded 03.12.2026 from the code and the tasks that ma
   strict check off again.
 
 #### ADR-010: Swiss pairing is a recorded simplification, not FIDE Dutch
-- **Status:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
+- **Status:** superseded on 10.12.2026 by the revision below (task 47.3): custom tournaments of the owner's decision of
+  10.12.2026 bring Swiss fields of up to 256 players - the review trigger of this ADR.
+- **Revision (10.12.2026, task 47.3):** `swiss_pairing.py` - every possible pair is an edge weighted by the Dutch
+  criteria in their order (no rematch, no two equal absolute colour preferences, the smallest score differences, no
+  float in the same direction twice, colour preferences, S1 against S2 and the floater order), and the heaviest perfect
+  matching (Edmonds' blossom, NetworkX, BSD-3-Clause) is the round; colours by C.04.3 E (preference strengths, the
+  alternation from the last differing round). Polynomial: about 3 s for 256 players, run in a thread; a site Swiss
+  division holds 256 (`arena.SWISS_DIVISION_SIZE`). Trade-off kept: it follows the Dutch criteria, it is not certified
+  bit for bit against an endorsed engine, so pairings are not for FIDE rating. Tests: `tests/test_swiss_pairing.py`
+  (a round worked out by the rules, whole tournaments of 8-100 players: no rematch, colours never three in a row or two
+  apart).
+- **Status of the first version:** accepted (task 35.19; standard section 5.9 allows a simplified Swiss "only with an ADR that names it").
 - **Context:** Swiss events here are short and small: daily arena Swisses of 5 rounds and bot tournaments of 6 or 8
   players (4 or 5 rounds, `tournament_rules.SWISS_ROUNDS`). Their pairings are not submitted for FIDE rating.
 - **Alternatives:** the FIDE Dutch system (C.04.3) through an external engine (bbpPairings or JaVaFo) - a second
@@ -1437,7 +1448,7 @@ Evidence was read from the code; a row is "done" only with a test named.
 | 3 | OAuth optional | done | `src/api/oauth.py`, `src/services/google_oauth.py`; `tests/test_google_oauth.py` | - |
 | 4 | 2FA mandatory for moderators and administrators | done for moderators | `two_factor.require_moderator`, owner endorsement; `tests/test_two_factor.py` | no administrator role exists: the owner acts through scripts on the server |
 | 5 | Password change / log out everywhere revokes sessions and closes sockets | done | `auth_sessions.revoke_everywhere`, `connection_manager.revoke_sessions`; `tests/test_token_lifecycle.py` | socket close proved with fake sockets only |
-| 6 | WS: one-time ticket, Origin allowlist, size and rate limits, connections per account and IP | done | `src/api/deps.py` (ticket GETDEL, `check_ws_origin`), `websockets.WS_MAX_MESSAGE_CHARS`, `WS_RATE_LIMITS`, `WS_MAX_CONNECTIONS_PER_USER/IP`; `tests/test_ws_hardening.py`, `test_ws_rate_limit.py` | - |
+| 6 | WS: one-time ticket, Origin allowlist, size and rate limits, connections per account and IP | done | `src/api/deps.py` (ticket GETDEL, `check_ws_origin`), `websockets.WS_MAX_MESSAGE_CHARS`, `WS_RATE_LIMITS`, `WS_MAX_SOCKETS_PER_USER/IP` (task 45.13); `tests/test_ws_hardening.py`, `test_ws_rate_limit.py` | - |
 | 7 | Rate limits per IP/account/action; login protection survives a limiter outage | done | `src/api/rate_limit.py` (account guard scopes fall back in-process, fail closed), nginx `account_guard` zone; `tests/test_password_argon2_and_guards.py`, `integration/test_login_limit_races.py` | - (the nginx rule: `tests/test_nginx_account_guard.py`) |
 | 8 | Replay and duplicates | done | `ws_protocol` (ply, `command_id`, `state_version`), `move_ack`; `tests/test_durable_moves.py`, `integration/test_game_races.py` | idempotency per command, not a generic `msg_id` (by design) |
 | 9 | Input validation, NFKC, confusables, PGN/FEN/upload limits | done | `src/schemas/user.py`, `src/core/name_skeleton.py`, `game_import.MAX_PGN_CHARS`, nginx `client_max_body_size`; no file uploads exist; `tests/test_username_confusables.py` | mixed-script check covers Latin/Cyrillic only (the skeleton covers look-alikes) |
@@ -1464,7 +1475,7 @@ when it starts to hurt or a nearby change touches it.
 | TD-7 | No broadcast delay for spectators of tournament games | audit | not planned |
 | TD-8 | No sandbagging or rating-boosting detection | audit | not planned |
 | TD-9 | No cooldown between draw offers | audit | not planned |
-| TD-10 | Base images pinned by tag, not digest; images built on the server, no staging | audit | not planned (one server, ADR-008) |
+| TD-10 | Images built on the server, no staging (base images are pinned by digest now, `@sha256:`) | audit | not planned (one server, ADR-008) |
 | TD-11 | Expand-and-contract migration policy not written down (CI tests upgrade and downgrade) | audit | written 04.12.2026 (`docs/ARCHITECTURE.md`, guard `tests/test_migrations_expand_only.py`); the nightly `rollback` job runs release N-1 on N's schema and Redis (05.12) |
 | TD-12 | No mutation testing | audit | not planned |
 | TD-13 | `GameStatus` has no "awaiting first moves" state; the game status in Redis is a free string | audit | not planned |
@@ -1563,6 +1574,8 @@ Newest first. One line per audit: the date, the slice, what was found, where it 
 
 | Date | Slice | Findings (confirmed / not confirmed) | Recorded in |
 |---|---|---|---|
+| 10.12.2026 | Scheduled routine, Thursday (children and community) + `dev` #770-#777; the routine could not push (GitHub 403: the Claude GitHub App has no access to the repository), the findings were recovered from its run log | 6 (no P0; P1: 3) | sprint 39: 39.61-39.66 (39.61 fixed in the same pull request) |
+| 09.12.2026 | By hand (no scheduled audit pull request since 07.12), Wednesday (tournaments and arenas) + `dev` from `275aa4f8` to `fa0e254b` (#685-#768): four independent reviewers - server live game, people and children, client, the Wednesday slice in full | 17 / 26 (no P0; P1: 2) | sprint 39: 39.54-39.59; not confirmed among others: `username_skeleton` after erasure (the model validator updates it), open correspondence challenges and simuls with a child (open seeks follow the lobby rule, owner decision 9.1 covers personal invitations only); the injected clock in the tournament area is 39.46 |
 | 09.12.2026 | Consistency review (owner request 08.12): four independent area reviewers - the life of a game, ratings and tables, people and communication, the interface and its words - compared how every place handles the same situation | about 40 inconsistencies, 7 questions for the owner | sprint 46: 46.1-46.11 (`docs/reviews/2026-12-09-consistency-review.md`) |
 | 08.12.2026 | Second cold pass, by hand (the scheduled audit of 08.12 did not run): six independent area reviewers over `dev` at `275aa4f8` - the code since the morning review and the areas it read least - plus every check (pytest, vitest, build) | no P0; P1: 16 (9 verified by the lead); about 60 P2 | sprint 45: 45.1-45.22 (`docs/reviews/2026-12-08-cold-review-second-pass.md`) |
 | 08.12.2026 | Full cold review (morning), six independent area reviewers over `dev` at `1d53e9c8` | P0: 1 (branch protection), P1: 13, P2: 31, design: 10 | sprint 43: 43.1-43.17 (`docs/reviews/2026-12-08-full-cold-review.md`) |

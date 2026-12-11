@@ -363,6 +363,7 @@ SOCIAL_TABLES = (
 # (tests/test_account_erasure_coverage.py) fails when a table referring to users is in none of PERSONAL_TABLES,
 # SOCIAL_TABLES and this map, so a new personal table cannot be forgotten again.
 KEPT_TABLES: dict[str, str] = {
+    "event_invites": "an entry of another player's invitation list (sprint 47); it names only the anonymised account",
     "games": "shared with the opponent: the game stays in their history and rating under deleted_<id>",
     "moves": "the moves of those shared games",
     "active_game_players": "a game in progress refuses the deletion, so nothing of the player is left here",
@@ -381,6 +382,7 @@ KEPT_TABLES: dict[str, str] = {
     "simuls": "an open one is cancelled (_leave_shared); a running or finished one is the record of its boards",
     "simul_entries": "an entry in an open simul goes (_leave_shared); in a started one it is the record of a board",
     "teams": "the player leaves (league.remove_member): the earliest member becomes the owner, the last one takes it",
+    "events": "a custom tournament is its players' results too; its organiser shows as the anonymised name",
 }
 
 
@@ -421,6 +423,9 @@ async def request_deletion(db: AsyncSession, user: User, now: datetime | None = 
     requested = now or datetime.now(UTC)
     user.deletion_requested_at = requested
     user.token_version = (user.token_version or 0) + 1
+    # The closed account's devices get no more notifications during the grace period (task 39.63); a restore lets the
+    # player turn push on again.
+    await web_push.forget_all(db, user.id)
     await db.commit()
 
     # Fair-play sessions (ladder, tournament) and open WebSockets.
@@ -453,7 +458,7 @@ async def _anonymous_name(db: AsyncSession, user_id: int) -> str:
     """
     base = f"{ANONYMISED_NAME_PREFIX}{user_id}"
     taken = set((await db.execute(select(User.username_key).where(
-        User.id != user_id, User.username_key.like(f"{base}%"),
+        User.id != user_id, User.username_key.startswith(base, autoescape=True),
     ))).scalars())
     if base not in taken:
         return base

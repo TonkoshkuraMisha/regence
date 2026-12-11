@@ -5,7 +5,7 @@
 // is back).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gameSocket, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
+import {gameSocket, HALF_OPEN_MS, MAX_PENDING_MESSAGES, PENDING_MAX_AGE_MS} from '../gameSocket';
 import {CONNECTION_STATE_EVENT} from '../connectionState';
 import {clearToken, setToken} from '../authToken';
 import {PROTOCOL_VERSION} from '../wsProtocol';
@@ -59,6 +59,65 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+
+    it('a board says so on the open socket, once per change, and first thing after every reconnection (task 45.13)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        const first = FakeWebSocket.instances[0];
+        first.open();
+        gameSocket.setBoard(true);
+        gameSocket.setBoard(true);                          // a second board component: no second message
+        const boards = (socket: FakeWebSocket) => socket.sent.map((m) => JSON.parse(m)).filter((m) => m.action === 'board');
+        expect(boards(first)).toEqual([{action: 'board', v: PROTOCOL_VERSION, on: true}]);
+
+        first.onclose?.({code: 1006});
+        gameSocket.send('join_queue', {base_time_ms: 180000, increment_ms: 0, rated: true});    // queued while offline
+        await vi.advanceTimersByTimeAsync(5_000);
+        const second = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+        second.open();
+        expect(JSON.parse(second.sent[0])).toEqual({action: 'board', v: PROTOCOL_VERSION, on: true});   // before the join
+        expect(JSON.parse(second.sent[1]).action).toBe('join_queue');
+
+        gameSocket.setBoard(false);
+        expect(boards(second)).toHaveLength(1);              // one board component still shown
+        gameSocket.setBoard(false);
+        expect(boards(second)[1]).toEqual({action: 'board', v: PROTOCOL_VERSION, on: false});
+        second.onclose?.({code: 1006});                     // leave the shared socket as the next test expects it
+    });
+
+    it('a socket silent during a live game is replaced; pings keep it (task 43.13, P2-09)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        const first = FakeWebSocket.instances[0];
+        first.open();
+        gameSocket.setLiveGame(true);
+        for (let i = 0; i < 6; i += 1) {                    // half a minute of pings every 5 s: the socket stays
+            await vi.advanceTimersByTimeAsync(5_000);
+            first.onmessage?.({data: JSON.stringify({event: 'ping', n: `p${i}`})});
+        }
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);   // then silence: half-open
+        await vi.advanceTimersByTimeAsync(10_000);                // the reconnect pause
+        expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+        FakeWebSocket.instances[FakeWebSocket.instances.length - 1].onclose?.({code: 1006});
+    });
+
+    it('a live game the server does not ping stops the watchdog after two replacements (review of #828)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        FakeWebSocket.instances[0].open();
+        gameSocket.setLiveGame(true);
+        for (let round = 0; round < 5; round += 1) {          // silence, a replacement, the new socket opens - again
+            await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 4_000);
+            await vi.advanceTimersByTimeAsync(10_000);
+            FakeWebSocket.instances[FakeWebSocket.instances.length - 1].open();
+        }
+        expect(FakeWebSocket.instances).toHaveLength(3);      // the first and two replacements, then it gives up
+        FakeWebSocket.instances[2].onclose?.({code: 1006});
     });
 
     it('the connection state: online when open, reconnecting after a drop, offline without network, at once back', async () => {

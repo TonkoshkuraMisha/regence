@@ -24,6 +24,7 @@ not
 import asyncio
 import logging
 import random
+import time
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -40,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api import deps
 from src.api.fair_play import forbid_engine_help_during_game, optional_user_id
 from src.api.personalities import get_owned_personality, personality_config, validate_personality_name
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError, DomainError, DomainValueError, validation_error
 from src.core.types import JsonObject
 from src.db import session as db_session
@@ -68,6 +69,8 @@ from src.services.rating import classify_time_control
 from src.services.task_dispatch import schedule_game_analysis_in_background, schedule_tournament_simulations_in_background
 
 router = APIRouter()
+# The engine-free routes of the section (task 43.12): one counter; the engine routes keep their own limits.
+SECTION_LIMIT = [Depends(section_limit("bots"))]
 
 # The same dependencies as in the other sections: get_db - the database session per request (src/db/session.py),
 # get_current_user - the logged-in player (src/api/deps.py).
@@ -408,6 +411,28 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     raise DomainValueError("termination_required")
 
 
+# The wall clock of the save-time checks (task 43.5); a test replaces it rather than the global time.time.
+wall_clock = time.time
+
+
+def _counted_game_mark(session: ladder_service.LadderSession | None, payload: BotGameSaveRequest, result: str,
+                       termination: str) -> str | None:
+    """
+    Why a counted game (ladder, tournament) is not taken as the board says (task 43.5): a bot move that is not the reply
+    the server gave for that position, or the player's win on the bot's time before the bot's base time could have run.
+    None - nothing to mark (or not a counted game).
+    """
+    if session is None:
+        return None
+    if ladder_service.unverified_bot_move(session, payload.moves_uci, payload.player_color):
+        return ladder_service.UNVERIFIED_BOT_MOVE
+    player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
+    if (termination == Termination.TIMEOUT and player_won
+            and not ladder_service.time_win_possible(session, payload.base_time_ms, wall_clock())):
+        return ladder_service.UNEARNED_TIME_WIN
+    return None
+
+
 async def _get_or_create_bot_user(db: AsyncSession, bot_id: str) -> User:
     """Finds or creates the bot record in the users table (a historical one or the one shared by personalities)."""
     if bot_id == CUSTOM_BOT_ID:
@@ -492,7 +517,7 @@ def _playable_board(fen: str) -> chess.Board:
     return board
 
 
-@router.get("/engine", response_model=None)
+@router.get("/engine", response_model=None, dependencies=SECTION_LIMIT)
 async def get_engine_info() -> JsonObject:
     """
     The engine of this installation for "About" (task 23.1): version, GPL-3.0 licence and the sources of exactly this version.
@@ -522,7 +547,7 @@ async def get_calibration_run(name: str = Path(..., max_length=80)) -> PlainText
     return PlainTextResponse(text, media_type="application/x-chess-pgn" if name.endswith(".pgn") else "text/plain")
 
 
-@router.get("/catalog", response_model=None)
+@router.get("/catalog", response_model=None, dependencies=SECTION_LIMIT)
 async def get_bot_catalog(db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
     Bot strength and workshop archetypes: the declared rating and the one measured by matches with Stockfish anchors
@@ -565,7 +590,7 @@ async def get_tuning_log(db: AsyncSession = Depends(get_db)) -> JsonObject:
     } for r in rows], "rules": {"games": bot_selfplay.TUNE_GAMES, "drift": bot_selfplay.DRIFT}}
 
 
-@router.get("/rivalry", response_model=None)
+@router.get("/rivalry", response_model=None, dependencies=SECTION_LIMIT)
 async def get_rivalry(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)) -> JsonObject:
     """Which historical bots remember the player (task 32.2): how many games and how many points the bot scored in them."""
     rivals = await bot_memory.rivals_of(db, current_user.id)
@@ -660,7 +685,7 @@ async def draw_offer(payload: DrawOfferRequest, request: Request, db: AsyncSessi
     return {"accepted": accepted, "comment": comment}
 
 
-@router.get("/openings", response_model=None)
+@router.get("/openings", response_model=None, dependencies=SECTION_LIMIT)
 async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Query(default_factory=list,
                           max_length=120)) -> JsonObject:
     """
@@ -672,7 +697,7 @@ async def search_openings(q: str = Query("", max_length=60), epd: list[str] = Qu
     return {"openings": [{"eco": o.eco, "name": o.name, "epd": o.epd, "moves": list(o.moves)} for o in found]}
 
 
-@router.get("/list", response_model=None)
+@router.get("/list", response_model=None, dependencies=SECTION_LIMIT)
 async def get_available_bots() -> JsonObject:
     """
     Returns the list of available historical bots (AVAILABLE_BOTS) and the Stockfish engine status: whether its
@@ -722,6 +747,8 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
         uci_move=result["uci"],
         source=result["source"],
     )
+    # The reply is kept in a ladder or tournament session: the saved game's bot moves must be these (task 43.5).
+    await ladder_service.note_bot_reply(user_id, board, payload.bot_id, result["uci"])
 
     return BotMoveResponse(
         bot_id=payload.bot_id,
@@ -758,13 +785,13 @@ async def get_custom_bot_move(
         owner = await _bearer_user(request, db)
         config = personality_config(await get_owned_personality(db, owner.id, payload.personality_id))
     bot = PersonalityBot(config or BotPersonalityConfig())
-    await ladder_service.note_bot_move_request(
-        await optional_user_id(request, db), board,
-        ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config),
-    )
+    user_id = await optional_user_id(request, db)
+    requested_key = ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config)
+    await ladder_service.note_bot_move_request(user_id, board, requested_key)
     await db_session.end_reads(db)  # no pool connection held while the engine works (task 45.11)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
+    await ladder_service.note_bot_reply(user_id, board, requested_key, result["uci"])   # task 43.5
     return BotMoveResponse(
         bot_id=bot.bot_id,
         uci=result["uci"],
@@ -904,7 +931,7 @@ async def _remember_bot_game(db: AsyncSession, payload: BotGameSaveRequest, resu
         logger.warning("Bot memory update failed for %s: %s", payload.bot_id, exc)
 
 
-@router.post("/save-game", response_model=BotGameSaveResponse)
+@router.post("/save-game", response_model=BotGameSaveResponse, dependencies=SECTION_LIMIT)
 async def save_bot_game(
         payload: BotGameSaveRequest,
         db: AsyncSession = Depends(get_db),
@@ -955,6 +982,12 @@ async def save_bot_game(
         result, termination = resolve_bot_game_outcome(final_board, payload)
     except DomainValueError as exc:
         raise exc.to_http(400) from exc
+    # A counted game is taken as the board says only if its bot moves are the replies the server gave and a win on the
+    # bot's time was possible (task 43.5); otherwise it is marked like a hint - a tournament loss, a ladder game without a
+    # climb.
+    counted_session = (ladder_game[0] if ladder_game is not None
+                       else await ladder_service.get_session(user_id, "tournament") if tournament_game is not None else None)
+    server_mark = _counted_game_mark(counted_session, payload, result, termination)
     # The standard setup submitted as FEN is not a "custom position".
     start_fen = None if is_standard_start(final_board) else final_board.root().fen()
     payload = payload.model_copy(update={"result": result, "termination": termination, "start_fen": start_fen})
@@ -1024,7 +1057,8 @@ async def save_bot_game(
         player_score = white_score(result)
         if payload.player_color == "black" and result != GameResult.DRAW:
             player_score = 1.0 - player_score
-        ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score, session.assisted)
+        ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score,
+                                                           session.assisted or server_mark)
     await product_metrics.record_event(db, current_user.id, product_metrics.GAME_FINISHED)
     if tournament_game is None:
         await db.commit()
@@ -1043,12 +1077,15 @@ async def save_bot_game(
         # an "uncounted" game cannot exist in a tournament.
         tournament_session = await ladder_service.get_session(current_user.id, "tournament")
         tournament_forfeit = (
-            (tournament_session.assisted if tournament_session else None) or ("coach" if payload.assisted else None)
+            server_mark or (tournament_session.assisted if tournament_session else None)
+            or ("coach" if payload.assisted else None)
         )
         tournament_result = tournament_service.loss_for(payload.player_color) if tournament_forfeit else result
         # The result goes to the tournament; the bot games opened by it are counted by the worker.
         # All tournaments are rated (owner's decision): the player's rating - by the game result in the tournament.
-        rating_change = tournament_service.apply_rating(current_user, tournament_game, tournament_result)
+        # The player's row under its lock (task 43.14, P2-15): a PvP game finishing at the same moment cannot lose this.
+        rated = await tournament_service.locked_rated_user(db, current_user.id)
+        rating_change = tournament_service.apply_rating(rated, tournament_game, tournament_result)
         new_game.is_rated = True
         if tournament_game.color == "white":
             new_game.white_initial_rating, new_game.white_rating_delta = rating_change.before, rating_change.delta

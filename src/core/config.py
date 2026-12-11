@@ -17,7 +17,7 @@ import json
 from typing import Annotated, Any, Self
 from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from src.core.anticheat_thresholds import AntiCheatThresholds
@@ -25,6 +25,9 @@ from src.core.anticheat_thresholds import AntiCheatThresholds
 # Host names of the visitor's own machine: such CORS origins are development defaults, dropped in production.
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MIN_SECRET_KEY_LENGTH = 32
+# The shortest account deletion grace period, days: longer than the life of the copies in Redis that the anonymisation
+# does not erase itself (src/services/game_chat_log.py TTL_S, 2 days; tests/test_account.py checks the relation).
+ACCOUNT_DELETION_MIN_GRACE_DAYS = 3
 _WEAK_SECRET_KEYS = {"secret", "changeme", "change_me", "your-secret-key", "test", "dev"}
 
 
@@ -37,7 +40,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.10.0"
+    VERSION: str = "0.11.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -47,6 +50,9 @@ class Settings(BaseSettings):
     # arena games with people who find no one, so a newcomer always gets a game. Off by default (CI, development); during
     # an incident the "house_bots" switch pauses new pairs without a restart (scripts/site_switches.py).
     HOUSE_BOTS: bool = False
+    # Custom tournaments any player organises (sprint 47, src/services/events.py): off until stage 1 is complete - entry
+    # by audience, rounds and the wizard; while off, the /events routes answer events_off.
+    CUSTOM_EVENTS_ENABLED: bool = False
     # The header in which the proxy in front of the server names the visitor's country (task 33.6), for example "CF-IPCountry"
     # at Cloudflare. The country from it is only offered to the player at selection; empty - no address-based hint.
     COUNTRY_HEADER: str = ""
@@ -83,6 +89,16 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT_S: float = 30.0
+    # Session limits PostgreSQL enforces on every connection (task 43.6, src/db/session.server_settings), milliseconds,
+    # 0 - none: a statement running longer is cancelled (a runaway query no longer holds a connection for ever), a lock
+    # waited for longer is refused (a request does not hang behind a long transaction), a transaction left idle longer is
+    # ended (a request that died mid-transaction no longer holds its locks). Generous: nothing legitimate comes close.
+    # The workers raise the statement limit, the migrations and the puzzle import lift it (docker-compose.prod.yml).
+    DB_STATEMENT_TIMEOUT_MS: int = 60_000
+    DB_LOCK_TIMEOUT_MS: int = 10_000
+    DB_IDLE_TX_TIMEOUT_MS: int = 300_000
+    # How long a migration waits for a table lock before it is refused and retried (migrations/env.py).
+    MIGRATION_LOCK_TIMEOUT_MS: int = 5_000
 
     # Redis. Short timeouts: rate_limit.py and other calls are designed for fail-open when
     # Redis is unavailable, but without them a hung connection (for example, a container in a restart loop)
@@ -100,6 +116,9 @@ class Settings(BaseSettings):
     # The access token is short, the client keeps it in memory; the long login is a refresh token in an httpOnly cookie (17.5).
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    # The absolute lifetime of a sign-in (task 43.15): REFRESH_TOKEN_EXPIRE_DAYS slides with every use, this does not -
+    # after it the player signs in again, however active (src/services/auth_sessions.py).
+    REFRESH_SESSION_MAX_DAYS: int = 90
     # The Secure flag of the login cookie; by default - only in production (ENVIRONMENT=production).
     COOKIE_SECURE: bool | None = None
 
@@ -121,6 +140,11 @@ class Settings(BaseSettings):
     # timeouts, no publish retries and a pause after a broker failure - an unavailable broker must not delay a game
     # and pile up threads. CELERY_PUBLISH_TIMEOUT_S is how long we wait for the publish itself.
     CELERY_PUBLISH_TIMEOUT_S: float = 3.0
+    # Background task time limits (task 43.9, src/worker/celery_app.py): the soft one raises SoftTimeLimitExceeded in the
+    # task, the hard one replaces the worker child - a hung task (an engine, a network call, a lock) no longer holds a
+    # worker for ever. The long tasks have their own, larger limits (celery_app.LONG_TASK_LIMITS).
+    CELERY_TASK_SOFT_TIME_LIMIT_S: int = 600
+    CELERY_TASK_TIME_LIMIT_S: int = 900
     # Endgame tablebases (task 14.4): in development - the open lichess API; in production - our own tablebase server with the
     # same
     # API (owner's decision: we keep the tables in-house, DEPLOY).
@@ -213,9 +237,23 @@ class Settings(BaseSettings):
     RATE_LIMIT_MOVE_CHECK: int = 60
     RATE_LIMIT_MOVE_CHECK_GUEST: int = 20
     # Puzzles (/puzzles/*): move, hint, serving - with a margin for the timed mode. The same number (each section has
-    # its own counter) bounds the engine-free sections: exam, feed, messages, library, repertoire, "Watch",
-    # trainers, mini-games, teams, joint review, moderation, "Guess the move", players and notifications.
+    # its own counter) bounds these older engine-free sections (the rest use RATE_LIMIT_SECTION below): exam, feed,
+    # messages, library, repertoire, "Watch", trainers, mini-games, teams, joint review, moderation, "Guess the move",
+    # players and notifications.
     RATE_LIMIT_PUZZLES: int = 240
+    # The default limit of every other section (task 43.12, rate_limit.section_limit, put on the router): requests per
+    # window per player; without a token per address - higher, since a school class or a cafe shares one address.
+    RATE_LIMIT_SECTION: int = 240
+    RATE_LIMIT_SECTION_GUEST: int = 600
+    # The lobby's polls (the queue, the live games, the player's active game - profile.lobby_router): an open board asks
+    # every 6 s, a searching one every 1.5 s (about 80 a minute), so a player with a few windows and a class of guests on
+    # one address fit.
+    RATE_LIMIT_LOBBY: int = 600
+    RATE_LIMIT_LOBBY_GUEST: int = 3000
+    # Tournaments against bots a player creates (POST /tournaments, task 43.12): each queues its bot games for simulation
+    # at once, so their number per RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S is limited (the volume, not who may create).
+    RATE_LIMIT_TOURNAMENT_CREATE: int = 10
+    RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S: int = 3600
     # Daily quotas of the free tier for costly engine work (task 23.3). Off until tiers (25.1) turn
     # on FREE_TIER_LIMITS; basic play (bot moves, puzzles) has no quotas.
     FREE_TIER_LIMITS: bool = False
@@ -251,8 +289,10 @@ class Settings(BaseSettings):
     # without the mark the registration is rejected with the code terms_not_accepted.
     REQUIRE_TERMS_CONSENT: bool = True
     # Account deletion (task 23.1, src/services/account.py): days between the request and the anonymisation; during them the
-    # account is closed and logging in with the password restores it (the same 10 days as on large chess sites).
-    ACCOUNT_DELETION_GRACE_DAYS: int = 10
+    # account is closed and logging in with the password restores it (the same 10 days as on large chess sites). Not
+    # shorter than ACCOUNT_DELETION_MIN_GRACE_DAYS: short-lived copies in Redis (the game chat, 2 days) must be gone
+    # before the anonymisation, which does not look for them (task 39.58).
+    ACCOUNT_DELETION_GRACE_DAYS: int = Field(default=10, ge=ACCOUNT_DELETION_MIN_GRACE_DAYS)
     COMMUNITY_URL: str = ""
     # "Report a problem": reports per window from an address (or per player); invite code checks - from an address.
     RATE_LIMIT_FEEDBACK: int = 5
@@ -283,11 +323,14 @@ class Settings(BaseSettings):
     # in seconds and how many tickets a player can get per minute (the 60 s window is set in src/api/auth.py).
     WS_TICKET_TTL_S: int = 30
     RATE_LIMIT_WS_TICKETS: int = 30
-    # WebSocket hardening (task 35.8): open connections allowed per player and per address on one API process (tabs,
-    # devices; a household or a club shares an address), and how long one send may take before the socket is dropped as
-    # too slow (it reconnects and gets a snapshot) - a slow client must not delay the moves of everybody else.
-    WS_MAX_CONNECTIONS_PER_USER: int = 8
-    WS_MAX_CONNECTIONS_PER_IP: int = 40
+    # WebSocket hardening (task 35.8, 45.13): open sockets allowed per player and per address on one API process - a flood
+    # from one account or host cannot exhaust the server. Every signed-in tab holds a socket (task 44.1), so the bounds fit
+    # a player's idle tabs and a school or a household behind one address; a board never waits for a place (the old
+    # WS_MAX_CONNECTIONS_* 8/40 counted idle tabs and refused the board - they are no longer read).
+    # WS_SEND_TIMEOUT_S - how long one send may take before the socket is dropped as too slow (it reconnects and gets a
+    # snapshot) - a slow client must not delay the moves of everybody else.
+    WS_MAX_SOCKETS_PER_USER: int = 32
+    WS_MAX_SOCKETS_PER_IP: int = 200
     WS_SEND_TIMEOUT_S: float = 2.0
     # Deploy without losing games (task 35.10): the longest drain - no new games while the running ones finish; the
     # drain mark expires by itself after this, so a forgotten "drain stop" cannot keep the site closed to new games.

@@ -16,6 +16,8 @@ import {openHuman} from '../../test/newGame';
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
+        setBoard: vi.fn(),
+        setLiveGame: vi.fn(),
         disconnect: vi.fn(),
         isOnline: vi.fn(() => true),
         send: vi.fn(),
@@ -470,6 +472,17 @@ describe('game chat height (task 44.3)', () => {
         fireEvent.click(screen.getByTestId('side-tab-chat'));
         expect(screen.getByTestId('game-chat-panel').className).toContain('xl:flex-1');
         expect(screen.getByPlaceholderText('Write a message…')).toBeInTheDocument();
+    });
+
+    it('no blank strip above the chat: the empty premove bar keeps its place on the Moves tab only (owner request 09.12)', async () => {
+        renderBoard();
+        await emitAct('match_found', MATCH);
+        expect(screen.getByTestId('premove-bar')).toHaveClass('invisible');     // Moves: the place is kept
+        fireEvent.click(screen.getByTestId('side-tab-chat'));
+        expect(screen.queryByTestId('premove-bar')).toBeNull();
+        // The wide chat reads at 16 px (owner request 09.12); the feed and the input both.
+        expect(screen.getByTestId('game-chat-feed').className).toContain('xl:text-base');
+        expect(screen.getByPlaceholderText('Write a message…').className).toContain('xl:text-base');
     });
 });
 

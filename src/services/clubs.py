@@ -104,6 +104,12 @@ async def _inside(db: AsyncSession, club: Club, viewer: User | None) -> bool:
     return member is not None and not member.pending_guardian
 
 
+async def is_inside(db: AsyncSession, club_id: int, viewer: User) -> bool:
+    """Whether the player is the coach or a confirmed student of the club (a custom tournament's club audience)."""
+    club = await db.get(Club, club_id)
+    return club is not None and await _inside(db, club, viewer)
+
+
 async def _visible(db: AsyncSession, club_id: int, viewer: User) -> Club:
     """The club if the viewer is its coach or student; otherwise club_not_found (others do not learn it exists)."""
     club = await _club(db, club_id)
@@ -162,12 +168,19 @@ async def mine(db: AsyncSession, user: User) -> JsonObject:
             "joined": [await _card(db, club, user) for club in joined]}
 
 
+async def _clubs_coached(db: AsyncSession, coach_id: int) -> int:
+    """How many clubs the player coaches."""
+    return int(await db.scalar(select(func.count()).select_from(Club).where(Club.coach_id == coach_id)) or 0)
+
+
 async def create(db: AsyncSession, coach: User, *, name: str, about: str | None) -> JsonObject:
     """Open a club with a fresh invite code."""
     moderation.ensure_may_write(coach)
     clean_name, clean_about = club_rules.club_name(name), club_rules.free_text(about, club_rules.ABOUT_MAX)
-    count = await db.scalar(select(func.count()).select_from(Club).where(Club.coach_id == coach.id))
-    if (count or 0) >= club_rules.MAX_CLUBS_COACHED:
+    # The coach's row is locked until the commit: two clubs opened at once each counted without the other and both
+    # passed MAX_CLUBS_COACHED. FOR NO KEY UPDATE leaves the foreign-key checks of other tables free.
+    await db.execute(select(User.id).where(User.id == coach.id).with_for_update(key_share=True))
+    if await _clubs_coached(db, coach.id) >= club_rules.MAX_CLUBS_COACHED:
         raise DomainError("club_limit", max=club_rules.MAX_CLUBS_COACHED)
     club = Club(coach_id=coach.id, name=clean_name, about=clean_about, invite_code=await _fresh_code(db))
     db.add(club)

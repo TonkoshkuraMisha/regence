@@ -176,6 +176,9 @@ async def check_quota(db: AsyncSession, user: User, scope: str) -> None:
     """
     if not await restricted(db, user):
         return
+    # The player's row is locked until the caller commits the new text (task 39.65): parallel requests used to read the
+    # same count and all pass. Only restricted players (newcomers, offenders) take the lock.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     author, created = _SCOPES[scope]
     since = datetime.now(UTC) - timedelta(hours=1)
     sent = await db.scalar(select(func.count()).where(author == user.id, created > since)) or 0

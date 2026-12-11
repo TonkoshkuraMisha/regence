@@ -1,0 +1,82 @@
+"""
+Every process's database pool fits PostgreSQL's max_connections (task 43.6, cold review 08.12, R-06): the API processes
+(WEB_CONCURRENCY x DB_POOL_SIZE + DB_MAX_OVERFLOW), the workers and beat (their own smaller pools, docker-compose.prod.yml
+x-worker-db, each process of each worker's concurrency) and the one-off jobs and the backup, with PostgreSQL's reserved
+superuser connections - read from the compose file and the settings' defaults, so raising a pool or a concurrency without
+raising max_connections fails here. And the session limits reach every connection the application opens.
+"""
+
+import re
+from pathlib import Path
+
+import yaml
+
+from src.core.config import Settings
+from src.db import session
+
+COMPOSE = Path(__file__).resolve().parent.parent / "docker-compose.prod.yml"
+# PostgreSQL keeps superuser_reserved_connections (3) out of reach; the backup and a one-off job (migrate, puzzles) may
+# hold a connection each beside the services.
+RESERVED = 3
+ONE_OFF = 3
+
+
+def _default(text: str) -> int:
+    """The default of a ${NAME:-value} compose value (or the plain value)."""
+    found = re.search(r":-(\d+)\}", text)
+    return int(found.group(1) if found else text)
+
+
+def test_every_pool_fits_max_connections():
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    services = compose["services"]
+    defaults = Settings.model_fields
+    api_pool = defaults["DB_POOL_SIZE"].default + defaults["DB_MAX_OVERFLOW"].default
+    api = _default(str(services["api"]["environment"]["WEB_CONCURRENCY"])) * api_pool
+    worker_env = compose["x-worker-db"]
+    worker_pool = int(worker_env["DB_POOL_SIZE"]) + int(worker_env["DB_MAX_OVERFLOW"])
+    workers = 0
+    for name in ("worker", "worker-simulation", "worker-notify"):
+        command = " ".join(services[name]["command"])
+        children = _default(re.search(r"--concurrency=(\S+)", command).group(1))
+        # Each child: its pool, plus one connection of a task's own NullPool engine (src/worker/tasks.py).
+        workers += children * (worker_pool + 1)
+    beat = worker_pool
+    db_command = " ".join(str(part) for part in services["db"]["command"])
+    limit = _default(re.search(r"max_connections=(\S+)", db_command).group(1))
+    needed = api + workers + beat + ONE_OFF + RESERVED
+    assert needed <= limit, f"pools need {needed} connections, max_connections is {limit}"
+
+
+def test_the_workers_and_jobs_get_their_limits():
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    services = compose["services"]
+    for name in ("worker", "worker-simulation", "worker-notify", "beat"):
+        assert services[name]["environment"]["DB_POOL_SIZE"] == "2", name
+    assert services["puzzles"]["environment"]["DB_STATEMENT_TIMEOUT_MS"] == "0"
+    assert services["puzzles"]["environment"]["DB_IDLE_TX_TIMEOUT_MS"] == "0"
+
+
+def test_the_session_limits_follow_the_settings(monkeypatch):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "DB_STATEMENT_TIMEOUT_MS", 1234)
+    assert session.server_settings() == {"statement_timeout": "1234", "lock_timeout": "10000",
+                                         "idle_in_transaction_session_timeout": "300000"}
+
+
+def test_a_limits_refusal_is_told_apart_from_other_database_errors():
+    class Driver(Exception):
+        def __init__(self, sqlstate: str):
+            super().__init__(sqlstate)
+            self.sqlstate = sqlstate
+
+    class Wrapped(Exception):
+        def __init__(self, orig: BaseException):
+            super().__init__("wrapped")
+            self.orig = orig
+
+    assert session.db_busy(Wrapped(Driver("55P03")))                 # lock_timeout
+    assert session.db_busy(Wrapped(Driver("57014")))                 # statement_timeout
+    assert not session.db_busy(Wrapped(Driver("23505")))             # a unique key: a real error
+    assert not session.db_busy(ValueError("no database here"))

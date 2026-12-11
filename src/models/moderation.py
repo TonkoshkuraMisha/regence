@@ -9,7 +9,7 @@ decision is also a row of the append-only audit log moderation_actions (Moderati
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base, one_of
@@ -30,6 +30,10 @@ OWNER_ACTIONS = ("appoint_mod", "revoke_mod", "reset_2fa", "reset_guardian", "ve
 LOG_ACTIONS = REPORT_ACTIONS + OWNER_ACTIONS
 
 
+# The rows of uq_reports_open_cheat_review: the open automatic review requests.
+OPEN_CHEAT_REVIEW_WHERE = "kind = 'cheat_review' AND status = 'open'"
+
+
 class Report(Base):
     """
     A request in the moderator's queue: a player report, an automatic unfair-play flag check, an appeal or
@@ -41,6 +45,10 @@ class Report(Base):
         one_of("reports", "reason", REPORT_REASONS),
         one_of("reports", "status", REPORT_STATUSES),
         one_of("reports", "action", REPORT_ACTIONS),
+        # At most one open automatic review request per player (task 39.57): moderation.flag_for_review inserts with
+        # ON CONFLICT DO NOTHING on this index, so two games ending at once do not open two.
+        Index("uq_reports_open_cheat_review", "target_id", unique=True,
+              postgresql_where=text(OPEN_CHEAT_REVIEW_WHERE), sqlite_where=text(OPEN_CHEAT_REVIEW_WHERE)),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

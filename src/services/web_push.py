@@ -24,10 +24,12 @@ contact the push services may use (src/core/config.py, DEPLOY.md 8g). Table push
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 from urllib.parse import urlparse
@@ -40,7 +42,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
 from src.core.errors import DomainError
+from src.core.executors import run_network
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
+from src.db.session import end_reads
 from src.models.push import PushSubscription
 from src.models.user import User
 
@@ -51,7 +56,7 @@ logger = logging.getLogger(__name__)
 # Every kind here has a text template on the client (services/pushTexts.ts, checked by tests/test_web_push.py).
 PUSH_KINDS = ("correspondence_challenge", "correspondence_accepted", "correspondence_move", "correspondence_draw",
               "correspondence_over", "correspondence_reminder", "simul_started", "club_assignment", "club_joined",
-              "post_comment")
+              "post_comment", "event_invite", "event_cancelled")
 # How many browsers one player may subscribe; a new one beyond it replaces the oldest.
 MAX_SUBSCRIPTIONS = 10
 # How long a push service keeps an undelivered message (seconds): a correspondence move is still news a day later.
@@ -110,21 +115,41 @@ def _check(endpoint: str, p256dh: str, auth: str) -> None:
 
 
 async def subscribe(db: AsyncSession, user: User, *, endpoint: str, p256dh: str, auth: str) -> None:
-    """Store (or move to this player) a browser's subscription; beyond MAX_SUBSCRIPTIONS the oldest one goes."""
+    """
+    Store (or move to this player) a browser's subscription; beyond MAX_SUBSCRIPTIONS the oldest one goes. Safe to call
+    twice at once: one upsert on the endpoint, the player's row locked while the subscriptions are counted.
+    """
     if not settings.WEB_PUSH_PRIVATE_KEY:
         raise DomainError("push_off")
     _check(endpoint, p256dh, auth)
-    row = await db.scalar(select(PushSubscription).where(PushSubscription.endpoint == endpoint))
-    if row is None:
-        db.add(PushSubscription(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth))
-    else:
-        row.user_id, row.p256dh, row.auth = user.id, p256dh, auth
-    await db.flush()
-    ids = (await db.execute(select(PushSubscription.id).where(PushSubscription.user_id == user.id)
-                            .order_by(PushSubscription.id.desc()))).scalars().all()
+    # The player's row is locked until the commit (task 39.65): two new browsers at once each counted only its own row,
+    # and the player kept MAX_SUBSCRIPTIONS + 1. FOR NO KEY UPDATE does not block the foreign-key checks of other tables.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+    # One upsert on the unique endpoint (task 39.65): "look it up, then add" made a double click - or one browser
+    # signing in as two players at once - a 500 on push_subscriptions_endpoint_key.
+    insert = dialect_insert(db, PushSubscription).values(user_id=user.id, endpoint=endpoint, p256dh=p256dh, auth=auth)
+    await db.execute(insert.on_conflict_do_update(
+        index_elements=["endpoint"],
+        set_={"user_id": insert.excluded.user_id, "p256dh": insert.excluded.p256dh, "auth": insert.excluded.auth}))
+    ids = await _newest_first(db, user.id)
     if len(ids) > MAX_SUBSCRIPTIONS:
         await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(ids[MAX_SUBSCRIPTIONS:])))
     await db.commit()
+
+
+async def forget_all(db: AsyncSession, user_id: int) -> None:
+    """
+    Delete every subscription of the player, without a commit: the caller commits it together with the token revocation
+    (task 39.63) - "log out everywhere", a password change or reset, two-step sign-in, a deletion request. A device
+    signed out that way must receive no more of the player's notifications.
+    """
+    await db.execute(delete(PushSubscription).where(PushSubscription.user_id == user_id))
+
+
+async def _newest_first(db: AsyncSession, user_id: int) -> list[int]:
+    """The ids of the player's subscriptions, the newest first."""
+    return list((await db.execute(select(PushSubscription.id).where(PushSubscription.user_id == user_id)
+                                  .order_by(PushSubscription.id.desc()))).scalars().all())
 
 
 async def unsubscribe(db: AsyncSession, user: User, endpoint: str) -> None:
@@ -140,9 +165,17 @@ def message(notification: JsonObject) -> str:
                        "payload": notification.get("payload") or {}}, ensure_ascii=False)
 
 
-def _send(subscription: PushSubscription, data: str) -> None:
-    webpush(subscription_info={"endpoint": subscription.endpoint,
-                               "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth}},
+@dataclass(frozen=True)
+class Target:
+    """One subscription as plain values, read before the sending starts: no database object outlives its transaction."""
+    id: int
+    endpoint: str
+    p256dh: str
+    auth: str
+
+
+def _send(target: Target, data: str) -> None:
+    webpush(subscription_info={"endpoint": target.endpoint, "keys": {"p256dh": target.p256dh, "auth": target.auth}},
             data=data, vapid_private_key=settings.WEB_PUSH_PRIVATE_KEY,
             vapid_claims={"sub": settings.WEB_PUSH_SUBJECT}, ttl=TTL_S, timeout=SEND_TIMEOUT_S)
 
@@ -152,33 +185,41 @@ def _status(exc: WebPushException) -> int | None:
     return getattr(response, "status_code", None)
 
 
+async def _deliver(target: Target, data: str, user_id: int, sender: Callable[[Target, str], None]) -> str:
+    """One browser: "sent", "gone" (the push service forgot it, or its endpoint is not a push service) or "failed"."""
+    if not endpoint_allowed(target.endpoint):  # stored before the push-service check (task 39.17)
+        return "gone"
+    try:
+        await run_network(sender, target, data)   # the network pool (task 43.9)
+        return "sent"
+    except WebPushException as exc:
+        if _status(exc) in GONE_STATUSES:
+            return "gone"
+        logger.warning("Web push to user %s failed: %s", user_id, exc)
+        return "failed"
+
+
 async def send(db: AsyncSession, user_id: int, notification: JsonObject,
-               sender: Callable[[PushSubscription, str], None] = _send) -> int:
+               sender: Callable[[Target, str], None] = _send) -> int:
     """
-    Send the notification to every subscription of the player (called by the Celery task, so the blocking request is
-    fine here); returns how many push services accepted it. Gone subscriptions and ones whose endpoint is not a push
-    service (endpoint_allowed) are deleted, other failures are logged.
+    Send the notification to every subscription of the player; returns how many push services accepted it. Gone
+    subscriptions and ones whose endpoint is not a push service (endpoint_allowed) are deleted, other failures are
+    logged. The subscriptions are read first and the transaction ends before any request (cold audit 10.12, task 39.64:
+    up to MAX_SUBSCRIPTIONS x SEND_TIMEOUT_S with a database connection held); the requests run side by side in threads
+    (pywebpush blocks), and the gone rows are deleted in a short transaction of their own.
     """
     if not wanted(notification):
         return 0
     rows = (await db.execute(select(PushSubscription).where(PushSubscription.user_id == user_id))).scalars().all()
-    data, sent, gone = message(notification), 0, []
-    for row in rows:
-        if not endpoint_allowed(row.endpoint):  # stored before the push-service check (task 39.17)
-            gone.append(row.id)
-            continue
-        try:
-            sender(row, data)
-            sent += 1
-        except WebPushException as exc:
-            if _status(exc) in GONE_STATUSES:
-                gone.append(row.id)
-            else:
-                logger.warning("Web push to user %s failed: %s", user_id, exc)
+    targets = [Target(row.id, row.endpoint, row.p256dh, row.auth) for row in rows]
+    await end_reads(db)
+    data = message(notification)
+    outcomes = await asyncio.gather(*(_deliver(target, data, user_id, sender) for target in targets))
+    gone = [target.id for target, outcome in zip(targets, outcomes, strict=True) if outcome == "gone"]
     if gone:
         await db.execute(delete(PushSubscription).where(PushSubscription.id.in_(gone)))
         await db.commit()
-    return sent
+    return outcomes.count("sent")
 
 
 async def export(db: AsyncSession, user: User) -> list[JsonObject]:

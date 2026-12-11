@@ -29,7 +29,7 @@ import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {withTimeLimit} from '../../../services/timeLimit';
-import {GAME_ACTION_ERROR_CODES} from '../types';
+import {SEARCH_ENDING_CODES} from '../types';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -259,6 +259,19 @@ export function useGameSocket({
     useEffect(() => {
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
+    // This page is a board (task 45.13): while it is shown the server counts the player at the game; leaving it for
+    // another page tells the opponent the player left and takes a lobby challenge down.
+    useEffect(() => {
+        gameSocket.setBoard(true);
+        return () => gameSocket.setBoard(false);
+    }, []);
+    // A live game of this player is on the board (not a bot game, not spectating, not over): the server pings, and the
+    // socket's watchdog replaces a silent, half-open connection (task 43.13, P2-09).
+    const liveGame = Boolean(gameId) && !gameOverResult && !spectatingGameId && !activeBot;
+    useEffect(() => {
+        gameSocket.setLiveGame(liveGame);
+        return () => gameSocket.setLiveGame(false);
+    }, [liveGame]);
     const isSearchingRef = useRef(isSearching);
     useEffect(() => {
         isSearchingRef.current = isSearching;
@@ -328,6 +341,11 @@ export function useGameSocket({
         const assignedColor: 'white' | 'black' = data.color === 'black' ? 'black' : 'white';
         const ver = Number(data.state_version || 0);
         const isNewMatch = gameIdRef.current !== incomingGid;
+        // An older snapshot of the game already on the board (task 43.13, P2-08: a reconnect's snapshot arriving after a
+        // newer move_made) must not take the board back; the same or a newer one is applied. Accepted risk (review of
+        // #828): a game recovered from the database after a Redis loss may carry a lower version than the screen; its
+        // moves then come back through the polls once the version passes the shown one.
+        if (!isNewMatch && data.state_version !== undefined && ver < stateVersionRef.current) return;
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
@@ -401,7 +419,9 @@ export function useGameSocket({
         const hasIncomingDrawOffer = data.draw_offer_from !== undefined && data.draw_offer_from !== null
             && Number(data.draw_offer_from) === Number(data.opponent_id);
 
-        if (isNewMatch) {
+        // "Game started" - its sound and status - only for a game with no move yet (task 39.60, owner report 09.12): after a
+        // page reload a game in progress is new to this page too, and it used to sound like a fresh start mid-game.
+        if (isNewMatch && restoredGame.history().length === 0) {
             const startMessage = status(assignedColor === 'white' ? 'status.gameStartedWhite' : 'status.gameStartedBlack');
             setDrawOfferStatus(hasIncomingDrawOffer ? DRAW_OFFER_INCOMING : startMessage);
             playAudio('start');
@@ -652,9 +672,9 @@ export function useGameSocket({
                     setViewIndex(-1);
                     return;
                 }
-                // A matchmaking refusal (already in a game, out of rating range, stale challenge...)
-                // takes one out of search mode; chat, offer and rate restrictions do not.
-                if (!GAME_ACTION_ERROR_CODES.has(data.code)) {
+                // Only a refusal of the player's own challenge ends the search (task 41.26); any other error -
+                // a chat line, an offer, a rate limit, an internal error - leaves the challenge in the lobby.
+                if (SEARCH_ENDING_CODES.has(data.code)) {
                     searchParamsRef.current = null;
                     setIsSearching(false);
                 }

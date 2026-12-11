@@ -27,6 +27,7 @@ from src.models.correspondence import (
     SimulEntry,
 )
 from src.models.email_token import EmailToken
+from src.models.event import Event, EventInvite
 from src.models.game import Game
 from src.models.guess import GuessPosition
 from src.models.imported_game import ImportedGame, ImportSubscription
@@ -87,6 +88,8 @@ __all__ = [
     "BotTuning",
     "BotTuningLog",
     "Arena",
+    "Event",
+    "EventInvite",
     "ArenaAward",
     "ArenaGame",
     "ArenaPlayer",

@@ -22,8 +22,10 @@ export interface StudyBoard {
 export interface StudyQuestion {
     id: string;
     kind: 'move' | 'choice';
+    /** Empty with text_hidden: a child's view of a question from a host the child does not follow (task 43.2). */
     prompt: string;
     options?: string[];
+    text_hidden?: boolean;
     /**
      * Correct answer: an option number or a list of correct moves. The server gives it to a participant only after reveal
      * (revealed); the host always sees it.
@@ -37,17 +39,20 @@ export interface StudyQuestion {
 /** Room state for the asker (study_room.view on the server). */
 export interface StudyRoom {
     code: string;
-    host: string;
+    /** null - a child the viewer may not see (kid mode masks the name, task 43.2); also in participants and answers. */
+    host: string | null;
+    host_hidden?: boolean;
     is_host: boolean;
     /** Grows on every room change: the poll uses it to tell that nothing is new. */
     version: number;
     board: StudyBoard;
-    chat: { from: string; text: string; at: number }[];
+    /** mine: the viewer wrote this line (only the others' lines can be reported, task 46.2). */
+    chat: { from: string | null; text: string; at: number; mine: boolean }[];
     question: StudyQuestion | null;
     /** Names of those who recently polled the room. */
-    participants: string[];
+    participants: (string | null)[];
     /** Host only: participants' answers to the current question (key — player id as a string). */
-    answers?: Record<string, { name: string; answer: string | number; correct: boolean }>;
+    answers?: Record<string, { name: string | null; answer: string | number; correct: boolean }>;
     /** Participant only: their own answer to the current question. */
     my_answer?: string | number;
 }

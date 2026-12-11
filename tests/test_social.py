@@ -31,6 +31,16 @@ async def test_search_finds_real_players_only(client, token_user_1, test_user_2,
     assert client.get(f"{API}/search", params={"q": "p"}, headers=auth(token_user_1)).status_code == 422
 
 
+async def test_search_wildcards_are_plain_letters(client, token_user_1, db_session):
+    """Task 39.58 (cold audit 09.12): "_" and "%" in the query used to be LIKE wildcards - "%%" listed every player."""
+    db_session.add_all([User(username="ab_cd", hashed_password="x"), User(username="abxcd", hashed_password="x")])
+    await db_session.commit()
+    names = [p["username"] for p in client.get(f"{API}/search", params={"q": "ab_c"}, headers=auth(token_user_1))
+             .json()["players"]]
+    assert names == ["ab_cd"]
+    assert client.get(f"{API}/search", params={"q": "%%"}, headers=auth(token_user_1)).json()["players"] == []
+
+
 async def test_follow_unfollow_and_friends(client, token_user_1, token_user_2):
     first = client.post(f"{API}/follow/PLAYER2", headers=auth(token_user_1)).json()
     assert (first["following"], first["followed_by"], first["friends"]) == (True, False, False)

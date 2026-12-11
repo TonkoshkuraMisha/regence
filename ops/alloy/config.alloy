@@ -1,0 +1,139 @@
+// --- FILE: ops/alloy/config.alloy ---
+// The observability agent (Grafana Alloy, owner decision 09.12.2026: Grafana Cloud for logs, metrics and alerts). It
+// runs as the `alloy` service of docker-compose.prod.yml under the profile "observability" and sends three things out of
+// the server, so they outlive a deploy or a lost server (before, `docker compose logs` lost everything on every
+// recreated container):
+//
+// * Metrics: the API's /metrics (a sum over its uvicorn processes) and each Celery worker's :9101/metrics, scraped
+//   inside the compose network (nginx never exposes them) every SCRAPE_INTERVAL and written to Grafana Cloud's
+//   Prometheus (remote_write). The alert rules of ops/prometheus/alerts.yml are loaded there (DEPLOY.md, section 6).
+// * Host metrics for the CPU, memory and disk alerts (job "node", like node_exporter): a small set of collectors from
+//   the host's /proc and /sys (read-only mounts), so the free tier's series budget is enough.
+// * Logs: the JSON lines of the backend containers (api, workers, beat, migrate), read from Docker's json-file logs
+//   (a read-only mount of /var/lib/docker/containers, not the Docker socket: the socket would let the agent control
+//   every container). Only our own JSON lines leave the server - they are already masked by
+//   src/core/privacy_scrub.py (no e-mail, IP or token) and carry a `component` field. Every other line (nginx with the
+//   players' IP addresses, PostgreSQL, Redis) is dropped here and stays on the server.
+//
+// Settings come from the environment (.env, DEPLOY.md section 6); the token is a file (a compose secret), never a
+// variable. Without the profile the agent does not run at all and the site does not depend on it.
+
+local.file "cloud_token" {
+  filename  = "/run/secrets/grafana_cloud_token"
+  is_secret = true
+}
+
+// --- metrics ------------------------------------------------------------------------------------------------------
+
+prometheus.scrape "regence" {
+  targets = [
+    {"__address__" = "api:8000", "service" = "api"},
+    {"__address__" = "worker:9101", "service" = "worker"},
+    {"__address__" = "worker-simulation:9101", "service" = "worker-simulation"},
+    {"__address__" = "worker-notify:9101", "service" = "worker-notify"},
+  ]
+  job_name        = "regence"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.server.receiver]
+}
+
+prometheus.exporter.unix "host" {
+  procfs_path    = "/host/proc"
+  sysfs_path     = "/host/sys"
+  rootfs_path    = "/host/root"
+  set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "netdev"]
+
+  // Docker makes a veth and a bridge per container: they would multiply the series for nothing.
+  netdev {
+    device_exclude = "^(veth.*|br-.*|docker.*|lo)$"
+  }
+
+  disk {
+    device_exclude = "^(ram|loop|fd|sr|dm-)[0-9]+$"
+  }
+
+  filesystem {
+    fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$"
+    mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+)($|/)"
+  }
+}
+
+prometheus.scrape "node" {
+  targets         = prometheus.exporter.unix.host.targets
+  job_name        = "node"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.server.receiver]
+}
+
+// The server every series comes from. `instance` stays the target (api:8000, worker:9101, ...), so an alert such as
+// RegenceTargetDown names which service is down.
+prometheus.relabel "server" {
+  rule {
+    target_label = "server"
+    replacement  = coalesce(sys.env("ALLOY_INSTANCE"), "regence-1")
+  }
+  forward_to = [prometheus.remote_write.cloud.receiver]
+}
+
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = local.file.cloud_token.content
+    }
+  }
+}
+
+// --- logs ---------------------------------------------------------------------------------------------------------
+
+local.file_match "containers" {
+  path_targets = [{"__path__" = "/var/lib/docker/containers/*/*-json.log"}]
+}
+
+loki.source.file "containers" {
+  targets    = local.file_match.containers.targets
+  forward_to = [loki.process.backend.receiver]
+}
+
+loki.process "backend" {
+  // Docker's json-file wrapper: {"log": "<line>", "stream": ..., "time": ...} -> the line and its time.
+  stage.docker { }
+
+  // Our lines are JSON with a component (src/core/logging_setup.py); anything else has none and is dropped below.
+  stage.json {
+    expressions = {component = "component", level = "level"}
+  }
+
+  stage.labels {
+    values = {component = "", level = ""}
+  }
+
+  stage.match {
+    selector = "{component=\"\"}"
+    action   = "drop"
+  }
+
+  // The file name is the container id: a new value on every deploy, of no use for a search.
+  stage.label_drop {
+    values = ["filename"]
+  }
+
+  stage.static_labels {
+    values = {server = coalesce(sys.env("ALLOY_INSTANCE"), "regence-1")}
+  }
+
+  forward_to = [loki.write.cloud.receiver]
+}
+
+loki.write "cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_LOKI_USER")
+      password = local.file.cloud_token.content
+    }
+  }
+}

@@ -4,7 +4,8 @@ Joint review and a lesson with a coach (task 17.3). The room lives in Redis (TTL
 change): the host changes the board (position, moves, arrows, highlights, a "ghost" piece), asks a question (a move or a choice
 of options, with a timer); participants poll the state once a second (if the version has not changed - the reply is empty),
 write in the chat and answer the question. Texts in the room are human input (chat, the host's question), there are no
-interface strings here.
+interface strings here. An answer is never text: a choice's index or a legal UCI move on the room's board
+(_answer_fits, task 39.62), otherwise study_bad_answer.
 
 Data: the Redis key study:<code> (room JSON) and the hash study:<code>:seen (who polled when), nothing is written to the
 database. Every change is one WATCH/MULTI on the room (_mutate, task 39.15): a participant's write no longer wipes the
@@ -16,6 +17,7 @@ moderator's chat ban and the insult filter to the room chat.
 import asyncio
 import json
 import random
+import re
 import secrets
 import time
 from collections.abc import Callable
@@ -33,11 +35,19 @@ ROOM_TTL_S = 6 * 3600
 CHAT_KEEP = 50
 # Limit on the length of a message and question text, characters.
 MAX_TEXT = 300
+# The shape of a move answer (task 39.62): from-square, to-square and an optional promotion piece.
+UCI_MOVE = re.compile(r"[a-h][1-8][a-h][1-8][qrbn]?")
 # Limits on the number of arrows and highlighted squares on the board; the excess is dropped.
 MAX_ARROWS = 24
 MAX_HIGHLIGHTS = 32
 # Limit on the number of answer options in a choice question.
 MAX_OPTIONS = 6
+# How many participants a room holds at once (task 43.2): a lesson or a class review, not a broadcast. Only a newcomer - a
+# name that never polled this room - gets study_room_full while MAX_PARTICIPANTS are present; the host and anyone admitted
+# before (a student back from a hidden tab) always get in. A soft cap: two newcomers polling at the same instant may both
+# get in (presence is a hash the poll writes, not a transaction), and it guards the poll only - a refused player who knows
+# the code can still post one answer or a chat line, which CHAT_KEEP and one-answer-per-player bound.
+MAX_PARTICIPANTS = 100
 # Allowed arrow colours and highlight tones; an unknown value is replaced by the first.
 COLORS = ("green", "red", "blue", "yellow")
 TONES = ("light", "dark")
@@ -104,11 +114,15 @@ async def _mutate(code: str, change: Callable[[JsonObject], None]) -> JsonObject
     raise DomainError("study_busy")
 
 
+def _recent(seen: dict[str, str]) -> list[str]:
+    """The names of the presence hash that polled within PRESENCE_S."""
+    now = time.time()
+    return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
+
+
 async def _present(code: str) -> list[str]:
     """Names of the participants who polled within PRESENCE_S (a separate hash, so presence never rewrites the room)."""
-    now = time.time()
-    seen = await redis_module.redis_client.hgetall(_seen_key(code))
-    return sorted(name for name, at in seen.items() if now - float(at) < PRESENCE_S)
+    return _recent(await redis_module.redis_client.hgetall(_seen_key(code)))
 
 
 def _bump(room: JsonObject) -> None:
@@ -156,10 +170,17 @@ async def create(host_id: int, username: str) -> JsonObject:
     return view(room, host_id, [])
 
 
+def _chat_line(line: JsonObject, user_id: int | None) -> JsonObject:
+    """A stored chat line as the client sees it: the name, the text, the time and whether the viewer wrote it."""
+    return {"from": line["from"], "text": line["text"], "at": line["at"],
+            "mine": user_id is not None and line.get("from_id") == user_id}
+
+
 def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObject:
     """
     Room state for a participant: board, chat, those present and the question without the correct answer (the answer is
-    visible after it is revealed). The host additionally sees the participants' answers.
+    visible after it is revealed). The host additionally sees the participants' answers. A chat line carries mine
+    (the viewer wrote it) instead of the author's id, so the client offers a report only on the others' lines (task 46.2).
     """
     question = room.get("question")
     public_question = None
@@ -167,8 +188,10 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
         public_question = {k: v for k, v in question.items() if k != "correct"}
         if question.get("revealed"):
             public_question["correct"] = question.get("correct")
-    data = {"code": room["code"], "host": room["host"], "is_host": user_id == room["host_id"],
-            "version": room["version"], "board": room["board"], "chat": room["chat"], "question": public_question,
+    # host_id is for the API's kid rules only (src/api/study.py drops it before answering).
+    data = {"code": room["code"], "host": room["host"], "host_id": room["host_id"], "is_host": user_id == room["host_id"],
+            "version": room["version"], "board": room["board"], "chat": [_chat_line(line, user_id) for line in room["chat"]],
+            "question": public_question,
             "participants": present}
     if user_id == room["host_id"] and question:
         data["answers"] = room.get("answers", {})
@@ -179,9 +202,16 @@ def view(room: JsonObject, user_id: int | None, present: list[str]) -> JsonObjec
 
 
 async def poll(code: str, user_id: int, username: str, since: int) -> JsonObject | None:
-    """Room state if the version is newer than since (otherwise None); marks the participant as present."""
+    """
+    Room state if the version is newer than since (otherwise None); marks the participant as present. A newcomer to a
+    room of MAX_PARTICIPANTS present players is refused (study_room_full); the host always gets in.
+    """
     room = await _load(code)
     seen = _seen_key(code)
+    if user_id != room["host_id"]:
+        polled = await redis_module.redis_client.hgetall(seen)
+        if username not in polled and len(_recent(polled)) >= MAX_PARTICIPANTS:
+            raise DomainError("study_room_full", max=MAX_PARTICIPANTS)
     await redis_module.redis_client.hset(seen, mapping={username: str(time.time())})
     await redis_module.redis_client.expire(seen, ROOM_TTL_S)
     if room["version"] <= since and user_id != room["host_id"]:
@@ -214,8 +244,28 @@ async def say(code: str, user_id: int, username: str, text: str) -> JsonObject:
         raise DomainError("study_empty_message")
 
     def change(room: JsonObject) -> None:
-        room["chat"] = (room["chat"] + [{"from": username, "text": message, "at": time.time()}])[-CHAT_KEEP:]
+        line = {"from": username, "from_id": user_id, "text": message, "at": time.time()}
+        room["chat"] = (room["chat"] + [line])[-CHAT_KEEP:]
     return await _changed(code, user_id, change)
+
+
+async def said(code: str, user_id: int, username: str, text: str) -> bool:
+    """
+    Whether this player wrote exactly this text (spaces collapsed, as say() stores it) in the room: a chat line under
+    their name or, for the host, the current question - the check behind a report on a study message (task 46.2,
+    moderation.report). A room that is gone (TTL) or a malformed code proves nothing: False.
+    """
+    wanted = " ".join(text.split())
+    if not wanted or not code.isalnum():
+        return False
+    try:
+        room = await _load(code)
+    except DomainError:
+        return False
+    if any(line.get("from") == username and line.get("text") == wanted for line in room.get("chat", [])):
+        return True
+    question = room.get("question") or {}
+    return room.get("host_id") == user_id and question.get("prompt") == wanted
 
 
 async def ask(code: str, user_id: int, question: JsonObject) -> JsonObject:
@@ -257,9 +307,23 @@ async def answer(code: str, user_id: int, username: str, value: str | int) -> Js
             raise DomainError("study_question_closed")
         if str(user_id) in room["answers"] or user_id == room["host_id"]:
             raise DomainError("study_question_closed")
+        if not _answer_fits(room, question, value):
+            raise DomainError("study_bad_answer")
         correct = (value in question["correct"]) if question["kind"] == "move" else (value == question["correct"])
         room["answers"][str(user_id)] = {"name": username, "answer": value, "correct": bool(correct), "at": time.time()}
     return await _changed(code, user_id, change)
+
+
+def _answer_fits(room: JsonObject, question: JsonObject, value: str | int) -> bool:
+    """
+    An answer is a choice's index or a legal move on the room's board in UCI - never free text (cold audit 10.12, task
+    39.62: any string of any length used to be stored and shown to the host, who may be a child, past every filter).
+    """
+    if question["kind"] == "choice":
+        return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(question.get("options", []))
+    if not isinstance(value, str) or not UCI_MOVE.fullmatch(value):
+        return False
+    return chess.Move.from_uci(value) in chess.Board(room["board"]["fen"]).legal_moves
 
 
 async def reveal(code: str, user_id: int) -> JsonObject:

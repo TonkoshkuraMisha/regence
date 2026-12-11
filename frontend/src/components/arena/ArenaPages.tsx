@@ -28,7 +28,7 @@ import {conferenceName, MatchBoards} from './ConferenceMatches';
 import {arenaRows} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournaments/TournamentCelebration';
 import {ArenaPodium, ScoreLine} from './ArenaPodium';
-import {showFailure} from '../../services/failures';
+import {quietFailure, showFailure} from '../../services/failures';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -153,14 +153,25 @@ export function ArenaPage() {
         const tick = () => arenasApi.ready(id).then((r) => {
             if (r.game_id && searchingRef.current) navigate('/');
         }).catch((err) => {
+            const message = errorMessage(err, 'common.networkError');
+            // "Too many requests" (task 43.12) is a pause, not the end of the search: the next tick asks again.
+            if ('key' in message && message.key === 'serverErrors.rate_limited') return;
             setSearching(false);
-            setError(errorMessage(err, 'common.networkError'));
+            setError(message);
         });
         void tick();
         const timer = window.setInterval(tick, WAIT_POLL_MS);
+        // A closed or left page leaves the line at once (task 41.38), so nobody is paired with a player who is gone; the
+        // server also pairs only pages that asked within its PAGE_PRESENT_S. keepalive: the request outlives the page.
+        const leave = () => {
+            arenasApi.leaveWaiting(id, true).catch(quietFailure('arena-leave-waiting'));
+        };
+        window.addEventListener('pagehide', leave);
         return () => {
             searchingRef.current = false;
             window.clearInterval(timer);
+            window.removeEventListener('pagehide', leave);
+            leave();
         };
     }, [searching, id, navigate]);
 
@@ -183,10 +194,8 @@ export function ArenaPage() {
         if (r.arena_id && r.arena_id !== id) navigate(`/arenas/${r.arena_id}`);
         else load();
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
-    const stop = () => {
-        setSearching(false);
-        arenasApi.leaveWaiting(id).catch(showFailure());
-    };
+    // Ending the search leaves the line (the search effect's cleanup sends leave-waiting).
+    const stop = () => setSearching(false);
     const remind = (on: boolean) => (on ? arenasApi.remind(id) : arenasApi.forgetReminder(id))
         .then(load).catch((err) => setError(errorMessage(err, 'common.networkError')));
 
@@ -205,7 +214,11 @@ export function ArenaPage() {
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {getToken() && arena.status !== 'finished' && (
                 <div className="flex flex-wrap items-center gap-3">
-                    {!arena.me?.joined && (arena.format !== 'match' || arena.match?.entry_open) && (
+                    {!arena.me?.joined && arena.event_id && (
+                        <Link to={`/events/${arena.event_id}`} data-testid="arena-event-link"
+                              className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('events.enterHere')}</Link>
+                    )}
+                    {!arena.me?.joined && !arena.event_id && (arena.format !== 'match' || arena.match?.entry_open) && (
                         <button type="button" onClick={() => void join()} data-testid="arena-join"
                                 className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.join')}</button>
                     )}

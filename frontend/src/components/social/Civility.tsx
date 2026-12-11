@@ -1,7 +1,9 @@
 // --- FILE: frontend/src/components/social/Civility.tsx ---
 // Respectful communication (task 30.3): the "Communication rules" page, the insult-filter warning with the choice
-// "rephrase / send for review", a report on a message, post or comment in one step.
-// Data: text reports go through moderationApi.reportText (services/moderation.ts, the moderator queue); the sign
+// "rephrase / send for review", a report on a text in one step - a message, post, comment, club, homework or team name
+// (TextReportButton) and a study room message (MessageReportButton, task 46.2).
+// Data: text reports go through moderationApi.reportText, a study message through moderationApi.report with the room code
+// (services/moderation.ts, the moderator queue); the sign
 // "the text was not accepted by the filter" is the code serverErrors.text_flagged, which the server returns for a post, a comment and a direct
 // message (src/services/civility.py). Texts - catalogs civil.* and moderation.reasons.*. Used by FeedPage.tsx and
 // MessagesPage.tsx; the rules page (/rules) is mounted by App.tsx.
@@ -58,15 +60,28 @@ export function RulesLink() {
     );
 }
 
-/** A report on a text: flag -> reason in one click -> sent. subject: "dm:12", "post:5", "comment:7". */
+/**
+ * A report on a text: flag -> reason in one click -> sent. subject: "dm:12", "post:5", "comment:7", "club:3",
+ * "homework:8", "team:4" (src/services/moderation.SUBJECT_KINDS).
+ */
 export function TextReportButton({subject}: { subject: string }) {
+    return <ReportFlag send={(reason) => moderationApi.reportText(subject, reason)}/>;
+}
+
+/** A report on a study room message: the server checks the words against the room's chat (task 46.2). */
+export function MessageReportButton({target, text, studyCode}: { target: string; text: string; studyCode: string }) {
+    return <ReportFlag send={(reason) => moderationApi.report(
+        {target, kind: 'message', reason, message_text: text, study_code: studyCode})}/>;
+}
+
+/** The flag both reports share: the reasons open on a click, one more click sends. */
+function ReportFlag({send: request}: { send: (reason: ReportReason) => Promise<unknown> }) {
     const {t} = useI18n();
     const [open, setOpen] = useState(false);
     const [done, setDone] = useState(false);
     const [failed, setFailed] = useState(false);
     if (done) return <span className="text-[12px] text-emerald-300" data-testid="text-report-sent">{t('civil.reportSent')}</span>;
-    const send = (reason: ReportReason) => moderationApi.reportText(subject, reason)
-        .then(() => setDone(true)).catch(() => setFailed(true));
+    const send = (reason: ReportReason) => request(reason).then(() => setDone(true)).catch(() => setFailed(true));
     return (
         <span className="inline-flex items-center gap-1">
             <button type="button" onClick={() => setOpen((v) => !v)} aria-label={t('civil.report')} title={t('civil.report')}

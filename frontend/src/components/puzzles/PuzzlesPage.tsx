@@ -384,8 +384,12 @@ export default function PuzzlesPage() {
         }
     };
 
+    // One give-up at a time (task 43.4): the server credits a puzzle once, so a double click's second request is refused,
+    // and its refusal must not appear next to the shown solution.
+    const givingUp = useRef(false);
     const giveUp = async () => {
-        if (!puzzle) return;
+        if (!puzzle || givingUp.current) return;
+        givingUp.current = true;
         const mine = epoch.current();
         try {
             const body = epoch.keep(mine, await puzzlesApi.giveUp(puzzle.id));
@@ -397,6 +401,8 @@ export default function PuzzlesPage() {
             refreshProfile();
         } catch (err) {
             if (!isStale(err)) setError(errorMessage(err, 'common.networkError'));
+        } finally {
+            givingUp.current = false;
         }
     };
 

@@ -14,10 +14,12 @@ Moderation (task 17.4).
   who, what, on which request and player, when, and why (the moderator's note, up to NOTE_MAX characters) - in the
   same transaction as the decision. Rows are never changed; moderators read the latest LOG_LIMIT of them (log()).
 * Task 30.3: a report about a specific text - a direct message, a post, a comment (kind="content", subject
-  "dm:id" / "post:id" / "comment:id", a copy of the text) in one step;
+  "dm:id" / "post:id" / "comment:id", since task 46.2 also "club:id" - a club's name and description, "homework:id" - a
+  club homework, "team:id" - a team name; a copy of the text) in one step;
   something held back by the filter is a request kind="held".
-  Decisions on a text: hide - remove it (hide a post, delete a message and a comment), release - release
-  the held text; warn and chat_ban on a text also remove it. All open requests about the same text are closed together.
+  Decisions on a text: hide - remove it (hide a post, delete a message, a comment and a homework; a club or team name
+  becomes HIDDEN_NAME_PREFIX + id and a club description is cleared), release - release the held text; warn and
+  chat_ban on a text also remove it. All open requests about the same text are closed together.
 * grant_sponsor - confirm a sponsor claim (kind="sponsor_claim", task 25.4, src/services/sponsors.py): the player gets
   the sponsor badge (users.sponsor_since); the decision is accepted only on such a claim.
 * accept - accept a suggestion for an interface text (request kind="translation", task 17.7): the decision is only
@@ -27,8 +29,8 @@ Moderation (task 17.4).
   gets a moderation_action notification - what was done, the reason code and the kind of text - with a "disagree" link.
   Within APPEAL_WINDOW_DAYS they may appeal it once (decision_appeal, kind="decision_appeal", subject "report:<id>"). A
   moderator other than the one who decided reviews it: overturn reverses the decision (the chat ban is lifted, a hidden
-  post comes back - a deleted message or comment cannot - and the decision's action becomes overturn, so it no longer
-  makes the player a violator) or dismiss keeps it.
+  post comes back - a deleted message or comment, or a replaced club or team name, cannot - and the decision's action
+  becomes overturn, so it no longer makes the player a violator) or dismiss keeps it.
   Since task 36.5 the statement also carries the moderator's note (the facts and grounds, DSA art. 17(3)): the
   moderator writes it knowing the player reads it. Setting or removing the fair-play flag (FLAG_ACTIONS) sends the
   player a fair_play_flag notice with the note; the flagged player appeals from the moderation page (appeal()).
@@ -46,16 +48,21 @@ ACTIONS and that a moderator decides (users.is_moderator). Routes - src/api/mode
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
-from src.models.moderation import OWNER_ACTIONS, ModerationLogEntry, Report
+from src.db.dialect import dialect_insert
+from src.models.base import Base
+from src.models.club import Club, ClubAssignment, ClubMember
+from src.models.moderation import OPEN_CHEAT_REVIEW_WHERE, OWNER_ACTIONS, ModerationLogEntry, Report
 from src.models.social import DirectMessage, Post, PostComment
+from src.models.team import Team
 from src.models.user import User
-from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, two_factor
+from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, study_room, two_factor
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -69,13 +76,19 @@ APPEAL_WINDOW_DAYS = 180
 DECISION_APPEAL = "decision_appeal"
 
 TEXT_KINDS = ("content", "held")  # kinds of requests about a specific text: a report or a held text
-SUBJECT_KINDS = ("dm", "post", "comment")  # what can stand in subject before the colon: the kind of text
+# What can stand in subject before the colon: the kind of text (task 46.2 added the club texts and the team name - every
+# text one player writes for others is reportable; the game and study chats are reported as messages, report()).
+SUBJECT_KINDS = ("dm", "post", "comment", "club", "homework", "team")
+# A club or team name a moderator hid is replaced by this prefix and the row id ("#17"): a neutral name every channel
+# shows at once, unique because ids are, and one a player cannot choose (club_rules.club_name, league.create_team).
+HIDDEN_NAME_PREFIX = "#"
 LANGUAGES = ("en", "uk")  # languages for which translation suggestions are accepted
 CHAT_BAN_HOURS = 24  # for how many hours a chat_ban decision disables communication
 # Periodic review of flags (task 26.4): a flag without a human decision for longer than this many days goes back into the
 # moderator's queue - the automation may have been wrong, and there must be no "eternal" flag without review.
 FLAG_REVIEW_AFTER_DAYS = 60
 PERIODIC_CONTEXT = "periodic"
+STUDY_CONTEXT = "study:"  # the context of a report on a study room message: "study:<room code>" (task 46.2)
 RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the starting value of users.trust_factor
 # Decisions that need the moderator's reason in the audit log: the unfair-play flag closes arenas and leaderboards and
 # takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
@@ -118,13 +131,15 @@ def ensure_may_write(user: User) -> None:
 
 
 async def report(db: AsyncSession, reporter: User, target: User, kind: str, reason: str, comment: str | None,
-                 message_text: str | None = None, game_id: int | None = None) -> Report:
+                 message_text: str | None = None, game_id: int | None = None, study_code: str | None = None) -> Report:
     """
     A report against a player or a chat message. One cannot report oneself; from one player against another there is one open
     report (an open request of any kind counts, including a report on their text). The comment and the copy of the message
     are truncated to 300 characters. A message report is checked against the server's copy of the game chat
     (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
     game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
+    A study room message (study_code, task 46.2) is checked the same way against the room's chat and the host's question
+    (study_room.said) and the room is kept in the request's context as "study:<code>".
     """
     if kind not in ("player", "message") or reason not in REASONS:
         raise DomainError("report_invalid")
@@ -137,10 +152,14 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     text = (message_text or "")[:300] or None
     verified = None
     if kind == "message" and text is not None:
-        verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
+        if study_code is not None:
+            verified = await study_room.said(study_code, target.id, target.username, message_text or "")
+        else:
+            verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
     item = Report(kind=kind, reporter_id=reporter.id, target_id=target.id, reason=reason,
                   comment=" ".join((comment or "").split())[:300] or None,
-                  message_text=text, message_verified=verified, game_id=game_id)
+                  message_text=text, message_verified=verified, game_id=game_id,
+                  context=f"{STUDY_CONTEXT}{study_code}" if study_code else None)
     db.add(item)
     await db.commit()
     await db.refresh(item)
@@ -168,25 +187,34 @@ async def periodic_flag_review(db: AsyncSession, now: datetime | None = None) ->
             last = last.replace(tzinfo=UTC)
         if last is not None and last > border:
             continue
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user_id, reason="auto", context=PERIODIC_CONTEXT))
-        created += 1
+        created += await _open_review(db, user_id, None, PERIODIC_CONTEXT)
     if created:
         await db.commit()
     return created
 
 
+async def _open_review(db: AsyncSession, target_id: int, game_id: int | None, context: str | None) -> int:
+    """
+    Opens an automatic review request unless the player already has an open one; returns 1 if it opened one. One INSERT
+    with ON CONFLICT DO NOTHING on uq_reports_open_cheat_review (task 39.57): "check, then add" let two games of the
+    player that ended at once both find none and open two requests, and a weekly review racing a game end would fail
+    its whole batch on the unique key.
+    """
+    result = await db.execute(dialect_insert(db, Report).values(
+        kind="cheat_review", reporter_id=None, target_id=target_id, reason="auto", game_id=game_id, context=context,
+    ).on_conflict_do_nothing(index_elements=["target_id"], index_where=text(OPEN_CHEAT_REVIEW_WHERE)))
+    return int(result.rowcount or 0)   # type: ignore[attr-defined]
+
+
 async def flag_for_review(db: AsyncSession, user: User, game_id: int | None, context: str | None = None) -> None:
     """
-    The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto (if
-    there is no open one yet). context says why for the moderator (a code: "same_ip_engine:N" - engine requests from the
-    player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a moderator's
-    mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the trust penalty.
+    The automation (src/services/anticheat.py) suspects a player - a review request without an author, with reason auto
+    (if there is no open one yet: _open_review). context says why for the moderator (a code: "same_ip_engine:N" - engine
+    requests from the player's address, task 42.12; none - the trust factor fell). The flag itself is not set: only a
+    moderator's mark_cheater sets it (task 35.5). Without commit: the calling code saves the request together with the
+    trust penalty.
     """
-    exists = await db.scalar(select(Report.id).where(
-        Report.target_id == user.id, Report.kind == "cheat_review", Report.status == "open"))
-    if exists is None:
-        db.add(Report(kind="cheat_review", reporter_id=None, target_id=user.id, reason="auto", game_id=game_id,
-                      context=context))
+    await _open_review(db, user.id, game_id, context)
 
 
 async def suggest_translation(db: AsyncSession, user: User, language: str, key: str, current: str | None,
@@ -471,50 +499,90 @@ def _parse_subject(subject: str) -> tuple[str, int]:
     return kind, int(raw)
 
 
-async def load_text(db: AsyncSession, subject: str) -> DirectMessage | Post | PostComment:
-    """
-    The text that was reported: a direct message, a post or a comment - by the subject reference of the form "kind:id".
-    """
+# A text that can be reported (report_text) and decided on (_apply_to_text).
+ReportedText = DirectMessage | Post | PostComment | Club | ClubAssignment | Team
+# The table behind each subject kind (SUBJECT_KINDS): a new kind of reportable text is one entry here.
+_TEXT_MODELS: dict[str, type[Base]] = {"dm": DirectMessage, "post": Post, "comment": PostComment, "club": Club,
+                                               "homework": ClubAssignment, "team": Team}
+
+
+async def load_text(db: AsyncSession, subject: str) -> ReportedText:
+    """The text that was reported, by the subject reference of the form "kind:id" (_TEXT_MODELS)."""
     kind, key = _parse_subject(subject)
-    item: DirectMessage | Post | PostComment | None
-    if kind == "dm":
-        item = await db.get(DirectMessage, key)
-    elif kind == "post":
-        item = await db.get(Post, key)
-    else:
-        item = await db.get(PostComment, key)
+    item = await db.get(_TEXT_MODELS[kind], key)
     if item is None:
         raise DomainError("report_not_found")
-    return item
+    return cast(ReportedText, item)
 
 
-def _author(item: DirectMessage | Post | PostComment) -> int:
-    return item.sender_id if isinstance(item, DirectMessage) else item.author_id
+async def _author(db: AsyncSession, item: ReportedText) -> int | None:
+    """Who wrote the text: the sender or author; a club and its homework - the coach; a team name - its owner."""
+    if isinstance(item, DirectMessage):
+        return item.sender_id
+    if isinstance(item, Post | PostComment):
+        return item.author_id
+    if isinstance(item, Club):
+        return item.coach_id
+    if isinstance(item, Team):
+        return item.owner_id
+    coach_id: int | None = await db.scalar(select(Club.coach_id).where(Club.id == item.club_id))
+    return coach_id
 
 
-async def _can_see(db: AsyncSession, item: DirectMessage | Post | PostComment, user: User) -> bool:
+def _body(item: ReportedText) -> str:
+    """The words of the text, copied into the request so it stays understandable after the text changes or goes."""
+    if isinstance(item, Club):
+        parts = [item.name, item.about]
+    elif isinstance(item, ClubAssignment):
+        parts = [item.title, item.note]
+    elif isinstance(item, Team):
+        parts = [item.name]
+    else:
+        parts = [item.body or ""]
+    return "\n".join(part for part in parts if part)
+
+
+async def _in_club(db: AsyncSession, club_id: int, user_id: int) -> bool:
+    """A confirmed member of the club (a child waiting for the guardian does not see the club yet) or its coach."""
+    member = await db.scalar(select(ClubMember.id).where(
+        ClubMember.club_id == club_id, ClubMember.user_id == user_id, ClubMember.pending_guardian == False))  # noqa: E712
+    return member is not None or await db.scalar(select(Club.id).where(
+        Club.id == club_id, Club.coach_id == user_id)) is not None
+
+
+async def _can_see(db: AsyncSession, item: ReportedText, user: User) -> bool:
     """
     Whether the player can see the text they report: a direct message - only its recipient; a post and a comment -
-    if not hidden and not held (for a comment - and its post too). One can report only what one sees.
+    if not hidden and not held (for a comment - and its post too); a club - its members, or anyone while it is in the
+    public catalogue; a homework - the club's members; a team name - anyone (the league table is public). One can
+    report only what one sees.
     """
     if isinstance(item, DirectMessage):
         return item.recipient_id == user.id and not item.held
     if isinstance(item, Post):
         return item.hidden_at is None and not item.held
-    post = await db.get(Post, item.post_id)
-    return not item.held and post is not None and post.hidden_at is None and not post.held
+    if isinstance(item, PostComment):
+        post = await db.get(Post, item.post_id)
+        return not item.held and post is not None and post.hidden_at is None and not post.held
+    if isinstance(item, Club):
+        return item.listed or await _in_club(db, item.id, user.id)
+    if isinstance(item, ClubAssignment):
+        return await _in_club(db, item.club_id, user.id)
+    return True
 
 
 async def report_text(db: AsyncSession, reporter: User, subject: str, reason: str) -> Report:
     """
-    A report on a message, a post or a comment in one step: the text (first 300 characters) is copied into the request -
+    A report on a text (SUBJECT_KINDS) in one step: the text (first 300 characters) is copied into the request -
     it stays understandable even if the author deletes the text. One cannot report one's own text; from a player on one
     text there is one open report.
     """
     if reason not in REASONS:
         raise DomainError("report_invalid")
     item = await load_text(db, subject)
-    author_id = _author(item)
+    author_id = await _author(db, item)
+    if author_id is None:
+        raise DomainError("report_not_found")
     if author_id == reporter.id:
         raise DomainError("report_self")
     if not await _can_see(db, item, reporter):
@@ -526,7 +594,7 @@ async def report_text(db: AsyncSession, reporter: User, subject: str, reason: st
     if exists is not None:
         raise DomainError("report_duplicate")
     report = Report(kind="content", reporter_id=reporter.id, target_id=author_id, reason=reason, subject=normalized,
-                    message_text=(item.body or "")[:300] or None)
+                    message_text=_body(item)[:300] or None)
     db.add(report)
     await db.commit()
     await db.refresh(report)
@@ -536,17 +604,23 @@ async def report_text(db: AsyncSession, reporter: User, subject: str, reason: st
 async def _apply_to_text(db: AsyncSession, subject: str, action: str) -> None:
     """
     Applies the decision to the text itself: release lifts the hold; hide, warn and chat_ban remove the text -
-    a post is hidden (hidden_at), a direct message and a comment are deleted. Other decisions do not touch the text.
+    a post is hidden (hidden_at), a direct message, a comment and a homework are deleted, a club or team name becomes
+    HIDDEN_NAME_PREFIX + id (a club also loses its description). Other decisions do not touch the text.
     """
     try:
         item = await load_text(db, subject)
     except DomainError:
         return  # the text was already deleted by its author - the decision concerns only the player
     if action == "release":
-        item.held = False
+        if isinstance(item, DirectMessage | Post | PostComment):
+            item.held = False
     elif action in ("hide", "warn", "chat_ban"):
         if isinstance(item, Post):
             item.hidden_at = _now()
             item.held = False
+        elif isinstance(item, Club):
+            item.name, item.about = f"{HIDDEN_NAME_PREFIX}{item.id}", ""
+        elif isinstance(item, Team):
+            item.name = f"{HIDDEN_NAME_PREFIX}{item.id}"
         else:
             await db.delete(item)

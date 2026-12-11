@@ -19,7 +19,7 @@ import {describeGameOver, renderStatus} from '../../components/chessboard/status
 import {LANGUAGE_STORAGE_KEY, getLanguage, makeI18n, setLanguage, type Language} from '../index';
 
 vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 beforeEach(() => {

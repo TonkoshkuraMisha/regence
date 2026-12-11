@@ -25,6 +25,7 @@ IP, the RATE_LIMIT_EMAIL_* settings) are in the routes of src/api/account.py.
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -36,7 +37,7 @@ from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
 from src.core.security import hash_password
-from src.db.session import end_reads
+from src.db.session import AsyncSessionLocal, end_reads
 from src.models.email_token import EmailToken
 from src.models.user import User
 from src.services import kid_mode, mail_suppression, mailer, password_policy
@@ -165,6 +166,19 @@ async def confirm_verification(db: AsyncSession, token: str) -> User:
     return user
 
 
+async def request_reset_detached(email: str, language: str) -> None:
+    """
+    request_reset in its own session, run after the answer has gone (src/api/account.py, a background task - task
+    43.15, P2-23): an address with an account used to answer later than one without (a token written, a letter queued),
+    and the time told whether the address was registered. Now both answer at once; a failure is logged, never shown.
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            await request_reset(db, email, language)
+    except Exception:
+        logging.getLogger(__name__).exception("A password reset letter could not be prepared")
+
+
 async def request_reset(db: AsyncSession, email: str, language: str) -> None:
     """An e-mail with a reset link if the address is confirmed on a live account; otherwise nothing (and the same response)."""
     email = normalize(email)
@@ -200,6 +214,10 @@ async def confirm_reset(db: AsyncSession, token: str, new_password: str) -> User
         raise ApiError(400, "email_link_invalid")
     user.hashed_password = hashed
     user.token_version = (user.token_version or 0) + 1
+    # A reset after a leak signs every device out - their push subscriptions too (task 39.63).
+    from src.services import web_push
+
+    await web_push.forget_all(db, user.id)
     # The player's other reset links are no longer valid.
     await db.execute(update(EmailToken).where(
         EmailToken.user_id == user.id, EmailToken.purpose == RESET, EmailToken.used_at.is_(None),

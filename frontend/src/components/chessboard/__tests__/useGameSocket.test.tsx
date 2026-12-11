@@ -21,6 +21,8 @@ const socket = vi.hoisted(() => {
         }),
         send: vi.fn(),
         connect: vi.fn(),
+        setBoard: vi.fn(),
+        setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
     };
 });
@@ -141,6 +143,15 @@ describe('useGameSocket: game events', () => {
         expect(result.current.berserk.allowed).toBe(true);
     });
 
+    it('a game already in progress put on a fresh page does not sound like a new start (task 39.60)', async () => {
+        // After a page reload the game is new to this page; its moves say it is not a new game (owner report 09.12).
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, pgn: '1. e4 e5 2. Nf3 Nc6', fen: undefined, draw_offer_from: null});
+        expect(opts.setGameId).toHaveBeenCalledWith(5);
+        expect(opts.playAudio).not.toHaveBeenCalledWith('start');
+    });
+
     it('match_found: a Fischer game goes to its own page, a snapshot without game_id is ignored', async () => {
         const {opts} = mount();
         await flush();
@@ -163,6 +174,20 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).not.toHaveBeenCalled();
         expect(opts.setDrawOfferStatus).toHaveBeenCalled();
         await emit('match_found', {game_id: 5, color: 'white'});
+    });
+
+    it('an older snapshot of the game on the board does not take it back (task 43.13, P2-08)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, state_version: 2});
+        await emit('move_made', {game_id: 5, state_version: 3, san: 'e5', fen: AFTER_E4});
+        opts.setGame.mockClear();
+        opts.setStateVersion.mockClear();
+        await emit('match_found', {...MATCH, state_version: 2});        // the reconnect snapshot, late
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setStateVersion).not.toHaveBeenCalled();
+        await emit('match_found', {...MATCH, state_version: 4});        // a newer one is applied
+        expect(opts.setStateVersion).toHaveBeenCalledWith(4);
     });
 
     it('match_found while spectating leaves the spectating', async () => {
@@ -340,6 +365,25 @@ describe('useGameSocket: game events', () => {
         expect(result.current.chatMessages.map((m) => m.text)).toEqual(['hello', 'reply']);
         expect(opts.playAudio).toHaveBeenCalledTimes(1);
         expect(opts.playAudio).toHaveBeenCalledWith('chat');
+    });
+
+    it('an unrelated refusal leaves the challenge in the lobby; only a refusal of the challenge itself ends it (task 41.26)', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        const {opts} = mount();
+        await flush();
+        for (const code of ['internal_error', 'invalid_message', 'unknown_action', 'chat_kid_mode', 'db_busy', 'players_busy']) {
+            await emit('error', {code});
+        }
+        await act(async () => {
+            vi.advanceTimersByTime(5 * 60_000);         // minute 5: the search is still on
+        });
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
+        for (const code of ['rating_out_of_range', 'invalid_time_control', 'server_draining']) {
+            opts.setIsSearching.mockClear();
+            await emit('error', {code});
+            expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        }
     });
 
     it('server errors: a code leaves the search, "you are already playing" during a game is not an error, a move with a position returns the board', async () => {

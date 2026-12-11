@@ -87,8 +87,10 @@ def _manager(monkeypatch) -> ConnectionManager:
 
 
 async def test_connections_are_capped_per_player_and_per_address(monkeypatch):
-    monkeypatch.setattr(settings, "WS_MAX_CONNECTIONS_PER_USER", 2)
-    monkeypatch.setattr(settings, "WS_MAX_CONNECTIONS_PER_IP", 3)
+    # Task 45.13: every tab holds a socket, so this cap is on all sockets (WS_MAX_SOCKETS_*); the boards have their own
+    # limits (tests/test_board_sockets.py).
+    monkeypatch.setattr(settings, "WS_MAX_SOCKETS_PER_USER", 2)
+    monkeypatch.setattr(settings, "WS_MAX_SOCKETS_PER_IP", 3)
     manager = _manager(monkeypatch)
 
     for _ in range(2):

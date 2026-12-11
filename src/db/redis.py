@@ -11,6 +11,7 @@ from typing import Any
 import redis.asyncio as redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
+from redis.exceptions import WatchError
 
 from src.core.config import settings
 
@@ -40,3 +41,24 @@ def create_redis_client(**overrides: Any) -> redis.Redis:
 # do not express this and describe every reply as bytes | str. Without Any mypy would require
 # decoding what is already decoded at every place of use.
 redis_client: Any = create_redis_client()
+
+
+async def delete_if_equal(client: Any, key: str, value: str) -> bool:
+    """
+    Deletes the key only while it still holds this value - compare and delete in one WATCH/MULTI, so a lock or a link
+    taken over by someone else after ours expired is never removed by our late cleanup (a GET then a DELETE could
+    remove it between the two). Returns whether it deleted. Used for locks and reservations released by their owner.
+    """
+    async with client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                if await pipe.get(key) != value:
+                    await pipe.unwatch()
+                    return False
+                pipe.multi()
+                pipe.delete(key)
+                await pipe.execute()
+                return True
+            except WatchError:
+                continue

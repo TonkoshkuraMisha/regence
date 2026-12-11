@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.dialect import dialect_insert
 from src.models.social import Block, Follow, Post, PostComment, PostLike
 from src.models.user import User
 from src.services import account_state, civility, kid_mode, moderation, notifications, player_marks, two_factor
@@ -163,13 +164,13 @@ async def remove(db: AsyncSession, post_id: int, viewer: User) -> None:
 async def set_like(db: AsyncSession, post_id: int, viewer: User, liked: bool) -> JsonObject:
     """Set or remove a "like"; a repeat changes nothing. Returns the post with the new counter."""
     post = await _post(db, post_id, viewer)
-    exists = await db.scalar(select(PostLike.id).where(PostLike.post_id == post.id, PostLike.user_id == viewer.id))
-    if liked and exists is None:
-        db.add(PostLike(post_id=post.id, user_id=viewer.id))
-        await db.commit()
-    elif not liked and exists is not None:
-        await db.execute(delete(PostLike).where(PostLike.id == exists))
-        await db.commit()
+    # Without "check, then write" (task 39.65): a double click used to be a 500 on uq_post_like.
+    if liked:
+        await db.execute(dialect_insert(db, PostLike).values(post_id=post.id, user_id=viewer.id)
+                         .on_conflict_do_nothing(index_elements=["post_id", "user_id"]))
+    else:
+        await db.execute(delete(PostLike).where(PostLike.post_id == post.id, PostLike.user_id == viewer.id))
+    await db.commit()
     return (await _views(db, [post], viewer))[0]
 
 
@@ -184,11 +185,14 @@ def _comment_view(c: PostComment, author: User | None, viewer: User | None, post
 async def comments(db: AsyncSession, post_id: int, viewer: User | None) -> list[JsonObject]:
     """
     Comments on a post from oldest to newest, no more than COMMENTS_PAGE. A comment held back by the filter is visible only to
-    its author; comments of deleted accounts are not shown.
+    its author; comments of deleted accounts are not shown, nor those of players the viewer blocked (cold audit 10.12,
+    task 39.66: the feed hid their posts but showed their comments).
     """
     post = await _post(db, post_id, viewer)
+    blocked = select(Block.blocked_id).where(Block.blocker_id == (viewer.id if viewer else 0))
     rows = (await db.execute(select(PostComment, User).join(User, User.id == PostComment.author_id)
                              .where(PostComment.post_id == post.id, *account_state.open_account(),
+                                    PostComment.author_id.not_in(blocked),
                                     or_(User.kid_mode.is_(False), User.id == (viewer.id if viewer else 0)),
                                     or_(PostComment.held.is_(False), PostComment.author_id == (viewer.id if viewer else 0)))
                              .order_by(PostComment.id).limit(COMMENTS_PAGE))).all()

@@ -12,8 +12,15 @@ Game fairness is checked by the server, not the client. A ladder game is opened 
 open (the checks are called by src/api/bots.py):
 * a request for an engine move for the player's side (/bots/move, /bots/custom-move) or a position analysis -- a hint;
 * a request for a position that has already occurred (the ply does not grow) -- a takeback;
-* moves for the opponent by a different bot or a changed config -- opponent substitution.
+* moves for the opponent by a different bot or a changed config -- opponent substitution;
+* at the save (task 43.5): a bot move that is not the reply the server gave for that position (every reply is kept in
+  the session, LadderSession.replies) -- bot_move_unverified; the player's win on the bot's time before the bot's base
+  time could have run -- time_win_too_early.
 Such a game is saved to the archive but does not change the rating or the ladder rung -- the player is shown the reason.
+Every change of an open session is one WATCH/MULTI on its key (_update, task 39.54): a bot move request racing an
+analysis request used to read the session before the analysis marked it and write it back without the mark, so a
+client could time its requests to lose the mark; a request that keeps losing the race is refused (FairSessionBusyError,
+503) rather than served without its mark.
 A new game while the previous one is unfinished counts the previous one as a loss (otherwise unsuccessful
 games could simply be abandoned) - once: forfeit_abandoned takes the old session from Redis in one step (GETDEL) before
 writing the loss (task 45.6).
@@ -27,12 +34,17 @@ src/api/profile.py and
 src/services/account.py (erasing progress on account deletion).
 """
 
+import asyncio
 import json
+import logging
+import random
 import time
-from dataclasses import asdict, dataclass
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 import chess
+from redis.asyncio.client import Pipeline
 from redis.exceptions import WatchError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +92,11 @@ class LadderSession:
     last_fen: str | None = None
     assisted: str | None = None
     tournament_game_id: int | None = None
+    # The bot's replies the server gave, by the ply of the position it was asked about (task 43.5): a counted game's
+    # bot moves must be among these - the client cannot put moves of its own into the bot's mouth. A list: a repeated
+    # request for the same position (a retry, React's double effect) may get another reply from a bot with variety,
+    # and the client may play either.
+    replies: dict[str, list[str]] = field(default_factory=dict)
 
 
 # The session scope: "ladder" -- a ladder game, "tournament" -- a tournament game; the Redis key depends on it.
@@ -233,11 +250,61 @@ async def open_session(
     return session
 
 
-async def _mark(user_id: int, session: LadderSession, reason: str, scope: Scope) -> None:
-    """Marks a game as "with a hint"; the first reason is kept."""
+logger = logging.getLogger(__name__)
+
+# How many times a session change is retried when another request of the same player changed the session between the
+# read and the write, and the pause between attempts (seconds, times the attempt number, with jitter).
+UPDATE_ATTEMPTS = 5
+UPDATE_BACKOFF_S = 0.02
+
+
+class FairSessionBusyError(RuntimeError):
+    """
+    A session change lost the race UPDATE_ATTEMPTS times: the hint or move is refused (503 game_session_busy, src/main.py)
+    rather than served without its mark - the fair-play check fails closed.
+    """
+
+
+async def _watched(pipe: Pipeline, key: str) -> str | None:
+    """WATCH the session key and read it - the read a racing write invalidates (the integration test holds it here)."""
+    await pipe.watch(key)
+    raw = await pipe.get(key)
+    return raw.decode() if isinstance(raw, bytes) else raw
+
+
+async def _update(user_id: int, scope: Scope, change: Callable[[LadderSession], bool]) -> None:
+    """
+    Applies change to the fresh session of the scope in one WATCH/MULTI and extends its lifetime (task 39.54); change
+    returns whether to write. No session - nothing to change. A concurrent write retries the change on the session it
+    left, so a mark another request set is never written over.
+    """
+    key = _key(user_id, scope)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        for attempt in range(UPDATE_ATTEMPTS):
+            try:
+                raw = await _watched(pipe, key)
+                if not raw:
+                    await pipe.unwatch()
+                    return
+                session = LadderSession(**json.loads(raw))
+                if not change(session):
+                    await pipe.unwatch()
+                    return
+                pipe.multi()
+                pipe.set(key, json.dumps(asdict(session)), ex=LADDER_SESSION_TTL_S)
+                await pipe.execute()
+                return
+            except WatchError:
+                await asyncio.sleep(random.uniform(0, UPDATE_BACKOFF_S * (attempt + 1)))  # noqa: S311 - jitter, not a secret
+    logger.warning("fair-play session change lost the race %d times, request refused: %s", UPDATE_ATTEMPTS, key)
+    raise FairSessionBusyError(key)
+
+
+def _assist(session: LadderSession, reason: str) -> bool:
+    """Marks the game as "with a hint"; the first reason is kept. Always written (the lifetime is extended)."""
     if session.assisted is None:
         session.assisted = reason
-    await _store(user_id, session, scope)
+    return True
 
 
 async def note_analysis(user_id: int | None) -> None:
@@ -245,9 +312,7 @@ async def note_analysis(user_id: int | None) -> None:
     if user_id is None:
         return
     for scope in SCOPES:
-        session = await get_session(user_id, scope)
-        if session is not None:
-            await _mark(user_id, session, "engine_analysis", scope)
+        await _update(user_id, scope, lambda session: _assist(session, "engine_analysis"))
 
 
 async def note_bot_move_request(user_id: int | None, board: chess.Board, requested_key: str) -> None:
@@ -255,30 +320,82 @@ async def note_bot_move_request(user_id: int | None, board: chess.Board, request
     if user_id is None:
         return
     for scope in SCOPES:
-        session = await get_session(user_id, scope)
-        if session is not None:
-            await _note_move(user_id, session, board, requested_key, scope)
+        await _update(user_id, scope, lambda session: _note_move(session, board, requested_key))
 
 
-async def _note_move(user_id: int, session: LadderSession, board: chess.Board, requested_key: str, scope: Scope) -> None:
+def _note_move(session: LadderSession, board: chess.Board, requested_key: str) -> bool:
     """
     Parses a bot move request: for the player -- a hint, the wrong opponent -- substitution, a position no newer than the
-    previous -- a
-    takeback; otherwise remembers the ply and the position.
+    previous -- a takeback; otherwise remembers the ply and the position. Returns whether the session changed.
     """
     player_to_move = (board.turn == chess.WHITE) == (session.color == "white")
     if player_to_move:
-        await _mark(user_id, session, "engine_hint", scope)
-    elif requested_key != session.rung_key:
-        await _mark(user_id, session, "opponent_swapped", scope)
-    elif board.ply() == session.max_ply and board.fen() == session.last_fen:
-        return  # a repeat of the same request (a retry after a connection failure, React's double effect) -- not a takeback
-    elif board.ply() <= session.max_ply:
-        await _mark(user_id, session, "takeback", scope)
-    else:
-        session.max_ply = board.ply()
-        session.last_fen = board.fen()
-        await _store(user_id, session, scope)
+        return _assist(session, "engine_hint")
+    if requested_key != session.rung_key:
+        return _assist(session, "opponent_swapped")
+    if board.ply() == session.max_ply and board.fen() == session.last_fen:
+        # A repeat of the same request (a retry after a connection failure, React's double effect) -- not a takeback.
+        return False
+    if board.ply() <= session.max_ply:
+        return _assist(session, "takeback")
+    session.max_ply = board.ply()
+    session.last_fen = board.fen()
+    return True
+
+
+async def note_bot_reply(user_id: int | None, board: chess.Board, requested_key: str, uci: str) -> None:
+    """The bot's reply the server gave for this position, kept in the player's ladder or tournament session (task 43.5)."""
+    if user_id is None:
+        return
+    for scope in SCOPES:
+        await _update(user_id, scope, lambda session: _note_reply(session, board, requested_key, uci))
+
+
+def _note_reply(session: LadderSession, board: chess.Board, requested_key: str, uci: str) -> bool:
+    """Remembers the reply for the bot's own turn against this session's opponent; anything else is not this game's."""
+    player_to_move = (board.turn == chess.WHITE) == (session.color == "white")
+    if player_to_move or requested_key != session.rung_key or board.ply() > MAX_REPLY_PLY:
+        return False
+    given = session.replies.setdefault(str(board.ply()), [])
+    if uci in given:
+        return False
+    given.append(uci)
+    return True
+
+
+# Why a counted game's result is not taken as the board says (task 43.5) - the same mark as a hint or a takeback:
+# a tournament loss, a ladder game without a climb.
+UNVERIFIED_BOT_MOVE = "bot_move_unverified"
+# The session keeps replies only up to this ply: a real game never gets there, and a client sending made-up deep
+# positions cannot grow the session without bound (a move past it is simply unverified).
+MAX_REPLY_PLY = 1000
+UNEARNED_TIME_WIN = "time_win_too_early"
+
+
+def unverified_bot_move(session: LadderSession, moves_uci: list[str], player_color: str) -> bool:
+    """
+    Whether a bot move of the submitted game is not the reply the server gave for that position (from the standard
+    start, as ladder and tournament games are): a forged move, or one the bot was never asked for.
+    """
+    board = chess.Board()
+    for uci in moves_uci:
+        bot_turn = (board.turn == chess.WHITE) != (player_color == "white")
+        if bot_turn and uci not in session.replies.get(str(board.ply()), []):
+            return True
+        try:
+            board.push_uci(uci)
+        except ValueError:
+            return True
+    return False
+
+
+def time_win_possible(session: LadderSession, bot_base_ms: int, now: float) -> bool:
+    """
+    A bot can lose on time only once its whole base time could have run: not before bot_base_ms have passed since the
+    game's session opened (the bot's clock cannot run faster than the wall clock) - an instant "the bot flagged" claim is
+    refused.
+    """
+    return (now - session.started_at) * 1000 >= bot_base_ms
 
 
 def expected_score(rating: int, opponent: int) -> float:
@@ -288,7 +405,8 @@ def expected_score(rating: int, opponent: int) -> float:
 
 # Why a game was not counted for the ladder: codes, the text in the player's language is in the client catalogue
 # (ladder.reasons).
-LADDER_REASONS = ("engine_analysis", "engine_hint", "opponent_swapped", "takeback")
+LADDER_REASONS = ("engine_analysis", "engine_hint", "opponent_swapped", "takeback", "bot_move_unverified",
+                  "time_win_too_early")
 
 
 @dataclass

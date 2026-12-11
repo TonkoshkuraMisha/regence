@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.conferences import SEASON
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
+from src.api.rate_limit import section_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -29,13 +30,14 @@ from src.services import arena_awards, arena_league, conferences, kid_mode
 from src.services.matchmaker import MatchmakingError
 from src.services.switches import switch_guard
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("arenas"))])
 
 # How long a finished arena stays visible in the list.
 RECENT = timedelta(hours=6)
 # HTTP statuses for service refusal codes; all other refusals are 409 (conflict with the arena state).
 _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": status.HTTP_403_FORBIDDEN,
-          "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN}
+          "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
+          "event_entry_only": status.HTTP_403_FORBIDDEN}
 
 
 def _http(exc: DomainError) -> HTTPException:
@@ -57,7 +59,8 @@ async def list_arenas(request: Request, db: AsyncSession = Depends(get_db)) -> J
     await service.ensure_schedule(db)
     now = service._now()
     rows = list((await db.execute(
-        select(Arena).where(Arena.ends_at > now - RECENT, Arena.starts_at < now + service.LOOKAHEAD)
+        select(Arena).where(Arena.ends_at > now - RECENT, Arena.starts_at < now + service.LOOKAHEAD,
+                            service.site_arena())
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)
@@ -88,7 +91,7 @@ async def current_arena(db: AsyncSession = Depends(get_db)) -> JsonObject:
     await service.ensure_schedule(db)
     now = service._now()
     rows = list((await db.execute(
-        select(Arena).where(Arena.ends_at > now, Arena.starts_at < now + service.LOOKAHEAD)
+        select(Arena).where(Arena.ends_at > now, Arena.starts_at < now + service.LOOKAHEAD, service.site_arena())
         .order_by(Arena.starts_at, Arena.id)
     )).scalars().all())
     views = await _views(db, rows, now)
@@ -111,8 +114,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
         arena = await service.get(db, arena_id)
     except DomainError as exc:
         raise _http(exc) from None
-    if arena.format in service.ROUND_FORMATS:
-        await service.advance_swiss(db, arena)  # a round may have finished and the tournament may have started
+    if arena.format in service.ROUND_FORMATS:  # a round may have finished and the tournament may have started
+        await service.advance_swiss(db, arena)
         await db.commit()
     me = None
     if user_id is not None:
@@ -133,12 +136,16 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
     card = service.view(arena, None, await service.open_games(db, arena.id))
     # One read of the arena's games for the table and, once the arena is over, the numbers under the podium (task 33.7,
     # src/services/arena_results.py); a running arena gets none - the page polls it every few seconds (task 39.13).
-    table, numbers = await service.results(db, arena.id, with_summary=card["status"] == "finished")
+    # A guest reads a table at most a couple of seconds old (task 43.12, service.guest_results).
+    read_results = service.results if user_id is not None else service.guest_results
+    table, numbers = await read_results(db, arena.id, with_summary=card["status"] == "finished")
     page = {**card, "standings": table, "summary": numbers,
             # Conference standings of the arena (33.6): the sum of points of the best participants of each conference.
             "conferences": await conferences.arena_table(db, arena.id), "me": me,
             # Conference match: the score of the sides and boards (src/services/conference_match_rules.py).
-            "match": await service.match_view(db, arena) if arena.format == "match" else None}
+            "match": await service.match_view(db, arena) if arena.format == "match" else None,
+            # The custom tournament this arena runs (sprint 47): entered from its own page, /events/{id}.
+            "event_id": await service.event_of(db, arena)}
     # A child the viewer may not see stays in the table and on the boards, anonymous (task 44.5).
     return await kid_mode.mask_hidden_players(db, user_id, page)
 
