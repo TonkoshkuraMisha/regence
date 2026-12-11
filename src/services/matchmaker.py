@@ -51,6 +51,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
+from src.db.redis import delete_if_equal
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -275,9 +276,7 @@ class Matchmaker:
         touched.
         """
         for uid in {int(u) for u in user_ids}:
-            key = _reserve_key(uid)
-            if await self.redis.get(key) == token:
-                await self.redis.delete(key)
+            await delete_if_equal(self.redis, _reserve_key(uid), token)   # compare and delete at once
 
     # ------------------------------------------------------------------ lobby
 
