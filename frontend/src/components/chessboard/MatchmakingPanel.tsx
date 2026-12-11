@@ -2,11 +2,11 @@
 // Opponent search: game type (rated or friendly), a button to challenge in the lobby, and an invitation by link.
 // The time control is chosen in TimeControlPicker. Markup only: the lobby challenge and the link are created by the
 // useGameSocket hook (WebSocket actions join_queue and create_invite; the link code arrives in the invite_created event).
-// The link looks like /challenge/{code}: through it the opponent lands on the main board and accepts the invitation. In a game
-// by link one can choose the colour, Fischer Random chess or a handicap; a handicap game does not change ratings, and Fischer Random chess has no
-// handicap.
+// The link looks like /challenge/{code}: through it the opponent lands on the main board and accepts the invitation; its
+// author can withdraw it (onCancelInvite). In a game by link one can choose the colour, Fischer Random chess or a
+// handicap; a handicap game does not change ratings, and Fischer Random chess has no handicap.
 
-import {Loader2, Users, Link2, Check, Copy} from 'lucide-react';
+import {Loader2, Users, Link2, Check, Copy, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {hasGiver, ODDS} from './odds';
 import type {OddsChoice, OddsGiver, OddsKind} from './odds';
@@ -34,6 +34,8 @@ export interface MatchmakingPanelProps {
     inviteCopied: boolean;
     onCreatePrivateInvite: () => void;
     onCopyInviteLink: () => void;
+    /** Withdraws the created link (and a direct challenge made from it); without it there is no withdraw button. */
+    onCancelInvite?: () => void;
 }
 
 /**
@@ -62,6 +64,7 @@ export function MatchmakingPanel({
     isSearching, onStartMatchmaking, onCancelMatchmaking,
     showInvitePanel, onToggleInvitePanel, inviteColorPref, onInviteColorPrefChange, inviteOdds, onInviteOddsChange,
     inviteVariant = 'standard', onInviteVariantChange, createdInviteCode, inviteCopied, onCreatePrivateInvite, onCopyInviteLink,
+    onCancelInvite,
 }: MatchmakingPanelProps) {
     const {t} = useI18n();
     return (
@@ -196,6 +199,17 @@ export function MatchmakingPanel({
                                 {inviteCopied ? <Check size={13}/> : <Copy size={13}/>}
                                 {t(inviteCopied ? 'matchmaking.copied' : 'matchmaking.copy')}
                             </button>
+                            {onCancelInvite && (
+                                <button
+                                    type="button"
+                                    onClick={onCancelInvite}
+                                    data-testid="invite-cancel"
+                                    title={t('matchmaking.cancelLinkHint')}
+                                    className="px-2.5 py-1 rounded bg-red-900/85 hover:bg-red-900 text-red-100 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                                >
+                                    <X size={13}/> {t('matchmaking.cancelLink')}
+                                </button>
+                            )}
                         </div>
                     )}
                 </div>

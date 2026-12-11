@@ -235,6 +235,11 @@ async def abort_unstarted(user_id: int, scope: Scope = "ladder") -> LadderSessio
     raise DomainError("abort_too_late")
 
 
+async def in_fair_session(user_id: int) -> bool:
+    """Whether the player has an open session in any scope (a ladder or a tournament game) - one round trip."""
+    return any(await redis_module.redis_client.mget([_key(user_id, scope) for scope in SCOPES]))
+
+
 async def clear_session(user_id: int, scope: Scope = "ladder") -> None:
     """Closes the player's session in the scope scope (the game is over or abandoned)."""
     await redis_module.redis_client.delete(_key(user_id, scope))

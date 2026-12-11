@@ -466,7 +466,7 @@ export default function Chessboard() {
     const {
         chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
-        handleCreatePrivateInvite, handleCopyInviteLink, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
+        handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
         berserk, handleBerserk,
     } = useGameSocket({
@@ -1598,6 +1598,8 @@ export default function Chessboard() {
     const challengeTarget = (location.state as { challenge?: string } | null)?.challenge;
     const pendingChallenge = useRef<string | null>(null);
     const [challengeSent, setChallengeSent] = useState<OwnChallenge | null>(null);
+    // The invitation the player withdrew: a challenge still on its way to the server must not bring its card back.
+    const withdrawnInvite = useRef<string | null>(null);
     useEffect(() => {
         if (!challengeTarget || gameId) return;
         pendingChallenge.current = challengeTarget;
@@ -1610,8 +1612,11 @@ export default function Chessboard() {
         pendingChallenge.current = null;
         // The card shows the terms the invitation was created with (they are the ones the friend will be offered).
         const terms = {baseMs: Math.round(effectiveWhiteBaseMinutes * 60000), incrementMs: Math.round(effectiveIncSeconds * 1000), rated: ratedChoice};
-        socialApi.challenge(target, createdInviteCode)
-            .then(() => setChallengeSent({target, ...terms, since: Date.now()}))
+        const code = createdInviteCode;
+        socialApi.challenge(target, code)
+            .then(() => {
+                if (withdrawnInvite.current !== code) setChallengeSent({target, code, ...terms, since: Date.now()});
+            })
             .catch(showFailure());
     }, [createdInviteCode]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1880,7 +1885,12 @@ export default function Chessboard() {
                 )}
 
                 {challengeSent && !gameId && (
-                    <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}/>
+                    <OwnChallengeCard username={currentUsername} rating={null} challenge={challengeSent}
+                                      onCancel={() => {
+                                          withdrawnInvite.current = challengeSent.code ?? null;
+                                          cancelPrivateInvite(challengeSent.code);
+                                          setChallengeSent(null);
+                                      }}/>
                 )}
 
                 {/* Bot opponent of the current game: name, "thinking...", a remark or a motto. */}
@@ -1961,6 +1971,11 @@ export default function Chessboard() {
                                 handleCreatePrivateInvite();
                             }}
                             onCopyInviteLink={handleCopyInviteLink}
+                            onCancelInvite={() => {
+                                withdrawnInvite.current = createdInviteCode;
+                                cancelPrivateInvite();
+                                if (challengeSent?.code === createdInviteCode) setChallengeSent(null);
+                            }}
                         />
                     )}
                     bots={(

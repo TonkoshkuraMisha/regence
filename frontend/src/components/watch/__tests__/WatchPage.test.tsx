@@ -1,16 +1,18 @@
-// "Watch" (task 16.3): the game of the day, running games and moving to spectator mode, an archive with filters, collections.
+// "Watch" (task 16.3): the game of the day, running games and moving to spectator mode, games against bots (refreshed),
+// an archive with filters, collections.
 
 import {act, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {WatchPage} from '../WatchPage';
+import {BOT_GAMES_POLL_MS, WatchPage} from '../WatchPage';
 
 const GAME = {id: 5, white: 'Tal, Mikhail', black: 'Botvinnik, Mikhail', year: '1960', site: 'Moscow', result: '1-0', eco: 'B12'};
 
-function stub(live: unknown[] = []) {
+function stub(live: unknown[] = [], botGames: () => unknown[] = () => []) {
     const fetchMock = vi.fn(async (url: string) => {
         const u = String(url);
         const body = u.includes('/games/live') ? live
+            : u.includes('/watch/bot-games') ? botGames()
             : u.includes('game-of-the-day') ? {date: '2026-11-15', game: GAME}
                 : u.includes('/watch/archive') ? {total: 25, items: [GAME]}
                     : u.includes('/watch/collections') ? {collections: {shortest: [{...GAME, value: 11}], checks: [], capture_streak: [],
@@ -44,6 +46,37 @@ describe('Watch', () => {
         stub();
         renderPage();
         expect(await screen.findByTestId('watch-daily')).toHaveAttribute('href', '/game/5');
+        expect(await screen.findByTestId('watch-live-empty')).toBeInTheDocument();
+    });
+
+    it('games against bots: who plays whom, the move, a live diagram refreshed every BOT_GAMES_POLL_MS (owner, 11.12.2026)', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        let move = 2;
+        const fetchMock = stub([], () => [{username: 'kosh', bot_id: 'morphy', player_color: 'black',
+            fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', last_move: 'e7e5', move_number: move},
+        {username: 'lena', bot_id: 'custom', player_color: 'white',
+            fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', last_move: 'e2e4', move_number: 1}]);
+        renderPage();
+        const cards = await screen.findAllByTestId('watch-bot-game');
+        expect(cards[0]).toHaveTextContent('Paul Charles Morphy — kosh');
+        expect(cards[0]).toHaveTextContent('Move 2');
+        expect(cards[1]).toHaveTextContent('lena — Workshop opponent');
+        expect(screen.getAllByTestId('mini-diagram')).toHaveLength(2);
+        // Something is going on: no "nobody plays" although no people play each other.
+        expect(screen.queryByTestId('watch-live-empty')).toBeNull();
+
+        move = 3;
+        const asks = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/watch/bot-games')).length;
+        const before = asks();
+        await act(async () => { await vi.advanceTimersByTimeAsync(BOT_GAMES_POLL_MS); });
+        expect(asks()).toBe(before + 1);
+        expect((await screen.findAllByTestId('watch-bot-game'))[0]).toHaveTextContent('Move 3');
+        vi.useRealTimers();
+    });
+
+    it('a failed list of games against bots does not hold back "nobody plays" (review of #849)', async () => {
+        stub([], () => { throw new Error('offline'); });
+        renderPage();
         expect(await screen.findByTestId('watch-live-empty')).toBeInTheDocument();
     });
 
