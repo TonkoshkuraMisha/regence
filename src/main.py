@@ -150,6 +150,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await asyncio.wait_for(manager.settle_spectators(), timeout=SPECTATOR_SETTLE_S)
     except TimeoutError:
         logger.warning("Spectator events still queued at shutdown were dropped")
+    # The post-game follow-ups still running (task 43.13): the anti-cheat, the next round, the analysis queue.
+    try:
+        await asyncio.wait_for(state_manager.settle_followups(), timeout=SPECTATOR_SETTLE_S)
+    except TimeoutError:
+        logger.warning("Post-game follow-ups still running at shutdown were dropped")
     # Clients reconnect to the new process at once instead of waiting for a dead socket (task 35.10).
     await manager.close_all_local()
     for task in background:

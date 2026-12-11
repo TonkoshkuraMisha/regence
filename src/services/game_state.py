@@ -608,6 +608,10 @@ class GameStateManager:
         self._last_reconcile_ms = 0
         self._missing_state_seen: set[int] = set()
         self.clock: Clock = SystemClock()
+        # The post-game follow-ups running in the background (task 43.13, P2-05): kept so they are not collected, and
+        # awaited at shutdown (settle_followups). followups_inline - run them in the caller instead (the test default).
+        self._followups: set[asyncio.Task[None]] = set()
+        self.followups_inline = False
 
     def _get_key(self, game_id: int) -> str:
         return f"game:{game_id}:state"
@@ -1521,10 +1525,12 @@ class GameStateManager:
         """
         Records the result (_record_finish) and returns it with the follow-up work still to run: the anti-cheat
         assessment, the next Swiss round and queuing the analysis (_after_finish, in its own session). A caller that
-        broadcasts the result sends the last move and game_over FIRST and only then awaits the follow-up (task 39.11):
+        broadcasts the result sends the last move and game_over FIRST and only then calls the follow-up (task 39.11):
         the opponent must not wait seconds to see the mate while the clock runs, and the next round's match_found must
-        not arrive before game_over. Counts a failed record (task 35.17): the transaction with the result and the
-        ratings rolled back, the game stays in games:pending_finish and the reconciliation retries it.
+        not arrive before game_over. The follow-up starts the work in the background and returns at once (task 43.13,
+        P2-05): run in the socket's message loop, it held the player's next messages - pong included - behind it.
+        Counts a failed record (task 35.17): the transaction with the result and the ratings rolled back, the game stays
+        in games:pending_finish and the reconciliation retries it.
         """
         try:
             updates = await self._record_finish(db, game_id, result, termination, final_pgn)
@@ -1536,15 +1542,27 @@ class GameStateManager:
 
         async def followup() -> None:
             # Only for a result recorded now: a repeated call (a game already recorded, or none) has nothing to follow.
-            if recorded:
+            if not recorded:
+                return
+            if self.followups_inline:
                 await self._after_finish(game_id, rated)
+                return
+            task = asyncio.create_task(self._after_finish(game_id, rated))
+            self._followups.add(task)
+            task.add_done_callback(self._followups.discard)
         return updates, followup
+
+    async def settle_followups(self) -> None:
+        """Waits for the post-game follow-ups still running (a shutdown, tests)."""
+        while self._followups:
+            await asyncio.gather(*list(self._followups), return_exceptions=True)
 
     async def _after_finish(self, game_id: int, rated: bool) -> None:
         """
         The work that may wait until the result is broadcast: the telemetry anti-cheat (rated games), the next Swiss
         round (17.2) and queuing the analysis. Its own session: the caller's one is released before network I/O. Each
-        step is logged and skipped on failure - the result is already recorded.
+        step is logged and skipped on failure - the result is already recorded (a background task must never fail
+        silently, task 43.13).
         """
         from src.services import arena as arena_service
         async with AsyncSessionLocal() as db:
@@ -1559,7 +1577,10 @@ class GameStateManager:
             except Exception as arena_err:
                 logger.error("Arena round advance failed after game %s: %s", game_id, arena_err)
         # We do not wait for the broker: publishing runs in a thread.
-        schedule_game_analysis_in_background(game_id)
+        try:
+            schedule_game_analysis_in_background(game_id)
+        except Exception as analysis_err:
+            logger.error("Scheduling the analysis failed after game %s: %s", game_id, analysis_err)
 
     @staticmethod
     async def _after_abort(game_id: int) -> None:

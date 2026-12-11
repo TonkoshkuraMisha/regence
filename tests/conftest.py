@@ -442,6 +442,16 @@ def scripted_bots(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def inline_followups(monkeypatch):
+    """
+    The post-game follow-up runs in the caller in tests (task 43.13): the tests that check its effects (the next round,
+    the anti-cheat, the analysis queue) see them at once; tests/test_followup_background.py checks the background path.
+    """
+    from src.services.game_state import state_manager
+    monkeypatch.setattr(state_manager, "followups_inline", True)
+
+
+@pytest.fixture(autouse=True)
 def override_redis(monkeypatch):
     mock_redis = MockAsyncRedis()
 
