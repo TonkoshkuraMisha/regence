@@ -51,3 +51,30 @@ describe('first-visit language', () => {
         expect((await loadPage()).getLanguage()).toBe('en');
     });
 });
+
+describe('a language asked for by the link (?lang=, task 48.11)', () => {
+    afterEach(() => {
+        window.history.replaceState(null, '', '/');
+    });
+
+    it('opens the page in that language over the browser, without storing it', async () => {
+        setBrowserLanguages(['en-US']);
+        window.history.replaceState(null, '', '/?lang=uk');
+        const i18n = await loadPage();
+        expect(i18n.getLanguage()).toBe('uk');
+        expect(document.documentElement.lang).toBe('uk');
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it("never overrides the player's own stored choice", async () => {
+        localStorage.setItem(STORAGE_KEY, 'en');
+        window.history.replaceState(null, '', '/?lang=uk');
+        expect((await loadPage()).getLanguage()).toBe('en');
+    });
+
+    it('an unknown language in the link is ignored', async () => {
+        setBrowserLanguages(['uk-UA']);
+        window.history.replaceState(null, '', '/?lang=xx');
+        expect((await loadPage()).getLanguage()).toBe('uk');
+    });
+});

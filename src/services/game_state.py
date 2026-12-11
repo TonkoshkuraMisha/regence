@@ -892,6 +892,9 @@ class GameStateManager:
                     "black_disconnect_started_at": "0",
                     "hourglass": "1" if db_game.hourglass else "0",
                 }
+                # The odds with a giver, so a rematch of a restored (finished) game gives them again (re-audit 12.12).
+                if db_game.odds_kind and db_game.odds_giver in ("white", "black"):
+                    state["odds_kind"], state["odds_giver"] = db_game.odds_kind, db_game.odds_giver
                 if status_str == "in_progress":
                     # An arena game: without these fields berserk would get the increment again after restoration.
                     from src.services import arena as arena_service

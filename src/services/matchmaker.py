@@ -525,6 +525,8 @@ class Matchmaker:
         white_rating = white_user.rating_for(category)
         black_rating = black_user.rating_for(category)
 
+        # Odds with a giver (material, time, tempo); the hourglass is shared and has its own flag.
+        giver_odds_kind = odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None
         new_game = Game(
             white_player_id=white_user.id,
             black_player_id=black_user.id,
@@ -537,6 +539,9 @@ class Matchmaker:
             board_fen=start_fen or chess.STARTING_FEN,
             initial_fen=start_fen,
             hourglass=bool(odds.get("hourglass")),
+            # The odds also go to the row: the Redis state is gone after the end, and a rematch reloads it from here.
+            odds_kind=giver_odds_kind,
+            odds_giver=odds.get("giver") if giver_odds_kind else None,
             white_time_ms=white_ms,
             black_time_ms=black_ms,
             last_move_at=now_ms,
@@ -581,9 +586,9 @@ class Matchmaker:
             "white_time_ms": white_ms,
             "black_time_ms": black_ms,
             "hourglass": bool(odds.get("hourglass")),
-            # Odds with a giver (material, time, tempo): kept in the game state so a rematch gives the same odds to the
-            # same player (task 43.13, P2-07).
-            "odds_kind": odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None,
+            # Odds with a giver (material, time, tempo): kept in the game state and in the games row, so a rematch gives
+            # the same odds to the same player (task 43.13, P2-07; after the end - task 52.1).
+            "odds_kind": giver_odds_kind,
             "odds_giver": odds.get("giver"),
         }
 
@@ -896,8 +901,9 @@ class Matchmaker:
     async def _restore_challenge(self, c_id: int, prefs: JsonObject) -> None:
         """
         Puts a taken challenge back in the lobby as it was (its publication time too, so its rating window keeps its
-        width) - unless the challenger is playing by now or has already published another one. A failure is logged: the
-        refusal the acceptor gets matters more than the lobby row.
+        width) - unless the challenger is playing by now, has already published another one, or cancelled it: the cancel
+        mark is read before the write and again after it (task 52.2). A failure is logged: the refusal the acceptor gets
+        matters more than the lobby row.
         """
         try:
             if await self._state_manager.get_active_game_id(c_id) is not None:
@@ -912,6 +918,13 @@ class Matchmaker:
             await self.redis.hset(f"queue:prefs:{c_id}", mapping={k: str(v) for k, v in prefs.items()})
             await self.redis.zadd(queue_name, {str(c_id): int(prefs.get("rating", 0))})
             await self.redis.sadd("active_queues", queue_name)
+            # Write, then read (task 52.2): a cancel that landed after the check above found no row to remove, but its
+            # mark is set before its removal, so it is seen here and the row goes again - it never comes back. Only the
+            # row written here (its publication time): a challenge the player published since then stays (review #884).
+            if await self.redis.exists(_withdrawn_key(c_id)):
+                current = await self.redis.hget(f"queue:prefs:{c_id}", "published_at")
+                if current is None or current == str(prefs.get("published_at", "")):
+                    await self.leave_queue(c_id)
         except Exception as exc:
             logger.warning("Could not put the challenge of user %s back in the lobby: %s", c_id, exc)
 

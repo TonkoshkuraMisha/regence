@@ -8,7 +8,8 @@ in full after it ends - src/api/bots.py (save-game); the archive - src/db/seed.p
 src/services/tournament_simulation.py (is_simulation).
 
 Main fields: pgn - the move record; board_fen, turn, clocks and state_version - the state of a game in progress (it is restored
-from them if it vanished from Redis); result and termination - the result and its reason; players' ratings at the start
+from them if it vanished from Redis), hourglass, odds_kind and odds_giver - the odds, kept so a rematch after the end gives
+them again (task 52.1); result and termination - the result and its reason; players' ratings at the start
 and the change after the game; analysis_json - the saved engine review; positions_indexed - the game is already laid out into
 the position index; client_save_id - the client's id of a bot game save, unique, so a repeated save gets the game
 already written (task 41.44).
@@ -100,6 +101,10 @@ class Game(Base):
     is_rated: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
     # "Hourglass" (handicap, 21.1): the time spent by the mover is added to the opponent (src/services/game_state.py).
     hourglass: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    # Odds with a giver (material, time, tempo - src/services/odds.py) and who gives them ("white" / "black"); None - no
+    # such odds. Kept here, not only in Redis, so a rematch accepted after the end gives the same odds (re-audit 12.12).
+    odds_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    odds_giver: Mapped[str | None] = mapped_column(String(5), nullable=True)
 
     state_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     turn: Mapped[str] = mapped_column(String(1), default="w", server_default="w", nullable=False)
