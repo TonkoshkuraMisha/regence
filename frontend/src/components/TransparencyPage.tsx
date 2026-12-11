@@ -8,7 +8,6 @@
 
 import {useEffect, useState} from 'react';
 import {Link} from 'react-router-dom';
-import {format, parseISO} from 'date-fns';
 import {Download, FileText, Scale} from 'lucide-react';
 import {hasMessage, renderUiMessage, useI18n} from '../i18n';
 import type {MessageKey, UiMessage} from '../i18n';
@@ -50,7 +49,7 @@ function botName(row: Row, t: (key: MessageKey) => string): string {
 
 /** Transparency page; username is needed only for the game export file name. */
 export function TransparencyPage({username = null}: { username?: string | null }) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [rows, setRows] = useState<Row[]>([]);
     const [meta, setMeta] = useState<CalibrationMeta | null>(null);
     const [runs, setRuns] = useState<CalibrationRun[]>([]);
@@ -131,7 +130,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 {meta && (
                     <p className="text-sm text-boxwood/85" data-testid="transparency-meta">
                         {t('transparency.lastRun', {
-                            date: format(parseISO(meta.date), 'd MMM yyyy', {locale: dateLocale}),
+                            date: date(meta.date, 'date'),
                             games: meta.games, measured, total: rows.length,
                         })}
                     </p>
@@ -206,7 +205,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                                     return (
                                         <tr key={`${entry.key}-${index}`} className="border-b border-amber-900/20" data-testid={`tuning-${entry.key}`}>
                                             <td className="py-1 pr-3 whitespace-nowrap">
-                                                {entry.created_at ? format(parseISO(entry.created_at), 'd MMM yyyy', {locale: dateLocale}) : '—'}
+                                                {entry.created_at ? date(entry.created_at, 'date') : '—'}
                                             </td>
                                             <td className="py-1 pr-3">{hasMessage(nameKey) ? t(nameKey as MessageKey) : id}</td>
                                             <td className="py-1 pr-3 font-mono">

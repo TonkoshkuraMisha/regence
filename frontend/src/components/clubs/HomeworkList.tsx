@@ -26,7 +26,7 @@ interface Props {
 }
 
 export function HomeworkList({assignments, facts, onDelete, canReport = false}: Props) {
-    const {t, language, dateLocale} = useI18n();
+    const {t, language, date} = useI18n();
     if (assignments.length === 0) return <EmptyState title={t('clubs.noHomework')}/>;
     return (
         <ul className="flex flex-col gap-3" data-testid="club-homework">
@@ -36,7 +36,7 @@ export function HomeworkList({assignments, facts, onDelete, canReport = false}: 
                     <div className="flex items-baseline justify-between gap-3">
                         <h3 className="font-bold text-amber-200">{assignment.title}</h3>
                         <div className="flex items-center gap-2 text-xs text-boxwood/75">
-                            {assignment.due_at && t('clubs.due', {date: new Date(assignment.due_at).toLocaleDateString(dateLocale.code)})}
+                            {assignment.due_at && t('clubs.due', {date: date(assignment.due_at, 'numericDate')})}
                             {canReport && <TextReportButton subject={`homework:${assignment.id}`}/>}
                             {onDelete && (
                                 <Button size="sm" variant="ghost" icon={<Trash2 size={13}/>} aria-label={t('clubs.deleteHomework')}

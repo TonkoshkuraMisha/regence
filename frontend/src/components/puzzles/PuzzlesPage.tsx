@@ -19,7 +19,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation, useNavigate} from 'react-router-dom';
 import {Chess} from 'chess.js';
-import {format, parseISO} from 'date-fns';
 import {Puzzle as PuzzleIcon, Lightbulb, Flag, ArrowRight, GraduationCap} from 'lucide-react';
 import {hasMessage, renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -78,7 +77,7 @@ const CHART_MARGIN = 5;
  * (top, middle, bottom), at the bottom are the dates of the first and last attempt on the graph.
  */
 export function RatingChart({history}: { history: PuzzleProfile['history'] }) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const points = [...history].reverse();
     if (points.length < 2) return null;
     const values = points.map((h) => h.rating_after);
@@ -87,7 +86,7 @@ export function RatingChart({history}: { history: PuzzleProfile['history'] }) {
     const middle = Math.round((low + high) / 2);
     const y = (value: number) => 40 - ((value - low) / (high - low)) * 40;
     const path = values.map((value, i) => `${((i / (values.length - 1)) * 100).toFixed(2)},${y(value).toFixed(2)}`).join(' ');
-    const day = (iso: string | null) => (iso ? format(parseISO(iso), 'd MMM', {locale: dateLocale}) : '');
+    const day = (iso: string | null) => (iso ? date(iso, 'day') : '');
     return (
         <div className="grid grid-cols-[auto_1fr] gap-x-2 text-[11px] font-mono text-boxwood/70">
             <div className="flex flex-col justify-between h-24 text-right" aria-hidden data-testid="puzzle-chart-scale">
@@ -115,7 +114,7 @@ function botShortName(id: string, t: ReturnType<typeof useI18n>['t']): string {
 }
 
 export default function PuzzlesPage() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const navigate = useNavigate();
     const [mode, setMode] = useState<Mode>('rated');
     const [theme, setTheme] = useState<string | null>(null);
@@ -731,7 +730,7 @@ export default function PuzzlesPage() {
                                         opponent: personal.opponent_is_bot
                                             ? botShortName(personal.opponent, t) : personal.opponent,
                                         date: personal.played_at
-                                            ? format(parseISO(personal.played_at), 'd MMM yyyy', {locale: dateLocale}) : '',
+                                            ? date(personal.played_at, 'date') : '',
                                     })}
                                 </p>
                             )}

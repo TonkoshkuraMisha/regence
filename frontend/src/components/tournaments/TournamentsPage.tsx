@@ -244,7 +244,7 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
 
 /** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 export function TournamentView() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const navigate = useNavigate();
     const id = Number(useParams().tournamentId);
     const [tournament, setTournament] = useState<Tournament | null>(null);
@@ -537,7 +537,7 @@ export function TournamentView() {
                 <Diploma name={myName || t('tournaments.you')} place={me.place}
                          format={historic && tournament.event_key ? eventTitle(tournament.event_key, t)
                              : t(`tournaments.formats.${tournament.format}`)} size={tournament.size}
-                         date={new Date(tournament.finished_at ?? tournament.created_at).toLocaleDateString(dateLocale.code)}/>
+                         date={date(tournament.finished_at ?? tournament.created_at, 'numericDate')}/>
             )}
             {tournament.status === 'finished' && me?.place != null && (
                 <button type="button" onClick={() => setCelebrating(true)} data-testid="celebrate-again"

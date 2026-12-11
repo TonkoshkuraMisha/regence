@@ -9,7 +9,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {format, parseISO} from 'date-fns';
 import {CloudDownload, Puzzle, Trash2} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -27,7 +26,7 @@ const OUTCOME_STYLE = {win: 'text-emerald-400', loss: 'text-red-400', draw: 'tex
 
 /** List row: opponent, outcome, source and date, review state (number of puzzles) and deletion. */
 function GameRow({game, onDelete}: { game: ImportedGameView; onDelete: (game: ImportedGameView) => void }) {
-    const {t, tp, dateLocale} = useI18n();
+    const {t, tp, date} = useI18n();
     const opponent = opponentOf(game);
     const result = outcome(game);
     return (
@@ -43,7 +42,7 @@ function GameRow({game, onDelete}: { game: ImportedGameView; onDelete: (game: Im
                 <span className="text-xs text-boxwood/70">
                     {[t(`gameImport.source.${game.source}`), game.variant === 'chess960' ? t('gameImport.chess960') : null,
                         game.speed ? t(`gameImport.speed.${game.speed}`) : null,
-                        game.played_at ? format(parseISO(game.played_at), 'd MMM yyyy', {locale: dateLocale}) : null]
+                        game.played_at ? date(game.played_at, 'date') : null]
                         .filter(Boolean).join(' · ')}
                 </span>
             </Link>

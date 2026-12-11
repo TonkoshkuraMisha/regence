@@ -5,7 +5,6 @@
 // page books it through services/correspondence.ts and reloads.
 
 import {useState} from 'react';
-import {format, parseISO} from 'date-fns';
 import {useI18n} from '../../i18n';
 import type {VacationState} from '../../services/correspondence';
 import {Button, Section} from '../ui';
@@ -18,7 +17,7 @@ interface Props {
 
 /** The vacation section: on vacation - until when; otherwise the days left and a booking form. */
 export function VacationPanel({vacation, busy, onBook}: Props) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [days, setDays] = useState(Math.min(7, Math.max(1, vacation.days_left)));
     const choices = Array.from({length: vacation.days_left}, (_, i) => i + 1);
 
@@ -27,7 +26,7 @@ export function VacationPanel({vacation, busy, onBook}: Props) {
             <div className="flex flex-col gap-2 text-sm" data-testid="corr-vacation">
                 {vacation.until ? (
                     <p className="text-amber-200" data-testid="corr-vacation-until">
-                        {t('correspondence.vacation.until', {date: format(parseISO(vacation.until), 'PPp', {locale: dateLocale})})}
+                        {t('correspondence.vacation.until', {date: date(vacation.until, 'mediumTime')})}
                     </p>
                 ) : (
                     <>

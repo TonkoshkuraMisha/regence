@@ -4,7 +4,6 @@
 // including in tests where they are rendered one by one.
 
 import {Fragment, useMemo, useSyncExternalStore, type ReactNode} from 'react';
-import {enUS, uk as ukDateLocale, type Locale} from 'date-fns/locale';
 import {
     detectLanguage,
     interpolate,
@@ -18,10 +17,12 @@ import {
     type PluralKey,
     type TextKey,
 } from './core';
+import {formatDate, formatNumber, type DateStyle, type DateValue} from './format';
 import {en, type Messages} from './messages/en';
 
 export * from './core';
 export {LANGUAGE_NATIVE_NAMES, LANGUAGE_SHORT_LABELS} from './messages/languageNames';
+export {DATE_STYLES, dayKey, formatDate, formatNumber, type DateStyle, type DateValue} from './format';
 export type {Messages};
 
 /**
@@ -55,8 +56,6 @@ export async function loadAllCatalogs(): Promise<void> {
 
 export type MessageKey = TextKey<Messages>;
 export type MessagePluralKey = PluralKey<Messages>;
-
-const DATE_LOCALES: Record<Language, Locale> = {en: enUS, uk: ukDateLocale};
 
 export const LANGUAGE_STORAGE_KEY = 'regence_language';
 
@@ -160,18 +159,16 @@ export function tp(key: MessagePluralKey, count: number, params?: Params): strin
     return translatePlural(currentLanguage, key, count, params);
 }
 
-/** date-fns locale of the current language - for date formatting outside components. */
-export function getDateLocale(): Locale {
-    return DATE_LOCALES[currentLanguage];
-}
-
 export interface I18n {
     language: Language;
     t: (key: MessageKey, params?: Params) => string;
     tp: (key: MessagePluralKey, count: number, params?: Params) => string;
     /** A message with elements substituted (links, emphasis): the whole sentence stays in the catalog. */
     rich: (key: MessageKey, params: Record<string, ReactNode | string | number>) => ReactNode;
-    dateLocale: Locale;
+    /** A date in the language's text, by a style of the registry (i18n/format.ts). */
+    date: (value: DateValue, style: DateStyle) => string;
+    /** A number with the language's digit grouping. */
+    number: (value: number) => string;
     setLanguage: (language: Language) => void;
 }
 
@@ -185,7 +182,8 @@ export function makeI18n(language: Language): I18n {
             const parts = interpolateParts<ReactNode>(template, params);
             return parts.map((part, index) => <Fragment key={index}>{part}</Fragment>);
         },
-        dateLocale: DATE_LOCALES[language],
+        date: (value, style) => formatDate(language, value, style),
+        number: (value) => formatNumber(language, value),
         setLanguage,
     };
 }

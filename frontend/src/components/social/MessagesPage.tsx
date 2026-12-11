@@ -106,7 +106,7 @@ function ThreadView({username, initialAttach, onChanged}: {
     initialAttach: AttachmentDraft | null;
     onChanged: () => void;
 }) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [thread, setThread] = useState<Thread | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [body, setBody] = useState('');
@@ -252,7 +252,7 @@ function ThreadView({username, initialAttach, onChanged}: {
                         )}
                         {m.attachment && <AttachmentCard attachment={m.attachment}/>}
                         <span className="flex items-center gap-2 text-[11px] text-boxwood/60 mt-0.5">
-                            {m.created_at && new Date(m.created_at).toLocaleString(dateLocale.code, {dateStyle: 'short', timeStyle: 'short'})}
+                            {m.created_at && date(m.created_at, 'short')}
                             {!m.mine && <TextReportButton subject={`dm:${m.id}`}/>}
                         </span>
                         {m.held && <HeldNote/>}
