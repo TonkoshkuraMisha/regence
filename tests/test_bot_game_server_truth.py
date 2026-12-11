@@ -93,7 +93,7 @@ def test_a_win_on_time_after_the_bots_base_time_counts(client, token_user_1, mon
     line = FOOLS_MATE[:2]
     ask_tournament_bot(client, token_user_1, opponent, color, line)
     later = time.time() + game["base_time_ms"] / 1000 + 1
-    monkeypatch.setattr("src.api.bots.time.time", lambda: later)
+    monkeypatch.setattr("src.api.bots.wall_clock", lambda: later)
     win = "1-0" if color == "white" else "0-1"
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(
         game, color, opponent, moves_uci=line, termination="timeout", result=win)).json()

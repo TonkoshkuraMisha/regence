@@ -409,6 +409,10 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     raise DomainValueError("termination_required")
 
 
+# The wall clock of the save-time checks (task 43.5); a test replaces it rather than the global time.time.
+wall_clock = time.time
+
+
 def _counted_game_mark(session: ladder_service.LadderSession | None, payload: BotGameSaveRequest, result: str,
                        termination: str) -> str | None:
     """
@@ -422,7 +426,7 @@ def _counted_game_mark(session: ladder_service.LadderSession | None, payload: Bo
         return ladder_service.UNVERIFIED_BOT_MOVE
     player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
     if (termination == Termination.TIMEOUT and player_won
-            and not ladder_service.time_win_possible(session, payload.base_time_ms, time.time())):
+            and not ladder_service.time_win_possible(session, payload.base_time_ms, wall_clock())):
         return ladder_service.UNEARNED_TIME_WIN
     return None
 

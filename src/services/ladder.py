@@ -354,7 +354,7 @@ async def note_bot_reply(user_id: int | None, board: chess.Board, requested_key:
 def _note_reply(session: LadderSession, board: chess.Board, requested_key: str, uci: str) -> bool:
     """Remembers the reply for the bot's own turn against this session's opponent; anything else is not this game's."""
     player_to_move = (board.turn == chess.WHITE) == (session.color == "white")
-    if player_to_move or requested_key != session.rung_key:
+    if player_to_move or requested_key != session.rung_key or board.ply() > MAX_REPLY_PLY:
         return False
     given = session.replies.setdefault(str(board.ply()), [])
     if uci in given:
@@ -366,6 +366,9 @@ def _note_reply(session: LadderSession, board: chess.Board, requested_key: str, 
 # Why a counted game's result is not taken as the board says (task 43.5) - the same mark as a hint or a takeback:
 # a tournament loss, a ladder game without a climb.
 UNVERIFIED_BOT_MOVE = "bot_move_unverified"
+# The session keeps replies only up to this ply: a real game never gets there, and a client sending made-up deep
+# positions cannot grow the session without bound (a move past it is simply unverified).
+MAX_REPLY_PLY = 1000
 UNEARNED_TIME_WIN = "time_win_too_early"
 
 
@@ -402,7 +405,8 @@ def expected_score(rating: int, opponent: int) -> float:
 
 # Why a game was not counted for the ladder: codes, the text in the player's language is in the client catalogue
 # (ladder.reasons).
-LADDER_REASONS = ("engine_analysis", "engine_hint", "opponent_swapped", "takeback")
+LADDER_REASONS = ("engine_analysis", "engine_hint", "opponent_swapped", "takeback", "bot_move_unverified",
+                  "time_win_too_early")
 
 
 @dataclass
