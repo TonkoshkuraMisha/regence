@@ -15,7 +15,7 @@ without logging in - by a one-time token from the e-mail (table email_tokens).
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -270,14 +270,14 @@ async def verify_email(payload: TokenRequest, db: AsyncSession = Depends(get_db)
 
 
 @router.post("/password-reset", status_code=status.HTTP_202_ACCEPTED)
-async def request_password_reset(payload: ResetRequest, request: Request, db: AsyncSession = Depends(get_db)) -> None:
+async def request_password_reset(payload: ResetRequest, request: Request, background: BackgroundTasks) -> None:
     """
-    An e-mail with a reset link (no login). The response is the same whether such an address exists or not, so that it cannot
-    be used to
-    find out whether an address is bound to someone's account.
+    An e-mail with a reset link (no login). The response is the same - and as fast - whether such an address exists or
+    not, so that it cannot be used to find out whether an address is bound to someone's account: the letter is prepared
+    after the answer has gone (task 43.15, P2-23 - the time of the answer used to tell).
     """
     await _limit_mail(request, payload.email)
-    await email_links.request_reset(db, payload.email, payload.language)
+    background.add_task(email_links.request_reset_detached, payload.email, payload.language)
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
