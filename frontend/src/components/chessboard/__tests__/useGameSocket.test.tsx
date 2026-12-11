@@ -10,14 +10,18 @@ import type {UseGameSocketOptions} from '../hooks/useGameSocket';
 import {setToken} from '../../../services/authToken';
 
 const socket = vi.hoisted(() => {
-    const handlers = new Map<string, (data: any) => void>();
+    // Every subscriber of an event, like the real socket: two hooks mounted at once are two tabs of one player (51.3).
+    const handlers = new Map<string, Set<(data: any) => void>>();
     return {
         handlers,
         on: vi.fn((event: string, cb: (data: any) => void) => {
-            handlers.set(event, cb);
+            if (!handlers.has(event)) handlers.set(event, new Set());
+            handlers.get(event)!.add(cb);
         }),
-        off: vi.fn((event: string) => {
-            handlers.delete(event);
+        off: vi.fn((event: string, cb: (data: any) => void) => {
+            const listeners = handlers.get(event);
+            listeners?.delete(cb);
+            if (listeners && listeners.size === 0) handlers.delete(event);
         }),
         send: vi.fn(),
         connect: vi.fn(),
@@ -64,7 +68,9 @@ function stubFetch(route: Route = () => undefined) {
     return fetchMock;
 }
 
-const emit = (event: string, data: any = {}) => act(() => socket.handlers.get(event)!(data));
+const emit = (event: string, data: any = {}) => act(() => {
+    for (const cb of [...(socket.handlers.get(event) ?? [])]) cb(data);
+});
 const flush = () => act(async () => {
     await Promise.resolve();
     await Promise.resolve();
@@ -79,6 +85,10 @@ function mount(over: Partial<UseGameSocketOptions> = {}) {
 const MATCH = {game_id: 5, color: 'black', state_version: 2, white_username: 'A', white_rating: 1500, black_username: 'B',
     black_rating: 1400, white_time_ms: 100000, black_time_ms: 90000, fen: AFTER_E4, is_rated: false, berserk_allowed: true,
     hourglass: true, opponent_id: 9, draw_offer_from: 9};
+
+// The refusal of spectate_game exactly as the server sends it (websockets._spectate_game, task 51.3: it names the game).
+const SPECTATE_REFUSED = (gameId: number) => ({event: 'error', code: 'spectate_unavailable', params: {},
+    message: 'The game is already over or was not found', game_id: gameId});
 
 beforeEach(() => {
     socket.handlers.clear();
@@ -102,7 +112,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(17);   // chat_history joined in task 44.8
+        expect(socket.handlers.size).toBe(18);   // chat_history joined in task 44.8, move_ack in task 51.3
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -371,10 +381,31 @@ describe('useGameSocket: game events', () => {
         await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
         opts.setSpectatingGameId.mockClear();
         opts.setGame.mockClear();
-        await emit('error', {code: 'spectate_unavailable', game_id: 12});
+        await emit('error', SPECTATE_REFUSED(12));
         expect(opts.setSpectatingGameId).toHaveBeenCalledWith(null);
         expect(opts.setGame).toHaveBeenCalledTimes(1);
         expect(opts.setDrawOfferStatus).toHaveBeenCalled();     // the reason stays on screen
+    });
+
+    it('a refused request to watch game B never kicks the spectator of game A (task 51.3)', async () => {
+        // The spectator of 12 clicks the finished game 14 in the Live list: the refusal names 14. It used to carry no
+        // id, and the client took "no id" for "about my watch" and reset the board.
+        const {opts, result} = mount();
+        await flush();
+        await emit('spectate_started', {game_id: 12, white_username: 'W', black_username: 'B', fen: START_FEN});
+        act(() => result.current.handleSpectateGame(14));
+        opts.setSpectatingGameId.mockClear();
+        opts.setGame.mockClear();
+        opts.setDrawOfferStatus.mockClear();
+        await emit('error', SPECTATE_REFUSED(14));
+        expect(opts.setSpectatingGameId).not.toHaveBeenCalled();
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);   // the tab that asked is told why
+        // A refusal for a game this tab neither watches nor asked for (another tab asked): nothing at all.
+        opts.setDrawOfferStatus.mockClear();
+        await emit('error', SPECTATE_REFUSED(15));
+        expect(opts.setDrawOfferStatus).not.toHaveBeenCalled();
+        expect(opts.setSpectatingGameId).not.toHaveBeenCalled();
     });
 
     it('chat: a message goes to the feed, a foreign one sounds, one\'s own — no, empty and another game\'s are ignored', async () => {
@@ -422,12 +453,16 @@ describe('useGameSocket: game events', () => {
         expect(opts.setIsSearching).not.toHaveBeenCalled();
         expect(opts.playAudio).not.toHaveBeenCalledWith('illegal');
 
-        await emit('error', {code: 'rate_limited', pgn: '1. e4', state_version: 9});
+        // The shapes the server sends (websockets._reject and ActionContext.reject_move): each names its game.
+        await emit('error', {event: 'error', action: 'make_move', code: 'rate_limited', params: {}, message: 'Too many',
+            game_id: 5, pgn: '1. e4', state_version: 9});
         expect(opts.playAudio).toHaveBeenCalledWith('illegal');
         expect(opts.setStateVersion).toHaveBeenCalledWith(9);
         expect(opts.clearPremove).toHaveBeenCalled();
-        await emit('error', {message: 'boom', fen: AFTER_E4});
-        await emit('error', {message: 'boom', pgn: '1. zz9', fen: START_FEN});
+        await emit('error', {event: 'error', game_id: 5, reason: 'illegal_move', message: 'illegal_move', fen: AFTER_E4,
+            state_version: 9});
+        await emit('error', {event: 'error', game_id: 5, reason: 'version_mismatch', message: 'version_mismatch',
+            pgn: '1. zz9', fen: START_FEN, state_version: 9});
         expect(opts.setGame).toHaveBeenCalledTimes(3);
     });
 });
@@ -832,5 +867,92 @@ describe('useGameSocket: the opponent left (task 41.4)', () => {
         await flush();
         act(() => result.current.claimAbandoned('draw'));
         expect(socket.send).toHaveBeenCalledWith('claim_abandoned', {game_id: 5, claim: 'draw'});
+    });
+});
+
+describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
+    // The shapes the server sends to every tab of the player (src/api/websockets.py).
+    const refusedMove = (gameId: number, version: number) => ({event: 'error', game_id: gameId, reason: 'version_mismatch',
+        message: 'version_mismatch', fen: START_FEN, pgn: '', state_version: version});
+    const ack = (gameId: number, version: number) => ({event: 'move_ack', game_id: gameId, command_id: 'c1',
+        fen: AFTER_E4, pgn: '1. e4', state_version: version});
+
+    it('two tabs: a refused move of the game in one tab never touches the bot game or the watched game in the others', async () => {
+        // Tab 1 plays game 5 at version 4, tab 2 plays a bot (no game id), tab 3 watches game 8; the refusal reaches all.
+        const playing = mount({gameId: 5, gameIdRef: {current: 5}, stateVersionRef: {current: 4}});
+        const botTab = mount({activeBot: 'bot-a' as any});
+        const watching = mount({spectatingGameId: 8});
+        await flush();
+        await emit('error', refusedMove(5, 4));
+        expect(playing.opts.setGame).toHaveBeenCalledTimes(1);           // the move it showed is taken back
+        expect(playing.opts.playAudio).toHaveBeenCalledWith('illegal');
+        for (const other of [botTab, watching]) {
+            expect(other.opts.setGame).not.toHaveBeenCalled();
+            expect(other.opts.setStateVersion).not.toHaveBeenCalled();
+            expect(other.opts.clearPremove).not.toHaveBeenCalled();
+            expect(other.opts.playAudio).not.toHaveBeenCalledWith('illegal');
+            expect(other.opts.stateVersionRef.current).toBe(0);
+        }
+    });
+
+    it('a refusal naming another game leaves the board, sound and status alone', async () => {
+        const {opts} = mount({gameId: 5, gameIdRef: {current: 5}, stateVersionRef: {current: 4}});
+        await flush();
+        await emit('error', refusedMove(6, 9));                                         // the player's other game
+        await emit('error', {event: 'error', code: 'chat_closed', params: {}, message: 'x', game_id: 6});
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setDrawOfferStatus).not.toHaveBeenCalled();
+        expect(opts.playAudio).not.toHaveBeenCalled();
+        expect(opts.stateVersionRef.current).toBe(4);
+        await emit('error', {event: 'error', code: 'claim_too_early', params: {}, message: 'x', game_id: 5});
+        expect(opts.setDrawOfferStatus).toHaveBeenCalledTimes(1);                      // one's own game: shown
+    });
+
+    it('a late refusal older than the board never takes it back; one without a position keeps the version', async () => {
+        const {opts} = mount({gameId: 5, gameIdRef: {current: 5}, stateVersionRef: {current: 6}});
+        await flush();
+        await emit('error', refusedMove(5, 4));                 // answered before two moves the board already shows
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.stateVersionRef.current).toBe(6);
+        // game_inactive: no position, no version (it used to come as state_version null and reset the version to 0).
+        await emit('error', {event: 'error', game_id: 5, reason: 'game_inactive', message: 'game_inactive'});
+        expect(opts.stateVersionRef.current).toBe(6);
+        expect(opts.setGame).not.toHaveBeenCalled();
+    });
+
+    it('a spectator never takes a refused move onto the watched board', async () => {
+        const {opts} = mount({gameId: null, gameIdRef: {current: null}, spectatingGameId: 8});
+        await flush();
+        await emit('error', refusedMove(8, 3));
+        expect(opts.setGame).not.toHaveBeenCalled();
+    });
+
+    it('move_ack: a newer position of one\'s own game is caught up at once; a stale or foreign one is ignored', async () => {
+        const {opts} = mount({gameId: 5, gameIdRef: {current: 5}, stateVersionRef: {current: 2}});
+        const botTab = mount({activeBot: 'bot-a' as any});
+        await flush();
+        await emit('move_ack', ack(5, 3));
+        expect(opts.setGame).toHaveBeenCalledTimes(1);
+        expect(opts.setStateVersion).toHaveBeenCalledWith(3);
+        expect(opts.stateVersionRef.current).toBe(3);
+        expect(botTab.opts.setGame).not.toHaveBeenCalled();
+        await emit('move_ack', ack(5, 3));                       // the same position again: nothing new
+        await emit('move_ack', ack(5, 1));                       // older
+        await emit('move_ack', ack(9, 7));                       // another game
+        expect(opts.setGame).toHaveBeenCalledTimes(1);
+        expect(opts.stateVersionRef.current).toBe(3);
+        expect(opts.playAudio).not.toHaveBeenCalled();           // the move already sounded when it was made
+    });
+
+    it('an HTTP snapshot of a game whose opponent is gone brings the claim panel (task 41.4 over polling)', async () => {
+        stubFetch((url) => (url.includes('/my-active')
+            ? {...MATCH, active: true, opponent_gone_ms: 40000, claim_after_ms: 30000, max_wait_ms: 140000} : undefined));
+        const {result, rerender, opts} = mount();
+        await flush();
+        await flush();
+        expect(opts.setGameId).toHaveBeenCalledWith(5);
+        opts.gameId = 5;
+        rerender();
+        expect(result.current.opponentGone).toMatchObject({gameId: 5, claimAfterMs: 30000, maxWaitMs: 180000});
     });
 });

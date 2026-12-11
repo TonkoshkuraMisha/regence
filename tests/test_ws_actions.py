@@ -362,6 +362,61 @@ async def test_rematch_flow(duo):
     assert started and started[-1]["color"] == "white"  # Black from the previous game is now White
 
 
+def _record_rematch_declined(monkeypatch) -> list[tuple[int, dict]]:
+    """Every rematch_declined the server sends, with its receiver (the receiver need not be connected)."""
+    sent: list[tuple[int, dict]] = []
+    real_send = ws_module.manager.send_personal_message
+
+    async def record_send(message, user_id):
+        if message.get("event") == "rematch_declined":
+            sent.append((user_id, message))
+        await real_send(message, user_id)
+
+    monkeypatch.setattr(ws_module.manager, "send_personal_message", record_send)
+    return sent
+
+
+async def test_a_decline_needs_a_rematch_offer_and_is_taken_once(duo, monkeypatch):
+    """
+    Task 51.3: decline_rematch used to clear the mark and tell the opponent "declined" (with a sound) on any game, any
+    status, with no offer at all - so it could be repeated at will. Now it takes an existing offer of a finished game
+    atomically: a decline, a withdrawal of one's own offer, never a second one for the same offer.
+    """
+    white, black, _ = duo
+    sent = _record_rematch_declined(monkeypatch)
+    decline = {"action": "decline_rematch", "game_id": GID}
+
+    await _run(black, [decline])                       # a game in progress: no rematch to decline
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    await _run(black, [decline])                       # finished, but nothing was offered
+    assert sent == []
+
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    await _run(black, [decline, decline])              # a double click, two tabs: the opponent hears it once
+    assert sent == [(white.id, {"event": "rematch_declined", "game_id": GID, "player_id": black.id})]
+    assert not (await state_manager.get_game_state(GID)).get("rematch_offer")
+
+    sent.clear()
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    await _run(white, [decline])                       # one's own offer withdrawn
+    assert sent == [(black.id, {"event": "rematch_declined", "game_id": GID, "player_id": white.id})]
+    assert not (await state_manager.get_game_state(GID)).get("rematch_offer")
+
+
+async def test_a_decline_never_crosses_a_block(duo, db_session, monkeypatch):
+    """Task 51.3: a blocked ex-opponent cannot make the other side's board sound with declines."""
+    from src.models.social import Block
+
+    white, black, _ = duo
+    sent = _record_rematch_declined(monkeypatch)
+    await state_manager.update_game_state(GID, {"status": "completed"})
+    await _run(white, [{"action": "offer_rematch", "game_id": GID}])
+    db_session.add(Block(blocker_id=white.id, blocked_id=black.id))
+    await db_session.commit()
+    declined = await _run(black, [{"action": "decline_rematch", "game_id": GID}])
+    assert sent == [] and not declined.codes()          # silent: the block is not told
+
+
 async def test_a_block_closes_rematch_and_chat_between_the_players(duo, db_session):
     """
     Task 39.9: a block between the players of a finished game refuses the rematch offer (no event, no bell) and the
@@ -797,7 +852,7 @@ async def test_a_refusal_rolls_back_instead_of_committing(monkeypatch):
     monkeypatch.setattr(ws_module.manager, "send_personal_message", send_personal_message)
     ctx = ws_module.ActionContext(user=Player(), db=Session())  # type: ignore[arg-type]
     await ctx.error("game_not_in_progress")
-    await ctx.reject_move({"reason": "illegal_move"})
+    await ctx.reject_move(1, {"reason": "illegal_move"})
     assert calls == ["rollback", "rollback"] and sent == [(7, "error"), (7, "error")]
     await ctx.send({"event": "ok"})
     assert calls[-1] == "commit"
