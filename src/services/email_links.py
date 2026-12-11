@@ -104,13 +104,16 @@ async def _refuse_undeliverable(db: AsyncSession, email: str) -> None:
 
 async def request_verification(db: AsyncSession, user: User, email: str, language: str) -> None:
     """
-    An e-mail with a one-time link for address confirmation. An address already confirmed by another player -- refusal
-    email_taken.
+    An e-mail with a one-time link for address confirmation. An address already confirmed by another player gets a
+    notice instead of the link, and the answer is the same as for a free address (task 45.16, C-8: a 409 email_taken
+    told anyone with an account whether an address was registered here).
     """
     email = normalize(email)
-    if await _taken(db, email, user.id):
-        raise ApiError(409, "email_taken")
     await _refuse_undeliverable(db, email)
+    if await _taken(db, email, user.id):
+        subject, body = mailer.render("address_in_use", language)
+        await mailer.send(email, subject, body)
+        return
     token = await _issue(db, user, VERIFY, email, settings.EMAIL_VERIFY_TTL_S)
     subject, body = mailer.render(
         "verify", language, username=user.username, hours=settings.EMAIL_VERIFY_TTL_S // 3600,
