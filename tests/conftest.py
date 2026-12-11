@@ -243,6 +243,13 @@ class MockAsyncRedis:
         bucket = self.store.get(name, {})
         return [bucket.get(str(key)) for key in keys]
 
+    async def hsetnx(self, name, key, value):
+        bucket = self.store.setdefault(name, {})
+        if key in bucket:
+            return 0
+        bucket[key] = str(value)
+        return 1
+
     async def hset(self, name, mapping=None, **kwargs):
         if name not in self.store:
             self.store[name] = {}
@@ -465,6 +472,16 @@ def scripted_bots(monkeypatch):
 def no_board_grace(monkeypatch):
     """The board grace (task 45.13) is tested in tests/test_board_sockets.py; elsewhere a closed board is judged at once."""
     monkeypatch.setattr("src.services.connection_manager.BOARD_GRACE_S", 0)
+
+
+@pytest.fixture(autouse=True)
+def inline_followups(monkeypatch):
+    """
+    The post-game follow-up runs in the caller in tests (task 43.13): the tests that check its effects (the next round,
+    the anti-cheat, the analysis queue) see them at once; tests/test_followup_background.py checks the background path.
+    """
+    from src.services.game_state import state_manager
+    monkeypatch.setattr(state_manager, "followups_inline", True)
 
 
 @pytest.fixture(autouse=True)

@@ -92,6 +92,7 @@ Board pages never need scrolling: the board always fits the window.
 | Community | Leaderboard, conferences, teams | `/leaderboard`, `/conferences`, `/teams` | Rankings and team competitions |
 | Community | Clubs and coaches | `/clubs` | Coaching clubs with homework |
 | Community | Feed, messages | `/feed`, `/messages` | Posts and private messages (not in kid mode) |
+| Help | Help | `/help` | Answers to common questions (a forgotten password or guardian code, reports, kid mode, your data); linked from "About" |
 | Community | Support the project | `/support` | Voluntary support and the supporter's badge |
 | Tools | Analysis board | `/tools` | Analyse any position with the engine |
 | Tools | Games from other sites | `/import` | Import your lichess and chess.com games |
@@ -119,7 +120,7 @@ On **Play → New game** (`/`):
 - **Invitation by link.** Create a private challenge (time, colour, rated or casual, odds, Chess960) and send the link.
 - **Challenge a player** from their profile.
 - **Odds:** material, time, or the "hourglass" clock (the time you spend goes to your opponent). A game with odds
-  does not change ratings.
+  does not change ratings; its rematch keeps the same odds for the same player, who then plays the other colour.
 
 You can play **one live game at a time**. Correspondence games and simuls are separate and do not count.
 

@@ -81,6 +81,9 @@ export default function About() {
                         <p className="text-sm text-boxwood/75">
                             {t('about.subtitle')}
                         </p>
+                        <Link to="/help" className="text-sm text-amber-400 hover:underline" data-testid="about-help-link">
+                            {t('about.helpLink')}
+                        </Link>
                     </div>
                 </div>
                 <Link to="/" className={`${linkClass} flex items-center gap-1.5 text-sm shrink-0`}>

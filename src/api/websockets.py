@@ -37,6 +37,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+import chess
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -75,7 +76,7 @@ from src.services.game_state import (
     state_manager,
 )
 from src.services.matchmaker import MatchmakingError, chess960_start, matchmaker
-from src.services.odds import HOURGLASS
+from src.services.odds import HOURGLASS, odds_fen, odds_times
 from src.services.rating import classify_time_control
 
 logger = logging.getLogger(__name__)
@@ -154,6 +155,8 @@ async def create_rematch_game(db: AsyncSession, prev_state: JsonObject,
     are swapped - that is how the rematch is fair; the default decision 20.11); the setup is taken from the FEN header in the
     game's PGN.
     A rematch of an "hourglass" game is also an "hourglass": the handicap is shared and does not depend on colours.
+    A rematch of a game with odds by one player (material, time, tempo) gives the same odds to the same player, who now
+    plays the other colour (task 43.13, P2-07: it started from the standard position with equal clocks).
     The checks of player availability and the game start are in matchmaker.start_pvp_game.
     """
     odds = None
@@ -163,6 +166,13 @@ async def create_rematch_game(db: AsyncSession, prev_state: JsonObject,
         odds = {"start_fen": start, "white_time_ms": base_ms, "black_time_ms": base_ms, "kind": "chess960"}
     elif is_hourglass(prev_state):
         odds = {"white_time_ms": base_ms, "black_time_ms": base_ms, "kind": HOURGLASS, "hourglass": True}
+    elif prev_state.get("odds_kind") and prev_state.get("odds_giver") in ("white", "black"):
+        kind = str(prev_state["odds_kind"])
+        # The same player gives the odds; the colours swap, so they now play the other colour.
+        giver = chess.BLACK if prev_state["odds_giver"] == "white" else chess.WHITE
+        white_ms, black_ms = odds_times(kind, giver, base_ms)
+        odds = {"start_fen": odds_fen(kind, giver), "white_time_ms": white_ms, "black_time_ms": black_ms, "kind": kind,
+                "hourglass": False, "giver": "white" if giver == chess.WHITE else "black"}
     return await matchmaker.start_pvp_game(
         white_id=int(prev_state["black_id"]),
         black_id=int(prev_state["white_id"]),
@@ -377,7 +387,7 @@ async def _board(ctx: ActionContext, data: JsonObject) -> None:
 @action("leave_queue")
 async def _leave_queue(ctx: ActionContext, data: JsonObject) -> None:
     """Withdraw one's own challenge from the lobby."""
-    await matchmaker.leave_queue(ctx.user.id)
+    await matchmaker.withdraw(ctx.user.id)
     await ctx.send({"event": "queue_left"})
 
 
