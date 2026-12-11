@@ -1168,6 +1168,8 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     if action_name == "make_move" and type(game_id) is int and game_id > 0:
         # The client has already shown the move on the board - we return the current position to it. Redis only: a
         # refusal (even rate_limited) must not restore any named game from the database (owner's review of 11.12.2026).
+        # The price: right after a Redis loss a refused move carries no position; the reconnect snapshot or the next
+        # accepted action restores the game and resyncs the board.
         state = await state_manager.get_game_state(game_id, recover=False)
         if state and str(user.id) in (str(state.get("white_id")), str(state.get("black_id"))):
             payload.update(
