@@ -16,7 +16,7 @@ import {boardCell, playMove} from '../../test/boardMoves';
 import {soundEngine} from '../../services/soundEngine';
 
 vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 vi.mock('../../services/soundEngine', async (importOriginal) => {

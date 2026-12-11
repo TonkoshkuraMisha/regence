@@ -11,7 +11,7 @@ import {setToken} from '../../services/authToken';
 import {mockFetchRouter} from '../../test/mocks';
 import {openBots} from '../../test/newGame';
 
-vi.mock('../../services/gameSocket', () => ({gameSocket: {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()}}));
+vi.mock('../../services/gameSocket', () => ({gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()}}));
 vi.mock('../../services/soundEngine', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../services/soundEngine')>()),
     soundEngine: {play: vi.fn(), isMuted: vi.fn(() => false), toggleMute: vi.fn(() => true)},

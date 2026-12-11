@@ -17,7 +17,7 @@ import {openBots, openHuman} from '../../test/newGame';
 import {playMove} from '../../test/boardMoves';
 
 vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 const replies = [{uci: 'f7f6', san: 'f6'}, {uci: 'g7g5', san: 'g5'}];

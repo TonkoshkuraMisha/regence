@@ -265,6 +265,12 @@ export function useGameSocket({
         gameSocket.setBoard(true);
         return () => gameSocket.setBoard(false);
     }, []);
+    // A live game of this player is on the board (not a bot game, not spectating, not over): the server pings, and the
+    // socket's watchdog replaces a silent, half-open connection (task 43.13, P2-09).
+    const liveGame = Boolean(gameId) && !gameOverResult && !spectatingGameId && !activeBot;
+        gameSocket.setLiveGame(liveGame);
+        return () => gameSocket.setLiveGame(false);
+    }, [liveGame]);
     const isSearchingRef = useRef(isSearching);
     useEffect(() => {
         isSearchingRef.current = isSearching;
@@ -334,6 +340,11 @@ export function useGameSocket({
         const assignedColor: 'white' | 'black' = data.color === 'black' ? 'black' : 'white';
         const ver = Number(data.state_version || 0);
         const isNewMatch = gameIdRef.current !== incomingGid;
+        // An older snapshot of the game already on the board (task 43.13, P2-08: a reconnect's snapshot arriving after a
+        // newer move_made) must not take the board back; the same or a newer one is applied. Accepted risk (review of
+        // #828): a game recovered from the database after a Redis loss may carry a lower version than the screen; its
+        // moves then come back through the polls once the version passes the shown one.
+        if (!isNewMatch && data.state_version !== undefined && ver < stateVersionRef.current) return;
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});

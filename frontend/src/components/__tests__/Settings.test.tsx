@@ -16,7 +16,7 @@ import {setEarnedForTests} from '../../config/unlocks';
 vi.mock('../settings/DevicesSection', () => ({DevicesSection: () => null}));
 
 vi.mock('../../services/gameSocket', () => {
-    const gameSocket = {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()};
+    const gameSocket = {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()};
     return {
         gameSocket,
         // The real rule over the mocked socket: closed before the action, restored if it fails.

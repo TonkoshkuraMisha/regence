@@ -17,7 +17,7 @@ import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
 
 vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 vi.mock('../../services/soundEngine', async (importOriginal) => {

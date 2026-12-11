@@ -17,6 +17,9 @@
 // Boards (task 45.13): a page where a game is played says so with setBoard(true) while it is shown (a count - two board
 // components at once count once); the socket tells the server with the "board" action, and says it again first thing
 // on every (re)connection. Leaving the last board, not closing the last tab, is what the opponent hears as "left".
+// Half-open sockets (task 43.13, P2-09): a dead TCP connection still reads OPEN, so the badge said "online" and moves went
+// nowhere. While a live game is on (setLiveGame), the server pings every 5 s; no frame for HALF_OPEN_MS means the
+// connection is dead - it is dropped and a reconnect starts (the game snapshot comes back with it).
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
@@ -31,6 +34,16 @@ type EventCallback = (data: any) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
 const RECONNECT_DELAY_MS = 1500;
+/** No frame for this long during a live game (the server pings every 5 s): the socket is half-open and is replaced. */
+export const HALF_OPEN_MS = 16_000;
+/** How often the half-open watchdog looks. */
+const WATCHDOG_TICK_MS = 2_000;
+/**
+ * Replacements in a row after which the watchdog stops while no ping arrives (the review of #828): a game the server no
+ * longer counts as live (its link gone, game_over lost) is not pinged, and replacing the socket every 18 s would never
+ * end - the game hooks conclude such a game by their poll.
+ */
+const MAX_SILENT_REPLACEMENTS = 2;
 /** The longest pause between reconnects, however many failed in a row. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
@@ -90,6 +103,12 @@ class GameWebSocketService {
     private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
     // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
     private boards = 0;
+    // A live game is on (setLiveGame): the server pings, so silence means a dead connection (task 43.13, P2-09).
+    private liveGame = false;
+    private lastFrameAt = 0;
+    // Watchdog replacements since the server last pinged (MAX_SILENT_REPLACEMENTS).
+    private silentReplacements = 0;
+    private watchdog: ReturnType<typeof setInterval> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     // A ticket request is in flight; the attempt number discards stale ones (after disconnect or a token change).
     private connecting = false;
@@ -235,6 +254,7 @@ class GameWebSocketService {
             this.setState('online');
             // The role first, so a join_queue or a move queued while offline already comes from a board (task 45.13).
             if (this.boards > 0) socket.send(this.encode('board', {on: true}));
+            this.lastFrameAt = Date.now();
             const oldest = Date.now() - PENDING_MAX_AGE_MS;
             let stale = 0;
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
@@ -248,6 +268,7 @@ class GameWebSocketService {
 
         socket.onmessage = (event) => {
             if (this.ws !== socket) return;
+            this.lastFrameAt = Date.now();
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
             // accepts and closes at once must still meet a growing pause (independent review of C-03).
             this.failures = 0;
@@ -262,6 +283,7 @@ class GameWebSocketService {
             // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
             // listener, so the round trip is not stretched by the page's own work.
             if (eventType === 'ping') {
+                this.silentReplacements = 0;         // the server pings: the watchdog may act again
                 this.send('pong', {n: data.n});
                 return;
             }
@@ -291,6 +313,40 @@ class GameWebSocketService {
         socket.onerror = (error) => {
             console.error('WebSocket error:', error);
         };
+    }
+
+    /**
+     * A live game is on the board (true) or ended / left (false): while it is, the server pings every 5 s and the
+     * watchdog replaces a socket silent for HALF_OPEN_MS (task 43.13, P2-09).
+     */
+    setLiveGame(on: boolean) {
+        if (on && !this.liveGame) this.silentReplacements = 0;      // a new live game: the watchdog may act again
+        this.liveGame = on;
+        if (on) {
+            this.lastFrameAt = Date.now();
+            if (!this.watchdog) this.watchdog = setInterval(() => this.checkHalfOpen(), WATCHDOG_TICK_MS);
+        } else if (this.watchdog) {
+            clearInterval(this.watchdog);
+            this.watchdog = null;
+        }
+    }
+
+    private checkHalfOpen() {
+        const socket = this.ws;
+        if (!this.liveGame || !socket || socket.readyState !== WebSocket.OPEN) return;
+        if (Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
+        if (this.silentReplacements >= MAX_SILENT_REPLACEMENTS) return;      // the server is not pinging this game
+        this.silentReplacements += 1;
+        addBreadcrumb('socket', 'half-open: replaced');
+        console.warn(`No frame from the server for ${HALF_OPEN_MS} ms during a game: reconnecting`);
+        this.ws = null;                       // its late close event is ignored (onclose checks the socket)
+        try {
+            socket.close(4000);
+        } catch {
+            // a socket this dead may refuse even the close - it is already forgotten
+        }
+        this.setState(this.lostState());
+        this.scheduleReconnect(RECONNECT_DELAY_MS);
     }
 
     /**
@@ -406,6 +462,7 @@ class GameWebSocketService {
 
     /** Close the connection for good (player logout): the message queue and the scheduled reconnect are dropped. */
     disconnect() {
+        this.setLiveGame(false);
         this.currentToken = null;
         this.currentUser = null;
         this.failures = 0;
