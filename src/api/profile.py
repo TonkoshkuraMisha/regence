@@ -9,7 +9,8 @@ The player's profile and everything that pages read about games over HTTP (/prof
 * /{username}, /stats, /rating-history, /games, /achievements - the public profile. The rating history is taken from
   the values saved when each game finished (games.*_initial_rating and *_rating_delta), and is not
   recomputed.
-* /games/my-active - a snapshot of the game in progress (position, clocks, colour, berserk): the client takes it on page load
+* /games/my-active - a snapshot of the game in progress (position, clocks, colour, berserk, a gone opponent's claim
+  window): the client takes it on page load
   and by polling - in case the WebSocket event did not arrive. /games/{id}/summary - the game result for a client that
   missed game_over. /games/live - games in progress right now (for spectators).
 * /matchmaking/* - the same lobby actions as over WebSocket (challenge, cancel, accept), in case the socket drops;
@@ -26,7 +27,6 @@ the lobby - Redis.
 Archived champion pages load their games on first access (src/db/seed.ensure_champion_seeded).
 """
 
-import time
 from datetime import datetime
 from typing import Any, Literal
 
@@ -138,7 +138,13 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     variant and arena_id, which are in the snapshot at WebSocket connection
     (src/api/websockets._active_game_snapshot).
     """
-    from src.services.game_state import berserk_fields, is_rated_state, pending_draw_offer, state_manager
+    from src.services.game_state import (
+        berserk_fields,
+        is_rated_state,
+        opponent_gone_fields,
+        pending_draw_offer,
+        state_manager,
+    )
 
     state = await state_manager.get_game_state(game_id)
     if not state or state.get("status") != "in_progress":
@@ -153,7 +159,7 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
     black_user = await db.get(User, black_id)
     category = classify_time_control(int(state.get("base_time_ms", 180000)), int(state.get("increment_ms", 0)))
 
-    now_ms = int(time.time() * 1000)
+    now_ms = state_manager.clock.now_ms()  # the injected clock (ADR-002), as the WebSocket snapshot reads it
     elapsed = max(0, now_ms - int(state.get("last_move_at", now_ms)))
     turn = state.get("turn", "white")
     w_ms = int(state.get("white_time_ms", 180000))
@@ -185,6 +191,8 @@ async def _build_active_game_payload(db: AsyncSession, game_id: int, user_id: in
         # An arena game (33.3): the berserk button and marks for a client that took the game by polling rather than from
         # WebSocket.
         **berserk_fields(state),
+        # The opponent dropped out (task 41.4): a client that took the game by polling gets the claim panel too (51.3).
+        **opponent_gone_fields(state, "white" if int(user_id) == white_id else "black", now_ms),
     }
 
 

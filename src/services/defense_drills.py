@@ -45,6 +45,7 @@ from src.core.errors import DomainValueError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.redis import delete_if_equal
+from src.db.sampling import pick_random
 from src.models.puzzle import DefenseDrill, ThemeProgress
 from src.models.user import User
 from src.services.game_engine import legal_move
@@ -393,7 +394,7 @@ async def pick(db: AsyncSession, user: User, kind: str) -> DefenseDrill:
             query = query.where(DefenseDrill.stage == stage)
         if exclude and recent:
             query = query.where(DefenseDrill.id.not_in(recent))
-        drill = await db.scalar(query.order_by(func.random()).limit(1))
+        drill = await pick_random(db, query, DefenseDrill.id)
         if drill is not None:
             break
     else:

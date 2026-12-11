@@ -3,7 +3,8 @@
 // in a game against a human and for a spectator, from the server (white_time_ms and black_time_ms in the match_found, move_made,
 // berserk, game_over events; useGameSocket sets them via setWhiteTimeMs and setBlackTimeMs), between events the clock runs
 // locally and is reconciled with the server on every move; the flag in such a game is fixed by the server. In a bot game the clock is entirely
-// on the client: useBotGame sets the initial time and increment, and it also declares a loss on time.
+// on the client: useBotGame sets the initial time and increment, and it also declares a loss on time. Elapsed time is measured
+// with the monotonic performance.now(), never the system clock.
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 
@@ -65,12 +66,16 @@ function useClockValue(initial: number) {
         exactRef.current = next;
         setShown(next);
     }, []);
-    /** Clock tick: the exact time always changes, the state only when the digits on the clock change. */
-    const tick = useCallback((delta: number) => {
+    /**
+     * Clock tick: the exact time always changes, the state only when the digits on the clock change. Returns the time
+     * actually taken (an empty clock gives nothing more), so the hourglass passes on no more than the mover lost.
+     */
+    const tick = useCallback((delta: number): number => {
         const before = exactRef.current;
         const after = Math.max(0, before - delta);
         exactRef.current = after;
         if (displayBucket(after) !== displayBucket(before) || after === 0) setShown(after);
+        return before - after;
     }, []);
     return [shown, set, tick] as const;
 }
@@ -92,19 +97,22 @@ export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowT
     useEffect(() => {
         if (!isTicking) return;
 
-        let lastTick = Date.now();
+        // A monotonic clock (review of 11.12.2026): Date.now() follows the system clock, and a jump of it (NTP, a manual
+        // change) moved the mover's time - in a bot game, whose clock lives here, for real.
+        let lastTick = performance.now();
 
         const interval = setInterval(() => {
-            const now = Date.now();
-            const delta = now - lastTick;
+            const now = performance.now();
+            const delta = Math.max(0, now - lastTick);
             lastTick = now;
 
+            // The hourglass passes on what the mover actually lost: at zero, the opponent stops gaining too.
             if (currentTurn === 'white') {
-                tickWhite(delta);
-                if (hourglass) tickBlack(-delta);
+                const taken = tickWhite(delta);
+                if (hourglass) tickBlack(-taken);
             } else {
-                tickBlack(delta);
-                if (hourglass) tickWhite(-delta);
+                const taken = tickBlack(delta);
+                if (hourglass) tickWhite(-taken);
             }
         }, 50);
 

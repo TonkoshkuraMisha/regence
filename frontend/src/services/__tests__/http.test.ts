@@ -6,7 +6,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {UiError} from '../apiErrors';
 import {setToken} from '../authToken';
-import {apiRequest, apiResponse, pingServer} from '../http';
+import {apiRequest, apiResponse, isSignInPath, pingServer} from '../http';
 import type {MessageKey} from '../../i18n';
 
 function stubFetch(response: Partial<Response> | Error) {
@@ -167,6 +167,25 @@ describe('a refused token is refreshed once (task 43.10)', () => {
         const {getToken} = await import('../authToken');
         expect(getToken()).toBeNull();
         expect(seen.some((u) => u.endsWith('/auth/refresh'))).toBe(false);
+    });
+
+    it('a signed-in /auth/ route (devices, 2FA, password) is refreshed and repeated like any other (review of 11.12)', async () => {
+        for (const path of ['/auth/sessions', '/auth/logout-all', '/auth/change-password', '/auth/2fa/enable',
+            '/auth/oauth/identities']) {
+            setToken('old');
+            const seen = serve([{status: 401}, {status: 200}], {status: 200, body: {access_token: 'fresh'}});
+            expect((await apiResponse(path, {method: 'POST'})).status).toBe(200);
+            expect(seen.map((s) => s.url.split('/api/v1')[1])).toEqual([path, '/auth/refresh', path]);
+        }
+    });
+
+    it('the sign-in paths keep their 401 as the answer', () => {
+        for (const path of ['/auth/login', '/auth/register', '/auth/restore', '/auth/refresh', '/auth/logout',
+            '/auth/oauth/google/signup', '/auth/login?next=1']) {
+            expect(isSignInPath(path)).toBe(true);
+        }
+        expect(isSignInPath('/auth/logout-all')).toBe(false);
+        expect(isSignInPath('/auth/sessions')).toBe(false);
     });
 
     it('no token, or the sign-in itself: the 401 is the answer, no refresh', async () => {

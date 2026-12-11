@@ -71,18 +71,29 @@ ACTIVE_MARK_TTL_S = 2 * 86400  # the Redis mark lives two days: with a margin fo
 async def mark_active(session_factory: async_sessionmaker[AsyncSession], user_id: int) -> None:
     """
     "Player was seen today" - for retention. Redis lets only the first mark of a day through (no extra DB writes);
-    the write is in its own short session: a request that commits nothing (GET) would lose it.
+    the write is in its own short session: a request that commits nothing (GET) would lose it. A caller that holds a
+    request session calls the two steps itself and ends that session's reads in between (src/api/deps.py, task 51.8).
     """
+    if await first_mark_today(user_id):
+        await record_active(session_factory, user_id)
+
+
+async def first_mark_today(user_id: int) -> bool:
+    """Whether this is the player's first active mark of the UTC day (SET NX in Redis); without Redis - True (the
+    table's unique index prevents a duplicate)."""
     from src.db import redis as redis_module
 
     try:
-        first_today = await redis_module.redis_client.set(
+        return bool(await redis_module.redis_client.set(
             f"product:active:{utc_today().isoformat()}:{user_id}", "1", nx=True, ex=ACTIVE_MARK_TTL_S,
-        )
-    except Exception:
-        first_today = True  # without Redis - we write: the unique index will prevent duplicates
-    if not first_today:
-        return
+        ))
+    except Exception as exc:
+        logger.warning("Active mark check for user %s failed, writing anyway: %s", user_id, exc)
+        return True
+
+
+async def record_active(session_factory: async_sessionmaker[AsyncSession], user_id: int) -> None:
+    """The ACTIVE event of the day in its own short session; a failure is logged, never raised to the request."""
     try:
         async with session_factory() as db:
             await record_event(db, user_id, ACTIVE)

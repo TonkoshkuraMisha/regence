@@ -215,6 +215,21 @@ async def test_my_active_game_snapshot(client, test_user_1, test_user_2, token_u
     assert white["white_username"] == "player1" and white["black_username"] == "player2"
     assert white["base_time_ms"] == 300000 and white["increment_ms"] == 3000
     assert 0 < white["white_time_ms"] <= 300000 and white["black_time_ms"] == 300000
+    assert "opponent_gone_ms" not in white       # both are here: no claim panel
+
+
+async def test_my_active_game_tells_that_the_opponent_is_gone(client, test_user_1, test_user_2, token_user_1):
+    """Task 51.3: a client that took the game by polling gets the claim window too, as the WebSocket snapshot gives it."""
+    await state_manager.initialize_game(
+        game_id=503, white_id=test_user_1.id, black_id=test_user_2.id, base_time_ms=300000, increment_ms=0,
+    )
+    await state_manager.redis.set(f"user:{test_user_1.id}:current_game", "503")
+    gone_since = state_manager.clock.now_ms() - 40_000
+    await state_manager.update_game_state(503, {"black_disconnected": "true", "black_disconnect_started_at": gone_since})
+
+    white = client.get(f"{API}/games/my-active", headers=_auth(token_user_1)).json()
+    assert white["opponent_gone_ms"] >= 40_000
+    assert white["claim_after_ms"] > 0 and white["max_wait_ms"] >= 0
 
 
 async def test_my_active_game_ignores_foreign_or_finished_game(client, test_user_1, token_user_1):

@@ -219,3 +219,42 @@ async def test_move_telemetry_survives_until_result_is_committed(real_redis, ses
 
     await state_manager.clear_game_state(game.id)
     assert await state_manager.read_all_moves(game.id) == []
+
+
+async def test_a_reconciled_arena_no_show_scores_the_winner_and_counts_the_no_show(real_redis, session_factory,
+                                                                                   db_session):
+    """
+    Task 51.6: a crash between claim_game_end("aborted") and the DB write left the arena game to reconciliation, which
+    closed it without the side that never moved - the winner got no points and the no-show was not counted (a custom
+    tournament withdraws a player after NO_SHOWS_TO_WITHDRAW of them). The side to move of the claimed state decides, as
+    on the normal path.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from src.models.arena import Arena, ArenaGame, ArenaPlayer
+    from src.services import arena
+
+    game, white, black = await _make_game(db_session)
+    now = datetime.now(UTC)
+    item = Arena(base_time_ms=180_000, increment_ms=0, starts_at=now - timedelta(minutes=5),
+                 ends_at=now + timedelta(minutes=50))
+    db_session.add(item)
+    await db_session.commit()
+    for user in (white, black):
+        await arena.join(db_session, item, user)
+    db_session.add(ArenaGame(arena_id=item.id, game_id=game.id, white_id=white.id, black_id=black.id))
+    await db_session.commit()
+    await state_manager.claim_game_end(game.id, "*", "aborted", status="aborted")   # White never moved; then a crash
+
+    report = await state_manager.reconcile_unfinished_games(_after_grace(), manager=DummyManager())
+
+    assert report["aborted"] == [game.id]
+    async with session_factory() as db:
+        record = (await db.execute(select(ArenaGame).where(ArenaGame.game_id == game.id))).scalar_one()
+        rows = {p.user_id: p for p in (await db.execute(
+            select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars()}
+    assert (record.result, record.white_points, record.black_points) == ("0-1", 0, arena.points(1.0, 0))
+    assert rows[black.id].score == arena.points(1.0, 0) and rows[black.id].missed_in_row == 0
+    assert rows[white.id].score == 0 and rows[white.id].missed_in_row == 1

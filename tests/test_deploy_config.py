@@ -113,3 +113,41 @@ def test_dockerfile_cmd_is_valid_json_with_graceful_shutdown():
     args = json.loads(command.removeprefix("CMD "))
     assert args[0] == "uvicorn"
     assert args[args.index("--timeout-graceful-shutdown") + 1] == "10"
+
+
+def _pulled_images(dockerfile_text: str) -> list[str]:
+    """
+    The registry images a Dockerfile pulls: every FROM and every COPY --from (wherever the flag stands among the COPY
+    options), less the names of its own earlier stages. Instructions are case-insensitive, as Docker reads them.
+    """
+    import re
+
+    flags = re.M | re.I
+    stages = set(re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", dockerfile_text, flags))
+    images = re.findall(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", dockerfile_text, flags)
+    images += re.findall(r"^COPY\b[^\n]*?--from=(\S+)", dockerfile_text, flags)
+    return [image for image in images if image not in stages]
+
+
+def test_the_image_scan_finds_copy_from_after_other_flags_and_skips_stages():
+    """Review of #862: the scan matched --from only right after COPY, so `COPY --chown=... --from=image` slipped by."""
+    text = ("FROM node:24@sha256:" + "a" * 64 + " AS build\n"
+            "copy --chown=1000:1000 --from=ghcr.io/astral-sh/uv:0.13.8 /uv /usr/local/bin/uv\n"
+            "COPY --from=build /app/dist /srv\n")
+    assert _pulled_images(text) == ["node:24@sha256:" + "a" * 64, "ghcr.io/astral-sh/uv:0.13.8"]
+
+
+def test_every_image_a_dockerfile_pulls_is_pinned_by_digest():
+    """
+    Supply chain (standard section 10, task 51.10): the uv image was copied from by tag only, so a moved tag could swap
+    the binary that installs every dependency. Every FROM and every COPY --from of a registry image names a digest; a
+    COPY --from of an earlier stage of the same file needs none.
+    """
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for dockerfile in (root / "Dockerfile", root / "frontend" / "Dockerfile"):
+        pulled = _pulled_images(dockerfile.read_text(encoding="utf-8"))
+        assert pulled, dockerfile
+        assert all(re.search(r"@sha256:[0-9a-f]{64}$", image) for image in pulled), (dockerfile, pulled)

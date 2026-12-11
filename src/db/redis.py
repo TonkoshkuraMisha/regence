@@ -62,3 +62,24 @@ async def delete_if_equal(client: Any, key: str, value: str) -> bool:
                 return True
             except WatchError:
                 continue
+
+
+async def pexpire_if_equal(client: Any, key: str, value: str, ttl_ms: int) -> bool:
+    """
+    Renews the key's lifetime only while it still holds this value - compare and PEXPIRE in one WATCH/MULTI, so an owner
+    whose key expired and was taken by someone else never extends the new holder's key (a GET then a PEXPIRE could, task
+    51.6). Returns whether it renewed - whether the caller still holds the key.
+    """
+    async with client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                if await pipe.get(key) != value:
+                    await pipe.unwatch()
+                    return False
+                pipe.multi()
+                pipe.pexpire(key, ttl_ms)
+                await pipe.execute()
+                return True
+            except WatchError:
+                continue

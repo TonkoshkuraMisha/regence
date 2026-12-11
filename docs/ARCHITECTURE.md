@@ -48,7 +48,9 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
    statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
-   them is `db_busy` (503, a WebSocket refusal), not a 500.
+   them is `db_busy` (503, a WebSocket refusal), not a 500. One random row of a filtered query (a puzzle, a defence
+   drill) is `src/db/sampling.pick_random` - a random id pivot on the primary key, not `ORDER BY random()` over every
+   matching row (task 43.14).
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.
@@ -160,7 +162,10 @@ For each section: what it does → files → where the data comes from → how i
   with a guardian code), sign-in, long-lived session, password change, optional e-mail with password reset, export of
   one's own data, kid mode, account deletion with a grace period (the account closes at once, can be restored by
   logging in for `ACCOUNT_DELETION_GRACE_DAYS` = 10 days, then it is anonymised: personal and social data erased, the
-  games stay with the opponents without a name).
+  games stay with the opponents without a name - the PGN tags, other players' notifications and the cards in their
+  posts and messages are rewritten to `deleted_<id>` too, task 51.2). Kept on purpose: free text other players wrote,
+  report evidence and moderators' notes, the note on an invite code, club/team/tournament/event titles, and the study
+  room chat in Redis (hours of TTL, gone long before the grace period ends).
 - **Files.** `src/api/auth.py` (`/login`, `/restore`), `src/api/account.py` (`/export`, `/delete`, `/kid-mode`,
   `/accept-terms`),
   `src/api/deps.py` (`refuse_kid_mode`), `src/core/security.py` (password hash, JWT), `src/services/password_policy.py`
@@ -168,7 +173,12 @@ For each section: what it does → files → where the data comes from → how i
   `src/services/auth_sessions.py`,
   `email_links.py`, `mailer.py`, `mail_suppression.py` + `src/api/mail.py` (Brevo's delivery webhook: a bounced or
   complaining address gets no more letters, task 41.1), `account.py` (export of everything the deletion erases — a test keeps the two lists
-  in step; request, restore, daily purge `purge_deleted_accounts`),
+  in step; request, restore, daily purge `purge_deleted_accounts`), `account_names.py` (every stored copy of a
+  player's name - `NAME_COPIES` - and the rewrite of those copies on anonymisation; guard tests fail on a name-like or
+  JSON column that is not listed, a "rewritten" entry scrub does not rewrite, an "erased" one in a table the deletion
+  keeps, and a notification payload key filled from a username - directly or through a local variable - that is not
+  in `notifications.NAME_KEYS`; they do not follow a name returned by another function or a column with an unrelated
+  name - the module docstring lists exactly what they prove),
   `account_state.py` (one rule "the account is open" for profiles, search, leaderboards, feeds and messages),
   `kid_mode.py` (what kid mode closes: free-text game chat, messages, the feed, the study room chat), `onboarding.py`,
   `legal.py` (consent and the age rule at registration, re-acceptance of a new edition via `consent_outdated` in
@@ -238,7 +248,9 @@ For each section: what it does → files → where the data comes from → how i
   (WATCH/MULTI) the turn order, the state version, the half-move number and legality (UCI only) are checked, time is
   deducted and the new position is recorded. The same move sent twice is applied once (`command_id`) and the resend
   gets `move_ack` with the current position. Then the move is broadcast to both players and the
-  spectators.
+  spectators. A refusal (an error event, a refused move with its position) and a `move_ack` go to every tab of the
+  player, so each names its `game_id`; the client puts a position from them only on the tab whose own live game it is,
+  and never one older than the board shows (task 51.3, `useGameSocket.isOwnGamePosition`).
 - **Clocks.** Time runs only for the side to move and is computed by the server from the moment of the previous move; a
   lost connection does not stop the clock. **Lag quota:** the client reports how long it thought over the move; the
   difference from the server's time (network delay) is returned to the player by the server — no more than 300 ms per
@@ -253,7 +265,21 @@ For each section: what it does → files → where the data comes from → how i
   draw (WebSocket `claim_abandoned`, reason `abandoned_draw` for a draw) once the opponent has been gone 30 s in bullet
   and blitz or 60 s in rapid and classical (`game_state.abandon_claim`, task 41.4). Only one of the claimants can finish the game
   (`claim_game_end`). The result is written by `finish_game`: rating (with its `rating_history` ledger rows in the same transaction — task 35.4; a moderator's cheater mark compensates the victims, `rating_ledger.py`), archive, anti-cheat telemetry, arena points,
-  position index and review — in the background.
+  position index and review — in the background. A game claimed in Redis but not written (a crash between the two) is
+  finished by `reconcile_unfinished_games` from the claimed state; a claimed first-move abort there blames the side to
+  move, as `abort_game` does, so an arena no-show still scores the opponent and counts the no-show (task 51.6).
+- **Keys released by their owner (task 51.6).** A key a process releases after reading it - the player's game link
+  `user:{id}:current_game`, the outage lock, the spectating back reference, a reservation or a lock - goes through
+  `redis.delete_if_equal` (compare and delete in one WATCH/MULTI), and the timeouts leader renews its key through
+  `redis.pexpire_if_equal`: a value someone else wrote in between is never deleted or extended. The guard
+  `tests/test_no_get_then_delete.py` reads the syntax tree of `src/` and fails on a Redis GET followed by a DELETE of
+  the same key (the safe exceptions are listed in it with their reasons); `tests/integration/test_key_release_real_redis.py`
+  races a rival writer against each release on a real Redis.
+- **A dead socket (task 51.6).** A socket that cannot take a message in `WS_SEND_TIMEOUT_S` is closed and leaves every
+  local map at once (`connection_manager._forget_socket`: sockets, boards, connections - the heartbeat's source - and
+  the per-address count, before any await; then its presence marks in Redis), so `is_at_board()` and the presence
+  heartbeat never count it. A board it showed waits in `_lost_boards` until the connection handler's `disconnect`,
+  which judges the leave of the last board once.
 - **Rating.** Separate for bullet, blitz, rapid and classical; the rating category is determined by the estimated
   duration "base + 40 × increment" (boundaries 3, 8 and 25 minutes). The Elo formula, K = 40 for the first 30 games in
   a category, then 20, from 2400 — 10.
@@ -368,6 +394,9 @@ For each section: what it does → files → where the data comes from → how i
   draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
   pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
   a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players.
+- **Pairing on "Play"** (`arena.ready`). The nearest waiting player is tried first; if that opponent cannot start (in
+  another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
+  live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.
