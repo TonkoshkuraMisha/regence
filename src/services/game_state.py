@@ -239,6 +239,9 @@ DB_SYNC_BATCH = 50
 # The Redis persistence a production server must run with: every write reaches the disk before the reply, so an
 # acknowledged move survives a crash of Redis or of the whole server (docker-compose.prod.yml).
 REQUIRED_REDIS_PERSISTENCE = {"appendonly": "yes", "appendfsync": "always"}
+# The memory rule of production Redis (owner decision of 11.12.2026, review item 4): a cap of its own, and at it new
+# writes are refused rather than any key evicted - a game state or a session must never silently disappear.
+REQUIRED_REDIS_EVICTION_POLICY = "noeviction"
 
 
 def _coerce_state(raw: GameState) -> GameState:
@@ -1498,6 +1501,25 @@ class GameStateManager:
             log = logger.error if settings.is_production else logger.info
             log("Redis persistence is %s, required %s: an acknowledged move can be lost in a crash",
                 actual, REQUIRED_REDIS_PERSISTENCE)
+            return False
+        return True
+
+    async def check_redis_memory_cap(self) -> bool:
+        """
+        Startup check (review of 11.12.2026): production Redis has a memory cap (maxmemory > 0) and evicts nothing
+        (REQUIRED_REDIS_EVICTION_POLICY) - without a cap the kernel kills the container at its limit, with an evicting
+        policy a game state could vanish. A mismatch is logged as an error in production; the server still starts.
+        """
+        try:
+            cap = int((await self.redis.config_get("maxmemory")).get("maxmemory", 0))
+            policy = (await self.redis.config_get("maxmemory-policy")).get("maxmemory-policy")
+        except Exception:
+            logger.warning("Could not read the Redis memory settings (CONFIG GET); the memory cap is unverified")
+            return False
+        if cap <= 0 or policy != REQUIRED_REDIS_EVICTION_POLICY:
+            log = logger.error if settings.is_production else logger.info
+            log("Redis maxmemory is %s with policy %s, required a cap with %s: at the container limit Redis is killed",
+                cap, policy, REQUIRED_REDIS_EVICTION_POLICY)
             return False
         return True
 

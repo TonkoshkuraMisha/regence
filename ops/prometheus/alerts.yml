@@ -150,12 +150,12 @@ groups:
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencebeatstopped"
 
       - alert: RegenceRedisMemoryHigh
-        # Task 43.7: Redis uses more than 80% of its 1 GiB container cap (REDIS_MEM_LIMIT); at the cap it is killed and
-        # restarted - games survive (AOF), but every socket and queue stalls meanwhile. Change the threshold with the cap.
-        expr: max(regence_redis_used_memory_bytes) > 0.8 * 1073741824
+        # Task 43.7, review of 11.12.2026: Redis uses more than 85% of its own cap (REDIS_MAXMEMORY); at the cap it
+        # refuses new writes (noeviction) - new games, moves and logins fail until memory is freed.
+        expr: max(regence_redis_used_memory_bytes) > 0.85 * max(regence_redis_maxmemory_bytes) and max(regence_redis_maxmemory_bytes) > 0
         for: 10m
         labels: {severity: warning}
         annotations:
-          summary: "Redis memory is near its cap"
+          summary: "Redis memory is near its cap (REDIS_MAXMEMORY)"
           description: "Redis uses {{ $value | humanize1024 }}B: look at the biggest keys before it hits the cap."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regenceredismemoryhigh"

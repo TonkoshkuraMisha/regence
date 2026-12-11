@@ -133,6 +133,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # data/security fails at start instead of answering 500 to every registration.
     password_policy.common_passwords()
     await state_manager.check_redis_durability()
+    await state_manager.check_redis_memory_cap()
     # Before any move is served: a downtime since the last heartbeat must not be charged to anyone's clock (task 35.2).
     try:
         await state_manager.compensate_outage()
