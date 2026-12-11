@@ -204,3 +204,13 @@ def test_telemetry_keys_unknown_to_the_model_are_dropped():
 
     rows = GameStateManager.move_rows(5, [{"move_number": 1, "notation": "e2e4", "future_key": 1}])
     assert rows[0].game_id == 5 and rows[0].notation == "e2e4" and not hasattr(rows[0], "future_key")
+
+
+async def test_a_malformed_move_echoes_the_position_only_to_a_player(game):
+    """Task 43.13 (P2-04): a malformed move naming another game's id gets the refusal, never that game's moves."""
+    outsider = await _run(_user(950), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0}])
+    (refused,) = outsider.events("error")
+    assert refused["code"] == "invalid_message" and "pgn" not in refused and "fen" not in refused
+    player = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0}])
+    (back,) = player.events("error")
+    assert back["code"] == "invalid_message" and back["fen"]

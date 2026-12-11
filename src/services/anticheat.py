@@ -248,6 +248,10 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
             continue
 
         if penalty > 0:
+            # Read-modify-write under the row's lock (task 43.13, P2-10): two games of the player evaluated at once both
+            # read the same trust factor and one penalty was lost.
+            user = (await db.execute(select(User).where(User.id == player_id).with_for_update(key_share=True)
+                                     .execution_options(populate_existing=True))).scalar_one()
             user.trust_factor = max(0, int(user.trust_factor) - penalty)
             if user.trust_factor < _thresholds().review_trust_below and not user.is_cheater:
                 # Only a review request (one open at a time): a moderator decides on the mark (task 35.5).
