@@ -89,6 +89,16 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_TIMEOUT_S: float = 30.0
+    # Session limits PostgreSQL enforces on every connection (task 43.6, src/db/session.server_settings), milliseconds,
+    # 0 - none: a statement running longer is cancelled (a runaway query no longer holds a connection for ever), a lock
+    # waited for longer is refused (a request does not hang behind a long transaction), a transaction left idle longer is
+    # ended (a request that died mid-transaction no longer holds its locks). Generous: nothing legitimate comes close.
+    # The workers raise the statement limit, the migrations and the puzzle import lift it (docker-compose.prod.yml).
+    DB_STATEMENT_TIMEOUT_MS: int = 60_000
+    DB_LOCK_TIMEOUT_MS: int = 10_000
+    DB_IDLE_TX_TIMEOUT_MS: int = 300_000
+    # How long a migration waits for a table lock before it is refused and retried (migrations/env.py).
+    MIGRATION_LOCK_TIMEOUT_MS: int = 5_000
 
     # Redis. Short timeouts: rate_limit.py and other calls are designed for fail-open when
     # Redis is unavailable, but without them a hung connection (for example, a container in a restart loop)
