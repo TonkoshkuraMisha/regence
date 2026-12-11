@@ -248,6 +248,10 @@ class Settings(BaseSettings):
     RATE_LIMIT_LOGIN_WINDOW_S: int = 60
     RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT: int = 10
     RATE_LIMIT_LOGIN_FAILURES_WINDOW_S: int = 900
+    # Wrong guardian codes of one account per day (task 43.15, P2-22): the code may be as short as 4 characters, and the
+    # per-account login limit alone allowed ~960 guesses a day by the child holding the session; a forgotten code has
+    # its own path (the letter to the guardian, task 41.11).
+    RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY: int = 5
     RATE_LIMIT_REGISTER_PER_IP: int = 5
     RATE_LIMIT_REGISTER_WINDOW_S: int = 3600
     # The beta programme (task 24.4). REGISTRATION_INVITE_ONLY - registration only by invite code (codes are issued by a
