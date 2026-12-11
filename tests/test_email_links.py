@@ -74,9 +74,15 @@ async def test_email_needs_password_and_cannot_be_taken_twice(
     wrong = client.post(f"{API}/email", headers=auth(token_user_2),
                         json={"email": "bob@example.com", "password": "nope-nope"})
     assert wrong.status_code == 400
+    # Task 45.16 (C-8): a taken address answers as a free one would (no "already registered" oracle); its owner gets a
+    # notice instead of a link, and nothing is linked.
+    before = len(outbox)
     taken = client.post(f"{API}/email", headers=auth(token_user_2),
                         json={"email": "ALICE@example.com", "password": PASSWORD})
-    assert taken.status_code == 409 and taken.json()["detail"]["code"] == "email_taken"
+    free = client.post(f"{API}/email", headers=auth(token_user_2), json={"email": "carol@example.com", "password": PASSWORD})
+    assert taken.status_code == free.status_code < 300 and taken.json() == free.json()
+    to, subject, body = outbox[before]
+    assert to == "alice@example.com" and "already linked" in subject and "token=" not in body
 
 
 

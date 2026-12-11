@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 Language = Literal["en", "uk"]
 LANGUAGES: tuple[Language, ...] = ("en", "uk")
-Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardian_code"]
+Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardian_code", "address_in_use"]
 
 # E-mail kind -> language -> (subject, body). Template parameters: {username} -- the player's name, {link} -- the one-time
 # link,
@@ -50,6 +50,19 @@ Kind = Literal["verify", "reset", "club_consent", "club_table_consent", "guardia
 # the guardian's consents (tasks 36.2b, 41.34) also have {club}, {coach} and {days}; a new guardian code (task 41.11) -
 # {username}, {link} and {hours}.
 TEMPLATES: dict[Kind, dict[Language, tuple[str, str]]] = {
+    # Someone asked to link an address that another account already uses (task 45.16, C-8): the answer on the site is
+    # the same as for a free address, and the owner of the address is told here instead. No {username}: the asker's name
+    # is not given to the address's owner.
+    "address_in_use": {
+        "en": ("This address is already linked on regence",
+               "Hello!\n\nSomeone asked to link this e-mail to a regence account, but it is already linked to another "
+               "account. If it was you, sign in to that account instead (\"Forgot your password?\" sends a link here). If "
+               "it was not you, just ignore this letter: nothing has changed."),
+        "uk": ("Ця адреса вже прив'язана в regence",
+               "Вітаємо!\n\nХтось попросив прив'язати цей e-mail до акаунта regence, але він уже прив'язаний до іншого "
+               "акаунта. Якщо це були ви, увійдіть у той акаунт («Забули пароль?» надішле посилання сюди). Якщо ні, просто "
+               "проігноруйте лист: нічого не змінилося."),
+    },
     "verify": {
         "en": ("Confirm your e-mail for regence",
                "Hello, {username}!\n\nTo confirm this address for your regence account, open the link:\n{link}\n\n"
