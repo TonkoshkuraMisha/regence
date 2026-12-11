@@ -268,6 +268,7 @@ export function useGameSocket({
     // A live game of this player is on the board (not a bot game, not spectating, not over): the server pings, and the
     // socket's watchdog replaces a silent, half-open connection (task 43.13, P2-09).
     const liveGame = Boolean(gameId) && !gameOverResult && !spectatingGameId && !activeBot;
+    useEffect(() => {
         gameSocket.setLiveGame(liveGame);
         return () => gameSocket.setLiveGame(false);
     }, [liveGame]);
