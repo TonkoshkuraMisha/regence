@@ -12,7 +12,10 @@ Game fairness is checked by the server, not the client. A ladder game is opened 
 open (the checks are called by src/api/bots.py):
 * a request for an engine move for the player's side (/bots/move, /bots/custom-move) or a position analysis -- a hint;
 * a request for a position that has already occurred (the ply does not grow) -- a takeback;
-* moves for the opponent by a different bot or a changed config -- opponent substitution.
+* moves for the opponent by a different bot or a changed config -- opponent substitution;
+* at the save (task 43.5): a bot move that is not the reply the server gave for that position (every reply is kept in
+  the session, LadderSession.replies) -- bot_move_unverified; the player's win on the bot's time before the bot's base
+  time could have run -- time_win_too_early.
 Such a game is saved to the archive but does not change the rating or the ladder rung -- the player is shown the reason.
 Every change of an open session is one WATCH/MULTI on its key (_update, task 39.54): a bot move request racing an
 analysis request used to read the session before the analysis marked it and write it back without the mark, so a
@@ -37,7 +40,7 @@ import logging
 import random
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 import chess
@@ -89,6 +92,9 @@ class LadderSession:
     last_fen: str | None = None
     assisted: str | None = None
     tournament_game_id: int | None = None
+    # The bot's replies the server gave, by the ply of the position it was asked about (task 43.5): a counted game's
+    # bot moves must be these - the client cannot put moves of its own into the bot's mouth.
+    replies: dict[str, str] = field(default_factory=dict)
 
 
 # The session scope: "ladder" -- a ladder game, "tournament" -- a tournament game; the Redis key depends on it.
@@ -333,6 +339,55 @@ def _note_move(session: LadderSession, board: chess.Board, requested_key: str) -
     session.max_ply = board.ply()
     session.last_fen = board.fen()
     return True
+
+
+async def note_bot_reply(user_id: int | None, board: chess.Board, requested_key: str, uci: str) -> None:
+    """The bot's reply the server gave for this position, kept in the player's ladder or tournament session (task 43.5)."""
+    if user_id is None:
+        return
+    for scope in SCOPES:
+        await _update(user_id, scope, lambda session: _note_reply(session, board, requested_key, uci))
+
+
+def _note_reply(session: LadderSession, board: chess.Board, requested_key: str, uci: str) -> bool:
+    """Remembers the reply for the bot's own turn against this session's opponent; anything else is not this game's."""
+    player_to_move = (board.turn == chess.WHITE) == (session.color == "white")
+    if player_to_move or requested_key != session.rung_key:
+        return False
+    session.replies[str(board.ply())] = uci
+    return True
+
+
+# Why a counted game's result is not taken as the board says (task 43.5) - the same mark as a hint or a takeback:
+# a tournament loss, a ladder game without a climb.
+UNVERIFIED_BOT_MOVE = "bot_move_unverified"
+UNEARNED_TIME_WIN = "time_win_too_early"
+
+
+def unverified_bot_move(session: LadderSession, moves_uci: list[str], player_color: str) -> bool:
+    """
+    Whether a bot move of the submitted game is not the reply the server gave for that position (from the standard
+    start, as ladder and tournament games are): a forged move, or one the bot was never asked for.
+    """
+    board = chess.Board()
+    for uci in moves_uci:
+        bot_turn = (board.turn == chess.WHITE) != (player_color == "white")
+        if bot_turn and session.replies.get(str(board.ply())) != uci:
+            return True
+        try:
+            board.push_uci(uci)
+        except ValueError:
+            return True
+    return False
+
+
+def time_win_possible(session: LadderSession, bot_base_ms: int, now: float) -> bool:
+    """
+    A bot can lose on time only once its whole base time could have run: not before bot_base_ms have passed since the
+    game's session opened (the bot's clock cannot run faster than the wall clock) - an instant "the bot flagged" claim is
+    refused.
+    """
+    return (now - session.started_at) * 1000 >= bot_base_ms
 
 
 def expected_score(rating: int, opponent: int) -> float:

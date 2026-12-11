@@ -10,7 +10,8 @@ from sqlalchemy import select
 from src.models.game import Game
 from src.models.user import User
 from src.services.rating import classify_time_control
-from tests.test_tournament_play import SAVE, auth, create, my_game, save_body, start
+from tests.bot_script import ask_tournament_bot
+from tests.test_tournament_play import FOOLS_MATE, SAVE, auth, create, my_game, save_body, start
 
 CATEGORY = classify_time_control(300_000, 2_000)
 # Weak opponents (archetypes ~800-1000): losing to them noticeably lowers the player's rating from 1200.
@@ -29,6 +30,7 @@ async def test_win_against_stronger_bot_raises_rating(client, token_user_1, test
     game, color, opponent = my_game(t)
     start(client, token_user_1, t, game)
     # Fool's mate: playing Black this is a win, playing White a loss.
+    ask_tournament_bot(client, token_user_1, opponent, color, FOOLS_MATE)
     saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent)).json()
     after, games_after = await _rating(db_session, test_user_1.id)
     won = color == "black"

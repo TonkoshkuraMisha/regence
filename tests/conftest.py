@@ -397,6 +397,33 @@ class MockAsyncRedis:
 
 
 @pytest.fixture(autouse=True)
+def scripted_bots(monkeypatch):
+    """
+    The bots answer a test's scripted line where it has one (tests/bot_script.py, task 43.5); elsewhere their own choice.
+    """
+    import chess
+
+    from src.services.bots.base import HistoricalBot
+    from tests import bot_script
+
+    bot_script.SCRIPT.clear()
+    real_choose = HistoricalBot.choose_move
+
+    def choose(self, fen, seen_positions=()):
+        board = chess.Board(fen)
+        uci = bot_script.SCRIPT.get(board.fen())
+        if uci is None:
+            return real_choose(self, fen, seen_positions)
+        move = chess.Move.from_uci(uci)
+        san = board.san(move)
+        board.push(move)
+        return {"uci": uci, "san": san, "fen_after": board.fen(), "source": "engine",
+                "comment": {"key": "engine", "params": {}}}
+
+    monkeypatch.setattr(HistoricalBot, "choose_move", choose)
+
+
+@pytest.fixture(autouse=True)
 def override_redis(monkeypatch):
     mock_redis = MockAsyncRedis()
 

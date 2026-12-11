@@ -15,6 +15,7 @@ from src.services import ladder
 from src.services.bots import base as bots_base
 from src.services.bots import calibration
 from src.services.bots.archetypes import ARCHETYPES
+from tests.bot_script import script_line
 
 API = "/api/v1/bots"
 FOOLS_MATE = ["f2f3", "e7e5", "g2g4", "d8h4"]  # mate for White on ply 4
@@ -56,7 +57,11 @@ def fens_along(moves: list[str]) -> list[chess.Board]:
 
 
 def play_ladder_moves(client, token, opponent: dict, moves: list[str], player_color: str):
-    """Opponent move requests, as the client makes them, for positions where the opponent is to move."""
+    """
+    Opponent move requests, as the client makes them, for positions where the opponent is to move - the opponent
+    answering the line's moves (tests/bot_script.py): the server keeps the replies it gave (task 43.5).
+    """
+    script_line(moves)
     for board in fens_along(moves):
         bot_to_move = (board.turn == chess.WHITE) != (player_color == "white")
         if not bot_to_move:

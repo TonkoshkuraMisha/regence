@@ -24,6 +24,7 @@ not
 import asyncio
 import logging
 import random
+import time
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -408,6 +409,24 @@ def resolve_bot_game_outcome(board: chess.Board, payload: BotGameSaveRequest) ->
     raise DomainValueError("termination_required")
 
 
+def _counted_game_mark(session: ladder_service.LadderSession | None, payload: BotGameSaveRequest, result: str,
+                       termination: str) -> str | None:
+    """
+    Why a counted game (ladder, tournament) is not taken as the board says (task 43.5): a bot move that is not the reply
+    the server gave for that position, or the player's win on the bot's time before the bot's base time could have run.
+    None - nothing to mark (or not a counted game).
+    """
+    if session is None:
+        return None
+    if ladder_service.unverified_bot_move(session, payload.moves_uci, payload.player_color):
+        return ladder_service.UNVERIFIED_BOT_MOVE
+    player_won = result == (GameResult.WHITE_WINS if payload.player_color == "white" else GameResult.BLACK_WINS)
+    if (termination == Termination.TIMEOUT and player_won
+            and not ladder_service.time_win_possible(session, payload.base_time_ms, time.time())):
+        return ladder_service.UNEARNED_TIME_WIN
+    return None
+
+
 async def _get_or_create_bot_user(db: AsyncSession, bot_id: str) -> User:
     """Finds or creates the bot record in the users table (a historical one or the one shared by personalities)."""
     if bot_id == CUSTOM_BOT_ID:
@@ -722,6 +741,8 @@ async def get_bot_move(payload: BotMoveRequest, request: Request, db: AsyncSessi
         uci_move=result["uci"],
         source=result["source"],
     )
+    # The reply is kept in a ladder or tournament session: the saved game's bot moves must be these (task 43.5).
+    await ladder_service.note_bot_reply(user_id, board, payload.bot_id, result["uci"])
 
     return BotMoveResponse(
         bot_id=payload.bot_id,
@@ -758,13 +779,13 @@ async def get_custom_bot_move(
         owner = await _bearer_user(request, db)
         config = personality_config(await get_owned_personality(db, owner.id, payload.personality_id))
     bot = PersonalityBot(config or BotPersonalityConfig())
-    await ladder_service.note_bot_move_request(
-        await optional_user_id(request, db), board,
-        ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config),
-    )
+    user_id = await optional_user_id(request, db)
+    requested_key = ladder_service.opponent_key("custom", None if payload.personality_id is not None else bot.config)
+    await ladder_service.note_bot_move_request(user_id, board, requested_key)
     await db_session.end_reads(db)  # no pool connection held while the engine works (task 45.11)
     with engine_work("bot_move"):
         result = await asyncio.to_thread(bot.choose_move, payload.fen, payload.seen_positions)
+    await ladder_service.note_bot_reply(user_id, board, requested_key, result["uci"])   # task 43.5
     return BotMoveResponse(
         bot_id=bot.bot_id,
         uci=result["uci"],
@@ -955,6 +976,12 @@ async def save_bot_game(
         result, termination = resolve_bot_game_outcome(final_board, payload)
     except DomainValueError as exc:
         raise exc.to_http(400) from exc
+    # A counted game is taken as the board says only if its bot moves are the replies the server gave and a win on the
+    # bot's time was possible (task 43.5); otherwise it is marked like a hint - a tournament loss, a ladder game without a
+    # climb.
+    counted_session = (ladder_game[0] if ladder_game is not None
+                       else await ladder_service.get_session(user_id, "tournament") if tournament_game is not None else None)
+    server_mark = _counted_game_mark(counted_session, payload, result, termination)
     # The standard setup submitted as FEN is not a "custom position".
     start_fen = None if is_standard_start(final_board) else final_board.root().fen()
     payload = payload.model_copy(update={"result": result, "termination": termination, "start_fen": start_fen})
@@ -1024,7 +1051,8 @@ async def save_bot_game(
         player_score = white_score(result)
         if payload.player_color == "black" and result != GameResult.DRAW:
             player_score = 1.0 - player_score
-        ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score, session.assisted)
+        ladder_outcome = await ladder_service.apply_result(db, current_user, rung, player_score,
+                                                           session.assisted or server_mark)
     await product_metrics.record_event(db, current_user.id, product_metrics.GAME_FINISHED)
     if tournament_game is None:
         await db.commit()
@@ -1043,7 +1071,8 @@ async def save_bot_game(
         # an "uncounted" game cannot exist in a tournament.
         tournament_session = await ladder_service.get_session(current_user.id, "tournament")
         tournament_forfeit = (
-            (tournament_session.assisted if tournament_session else None) or ("coach" if payload.assisted else None)
+            server_mark or (tournament_session.assisted if tournament_session else None)
+            or ("coach" if payload.assisted else None)
         )
         tournament_result = tournament_service.loss_for(payload.player_color) if tournament_forfeit else result
         # The result goes to the tournament; the bot games opened by it are counted by the worker.

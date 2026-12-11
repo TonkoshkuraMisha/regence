@@ -1,0 +1,96 @@
+"""
+A counted game against a bot is the server's, not the client's (task 43.5, cold review 08.12, R-03): the server kept
+only the legality of the submitted moves and took the winner "on time" from the client, so a client could put moves of
+its own into the bot's mouth or claim the bot flagged at once, and the result moved the tournament and ladder rating.
+Now a ladder or tournament session keeps every bot reply the server gave, and the save checks the game against them;
+a win on the bot's time is possible only once the bot's base time could have run. A forged game is marked like a hint:
+a tournament loss, a ladder game without a climb. Over HTTP plus the pure rules (src/services/ladder.py).
+"""
+
+import time
+
+import chess
+import pytest
+
+from src.services import ladder
+from tests.bot_script import ask_bot, ask_tournament_bot
+from tests.test_ladder import SCHOLARS_MATE, auth, fake_calibration, save  # noqa: F401 - the fixture, used by name
+from tests.test_tournament_play import FOOLS_MATE, SAVE, create, my_game, save_body, start
+
+LADDER = "/api/v1/bots/ladder"
+
+
+def _session(**changes) -> ladder.LadderSession:
+    return ladder.LadderSession(**{"rung_key": "morphy", "color": "white", "started_at": 1000.0, **changes})
+
+
+# --- pure rules ---------------------------------------------------------------------------------------------------
+
+def test_every_bot_move_must_be_a_reply_the_server_gave():
+    # White plays e4, the bot (Black) answered e5 at ply 1; Qh5 is White again.
+    session = _session(replies={"1": "e7e5"})
+    assert not ladder.unverified_bot_move(session, ["e2e4", "e7e5", "d1h5"], "white")
+    assert ladder.unverified_bot_move(session, ["e2e4", "d7d5"], "white")          # not what the server gave
+    assert ladder.unverified_bot_move(session, ["e2e4", "e7e5", "d1h5", "b8c6"], "white")   # never asked
+    assert not ladder.unverified_bot_move(session, [], "white")
+
+
+def test_a_win_on_the_bots_time_needs_its_base_time_to_have_passed():
+    session = _session(started_at=1000.0)
+    assert not ladder.time_win_possible(session, 180_000, now=1000.0 + 179)
+    assert ladder.time_win_possible(session, 180_000, now=1000.0 + 180)
+
+
+def test_the_bots_reply_is_noted_only_on_its_turn_and_for_this_opponent():
+    session = _session(color="white")
+    board = chess.Board()
+    assert not ladder._note_reply(session, board, "morphy", "e2e4")             # the player's turn: not the bot's
+    board.push_uci("e2e4")
+    assert not ladder._note_reply(session, board, "paulsen", "e7e5")             # another opponent
+    assert ladder._note_reply(session, board, "morphy", "e7e5") and session.replies == {"1": "e7e5"}
+
+
+# --- the client's path --------------------------------------------------------------------------------------------
+
+@pytest.mark.usefixtures("fake_calibration")
+def test_a_ladder_game_with_a_forged_bot_move_does_not_count(client, token_user_1):
+    opening = client.post(f"{LADDER}/start", headers=auth(token_user_1), json={"color": "white"}).json()
+    opponent = opening["opponent"]
+    # The bot is asked for its moves, but the saved game has a different reply of its own in their place.
+    played = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6"]
+    ask_bot(client, token_user_1, played, "white", config=opponent["config"])
+    forged = [*SCHOLARS_MATE[:5], "a7a6", "h5f7"]                               # the bot "played" a6, not Nf6
+    outcome = save(client, token_user_1, opponent, forged, "white", "1-0").json()["ladder"]
+    assert not outcome["counted"] and outcome["reason"] == ladder.UNVERIFIED_BOT_MOVE
+
+
+def test_a_tournament_game_with_moves_the_bot_never_gave_is_a_loss(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(game, color, opponent)).json()
+    assert saved["tournament_forfeit"] == ladder.UNVERIFIED_BOT_MOVE
+
+
+def test_an_instant_win_on_the_bots_time_is_a_loss(client, token_user_1):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    win = "1-0" if color == "white" else "0-1"
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(
+        game, color, opponent, moves_uci=[], termination="timeout", result=win)).json()
+    assert saved["tournament_forfeit"] == ladder.UNEARNED_TIME_WIN
+
+
+def test_a_win_on_time_after_the_bots_base_time_counts(client, token_user_1, monkeypatch):
+    t = create(client, token_user_1)
+    game, color, opponent = my_game(t)
+    start(client, token_user_1, t, game)
+    line = FOOLS_MATE[:2]
+    ask_tournament_bot(client, token_user_1, opponent, color, line)
+    later = time.time() + game["base_time_ms"] / 1000 + 1
+    monkeypatch.setattr("src.api.bots.time.time", lambda: later)
+    win = "1-0" if color == "white" else "0-1"
+    saved = client.post(SAVE, headers=auth(token_user_1), json=save_body(
+        game, color, opponent, moves_uci=line, termination="timeout", result=win)).json()
+    assert saved["tournament_forfeit"] is None
