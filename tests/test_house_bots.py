@@ -262,3 +262,28 @@ def test_house_bot_names_are_reserved():
     from src.services.registration import is_reserved
 
     assert is_reserved("RookBot_W") and is_reserved("rookbot_w")
+
+
+async def test_a_bot_already_in_a_live_game_is_refused_quietly(db_session, runner, running, no_celery_publish):
+    """
+    Task 51.6: arena.ready refuses a presser in a live game outside the arena (self_in_game). The bot's own press is
+    caught like any refusal: no exception for the runner's loop, no game, and the bot does not stay on the line; the
+    person it was sent to keeps waiting for someone else.
+    """
+    from src.db import redis as redis_module
+
+    person = await _person(db_session, "hb_person", 1200)
+    bots = await house_bots.bot_users(db_session, ["central"])
+    pawn = next(uid for uid, bot in bots.items() if bot.username == "PawnBot_C")
+    for user_id in (person.id, pawn):
+        await arena.join(db_session, running, await db_session.get(User, user_id))
+    await redis_module.redis_client.hset(arena._wait_key(running.id),
+                                         mapping={str(person.id): str(datetime.now(UTC).timestamp())})
+    await state_manager.initialize_game(90_003, pawn, person.id + 1000, 180_000, 0)   # the bot is busy elsewhere
+
+    person_id = person.id                       # the refusal rolls the session back and expires loaded rows
+
+    await runner._ready(db_session, running, pawn, person_id)
+
+    assert await db_session.scalar(select(func.count()).select_from(ArenaGame)) == 0
+    assert await arena.waiting_ids(running.id) == {person_id}   # the row the runner goes on with is still readable

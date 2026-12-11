@@ -117,6 +117,15 @@ PAGE_PRESENT_S = 10
 # opponent too unless they are the busy one (OPPONENT_BUSY). Any other refusal goes to the presser as before.
 RETRY_PAIRING_CODES = frozenset({"players_busy", "opponent_in_game"})
 OPPONENT_BUSY = "opponent_in_game"
+# A reservation clash (task 42.7): either player may be the one being started into another game right now.
+PLAYERS_BUSY = "players_busy"
+# The refusal a player gets for pressing "Play" while in a live game outside this arena (task 51.6): the code the start
+# itself gives the presser in that case (matchmaker._ensure_not_in_game).
+SELF_BUSY = "self_in_game"
+# How many waiting opponents one "Play" tries, nearest first, when the opponent is the one who cannot start (task 51.6):
+# a busy nearest opponent no longer leaves the presser waiting while others wait too. Bounded, so one press never walks
+# the whole line - each try is a reservation and a database transaction.
+MAX_PAIRING_ATTEMPTS = 3
 # Formats that run in rounds (rather than "play while time lasts"): they have their own end (finished_at) and no "fire".
 ROUND_FORMATS = ("swiss", "match")
 
@@ -439,10 +448,13 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     otherwise the next player to press "Play" would be paired with a busy player. partners limits whom the player may be
     paired with (a house bot is sent to one person or one bot, task 41.36); None - anyone waiting. Two players with a
     block between them are never paired, and a pair whose start is refused for the moment (RETRY_PAIRING_CODES) leaves
-    both waiting, the busy opponent excepted (task 42.7). Swiss and match rounds (advance_swiss) pair by the standings
-    and do not look at blocks: a round is not a choice of opponent, and skipping a pairing would break it.
+    both waiting, the busy opponent excepted (task 42.7); when the opponent is the one who cannot start, the next nearest
+    waiting one is tried, up to MAX_PAIRING_ATTEMPTS (task 51.6). A presser in a live game outside this arena is refused
+    with SELF_BUSY and not put on the line. Swiss and match rounds (advance_swiss) pair by the standings and do not look
+    at blocks: a round is not a choice of opponent, and skipping a pairing would break it.
     """
     from src.services.connection_manager import manager
+    from src.services.game_state import state_manager
     from src.services.matchmaker import MatchmakingError, matchmaker
 
     now = _now()
@@ -467,6 +479,14 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
     if playing is not None:
         await leave_waiting(arena.id, user.id)
         return {"game_id": playing}
+    # A player in a live game outside this arena (a lobby game, task 51.6) does not wait: on the line they would be paired
+    # by the next press, whose start then failed on them. Their own start would refuse them with the same code.
+    live = await state_manager.get_active_game_id(user.id)
+    if live is not None:
+        await leave_waiting(arena.id, user.id)
+        if await current_game(db, arena.id, user.id) == live:   # this arena's game, started since the read above
+            return {"game_id": live}
+        raise MatchmakingError(SELF_BUSY)
     await _mark_waiting(arena.id, user.id, str(_now().timestamp()))
     # partners: a house bot pairs only with the one it was sent to (task 41.36); a person - with anyone waiting.
     # Only those whose page is still asking (PAGE_PRESENT_S, task 41.38).
@@ -500,40 +520,52 @@ async def ready(db: AsyncSession, arena: Arena, user: User, partners: set[int] |
             return (2, 0, 0)
         return (int(uid == last), abs(other.score - me.score), abs(other.rating - me.rating))
 
-    opponent_id = min(others, key=distance)
-    white, black = (user.id, opponent_id)
-    if await _whites(db, arena.id, user.id) > await _whites(db, arena.id, opponent_id):
-        white, black = black, white
+    # Nearest first; the next one is tried only when the opponent was the one who could not start (task 51.6).
+    candidates = sorted(others, key=distance)[:MAX_PAIRING_ATTEMPTS]
     # Plain values from here on: a refused start (players_busy from the live-slot key) rolls the session back, which
     # expires every loaded row - reading arena.id or user.id after it would be a lazy load, MissingGreenlet in async code
     # (review of 42.7).
     arena_id, user_id, wait_key = arena.id, user.id, _wait_key(arena.id)
-    opponent_since = await redis_module.redis_client.hget(wait_key, str(opponent_id))
+    base_ms, increment_ms, marker = arena.base_time_ms, arena.increment_ms, _game_marker(arena)
     await leave_waiting(arena_id, user_id)
-    await leave_waiting(arena_id, opponent_id)
+    for opponent_id in candidates:
+        white, black = (user_id, opponent_id)
+        if await _whites(db, arena_id, user_id) > await _whites(db, arena_id, opponent_id):
+            white, black = black, white
+        opponent_since = await redis_module.redis_client.hget(wait_key, str(opponent_id))
+        await leave_waiting(arena_id, opponent_id)
+        try:
+            started = await matchmaker.start_pvp_game(white, black, base_ms, increment_ms, connection_manager=manager,
+                                                      db=db, initiator_id=user_id, is_rated=True, arena=marker,
+                                                      record=_arena_row(arena_id, white, black))
+        except MatchmakingError as exc:
+            # The pair did not start (task 42.7): the opponent goes back to the list with their own time - unless they
+            # are the one in another game or being started into one right now (a parallel "Play" won them, task 42.23:
+            # put back, they were playing and waiting at once). The presser is not put back: their page repeats "Play"
+            # and the next repeat either finds the game a parallel press started for them or puts them on the list
+            # again. On a refusal about the moment the presser gets "waiting" instead of an error.
+            if exc.code != OPPONENT_BUSY and opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
+                await _mark_waiting(arena_id, opponent_id, opponent_since)
+            if exc.code not in RETRY_PAIRING_CODES:
+                raise
+            # A reservation clash is the presser's own when they still hold someone else's reservation (a parallel
+            # press is starting their game): no next opponent then, the repeat finds that game.
+            if exc.code == PLAYERS_BUSY and await matchmaker.is_engaged(user_id):
+                return {"waiting": True}
+            continue
+        return {"game_id": started["game_id"]}
+    return {"waiting": True}
 
-    def arena_row(session: AsyncSession, game_id: int) -> None:
-        # In the game's own commit (task 42.6): before, the row followed in a second transaction, after the game was
-        # live and announced - berserk was refused and an abort passed in that window, and a failed second commit left a
-        # game played for no points.
+
+def _arena_row(arena_id: int, white: int, black: int) -> Callable[[AsyncSession, int], None]:
+    """
+    The arena game's row, added in the game's own commit (task 42.6): before, the row followed in a second transaction,
+    after the game was live and announced - berserk was refused and an abort passed in that window, and a failed second
+    commit left a game played for no points.
+    """
+    def add(session: AsyncSession, game_id: int) -> None:
         session.add(ArenaGame(arena_id=arena_id, game_id=game_id, white_id=white, black_id=black))
-
-    try:
-        started = await matchmaker.start_pvp_game(white, black, arena.base_time_ms, arena.increment_ms,
-                                                  connection_manager=manager, db=db, initiator_id=user_id, is_rated=True,
-                                                  arena=_game_marker(arena), record=arena_row)
-    except MatchmakingError as exc:
-        # The pair did not start (task 42.7): the opponent goes back to the list with their own time - unless they are
-        # the one in another game or being started into one right now (a parallel "Play" won them, task 42.23: put back,
-        # they were playing and waiting at once). The presser is not put back: their page repeats "Play" and the next
-        # repeat either finds the game a parallel press started for them or puts them on the list again. On a refusal
-        # about the moment the presser gets "waiting" instead of an error.
-        if exc.code != OPPONENT_BUSY and opponent_since is not None and not await matchmaker.is_engaged(opponent_id):
-            await _mark_waiting(arena_id, opponent_id, opponent_since)
-        if exc.code not in RETRY_PAIRING_CODES:
-            raise
-        return {"waiting": True}
-    return {"game_id": started["game_id"]}
+    return add
 
 
 def _game_marker(arena: Arena) -> JsonObject:
@@ -588,8 +620,8 @@ async def on_game_aborted(db: AsyncSession, game_id: int, no_show: str | None) -
     """
     Arena game cancelled before the first moves (without commit). no_show is the side that did not make the first move: it
     loses,
-    the opponent wins with points. None (the side is unknown, e.g. reconciliation after a failure) — the game is closed without
-    points so that
+    the opponent wins with points (abort_game and the reconciliation of a claimed abort pass it, task 51.6). None (the side
+    is unknown) — the game is closed without points so that
     the arena results do not wait for it forever.
     """
     if no_show in ("white", "black"):
@@ -1055,13 +1087,16 @@ async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tup
     sheets, berserk_counts = arena_results.score_sheets(games), arena_results.berserks(games)
     fire_marks = arena_results.fire_sheets(games)
     # A Swiss bye (task 39.19) has no game row: its points are listed apart, so the score line adds up to the score and
-    # the client can tell the games actually played (games counts the bye too).
-    bye_points = points(1.0, 0)
+    # the client can tell the games actually played (games counts the bye too). Both kinds count: the odd field's bye (a
+    # full point) and a round the player asked to sit out (half a point, task 47.4b). The participant row keeps only the
+    # counts, not the rounds, so the byes follow the games instead of standing in their round's place (task 51.6).
+    full_bye, requested_bye = points(1.0, 0), points(0.5, 0)
     bots = await bot_ids(db, [p.user_id for p, _, _ in rows])
     table = [{"place": i + 1, "username": name, "bot": p.user_id in bots, "score": p.score, "games": p.games, "wins": p.wins,
               "fire": p.streak >= FIRE_AFTER, "rating": p.rating, "performance": perf, "conference": p.conference,
               "sheet": sheets.get(p.user_id, []), "fire_sheet": fire_marks.get(p.user_id, []),
-              "bye_points": [bye_points] * (p.byes or 0), "berserks": berserk_counts.get(p.user_id, 0)}
+              "bye_points": [full_bye] * (p.byes or 0) + [requested_bye] * (p.requested_byes or 0),
+              "berserks": berserk_counts.get(p.user_id, 0)}
              for i, (p, name, perf) in enumerate(rows)]
     numbers = arena_results.summary(games, [p.rating for p, _, _ in rows]) if with_summary else None
     return table, numbers

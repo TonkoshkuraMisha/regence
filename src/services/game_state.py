@@ -78,7 +78,7 @@ from src.core.observability import (
     bounded_label,
 )
 from src.core.types import JsonObject
-from src.db.redis import delete_if_equal, redis_client
+from src.db.redis import delete_if_equal, pexpire_if_equal, redis_client
 from src.db.session import AsyncSessionLocal
 from src.models.active_game import ActiveGamePlayer
 from src.models.game import Game, GameStatus
@@ -685,8 +685,9 @@ class GameStateManager:
         if state and state.get("status") == "in_progress" and int(user_id) in (
                 int(state["white_id"]), int(state["black_id"])):
             return game_id
-        if await self.redis.get(key) == raw:
-            await self.redis.delete(key)
+        # Compare and delete in one transaction (task 51.6): a GET then a DELETE removed the link of a new game written
+        # between the two, and the new game lost its player.
+        await delete_if_equal(self.redis, key, raw)
         return None
 
     async def active_games_of(self, user_ids: Iterable[int]) -> dict[int, tuple[int, int]]:
@@ -1479,8 +1480,9 @@ class GameStateManager:
             await self.redis.set(HEARTBEAT_KEY, now_ms)
             return compensated
         finally:
-            if await self.redis.get(OUTAGE_LOCK_KEY) == token:
-                await self.redis.delete(OUTAGE_LOCK_KEY)
+            # Only our own lock (task 51.6): one that expired and was taken by another process between a GET and a DELETE
+            # would have been removed, letting a third one shift the clocks twice.
+            await delete_if_equal(self.redis, OUTAGE_LOCK_KEY, token)
 
     async def _shift_game_clock(self, game_id: int, gap_ms: int) -> None:
         """Moves the clock timestamps of one running game forward by gap_ms and re-plans its deadline (WATCH/MULTI)."""
@@ -1916,10 +1918,9 @@ class GameStateManager:
         try:
             if await self.redis.set(TIMEOUTS_LEADER_KEY, WORKER_ID, nx=True, px=TIMEOUTS_LEADER_TTL_MS):
                 return True
-            if await self.redis.get(TIMEOUTS_LEADER_KEY) == WORKER_ID:
-                await self.redis.pexpire(TIMEOUTS_LEADER_KEY, TIMEOUTS_LEADER_TTL_MS)
-                return True
-            return False
+            # Renewed only while still ours, in one transaction (task 51.6): a GET then a PEXPIRE extended the key of a
+            # worker that took it over after ours expired between the two, and both ran the loop.
+            return await pexpire_if_equal(self.redis, TIMEOUTS_LEADER_KEY, WORKER_ID, TIMEOUTS_LEADER_TTL_MS)
         except Exception as exc:
             logger.warning("Timeouts leadership check failed, running loop anyway: %s", exc)
             return True
@@ -2181,8 +2182,8 @@ class GameStateManager:
             is_tz = getattr(Game.__table__.c.finished_at.type, "timezone", False)
             now_utc = datetime.now(UTC)
             db_game.finished_at = now_utc if is_tz else now_utc.replace(tzinfo=None)
-            # Arena: a no-show -- a loss for the one who did not make the first move; the side is unknown (reconciliation) --
-            # a game without points.
+            # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
+            # pass the side to move); no side given -- a game without points.
             from src.services import arena as arena_service
             await arena_service.on_game_aborted(db, game_id, no_show)
         await db.commit()  # and releases the lock if the game was already finished
@@ -2279,8 +2280,11 @@ class GameStateManager:
             return "finished"
         if status == "aborted":
             white_id, black_id = int(raw["white_id"]), int(raw["black_id"])
+            # The no-show is the side to move in the claimed state, as in abort_game (task 51.6): without it an arena
+            # first-move no-show finished here closed without the winner's points and without counting the no-show.
             async with AsyncSessionLocal() as db:
-                w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id)
+                w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id,
+                                                                      no_show=side_to_move(raw))
             await self.clear_game_state(game_id)
             try:
                 await self._notify_reconciled(manager, raw, {
