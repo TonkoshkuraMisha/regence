@@ -17,6 +17,7 @@ import {getToken} from '../../services/authToken';
 import {IMPORT_COUNTS, IMPORT_PAGE, importApi, importedGamePath, opponentOf, outcome, rememberNick, savedNick} from '../../services/gameImport';
 import type {ImportedGameView, ImportedList, ImportResult, ImportSource} from '../../services/gameImport';
 import {DailyImport} from './DailyImport';
+import {confirmAction} from '../../services/confirm';
 
 // Source tab: a site by username, or pasting PGN.
 type Tab = ImportSource | 'pgn';
@@ -122,7 +123,7 @@ export function ImportPage() {
     };
 
     const remove = async (game: ImportedGameView) => {
-        if (!window.confirm(t('gameImport.deleteConfirm'))) return;
+        if (!(await confirmAction(t('gameImport.deleteConfirm')))) return;
         try {
             await importApi.remove(game.id);
             reload(offset);

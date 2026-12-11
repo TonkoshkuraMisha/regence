@@ -35,6 +35,8 @@ export const en = {
         close: 'Close',
         closeEsc: 'Close (Esc)',
         cancelEsc: 'Cancel (Esc)',
+        confirmTitle: 'Are you sure?',
+        confirmAction: 'Confirm',
         downloadPgn: 'Download PGN',
         gameReview: 'Game review',
         playAsWhite: '♔ White',

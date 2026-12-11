@@ -42,6 +42,7 @@ import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import {showFailure} from './services/failures';
 import {FailureToasts} from './components/ui/FailureToasts';
+import {ConfirmHost} from './components/ui/ConfirmHost';
 import {dropPushSubscription} from './services/push';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
@@ -701,6 +702,7 @@ export default function App() {
             <TranslationHelper/>
             {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
             <FailureToasts/>
+            <ConfirmHost/>
 
             {showAuthModal && (
                 <AuthModal
