@@ -415,6 +415,13 @@ class MockAsyncRedis:
             return keys[start:]
         return keys[start:end + 1]
 
+    async def zrevrange(self, name, start, end):
+        keys = list(reversed(await self.zrange(name, 0, -1)))
+        return keys[start:] if end == -1 else keys[start:end + 1]
+
+    async def mget(self, keys):
+        return [self.kv.get(key) for key in keys]
+
     async def zrangebyscore(self, name, min_score, max_score):
         zset = self.zsets.get(name, {})
         items = sorted((v, k) for k, v in zset.items() if float(min_score) <= v <= float(max_score))
