@@ -140,7 +140,7 @@ async def test_a_legacy_record_is_read_and_rotated():
     from src.db import redis as redis_module
     await redis_module.redis_client.set(auth_sessions._key("legacy"), "5:2")
     assert await auth_sessions.lookup("legacy") == (5, 2)
-    user_id, version, fresh = await auth_sessions.rotate("legacy")
+    user_id, version, fresh = await auth_sessions.rotate("legacy", version=2)
     assert (user_id, version) == (5, 2) and fresh
     assert await auth_sessions.lookup(fresh) == (5, 2)
 
@@ -225,8 +225,77 @@ async def test_a_sign_in_ends_after_its_absolute_lifetime_however_often_refreshe
     token = await auth_sessions.issue(1, 0, "Mozilla/5.0 Firefox/120.0")
     for _ in range(4):                                          # refreshed every 20 days, always within the slide
         clock[0] += 20 * 86400
-        _, _, token = await auth_sessions.rotate(token)
+        _, _, token = await auth_sessions.rotate(token, version=0)
     assert token is not None                                    # day 80: still signed in
     clock[0] += 20 * 86400                                      # day 100: past REFRESH_SESSION_MAX_DAYS (90)
-    assert await auth_sessions.rotate(token) is None
-    assert await auth_sessions.devices(1, None) == []
+    assert await auth_sessions.rotate(token, version=0) is None
+    assert await auth_sessions.devices(1, None, token_version=0) == []
+
+
+# --- Task 51.8: a revoked device stays gone ---------------------------------------------------------------------------
+
+def _refresh_records() -> dict[str, dict]:
+    """Every refresh-token record in the in-memory Redis double, by key."""
+    import json
+
+    from src.db import redis as redis_module
+    return {key: json.loads(value) for key, value in redis_module.redis_client.kv.items()
+            if key.startswith(auth_sessions.REFRESH_PREFIX)}
+
+
+def _devices(client, access_token: str) -> list[dict]:
+    return client.get("/api/v1/auth/sessions", headers={"Authorization": f"Bearer {access_token}"}).json()["sessions"]
+
+
+def test_after_logout_everywhere_an_old_cookie_brings_no_device_back(client):
+    # Before: the refresh with the old cookie rotated first (a fresh refresh key for 30 days, the device back in the list)
+    # and only then compared the version and answered 401 - a phantom device the player had just signed out.
+    token = _login(client).json()["access_token"]
+    old_cookie = _cookie(client)
+    assert client.post("/api/v1/auth/logout-all", headers={"Authorization": f"Bearer {token}"}).status_code == 204
+    assert _refresh_records() == {}                                   # the listed devices' keys are erased too
+
+    assert _use(client, old_cookie).status_code == 401
+    assert _refresh_records() == {}                                   # no new refresh key was written
+    client.cookies.clear()                                            # the old cookie set by hand stays in the jar
+    fresh = client.post(LOGIN, data={"username": "Sessioner", "password": PASSWORD})
+    sessions = _devices(client, fresh.json()["access_token"])
+    assert len(sessions) == 1 and sessions[0]["current"]              # only the new sign-in
+
+
+def test_after_a_password_change_an_old_cookie_brings_no_device_back(client):
+    token = _login(client).json()["access_token"]
+    old_cookie = _cookie(client)
+    res = client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token}"},
+                      json={"current_password": PASSWORD, "new_password": "another-secret"})
+    assert res.status_code == 200
+    new_cookie, new_token = _cookie(client), res.json()["access_token"]
+    kept = _refresh_records()
+    assert list(kept) == [auth_sessions._key(new_cookie)]             # only this client's new session
+
+    assert _use(client, old_cookie).status_code == 401
+    assert _refresh_records() == kept                                 # the refused refresh wrote nothing
+    client.cookies.set(auth_sessions.REFRESH_COOKIE, new_cookie, path="/api/v1/auth")
+    sessions = _devices(client, new_token)
+    assert len(sessions) == 1 and sessions[0]["current"]
+
+
+async def test_a_rotation_with_a_stale_version_writes_nothing():
+    from src.db import redis as redis_module
+    token = await auth_sessions.issue(11, 0, None)
+    before = dict(redis_module.redis_client.kv), {k: dict(v) for k, v in redis_module.redis_client.store.items()}
+    assert await auth_sessions.rotate(token, None, version=1) is None
+    after = dict(redis_module.redis_client.kv), {k: dict(v) for k, v in redis_module.redis_client.store.items()}
+    assert after == before
+
+
+async def test_the_device_list_drops_a_device_of_an_old_token_version():
+    # A device whose token carries a version the player has since revoked is not signed in: it leaves the list and its
+    # key goes, even if something left them behind.
+    from src.db import redis as redis_module
+    stale = await auth_sessions.issue(12, 0, None)
+    current = await auth_sessions.issue(12, 1, None)
+    listed = await auth_sessions.devices(12, current, token_version=1)
+    assert [device["current"] for device in listed] == [True]
+    assert await redis_module.redis_client.get(auth_sessions._key(stale)) is None
+    assert len(await redis_module.redis_client.hgetall(auth_sessions._sessions_key(12))) == 1

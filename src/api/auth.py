@@ -198,26 +198,40 @@ async def refresh_session(request: Request, response: Response,
     A new short access token from the refresh cookie (task 17.5): the client calls it on page load and shortly before
     the token expires. 401 - there is no session or it was revoked (logout, "log out everywhere", password change, account
     deletion).
+    The version is checked before anything is written (task 51.8): the token's owner is read, compared with the
+    database, and only a token of the player's current version is rotated - a revoked one is erased and refused, it no
+    longer gets a fresh 30-day key and its device back in the list first.
     """
     token = auth_sessions.read_refresh_cookie(request.cookies)
     try:
-        found = await auth_sessions.rotate(token, request.headers.get("user-agent"))
+        owner = await auth_sessions.owner_of(token)
+        user = await db.get(User, owner[0]) if owner else None
+        await end_reads(db)                       # the read is done: no pool connection held across the Redis swap
+        version = (user.token_version or 0) if user is not None else None
+        if owner is not None and (user is None or user.deleted_at is not None or version != owner[1]):
+            await auth_sessions.revoke(token)     # a revoked sign-in: its key and its device go, nothing new is written
+            return _refresh_refused()
+        found = await auth_sessions.rotate(token, request.headers.get("user-agent"),
+                                           version=version) if version is not None else None
     except auth_sessions.SessionStoreUnavailable:
         # Nothing is known about the session: 503 and the cookie stays, so the client retries (task 42.3); a 401 here
         # erased the cookie and signed the player out for good over a Redis blip.
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "session_store_unavailable") from None
-    user = await db.get(User, found[0]) if found else None
-    if (token is None or found is None or user is None or user.deleted_at is not None
-            or (user.token_version or 0) != found[1]):
-        # The response is built here, not by an exception: otherwise clearing the revoked cookie would be lost.
-        rejected = JSONResponse({"detail": error_payload("not_authenticated")}, status_code=401,
-                                headers={"WWW-Authenticate": "Bearer"})
-        auth_sessions.clear_refresh_cookie(rejected)
-        return rejected
+    if user is None or found is None or found[0] != user.id:
+        return _refresh_refused()
     # The rotated token goes to the cookie (task 36.12); within the grace of a replaced token the cookie already has it.
     if found[2] is not None:
         auth_sessions.set_refresh_cookie(response, found[2])
     return {"access_token": create_user_token(user), "token_type": "bearer"}
+
+
+def _refresh_refused() -> JSONResponse:
+    """401 not_authenticated that also clears the refresh cookie (built here, not raised: the cleared cookie would be
+    lost with an exception)."""
+    rejected = JSONResponse({"detail": error_payload("not_authenticated")}, status_code=401,
+                            headers={"WWW-Authenticate": "Bearer"})
+    auth_sessions.clear_refresh_cookie(rejected)
+    return rejected
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -255,7 +269,8 @@ async def issue_ws_ticket(current_user: User = Depends(get_current_user)) -> Jso
 async def my_devices(request: Request, current_user: User = Depends(get_current_user)) -> JsonObject:
     """The signed-in devices of the player (task 36.12): browser and system codes, dates, which one is this."""
     current = auth_sessions.read_refresh_cookie(request.cookies)
-    return {"sessions": await auth_sessions.devices(current_user.id, current)}
+    return {"sessions": await auth_sessions.devices(current_user.id, current,
+                                                    token_version=current_user.token_version or 0)}
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
