@@ -60,3 +60,16 @@ describe('scrubEvent', () => {
         });
     });
 });
+
+describe('a player name in an address (task 49.3)', () => {
+    it('is masked in the page and API paths that carry one, and the routes stay', () => {
+        expect(scrubText('https://regence.club/profile/Kid-1?tab=games')).toBe('https://regence.club/profile/[name]?tab=games');
+        expect(scrubText('/messages/carol')).toBe('/messages/[name]');
+        expect(scrubText('GET /api/v1/messages/with/bob/read')).toBe('GET /api/v1/messages/with/[name]/read');
+        expect(scrubText('/api/v1/feed/user/dave')).toBe('/api/v1/feed/user/[name]');
+        for (const kept of ['/profile/me', '/api/v1/profile/games/5/pgn', '/api/v1/messages/unread', '/api/v1/messages']) {
+            expect(scrubText(kept)).toBe(kept);
+        }
+    });
+});
+
