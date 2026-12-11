@@ -28,7 +28,7 @@ this table or when a guard named here no longer exists.
 | Comment the why and the where from | `tests/test_module_descriptions.py` | Presence only |
 | No magic numbers and no dead code | not guarded | `ruff` catches unused imports and variables, not constants |
 | Errors explicitly | `tests/test_no_silent_except.py`, `frontend/src/__tests__/noSilentCatch.test.ts`, `tests/test_error_codes.py` | No silent catch on either side; refusals are registered codes |
-| Self-review before every pull request | `tests/test_no_blocking_hash.py`, `tests/test_alert_runbooks.py` | The bug classes that can be checked mechanically |
+| Self-review before every pull request | `tests/test_no_blocking_hash.py`, `tests/test_alert_runbooks.py`, `tests/test_route_limits.py` | The bug classes that can be checked mechanically |
 | Tests together with code | not guarded | Reviewed; CI runs every test |
 | Small steps | not guarded | Reviewed |
 | Security and personal data | `tests/test_account_erasure_coverage.py` | Every table that holds a player's data is erased, exported or kept with a reason |
@@ -39,7 +39,7 @@ this table or when a guard named here no longer exists.
 |---|---|---|
 | 5.1 Feature freeze | not guarded | The owner's decision, by name |
 | 5.2 Risk areas need a mini-spec | not guarded | The pull request text; reviewed |
-| 5.3 Proof on real infrastructure | `tests/integration/conftest.py` | The integration suite runs on real PostgreSQL and Redis in CI; a guard that every locking module has such a test comes with task 43.17 (pull request #819) |
+| 5.3 Proof on real infrastructure | `tests/test_lock_integration_guard.py`, `tests/integration/conftest.py` | Every module that locks or relies on Redis atomicity is named by a test that runs on real PostgreSQL and Redis in CI |
 | 5.4 Time is a test input | not guarded | Reviewed; clocks are injected where a lifetime is tested |
 | 5.5 The client's lifecycle is tested | not guarded | Reviewed |
 | 5.6 Operations are code with tests | `.github/workflows/ci.yml` (Production images smoke test), `tests/test_backup_config.py`, `tests/test_deploy_config.py` | The production stack starts, backs up and restores in CI |
