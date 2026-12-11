@@ -29,7 +29,7 @@ import {resolveMoveSound} from '../../../services/soundEngine';
 import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {withTimeLimit} from '../../../services/timeLimit';
-import {GAME_ACTION_ERROR_CODES} from '../types';
+import {SEARCH_ENDING_CODES} from '../types';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -654,9 +654,9 @@ export function useGameSocket({
                     setViewIndex(-1);
                     return;
                 }
-                // A matchmaking refusal (already in a game, out of rating range, stale challenge...)
-                // takes one out of search mode; chat, offer and rate restrictions do not.
-                if (!GAME_ACTION_ERROR_CODES.has(data.code)) {
+                // Only a refusal of the player's own challenge ends the search (task 41.26); any other error -
+                // a chat line, an offer, a rate limit, an internal error - leaves the challenge in the lobby.
+                if (SEARCH_ENDING_CODES.has(data.code)) {
                     searchParamsRef.current = null;
                     setIsSearching(false);
                 }

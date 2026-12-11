@@ -351,6 +351,25 @@ describe('useGameSocket: game events', () => {
         expect(opts.playAudio).toHaveBeenCalledWith('chat');
     });
 
+    it('an unrelated refusal leaves the challenge in the lobby; only a refusal of the challenge itself ends it (task 41.26)', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        const {opts} = mount();
+        await flush();
+        for (const code of ['internal_error', 'invalid_message', 'unknown_action', 'chat_kid_mode', 'db_busy', 'players_busy']) {
+            await emit('error', {code});
+        }
+        await act(async () => {
+            vi.advanceTimersByTime(5 * 60_000);         // minute 5: the search is still on
+        });
+        expect(opts.setIsSearching).not.toHaveBeenCalledWith(false);
+        expect(socket.send).not.toHaveBeenCalledWith('leave_queue', expect.anything());
+        for (const code of ['rating_out_of_range', 'invalid_time_control', 'server_draining']) {
+            opts.setIsSearching.mockClear();
+            await emit('error', {code});
+            expect(opts.setIsSearching).toHaveBeenCalledWith(false);
+        }
+    });
+
     it('server errors: a code leaves the search, "you are already playing" during a game is not an error, a move with a position returns the board', async () => {
         const {opts} = mount();
         await flush();
