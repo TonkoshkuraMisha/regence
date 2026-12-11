@@ -525,6 +525,8 @@ class Matchmaker:
         white_rating = white_user.rating_for(category)
         black_rating = black_user.rating_for(category)
 
+        # Odds with a giver (material, time, tempo); the hourglass is shared and has its own flag.
+        giver_odds_kind = odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None
         new_game = Game(
             white_player_id=white_user.id,
             black_player_id=black_user.id,
@@ -537,6 +539,9 @@ class Matchmaker:
             board_fen=start_fen or chess.STARTING_FEN,
             initial_fen=start_fen,
             hourglass=bool(odds.get("hourglass")),
+            # The odds also go to the row: the Redis state is gone after the end, and a rematch reloads it from here.
+            odds_kind=giver_odds_kind,
+            odds_giver=odds.get("giver") if giver_odds_kind else None,
             white_time_ms=white_ms,
             black_time_ms=black_ms,
             last_move_at=now_ms,
@@ -581,9 +586,9 @@ class Matchmaker:
             "white_time_ms": white_ms,
             "black_time_ms": black_ms,
             "hourglass": bool(odds.get("hourglass")),
-            # Odds with a giver (material, time, tempo): kept in the game state so a rematch gives the same odds to the
-            # same player (task 43.13, P2-07).
-            "odds_kind": odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None,
+            # Odds with a giver (material, time, tempo): kept in the game state and in the games row, so a rematch gives
+            # the same odds to the same player (task 43.13, P2-07; after the end - task 52.1).
+            "odds_kind": giver_odds_kind,
             "odds_giver": odds.get("giver"),
         }
 

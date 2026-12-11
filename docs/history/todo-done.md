@@ -4878,3 +4878,8 @@ PostgreSQL — `integration/test_arena_round_races.py`.
 ### Таск 51.10. Дрібниці (#862)
 `uv` за digest, пул рушіїв після закриття, nginx-охорона всіх маршрутів з паролем, рядок `move_ack` у STANDARD.
 
+## СПРИНТ 52. Повторний зовнішній огляд 12.12.2026
+### Таск 52.1. Фора в реванші після кінця партії (12.12.2026)
+У `games` додано `odds_kind` і `odds_giver` (міграція `b3e7f1a9c4d2`); `_create_game_record` пише їх разом з партією,
+`_recover_state_from_db` повертає в стан — реванш, прийнятий після кінця (стан відновлено з бази), дає ту саму фору тому
+самому гравцю. Тест справжнього шляху: `test_odds_pvp.py::test_a_rematch_after_the_finish_still_gives_the_same_odds`.

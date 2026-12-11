@@ -213,3 +213,25 @@ async def test_a_rematch_gives_the_same_odds_to_the_same_player(db_session, kind
     assert (int(state["white_time_ms"]), int(state["black_time_ms"])) == (expected_white, expected_black)
     assert (game.initial_fen or chess.STARTING_FEN) == (odds.odds_fen(kind, chess.BLACK) or chess.STARTING_FEN)
     assert game.is_rated is False
+
+
+@pytest.mark.parametrize("kind", ["queen", "time", "tempo"])
+async def test_a_rematch_after_the_finish_still_gives_the_same_odds(db_session, kind):
+    """
+    The real path (re-audit of 12.12): finishing a game removes its Redis state, and accept_rematch reloads it from the
+    games row (_load_game -> _recover_state_from_db). The odds must survive that, not only a state read before the end.
+    """
+    a, b = await _users(db_session, 1500, 1500)
+    invite = await matchmaker.create_private_invite(a.id, "a", 1500, *TC, color_pref="white", odds_kind=kind,
+                                                    odds_giver="creator")      # a gives the odds, playing white
+    first = await matchmaker.start_game_from_invite(invite["code"], b.id, db=db_session)
+    await state_manager.claim_game_end(first["game_id"], "1-0", "resignation")
+    await state_manager.finish_game(db_session, first["game_id"], "1-0", termination="resignation")
+
+    reloaded = await state_manager.get_game_state(first["game_id"], viewer_id=b.id)   # what accept_rematch sees
+    assert (reloaded["odds_kind"], reloaded["odds_giver"]) == (kind, "white")
+    rematch = await create_rematch_game(db_session, reloaded)
+    state = await state_manager.get_game_state(rematch["game_id"])
+    assert state["odds_giver"] == "black"                                          # a still gives them, now as black
+    expected_white, expected_black = odds.odds_times(kind, chess.BLACK, TC[0])
+    assert (int(state["white_time_ms"]), int(state["black_time_ms"])) == (expected_white, expected_black)
