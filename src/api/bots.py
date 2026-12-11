@@ -1081,7 +1081,9 @@ async def save_bot_game(
         tournament_result = tournament_service.loss_for(payload.player_color) if tournament_forfeit else result
         # The result goes to the tournament; the bot games opened by it are counted by the worker.
         # All tournaments are rated (owner's decision): the player's rating - by the game result in the tournament.
-        rating_change = tournament_service.apply_rating(current_user, tournament_game, tournament_result)
+        # The player's row under its lock (task 43.14, P2-15): a PvP game finishing at the same moment cannot lose this.
+        rated = await tournament_service.locked_rated_user(db, current_user.id)
+        rating_change = tournament_service.apply_rating(rated, tournament_game, tournament_result)
         new_game.is_rated = True
         if tournament_game.color == "white":
             new_game.white_initial_rating, new_game.white_rating_delta = rating_change.before, rating_change.delta
