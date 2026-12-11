@@ -160,7 +160,8 @@ For each section: what it does → files → where the data comes from → how i
   with a guardian code), sign-in, long-lived session, password change, optional e-mail with password reset, export of
   one's own data, kid mode, account deletion with a grace period (the account closes at once, can be restored by
   logging in for `ACCOUNT_DELETION_GRACE_DAYS` = 10 days, then it is anonymised: personal and social data erased, the
-  games stay with the opponents without a name).
+  games stay with the opponents without a name - the PGN tags, other players' notifications and the cards in their
+  posts and messages are rewritten to `deleted_<id>` too, task 51.2).
 - **Files.** `src/api/auth.py` (`/login`, `/restore`), `src/api/account.py` (`/export`, `/delete`, `/kid-mode`,
   `/accept-terms`),
   `src/api/deps.py` (`refuse_kid_mode`), `src/core/security.py` (password hash, JWT), `src/services/password_policy.py`
@@ -168,7 +169,9 @@ For each section: what it does → files → where the data comes from → how i
   `src/services/auth_sessions.py`,
   `email_links.py`, `mailer.py`, `mail_suppression.py` + `src/api/mail.py` (Brevo's delivery webhook: a bounced or
   complaining address gets no more letters, task 41.1), `account.py` (export of everything the deletion erases — a test keeps the two lists
-  in step; request, restore, daily purge `purge_deleted_accounts`),
+  in step; request, restore, daily purge `purge_deleted_accounts`), `account_names.py` (every stored copy of a
+  player's name - `NAME_COPIES` - and the rewrite of those copies on anonymisation; a guard test fails on a name-like
+  or JSON column, or a notification name key, that is not listed),
   `account_state.py` (one rule "the account is open" for profiles, search, leaderboards, feeds and messages),
   `kid_mode.py` (what kid mode closes: free-text game chat, messages, the feed, the study room chat), `onboarding.py`,
   `legal.py` (consent and the age rule at registration, re-acceptance of a new edition via `consent_outdated` in

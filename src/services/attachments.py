@@ -19,6 +19,8 @@ public), so a game or tournament card never stores a child's name - the side is 
 a tournament), and the client shows "Hidden player"; a child's game in progress is attachment_invalid for an author it is
 hidden from (kid_mode.live_game_hidden), as for an unknown game. A card stored earlier, or before its player turned kid
 mode on, still carries the name: hide_children applies kid_mode.hidden_kids for each reader when the cards are shown.
+The account names a card snapshots are under CARD_NAME_KEYS; an account deletion rewrites them in every stored card
+(src/services/account_names.py, task 51.2).
 Callers: src/services/direct_messages.py (kinds MESSAGE_KINDS) and src/services/feed.py (POST_KINDS).
 """
 
@@ -43,6 +45,10 @@ from src.services import kid_mode
 # Card kinds that can be attached to a direct message, and to a feed post (which also allows one's own achievement).
 MESSAGE_KINDS = ("game", "position", "puzzle", "lesson", "tournament", "library")
 POST_KINDS = (*MESSAGE_KINDS, "achievement")
+# The card keys that snapshot an account's username, per kind (task 51.2, GDPR): when that account is anonymised,
+# account_names.scrub rewrites them in the stored cards of everyone's posts and messages. A library card names the
+# players of an archive game, not accounts, so it is not listed.
+CARD_NAME_KEYS: dict[str, tuple[str, ...]] = {"game": ("white", "black"), "tournament": ("owner",)}
 # Valid format of a lesson identifier and an achievement code (checked before touching the database).
 LESSON_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 ACHIEVEMENT_CODE = re.compile(r"^[a-z0-9_]{1,32}$")
