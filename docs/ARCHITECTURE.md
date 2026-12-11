@@ -368,6 +368,9 @@ For each section: what it does → files → where the data comes from → how i
   draw is 1; after two wins in a row the points are doubled ("fire"). There are also Swiss arenas by rounds: their
   pairs follow the FIDE Dutch criteria through a maximum weight matching (`swiss_pairing.py`, task 47.3, ADR-010), in
   a thread (the loop keeps serving, slower for those ~3 s); a Swiss division holds 256 players.
+- **Pairing on "Play"** (`arena.ready`). The nearest waiting player is tried first; if that opponent cannot start (in
+  another game, reserved by a parallel start), the next nearest is tried, up to `MAX_PAIRING_ATTEMPTS`. A player in a
+  live game outside the arena is refused with `self_in_game` and not put on the line (task 51.6).
 - **Files.** `src/services/arena.py` (rules), `arena_schedule.py` (schedule), `conferences.py` (conferences),
   `house_bots.py` (the bots that play in conference arenas),
   `src/api/arenas.py`, `src/api/conferences.py`; client — `components/arena/`.

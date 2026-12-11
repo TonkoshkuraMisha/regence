@@ -39,7 +39,7 @@ from fastapi import WebSocket
 
 from src.core.config import settings
 from src.core.instance import WORKER_ID
-from src.db.redis import redis_client
+from src.db.redis import delete_if_equal, redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,8 @@ class ConnectionManager:
         self._board_sockets: dict[int, set[WebSocket]] = {}
         # The deferred "left the last board" checks of a board turned off (set_board): kept so they are not collected.
         self._board_checks: set[asyncio.Task[None]] = set()
+        # Board sockets a failed send already forgot (_drop_dead_socket): their disconnect still counts a board as left.
+        self._lost_boards: set[WebSocket] = set()
         # websocket -> (user_id, connection_id in the Redis presence)
         self._connections: dict[WebSocket, tuple[int, str]] = {}
         self.redis = redis_client
@@ -457,16 +459,7 @@ class ConnectionManager:
         closing = list(self._user_sockets.pop(uid, set())) if websocket is None else [websocket]
         closed_board = False
         for ws in closing:
-            if ws in self._board_sockets.get(uid, ()):
-                closed_board = True
-                await self._drop_board(uid, ws)
-            sockets = self._user_sockets.get(uid)
-            if sockets is not None:
-                sockets.discard(ws)
-            conn = self._connections.pop(ws, None)
-            self._forget_ip(ws)
-            if conn is not None:
-                await self._presence_remove(uid, conn[1])
+            closed_board = await self._forget_socket(uid, ws) or closed_board
 
         if self._has_open_sockets(uid):
             self.active_connections[uid] = next(iter(self._user_sockets[uid]))
@@ -499,6 +492,43 @@ class ConnectionManager:
         await self._left_boards(uid, any_socket_is_back=True)
         logger.info("User %s disconnected.", uid)
 
+    async def _forget_socket(self, uid: int, ws: WebSocket) -> bool:
+        """
+        Removes one closed socket from every local map - the player's sockets, boards, connections (the heartbeat's
+        source) and the per-address count - and its marks from the Redis presence. Returns whether it showed a board: now,
+        or when a failed send already forgot it (_drop_dead_socket), so disconnect still judges the last board's leave.
+        """
+        closed_board = ws in self._lost_boards
+        self._lost_boards.discard(ws)
+        if ws in self._board_sockets.get(uid, ()):
+            closed_board = True
+            await self._drop_board(uid, ws)
+        sockets = self._user_sockets.get(uid)
+        if sockets is not None:
+            sockets.discard(ws)
+        conn = self._connections.pop(ws, None)
+        self._forget_ip(ws)
+        if conn is not None:
+            await self._presence_remove(uid, conn[1])
+        return closed_board
+
+    async def _drop_dead_socket(self, uid: int, ws: WebSocket) -> None:
+        """
+        A socket that could not take a message leaves every map at once (task 51.6): it used to leave only the player's
+        sockets, so until the connection handler noticed the close (up to ~20 s) is_at_board() still saw it and the
+        heartbeat kept renewing a dead socket's presence. The leave itself (the game's "left", spectating, the lobby) is
+        still judged by disconnect when the handler gets there: a board this socket showed is remembered for it.
+        """
+        if await self._forget_socket(uid, ws):
+            self._lost_boards.add(ws)
+        sockets = self._user_sockets.get(uid)
+        if sockets:
+            if self.active_connections.get(uid) not in sockets:
+                self.active_connections[uid] = next(iter(sockets))
+        else:
+            self._user_sockets.pop(uid, None)
+            self.active_connections.pop(uid, None)
+
     # ------------------------------------------------------------------ delivery
 
     async def send_to_socket(self, websocket: WebSocket, message: dict[str, Any]) -> bool:
@@ -514,6 +544,9 @@ class ConnectionManager:
             # A client that cannot take a message in time is dropped and resyncs on reconnect (task 35.8).
             logger.warning("Dropping a slow WebSocket: a send took longer than %ss", settings.WS_SEND_TIMEOUT_S)
             await self._close_quietly(websocket)
+            conn = self._connections.get(websocket)
+            if conn is not None:
+                await self._drop_dead_socket(conn[0], websocket)
             return False
         except Exception as exc:  # already closed: the connection handler sees the close and cleans up
             logger.info("A message to a closed socket was not delivered: %r", exc)
@@ -522,7 +555,7 @@ class ConnectionManager:
     async def _deliver_local(self, user_id: int, raw_text: str) -> bool:
         """
         Instantly sends JSON to all of the user's tabs open on this worker. Returns whether at least one
-        got it; sockets that could not be sent to are dropped from the registry.
+        got it; sockets that could not be sent to leave every map at once (_drop_dead_socket).
         """
         uid = int(user_id)
         sockets = list(self._user_sockets.get(uid, set()))
@@ -545,10 +578,7 @@ class ConnectionManager:
                 dead_sockets.append(ws)
 
         for dead_ws in dead_sockets:
-            if uid in self._user_sockets:
-                self._user_sockets[uid].discard(dead_ws)
-            if self.active_connections.get(uid) is dead_ws:
-                self.active_connections.pop(uid, None)
+            await self._drop_dead_socket(uid, dead_ws)
 
         return delivered
 
@@ -633,8 +663,9 @@ class ConnectionManager:
     async def remove_spectator(self, game_id: int, user_id: int) -> None:
         gid, uid = int(game_id), int(user_id)
         await self.redis.srem(_spectators_key(gid), str(uid))
-        if await self.redis.get(_spectating_key(uid)) == str(gid):
-            await self.redis.delete(_spectating_key(uid))
+        # Compare and delete in one transaction (task 51.6): a GET then a DELETE removed the back reference of a game the
+        # player started watching between the two.
+        await delete_if_equal(self.redis, _spectating_key(uid), str(gid))
 
     async def remove_user_from_all_spectating(self, user_id: int) -> None:
         """
@@ -644,7 +675,7 @@ class ConnectionManager:
         gid = await self.redis.get(_spectating_key(uid))
         if gid:
             await self.redis.srem(_spectators_key(int(gid)), str(uid))
-            await self.redis.delete(_spectating_key(uid))
+            await delete_if_equal(self.redis, _spectating_key(uid), gid)   # not a game they began watching meanwhile
 
     async def get_spectator_ids(self, game_id: int) -> set[int]:
         members = await self.redis.smembers(_spectators_key(int(game_id)))
