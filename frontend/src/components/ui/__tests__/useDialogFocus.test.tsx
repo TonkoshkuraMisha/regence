@@ -71,6 +71,74 @@ describe('useDialogFocus', () => {
     });
 });
 
+function AutoFocusHarness() {
+    const [open, setOpen] = useState(false);
+    const dialog = useRef<HTMLDivElement>(null);
+    useDialogFocus(dialog, open);
+    return (
+        <div>
+            <button type="button" onClick={() => setOpen(true)}>report</button>
+            {open && (
+                <div ref={dialog} role="dialog" aria-label="report dialog">
+                    <textarea aria-label="what happened" autoFocus/>
+                    <button type="button" onClick={() => setOpen(false)}>send</button>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function NestedHarness() {
+    const [outer, setOuter] = useState(false);
+    const [inner, setInner] = useState(false);
+    const outerRef = useRef<HTMLDivElement>(null);
+    const innerRef = useRef<HTMLDivElement>(null);
+    useDialogFocus(outerRef, outer);
+    useDialogFocus(innerRef, inner);
+    return (
+        <div>
+            <button type="button" onClick={() => setOuter(true)}>settings</button>
+            {outer && (
+                <div ref={outerRef} role="dialog" aria-label="outer">
+                    <button type="button" onClick={() => setInner(true)}>confirm step</button>
+                    <button type="button">outer other</button>
+                </div>
+            )}
+            {inner && (
+                <div ref={innerRef} role="dialog" aria-label="inner">
+                    <button type="button" onClick={() => setInner(false)}>yes</button>
+                    <button type="button">no</button>
+                </div>
+            )}
+        </div>
+    );
+}
+
+describe('useDialogFocus: review of #882', () => {
+    it('an autoFocus field keeps its focus, and closing still returns focus to the opener', async () => {
+        const user = userEvent.setup();
+        render(<AutoFocusHarness/>);
+        await user.click(screen.getByText('report'));
+        expect(screen.getByLabelText('what happened')).toHaveFocus();
+        await user.click(screen.getByText('send'));
+        expect(screen.getByText('report')).toHaveFocus();
+    });
+
+    it('a dialog opened from another one keeps Tab, and closing it returns focus into the first one', async () => {
+        const user = userEvent.setup();
+        render(<NestedHarness/>);
+        await user.click(screen.getByText('settings'));
+        await user.click(screen.getByText('confirm step'));
+        expect(screen.getByText('yes')).toHaveFocus();
+        await user.tab();
+        expect(screen.getByText('no')).toHaveFocus();
+        await user.tab();
+        expect(screen.getByText('yes')).toHaveFocus();            // the inner dialog keeps Tab, the outer does not steal it
+        await user.click(screen.getByText('yes'));                // closes the inner one
+        expect(screen.getByText('confirm step')).toHaveFocus();
+    });
+});
+
 function ModalHarness() {
     const [open, setOpen] = useState(false);
     return (
