@@ -12,7 +12,7 @@ import {emitSocketEvent, mockFetchRouter} from '../../test/mocks';
 import {setToken} from '../../services/authToken';
 
 vi.mock('../../services/gameSocket', () => ({
-    gameSocket: {connect: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
+    gameSocket: {connect: vi.fn(), setBoard: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
 }));
 
 vi.mock('../../services/soundEngine', async (importOriginal) => {

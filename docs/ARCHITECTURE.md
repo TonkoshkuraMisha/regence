@@ -59,7 +59,10 @@ no unknown fields, strict types, limits; an unknown action gets `unknown_action`
 protocol has a version (`v` in every message, `protocol_version` in `connected`; version 2 requires the half-move number
 `ply` of a move; a message without `v` is an old tab, still served). Each action has its own handler function in `ACTION_HANDLERS`,
 a rate limit by group (`WS_RATE_LIMITS`) and a short database session per action — the database connection is released
-before the response is sent to the network (`ActionContext.release_db`).
+before the response is sent to the network (`ActionContext.release_db`). Every signed-in tab holds a socket (task 44.1);
+a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
+on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
+`connection_manager.set_board`, Redis `presence:board:{uid}`); the board limits count boards, `WS_MAX_SOCKETS_*` all sockets.
 
 ## 3. Where the data lives
 

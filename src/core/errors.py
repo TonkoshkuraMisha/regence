@@ -307,6 +307,7 @@ ERROR_MESSAGES: dict[str, str] = {
     # --- actions in a game (WebSocket) ----------------------------------------------------------------
     "spectate_unavailable": "The game is already over or was not found",
     "session_store_unavailable": "Sign-in is briefly unavailable, please try again in a moment",
+    "boards_full": "Too many boards are open ({max} at most) - close a game tab",
     "spectators_full": "This game has as many spectators as it can take - try again a little later",
     "chat_forbidden": "Only the players of the game can write in its chat",
     "draw_offer_too_soon": "A draw can be offered once per move",

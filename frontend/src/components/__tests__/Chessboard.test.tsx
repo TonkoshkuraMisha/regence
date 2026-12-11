@@ -25,6 +25,7 @@ import {fastSaveRetries} from '../../test/fastSaveRetries';
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
+        setBoard: vi.fn(),
         disconnect: vi.fn(),
         send: vi.fn(),
         on: vi.fn(),

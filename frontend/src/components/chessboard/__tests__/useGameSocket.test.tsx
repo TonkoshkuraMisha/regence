@@ -21,6 +21,7 @@ const socket = vi.hoisted(() => {
         }),
         send: vi.fn(),
         connect: vi.fn(),
+        setBoard: vi.fn(),
         isOnline: vi.fn(() => true),
     };
 });

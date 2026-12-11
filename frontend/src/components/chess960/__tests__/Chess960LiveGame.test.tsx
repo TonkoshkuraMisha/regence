@@ -10,6 +10,7 @@ const handlers = new Map<string, (data: any) => void>();
 vi.mock('../../../services/gameSocket', () => ({
     gameSocket: {
         connect: vi.fn(),
+        setBoard: vi.fn(),
         send: vi.fn(),
         on: vi.fn((event: string, cb: (data: any) => void) => handlers.set(event, cb)),
         off: vi.fn((event: string) => handlers.delete(event)),

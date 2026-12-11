@@ -215,6 +215,8 @@ class ActionContext:
     """
     user: User
     db: AsyncSession
+    # The socket the action came on - for the actions about the connection itself ("board").
+    websocket: WebSocket | None = None
 
     async def send(self, payload: JsonObject, *, keep: bool = True) -> None:
         """
@@ -358,6 +360,20 @@ async def _join_queue(ctx: ActionContext, data: JsonObject) -> None:
     )
     if matched_game_id is None:
         await ctx.send({"event": "queue_joined"})
+
+
+@action("board")
+async def _board(ctx: ActionContext, data: JsonObject) -> None:
+    """
+    The tab shows a board where a game is played, or left it (task 45.13): leaving the last board of the player is what
+    tells the opponent "left" and takes the lobby challenge down - not closing the last tab of the site. A board over the
+    limits (WS_MAX_CONNECTIONS_*) is refused with boards_full; the tab stays connected as a plain page.
+    """
+    if ctx.websocket is None:
+        raise _Ignore
+    await ctx.release_db()
+    if not await manager.set_board(ctx.websocket, ctx.user.id, bool(data["on"])):
+        await ctx.error("boards_full", max=settings.WS_MAX_CONNECTIONS_PER_USER)
 
 
 @action("leave_queue")
@@ -1029,9 +1045,10 @@ async def _dispatch_action(
         action_name: str,
         handler: ActionHandler,
         data: JsonObject,
+        websocket: WebSocket | None = None,
 ) -> None:
     """
-    Performs one action in its own short DB session.
+    Performs one action in its own short DB session (websocket - the socket it came on, for ActionContext).
 
     The session is closed right after the action and the connection returns to the pool. One session for
     the whole WebSocket connection would keep a transaction open while the player is connected: with a couple of
@@ -1043,7 +1060,7 @@ async def _dispatch_action(
     game_id = data.get("game_id")
     bind_log_context(game_id=game_id if isinstance(game_id, int) else None, action=action_name)
     async with session_factory() as db:
-        ctx = ActionContext(user=user, db=db)
+        ctx = ActionContext(user=user, db=db, websocket=websocket)
         try:
             await handler(ctx, data)
         except _Ignore:
@@ -1077,9 +1094,9 @@ WS_RATE_LIMITS: dict[str, tuple[int, int]] = {
     "chat": (5, 10),
     "offers": (6, 60),
     "lobby": (20, 10),
-    # Answers to the lag probe (one per PING_EVERY_S on every connection, up to WS_MAX_CONNECTIONS_PER_USER): their own
+    # Answers to the lag probe (one per PING_EVERY_S on every connection, up to WS_MAX_SOCKETS_PER_USER): their own
     # bucket, so many tabs never use up "other" and a resignation or a draw acceptance is not refused (task 39.19).
-    "probe": (2 * 10 // lag_probe.PING_EVERY_S * settings.WS_MAX_CONNECTIONS_PER_USER + 4, 10),
+    "probe": (2 * 10 // lag_probe.PING_EVERY_S * settings.WS_MAX_SOCKETS_PER_USER + 4, 10),
     "other": (30, 10),
 }
 _ACTION_GROUPS = {
@@ -1087,7 +1104,7 @@ _ACTION_GROUPS = {
     "chat_message": "chat",
     "offer_draw": "offers", "offer_rematch": "offers", "claim_abandoned": "offers",
     "pong": "probe",
-    "join_queue": "lobby", "leave_queue": "lobby", "accept_challenge": "lobby",
+    "join_queue": "lobby", "leave_queue": "lobby", "accept_challenge": "lobby", "board": "lobby",
     "create_invite": "lobby", "accept_invite": "lobby",
 }
 # A connection that keeps sending messages over the limit is closed: an honest client
@@ -1144,7 +1161,7 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
 
 
 async def _handle_message(
-        session_factory: async_sessionmaker[AsyncSession], user: User, raw: str,
+        session_factory: async_sessionmaker[AsyncSession], user: User, raw: str, websocket: WebSocket | None = None,
 ) -> bool:
     """Parses and executes one message. False - the message was rejected (counted towards flood)."""
     if len(raw) > WS_MAX_MESSAGE_CHARS:
@@ -1173,7 +1190,7 @@ async def _handle_message(
         await _reject(user, action_name, data, "rate_limited")
         return False
 
-    await _dispatch_action(session_factory, user, action_name, handler, parsed.fields)
+    await _dispatch_action(session_factory, user, action_name, handler, parsed.fields, websocket)
     return True
 
 
@@ -1221,7 +1238,7 @@ async def matchmaking_endpoint(
 
         while True:
             raw = await websocket.receive_text()
-            accepted = await _handle_message(session_factory, current_user, raw)
+            accepted = await _handle_message(session_factory, current_user, raw, websocket)
             if not accepted and strikes.add() >= WS_MAX_STRIKES:
                 logger.warning("Closing WebSocket of user %s: message flood", current_user.id)
                 await websocket.close(code=WS_CLOSE_FLOOD)

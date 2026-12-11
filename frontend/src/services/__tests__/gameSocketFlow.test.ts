@@ -61,6 +61,32 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         vi.unstubAllGlobals();
     });
 
+    it('a board says so on the open socket, once per change, and first thing after every reconnection (task 45.13)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        const first = FakeWebSocket.instances[0];
+        first.open();
+        gameSocket.setBoard(true);
+        gameSocket.setBoard(true);                          // a second board component: no second message
+        const boards = (socket: FakeWebSocket) => socket.sent.map((m) => JSON.parse(m)).filter((m) => m.action === 'board');
+        expect(boards(first)).toEqual([{action: 'board', v: PROTOCOL_VERSION, on: true}]);
+
+        first.onclose?.({code: 1006});
+        gameSocket.send('join_queue', {base_time_ms: 180000, increment_ms: 0, rated: true});    // queued while offline
+        await vi.advanceTimersByTimeAsync(5_000);
+        const second = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+        second.open();
+        expect(JSON.parse(second.sent[0])).toEqual({action: 'board', v: PROTOCOL_VERSION, on: true});   // before the join
+        expect(JSON.parse(second.sent[1]).action).toBe('join_queue');
+
+        gameSocket.setBoard(false);
+        expect(boards(second)).toHaveLength(1);              // one board component still shown
+        gameSocket.setBoard(false);
+        expect(boards(second)[1]).toEqual({action: 'board', v: PROTOCOL_VERSION, on: false});
+        second.onclose?.({code: 1006});                     // leave the shared socket as the next test expects it
+    });
+
     it('the connection state: online when open, reconnecting after a drop, offline without network, at once back', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
         const states: string[] = [];

@@ -102,6 +102,11 @@ class Pong(_Message):
     n: Annotated[str, Field(min_length=1, max_length=MAX_OPTION_CHARS)]
 
 
+class Board(_Message):
+    """The tab shows a board where a game is played (on) or left it (task 45.13, connection_manager.set_board)."""
+    on: bool
+
+
 class LeaveSpectate(_Message):
     """Without game_id - stop watching every game."""
     game_id: Id | None = None
@@ -154,6 +159,7 @@ ACTION_SCHEMAS: dict[str, type[_Message]] = {
     "chat_history": _GameAction,
     "make_move": MakeMove,
     "pong": Pong,
+    "board": Board,
     "claim_abandoned": ClaimAbandoned,
     **{name: _GameAction for name in (
         "abort_game", "berserk", "resign",

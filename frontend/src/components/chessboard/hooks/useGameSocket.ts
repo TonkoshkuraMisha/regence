@@ -259,6 +259,12 @@ export function useGameSocket({
     useEffect(() => {
         spectatingRef.current = spectatingGameId;
     }, [spectatingGameId]);
+    // This page is a board (task 45.13): while it is shown the server counts the player at the game; leaving it for
+    // another page tells the opponent the player left and takes a lobby challenge down.
+    useEffect(() => {
+        gameSocket.setBoard(true);
+        return () => gameSocket.setBoard(false);
+    }, []);
     const isSearchingRef = useRef(isSearching);
     useEffect(() => {
         isSearchingRef.current = isSearching;
