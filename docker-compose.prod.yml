@@ -100,7 +100,13 @@ services:
     # AOF: the state of running games and the Celery queue survive a Redis restart.
     # Every write reaches the disk before Redis replies (appendfsync always): an acknowledged move survives a crash
     # (task 35.1; the API checks this at startup - game_state.check_redis_durability).
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+    # A memory cap below the container's (owner decision of 11.12.2026, review item 4, option "a"): at REDIS_MAXMEMORY
+    # Redis refuses new writes (noeviction - no game state or session is ever evicted) instead of being killed by the
+    # kernel at mem_limit; the room above it (~40%) is for the allocator's fragmentation (RSS runs 10-30% above
+    # used_memory), the AOF rewrite fork and the client buffers. RegenceRedisMemoryHigh warns at 85% of the cap,
+    # RegenceRedisNoMemoryCap when the cap is missing.
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always",
+              "--maxmemory", "${REDIS_MAXMEMORY:-600mb}", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
