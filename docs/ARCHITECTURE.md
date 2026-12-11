@@ -48,7 +48,9 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
    statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
-   them is `db_busy` (503, a WebSocket refusal), not a 500.
+   them is `db_busy` (503, a WebSocket refusal), not a 500. One random row of a filtered query (a puzzle, a defence
+   drill) is `src/db/sampling.pick_random` - a random id pivot on the primary key, not `ORDER BY random()` over every
+   matching row (task 43.14).
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.
