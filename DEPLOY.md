@@ -734,6 +734,11 @@ The `beat` service (`celery beat`) runs tasks from `src/worker/celery_app.py` (`
 
 There must be exactly one beat process per stack: two processes will send every task twice.
 
+**Time limits (task 43.9).** Every task has a soft and a hard time limit (`CELERY_TASK_SOFT_TIME_LIMIT_S` 600 s,
+`CELERY_TASK_TIME_LIMIT_S` 900 s; the long ones - self-play 55/60 min, a tournament game of two bots and the daily
+batches 25/30 min, `LONG_TASK_LIMITS`): a hung task is stopped and its worker child replaced instead of holding the
+queue. A task over its limit shows in the worker log as `SoftTimeLimitExceeded` / `TimeLimitExceeded`.
+
 ## 8e. Arenas and conferences
 
 Arenas are created by the API itself when the list is requested, 6 hours ahead, per the schedule in `src/services/arena_schedule.py`:

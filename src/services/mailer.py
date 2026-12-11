@@ -29,13 +29,13 @@ long as the file lives. Only the worker opens it, right before delivery.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import smtplib
 from email.message import EmailMessage
 from typing import Literal
 
 from src.core.config import settings
+from src.core.executors import run_light
 from src.db.session import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
@@ -226,6 +226,6 @@ async def send(to: str, subject: str, body: str) -> None:
     if await task_dispatch.schedule_mail(to, subject, body):
         return
     try:
-        await asyncio.to_thread(deliver, to, subject, body)
+        await run_light(deliver, to, subject, body)   # the light pool (task 43.9)
     except (OSError, smtplib.SMTPException):
         logger.exception("mail to %s failed (sent directly: the queue is unavailable)", to)

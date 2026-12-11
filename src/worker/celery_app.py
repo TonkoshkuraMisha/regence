@@ -102,7 +102,25 @@ celery_app = Celery(
     include=["src.worker.tasks"]
 )
 
+# Tasks that legitimately run long (task 43.9): their (soft, hard) limits in seconds, instead of the default
+# CELERY_TASK_SOFT_TIME_LIMIT_S / CELERY_TASK_TIME_LIMIT_S - self-play plays many games, a tournament game of two bots is a
+# whole game of engine moves, the daily batches walk large tables or remote services.
+LONG_TASK_LIMITS: dict[str, tuple[int, int]] = {
+    "bot_selfplay": (3300, 3600),
+    "simulate_tournament_game": (1500, 1800),
+    "import_subscriptions": (1500, 1800),
+    "archive_move_telemetry": (1500, 1800),
+    "index_missed_positions": (1500, 1800),
+    "purge_deleted_accounts": (1500, 1800),
+}
+
 celery_app.conf.update(
+    # Every task has a time limit (task 43.9): a hung one - an engine, a network call, a lock - no longer holds a worker
+    # child for ever; the soft limit lets the task log and clean up, the hard one replaces the child.
+    task_soft_time_limit=settings.CELERY_TASK_SOFT_TIME_LIMIT_S,
+    task_time_limit=settings.CELERY_TASK_TIME_LIMIT_S,
+    task_annotations={name: {"soft_time_limit": soft, "time_limit": hard}
+                      for name, (soft, hard) in LONG_TASK_LIMITS.items()},
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
