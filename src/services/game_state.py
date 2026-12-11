@@ -1977,6 +1977,13 @@ class GameStateManager:
         # We mark the time before the pass: a failed reconciliation must not repeat every half second.
         self._last_reconcile_ms = now_ms
         await self.reconcile_unfinished_games(now_ms, manager=manager)
+        # Challenges of players gone with a crashed worker (task 43.13, P2-02).
+        from src.services.connection_manager import manager as connections
+        from src.services.matchmaker import matchmaker
+        try:
+            await matchmaker.prune_absent_challengers(connections.is_user_online)
+        except Exception:
+            logger.exception("Pruning the lobby challenges of absent players failed")
 
     def _record_timeout_failure(self, game_id: int, now_ms: int) -> None:
         """Counts a game check failure and postpones the next attempt (exponentially, no longer than TIMEOUT_RETRY_MAX_MS)."""

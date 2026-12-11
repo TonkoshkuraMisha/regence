@@ -315,3 +315,36 @@ async def test_a_challenge_cancelled_during_a_failed_start_stays_cancelled(db_se
     with pytest.raises(MatchmakingError):
         await matchmaker.accept_challenge(a.id, b.id, None, db=db_session)
     assert [p for p in await matchmaker.get_queue_players() if p["user_id"] == a.id] == []
+
+
+async def test_challenges_of_absent_players_are_pruned_and_present_ones_kept(db_session):
+    """Task 43.13 (P2-02): a crashed worker ran no cleanup - its players' challenges stayed and gave games against nobody."""
+    from tests.test_casual_games import _users
+
+    gone, here = await _users(db_session, 1500, 1500)
+    # Different controls, so the second challenge does not simply accept the first.
+    await matchmaker.join_queue(gone.id, "gone", 1500, 180000, 2000, db=db_session)
+    await matchmaker.join_queue(here.id, "here", 1500, 600000, 0, db=db_session)
+
+    async def is_online(uid: int) -> bool:
+        return uid == here.id
+
+    assert await matchmaker.prune_absent_challengers(is_online) == [gone.id]
+    assert [p["user_id"] for p in await matchmaker.get_queue_players()] == [here.id]
+
+
+async def test_the_leader_pass_prunes_ghost_challenges(db_session, monkeypatch):
+    from src.services import game_state as gs
+    from src.services.connection_manager import manager
+    from tests.test_casual_games import _users
+
+    (ghost,) = await _users(db_session, 1500)
+    await matchmaker.join_queue(ghost.id, "ghost", 1500, 180000, 2000, db=db_session)
+
+    async def nothing(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr(gs.state_manager, "reconcile_unfinished_games", nothing)
+    monkeypatch.setattr(gs.state_manager, "_last_reconcile_ms", 0)
+    await gs.state_manager._maybe_reconcile(manager)       # no socket anywhere: the challenge is a ghost
+    assert await matchmaker.get_queue_players() == []

@@ -371,6 +371,23 @@ class Matchmaker:
         )
         return None
 
+    async def prune_absent_challengers(self, is_online: Callable[[int], Awaitable[bool]]) -> list[int]:
+        """
+        Takes down the lobby challenges of players with no live connection anywhere (task 43.13, P2-02): a challenge is
+        removed when its player's last socket closes, but a worker that crashed ran no cleanup, and its players' challenges
+        stayed in the lobby for good - an acceptor got a game against nobody. Run by the leader's periodic pass
+        (game_state._maybe_reconcile); presence goes stale PRESENCE_STALE_MS after a crash. Returns the removed players.
+        """
+        removed = []
+        for player in await self.get_queue_players():
+            uid = int(player["user_id"])
+            if not await is_online(uid):
+                await self.leave_queue(uid)
+                removed.append(uid)
+        if removed:
+            logger.info("Lobby challenges of absent players removed: %s", removed)
+        return removed
+
     async def withdraw(self, user_id: int) -> None:
         """The player cancels their own challenge (the lobby's "Cancel"): remembered for WITHDRAWN_TTL_S, then left."""
         await self.redis.set(_withdrawn_key(user_id), "1", ex=WITHDRAWN_TTL_S)
