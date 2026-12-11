@@ -21,7 +21,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import account_attempt_guard, client_ip, enforce_rate_limit, section_limit
+from src.api.rate_limit import (
+    DAY_S,
+    FailedAttemptGuard,
+    account_attempt_guard,
+    client_ip,
+    enforce_rate_limit,
+    section_limit,
+)
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.security import check_password, hash_password
@@ -95,15 +102,21 @@ class KidModeRequest(BaseModel):
 
 async def _check_secret(db: AsyncSession, user: User, secret: str, hashed: str, wrong_code: str) -> None:
     """
-    A password or guardian code check; failed attempts fall under the same per-account limit as failed logins. The
-    request's read transaction ends first: the hash may wait for its slot, and it must not hold a pool connection.
+    A password or guardian code check; failed attempts fall under the same per-account limit as failed logins, and a
+    guardian code also under its own daily limit (RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY, task 43.15). The request's read
+    transaction ends first: the hash may wait for its slot, and it must not hold a pool connection.
     """
     account = f"account:{user.username_key or username_key(user.username)}"
     await end_reads(db)  # before the guard's Redis call too, not only the hash
+    guardian = hashed == user.kid_guardian_hash
     # Counted before the slow hash, given back on success (task 39.6): parallel guesses cannot outrun the limit.
-    async with account_attempt_guard(account, "too_many_password_attempts") as attempt:
+    guardian_limit = settings.RATE_LIMIT_GUARDIAN_FAILURES_PER_DAY if guardian else 0   # 0: not counted
+    async with (account_attempt_guard(account, "too_many_password_attempts") as attempt,
+                FailedAttemptGuard("guardian_failures", account, guardian_limit, DAY_S,
+                                   "too_many_guardian_attempts") as guardian_attempt):
         if not await check_password(secret, hashed):
             attempt.failed()
+            guardian_attempt.failed()
             raise ApiError(status.HTTP_400_BAD_REQUEST, wrong_code)
 
 

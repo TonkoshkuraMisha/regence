@@ -1469,6 +1469,7 @@ export const uk: Messages = {
         too_many_login_attempts: 'Забагато спроб входу — спробуйте за {retry_after} с',
         account_login_locked: 'Забагато невдалих спроб входу в цей акаунт — спробуйте за {retry_after} с',
         too_many_reconnects: 'Забагато перепідключень — спробуйте за {retry_after} с',
+        too_many_guardian_attempts: 'Забагато хибних кодів опікуна - спробуйте завтра або попросіть новий код листом',
         too_many_password_attempts: 'Забагато невдалих спроб — спробуйте за {retry_after} с',
         username_reserved: 'Це ім’я зарезервоване за історичним ботом або службовою сторінкою',
         username_taken: 'Таке ім’я користувача вже зайняте',

@@ -1435,6 +1435,7 @@ export const en = {
         too_many_login_attempts: 'Too many login attempts — please try again in {retry_after} s',
         account_login_locked: 'Too many failed login attempts for this account — please try again in {retry_after} s',
         too_many_reconnects: 'Too many reconnects — please try again in {retry_after} s',
+        too_many_guardian_attempts: 'Too many wrong guardian codes - try again tomorrow, or ask for a new code by e-mail',
         too_many_password_attempts: 'Too many failed attempts — please try again in {retry_after} s',
         username_reserved: 'This name is reserved for a historical bot or a service page',
         username_taken: 'This username is already taken',
