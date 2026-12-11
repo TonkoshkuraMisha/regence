@@ -392,7 +392,10 @@ export default function GameViewer({library = false, imported = false, gameId: r
         if (!gameId || library || imported) return;
         guessApi.ofGame(Number(gameId))
             .then((r) => setGuessFirstId(r.positions[0]?.id ?? null))
-            .catch(() => setGuessFirstId(null));
+            .catch((err) => {
+                quietFailure('guess the move offer')(err);
+                setGuessFirstId(null);
+            });
     }, [gameId]);
     // Moves of this game from which "Your mistakes" puzzles were made (task 13.5): only one's own, only with a token.
     const [personalPlies, setPersonalPlies] = useState<Set<number>>(new Set());

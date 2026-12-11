@@ -35,6 +35,7 @@ export const uk: Messages = {
         close: 'Закрити',
         closeEsc: 'Закрити (Esc)',
         cancelEsc: 'Скасувати (Esc)',
+        retry: 'Спробувати ще',
         downloadPgn: 'Завантажити PGN',
         gameReview: 'Розбір партії',
         playAsWhite: '♔ Білими',

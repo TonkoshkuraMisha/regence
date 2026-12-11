@@ -25,6 +25,7 @@ import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
+import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
 
 
 /** New post field with an attachment; on a filter refusal it shows FlaggedNotice and lets one send it for review. */
@@ -140,19 +141,23 @@ export function PostCard({post, onChange, onRemoved, linkToPost = true}: {
 function usePostList(load: (beforeId?: number) => Promise<{ posts: Post[]; page: number }>) {
     const [posts, setPosts] = useState<Post[] | null>(null);
     const [more, setMore] = useState(false);
+    // A failed load says so with "Try again" (task 48.12): an empty list would read as "no posts yet".
+    const [error, setError] = useState<UiMessage | null>(null);
+    const [attempt, retry] = useRetry();
 
     useEffect(() => {
         let alive = true;
         setPosts(null);
+        setError(null);
         load().then((r) => {
             if (!alive) return;
             setPosts(r.posts);
             setMore(r.posts.length >= r.page);
-        }).catch(() => alive && setPosts([]));
+        }).catch((err) => alive && setError(loadFailure(err)));
         return () => {
             alive = false;
         };
-    }, [load]);
+    }, [load, attempt]);
 
     const loadMore = () => {
         const last = posts?.[posts.length - 1];
@@ -165,12 +170,13 @@ function usePostList(load: (beforeId?: number) => Promise<{ posts: Post[]; page:
     const replace = (post: Post) => setPosts((prev) => prev && prev.map((p) => (p.id === post.id ? post : p)));
     const drop = (id: number) => setPosts((prev) => prev && prev.filter((p) => p.id !== id));
     const prepend = (post: Post) => setPosts((prev) => [post, ...(prev ?? [])]);
-    return {posts, more, loadMore, replace, drop, prepend};
+    return {posts, more, loadMore, replace, drop, prepend, error, retry};
 }
 
 /** Post list with a "more" button and a label for an empty list. */
 function PostList({list, emptyKey}: { list: ReturnType<typeof usePostList>; emptyKey: 'feed.empty' | 'feed.noProfilePosts' }) {
     const {t} = useI18n();
+    if (list.error) return <LoadFailed error={list.error} onRetry={list.retry} testId="feed-failed"/>;
     if (!list.posts) return null;
     if (list.posts.length === 0) return <p className="text-sm text-boxwood/70" data-testid="feed-empty">{t(emptyKey)}</p>;
     return (

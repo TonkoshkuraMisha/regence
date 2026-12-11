@@ -13,6 +13,7 @@ import {Link, useNavigate} from 'react-router-dom';
 import {Eye, Library, Radio, Star} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
+import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
 import {errorMessage} from '../../services/apiErrors';
 import {COLLECTIONS, PAGE_SIZE, watchApi} from '../../services/watch';
 import type {ArchiveFilters, ArchiveGame, BotGameItem, CollectionKey} from '../../services/watch';
@@ -109,9 +110,14 @@ function PeopleGames({noBots}: { noBots: boolean }) {
     const {t} = useI18n();
     const navigate = useNavigate();
     const [games, setGames] = useState<LiveGameItem[] | null>(null);
+    // A failed load says so (task 48.12): an empty list would read as "nobody is playing".
+    const [error, setError] = useState<UiMessage | null>(null);
+    const [attempt, retry] = useRetry();
     useEffect(() => {
-        watchApi.live().then(setGames).catch(() => setGames([]));
-    }, []);
+        setError(null);
+        watchApi.live().then(setGames).catch((err) => setError(loadFailure(err)));
+    }, [attempt]);
+    if (error) return <LoadFailed error={error} onRetry={retry} testId="watch-live-failed"/>;
     if (games === null) return null;
     if (games.length === 0) {
         return noBots ? <p className="text-sm text-boxwood/70" data-testid="watch-live-empty">{t('watch.noLive')}</p> : null;
@@ -206,7 +212,8 @@ function Collections() {
     const {t} = useI18n();
     const [data, setData] = useState<Record<CollectionKey, (ArchiveGame & { value: number })[]> | null>(null);
     useEffect(() => {
-        watchApi.collections().then((r) => setData(r.collections)).catch(() => setData(null));
+        // An extra section: without it the page still works, so a failure is only logged (task 48.12).
+        watchApi.collections().then((r) => setData(r.collections)).catch(quietFailure('watch collections'));
     }, []);
     if (!data) return null;
     return (
