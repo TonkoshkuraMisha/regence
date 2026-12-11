@@ -4462,6 +4462,12 @@ PGN, із реєстрів `odds.KINDS`, `odds.GIVERS` (#738). Формати а
 сесії — 401 як є, гравця розлогінює `authToken`). Сторінка, що повернулась із сну чи офлайну, одразу оновлює протермінований
 токен (`installWakeRefresh`: `visibilitychange`, `online`). Тести в `http.test.ts` і `authToken.test.ts` (4 падають без
 виправлення).
+### Таск 43.8. Межі контейнерів і самовідновлення API (11.12.2026)
+Кожен довгоживучий сервіс має межу пам'яті (`*_MEM_LIMIT`, запобіжник від втечі, не резерв) і процесів; PostgreSQL і Redis
+OOM-кілер хоста вибирає останніми (`oom_score_adj -500`); бекенд без Linux-можливостей (`cap_drop: ALL`,
+`no-new-privileges`). Перевірка здоров'я API (`scripts/api_healthcheck.py`) після хвилини без відповіді `/health/live`
+шле SIGTERM uvicorn — контейнер перезапускається; збій бази лише позначає API нездоровим. `max_connections` — у 43.6.
+Тести `tests/test_container_limits.py`.
 ### Таск 43.6. Тайм-аути бази, безпечні міграції, бюджет з'єднань (11.12.2026)
 Кожне з'єднання — під `statement_timeout` (API 60 с, воркери 15 хв, міграції й імпорт — без ліміту), `lock_timeout` 10 с,
 `idle_in_transaction_session_timeout` 5 хв (`session.server_settings`, у тому числі для з'єднань задач Celery). Міграція чекає

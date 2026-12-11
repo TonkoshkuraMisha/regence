@@ -111,6 +111,14 @@ You must change in `.env`:
 
 ## 2. Launch
 
+**Limits and self-healing (task 43.8).** Every long-running service has a memory cap (`*_MEM_LIMIT` in `.env`; a
+container over it is restarted) and a process cap; PostgreSQL and Redis are the last the host's OOM killer picks
+(`oom_score_adj`); the backend containers run without Linux capabilities (`cap_drop: ALL`, `no-new-privileges`). The
+API's health check (`scripts/api_healthcheck.py`) restarts an API that has not answered `/health/live` for a minute -
+Docker alone never restarts a merely "unhealthy" container; a database or Redis outage only marks it unhealthy. A
+restart shows in `docker compose ps` (the uptime resets) and in the API log as
+`api_healthcheck: /health/live failed 6 times in a row`.
+
     docker compose up -d --build
     docker compose ps
     curl http://localhost/health/ready  # {"status": "healthy", "checks": {...}, "info": {"engine", "drain"}}

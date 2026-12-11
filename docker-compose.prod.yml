@@ -39,6 +39,11 @@ x-backend: &backend
     REDIS_HOST: redis
     REDIS_PORT: "6379"
   restart: unless-stopped
+  # Task 43.8: the backend needs no Linux capability (it binds port 8000 and writes only its own files) and may never
+  # gain one; a runaway process tree is capped. Memory caps are per service, below.
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
   # Container console - json lines from src/core/logging_setup.py; the driver keeps 5 files of 20 MB and rotates them itself.
   logging:
     driver: json-file
@@ -83,6 +88,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # Task 43.8 - limits on every long-running service: memory caps against a runaway, not reservations (the services
+    # never peak together; CPX32 has 8 GB, DEPLOY.md section 1). The data stores are the last the host's OOM killer picks.
+    mem_limit: ${DB_MEM_LIMIT:-2g}
+    pids_limit: 512
+    oom_score_adj: -500
     restart: unless-stopped
 
   redis:
@@ -98,6 +108,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    mem_limit: ${REDIS_MEM_LIMIT:-1g}
+    pids_limit: 128
+    oom_score_adj: -500
     restart: unless-stopped
 
   # One-off service: applies migrations before the API and workers start (re-running is safe).
@@ -149,12 +162,15 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    # Readiness for Docker and web, and self-healing: an API that does not answer /health/live for a minute is restarted
+    # by the check itself (task 43.8, scripts/api_healthcheck.py) - Docker never restarts a merely unhealthy container.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      test: ["CMD", "python", "-m", "scripts.api_healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 20s
+    mem_limit: ${API_MEM_LIMIT:-2g}
 
   # Background analysis of finished games (Stockfish).
   worker:
@@ -173,6 +189,7 @@ services:
     # Stockfish takes all available cores; without a limit, game analysis takes CPU from the API, and on
     # mass game completion the move-latency p95 grew from ~70 to ~230 ms (scripts/loadtest).
     cpus: ${WORKER_CPUS:-1.0}
+    mem_limit: ${WORKER_MEM_LIMIT:-1536m}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -189,6 +206,7 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${SIMULATION_CPUS:-0.5}
+    mem_limit: ${SIMULATION_MEM_LIMIT:-1g}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -205,6 +223,7 @@ services:
     tmpfs:
       - /tmp/prometheus:mode=1777
     cpus: ${NOTIFY_CPUS:-0.25}
+    mem_limit: 512m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -219,6 +238,7 @@ services:
     environment:
       <<: [*backend-env, *app-db, *worker-db]
     cpus: 0.1
+    mem_limit: 256m
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -252,6 +272,7 @@ services:
     # memory or the CPU the API and the database need (review 2, C-20).
     cpus: "1.0"
     mem_limit: 1g
+    pids_limit: 256
     restart: unless-stopped
 
   # The only service that may write the live database files: pitr-restore (DEPLOY.md, section 5). It runs on demand
@@ -292,6 +313,8 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups:ro
     depends_on:
       - backup
+    mem_limit: 256m
+    pids_limit: 64
     restart: unless-stopped
 
   web:
@@ -310,6 +333,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    mem_limit: 256m
+    pids_limit: 128
     restart: unless-stopped
 
   # The observability agent (owner decision 09.12.2026, DEPLOY.md section 6 "Grafana Cloud"): metrics of the API, the
@@ -343,6 +368,7 @@ services:
       - alloy_data:/var/lib/alloy
     cpus: 0.25
     mem_limit: 256m
+    pids_limit: 128
     restart: unless-stopped
 
 # The source-map upload token (Sentry -> Settings -> Auth Tokens, scopes project:releases and org:read) lives in a file outside
