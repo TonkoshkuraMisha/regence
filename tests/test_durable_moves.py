@@ -177,3 +177,17 @@ async def test_startup_check_when_config_is_forbidden(real_redis, monkeypatch):
 
     monkeypatch.setattr(real_redis, "config_get", config_get)
     assert await state_manager.check_redis_durability() is False
+
+
+@pytest.mark.parametrize(("memory", "expected"), [
+    ({"maxmemory": "734003200", "maxmemory-policy": "noeviction"}, True),
+    ({"maxmemory": "0", "maxmemory-policy": "noeviction"}, False),            # no cap: the kernel kills it at the limit
+    ({"maxmemory": "734003200", "maxmemory-policy": "allkeys-lru"}, False),  # a game state could be evicted
+])
+async def test_startup_check_of_the_redis_memory_cap(real_redis, monkeypatch, memory, expected):
+    """Owner decision of 11.12.2026 (review item 4, option "a"): a cap of its own and nothing evicted."""
+    async def config_get(key):
+        return {key: memory[key]}
+
+    monkeypatch.setattr(real_redis, "config_get", config_get)
+    assert await state_manager.check_redis_memory_cap() is expected

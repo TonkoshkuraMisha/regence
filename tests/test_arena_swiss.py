@@ -144,3 +144,48 @@ async def test_the_next_round_starts_after_game_over_even_if_a_send_fails(db_ses
     assert sent[0] == "game_over"
     await db_session.refresh(item)
     assert item.current_round == 2
+
+
+async def test_a_drain_met_while_pairing_defers_the_round_instead_of_draws(client, db_session, swiss, monkeypatch):
+    """
+    Owner's review of 11.12.2026: a drain that began after advance_swiss's own check made every remaining pair a draw
+    without play. Now the round is not opened at all (no number, no bye point, no game), the page still answers, and
+    the next advance after the restart opens it whole. On a real PostgreSQL: tests/integration/test_arena_round_races.py.
+    """
+    from src.services import drain
+    from src.services.matchmaker import MatchmakingError
+
+    item, _ = swiss
+
+    async def draining() -> None:
+        raise MatchmakingError("server_draining")
+
+    restarted = drain.ensure_accepting_games
+    monkeypatch.setattr(drain, "ensure_accepting_games", draining)
+    view = client.get(f"{API}/{item.id}")
+    assert view.status_code == 200 and view.json()["current_round"] == 0
+    assert await _games(db_session, item.id, 1) == []
+    players = (await db_session.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == item.id))).scalars().all()
+    assert all((p.byes, p.score, p.games) == (0, 0, 0) for p in players)
+
+    monkeypatch.setattr(drain, "ensure_accepting_games", restarted)   # the restart is over
+    assert client.get(f"{API}/{item.id}").json()["current_round"] == 1
+    assert len(await _games(db_session, item.id, 1)) == 1
+
+
+async def test_a_busy_player_still_gets_a_draw_without_play(db_session, swiss, monkeypatch):
+    """Any other refusal of a pair's start keeps the old rule: that pair is a draw without play, the round goes on."""
+    from src.services.matchmaker import MatchmakingError, matchmaker
+
+    item, _ = swiss
+
+    async def busy(*args, **kwargs):
+        raise MatchmakingError("player_not_found")
+
+    monkeypatch.setattr(matchmaker, "prepare_round_game", busy)
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    await db_session.refresh(item)
+    assert item.current_round == 1
+    (drawn,) = await _games(db_session, item.id, 1)
+    assert drawn.result == "1/2-1/2"

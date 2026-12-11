@@ -36,11 +36,12 @@ async def test_the_metric_shows_the_heartbeat_age_and_a_missing_one_as_very_old(
 async def test_the_metric_shows_redis_memory(monkeypatch):
     async def info(section):
         assert section == "memory"
-        return {"used_memory": 123456789}
+        return {"used_memory": 123456789, "maxmemory": 629145600}
 
     monkeypatch.setattr(redis_module.redis_client, "info", info, raising=False)
     await observability.refresh_scheduler_and_redis(now=1.0)
     assert observability.REDIS_USED_MEMORY._value.get() == 123456789.0
+    assert observability.REDIS_MAX_MEMORY._value.get() == 629145600.0
 
 
 def test_the_alerts_watch_these_metrics():
@@ -48,3 +49,6 @@ def test_the_alerts_watch_these_metrics():
         encoding="utf-8"))["groups"] for rule in group["rules"] if "alert" in rule}
     assert "regence_beat_last_tick_age_seconds" in rules["RegenceBeatStopped"]["expr"]
     assert "regence_redis_used_memory_bytes" in rules["RegenceRedisMemoryHigh"]["expr"]
+    assert "regence_redis_maxmemory_bytes" in rules["RegenceRedisMemoryHigh"]["expr"]
+    # Without a cap the alert above is silent; this one covers it (independent review of #854).
+    assert rules["RegenceRedisNoMemoryCap"]["expr"] == "max(regence_redis_maxmemory_bytes) == 0"
