@@ -17,7 +17,9 @@ Result: the penalty is subtracted from users.trust_factor (starts at 100); below
 request goes to the moderators' queue (src/services/moderation.py). The is_cheater flag is never set here: only a
 moderator marks a player (owner decision 7.5, task 35.5 - timing and focus signals can be forged, a false mark would
 close arenas and leaderboards to an honest player). A game
-is evaluated once (a marker in Redis, key anticheat:evaluated:{game_id}). Engine requests from the player's address during a
+is evaluated once (a marker in Redis, key anticheat:evaluated:{game_id}; an evaluation whose commit fails gives it
+back). The players' rows are locked in the order of their ids, after every Redis read of the evaluation. Engine requests
+from the player's address during a
 game are a signal, never a penalty: they are counted per requesting account, the game's telemetry_summary keeps the total
 (engine_requests_same_ip) and the number of accounts (engine_accounts_same_ip), and when one account made
 review_same_ip_engine_requests of them a moderator gets a review request with context same_ip_engine:N, N - that
@@ -79,6 +81,20 @@ async def _claim_first_evaluation(game_id: int) -> bool:
     except Exception as exc:
         logger.warning("Anti-cheat idempotency marker unavailable for game %s: %s", game_id, exc)
         return False  # without a marker we do not penalise: a repeated penalty is worse than a missed one
+
+
+async def _release_evaluation(game_id: int) -> None:
+    """
+    Gives the marker back when the evaluation that claimed it was not committed (owner's review of 11.12.2026): a failed
+    commit - a deadlock, a dropped connection - used to leave the game marked as evaluated for EVALUATED_MARKER_TTL_S,
+    so its penalty was lost; now the next evaluation (a retry, reconciliation) applies it.
+    """
+    from src.db import redis as redis_module
+
+    try:
+        await redis_module.redis_client.delete(f"anticheat:evaluated:{int(game_id)}")
+    except Exception as exc:
+        logger.warning("Anti-cheat marker of game %s could not be released: %s", game_id, exc)
 
 
 def _thresholds() -> AntiCheatThresholds:
@@ -223,7 +239,8 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
     if not all_moves:
         return {}
 
-    already_evaluated = not force and not await _claim_first_evaluation(game_id)
+    claimed = force or await _claim_first_evaluation(game_id)
+    already_evaluated = not claimed
     # The summary goes first: the raw moves will be deleted by the retention task after RETENTION_DAYS, while the summary stays
     # with the game.
     game.telemetry_summary = telemetry_summary(game, all_moves)
@@ -237,8 +254,13 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
 
     report: dict[int, JsonObject] = {}
     colors = {game.white_player_id: "white", game.black_player_id: "black"}
+    # Network reads first, before any row is locked (owner's review of 11.12.2026: a Redis round trip under the lock).
+    requesters_of = {player_id: await engine_requesters_during_game(game_id, player_id) for player_id in moves_by_player}
 
-    for player_id, player_moves in moves_by_player.items():
+    # Rows are locked in the order of their ids: two games of the same two players evaluated at once (colours swapped)
+    # would otherwise lock A then B and B then A - a deadlock.
+    for player_id in sorted(moves_by_player):
+        player_moves = moves_by_player[player_id]
         metrics = compute_telemetry_penalty(player_moves)
         penalty = 0 if already_evaluated else metrics["penalty"]
 
@@ -270,7 +292,7 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
         # Engine requests by another account from the player's address during the game: only a signal for
         # review — different people may share a network, so there is no penalty for it. It stays in the game's summary
         # and, from review_same_ip_engine_requests on, reaches a moderator (task 42.12: it used to be only logged).
-        requesters = await engine_requesters_during_game(game_id, player_id)
+        requesters = requesters_of[player_id]
         engine_requests, top_requests = sum(requesters.values()), max(requesters.values(), default=0)
         color = colors.get(player_id)
         if color is not None and game.telemetry_summary is not None:
@@ -300,5 +322,10 @@ async def evaluate_game_telemetry(db: AsyncSession, game_id: int, force: bool = 
             "is_cheater": user.is_cheater,
         }
 
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        if claimed and not force:
+            await _release_evaluation(game_id)
+        raise
     return report

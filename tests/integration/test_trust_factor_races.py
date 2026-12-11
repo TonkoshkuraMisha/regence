@@ -1,14 +1,21 @@
 """
 A fair-play penalty is never lost (task 43.13, P2-10), on a real PostgreSQL: two games of one player evaluated at once
 both read the same trust factor and wrote their own result - one penalty vanished. The evaluation now reads the player's
-row under its lock: the second waits for the first's commit and subtracts from the lowered value. A gate in the first
-evaluation, after its penalty and before its commit, makes the overlap certain.
+row under its lock (with_for_update(key_share=True) = FOR NO KEY UPDATE): the second waits for the first's commit and
+subtracts from the lowered value. A gate holds the first evaluation's commit until the second has started, which makes the
+overlap certain (the evaluation reads Redis before it locks anything - owner's review of 11.12.2026 - so the gate sits
+at the commit, inside the locked window).
+
+The same review: two games of the same two players with colours swapped, both players penalised in both, used to lock
+white then black - A then B in one, B then A in the other - a deadlock that lost a penalty. Rows are now locked in the
+order of their ids.
 """
 
 import asyncio
 import os
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.game import Game, GameStatus
 from src.models.move import Move
@@ -22,42 +29,26 @@ pytestmark = [
 ]
 
 PENALTY = 10
+OVERLAP_S = 0.3
 
 
-async def test_two_games_evaluated_at_once_lose_no_penalty(pg, real_redis, monkeypatch):
-    async with pg() as db:
-        player, other = User(username="ac_player", hashed_password="pw"), User(username="ac_other", hashed_password="pw")
-        db.add_all([player, other])
-        await db.flush()
-        games = [Game(white_player_id=player.id, black_player_id=other.id, status=GameStatus.COMPLETED, result="1-0")
-                 for _ in range(2)]
-        db.add_all(games)
-        await db.flush()
-        for game in games:
-            db.add(Move(game_id=game.id, player_id=player.id, move_number=1, notation="e2e4", time_taken_ms=1000))
-        await db.commit()
-        player_id, game_ids = player.id, [g.id for g in games]
-
-    def penalised(moves):
-        return {"penalty": PENALTY if moves and moves[0].player_id == player_id else 0, "blur_ratio": 0.0,
-                "timing_cv": 0.0}
-
-    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", penalised)
+async def _evaluate_overlapping(pg, game_ids: list[int], monkeypatch) -> None:
+    """Evaluates the games at once: the first one's commit waits until the second has started and had time to lock."""
     second_started = asyncio.Event()
-    held = []
+    real_commit = AsyncSession.commit
+    held: list[int] = []
 
-    async def gated(game_id, user_id):
-        if user_id == player_id and not held:       # the first evaluation waits here, its penalty not yet committed
-            held.append(game_id)
+    async def gated_commit(self):
+        if not held:
+            held.append(1)
             try:
                 await asyncio.wait_for(second_started.wait(), 1.0)
             except TimeoutError:
                 pass
-            await asyncio.sleep(0.3)                 # the second, if not blocked, reads the old value meanwhile
-        return {}
+            await asyncio.sleep(OVERLAP_S)            # the second, if not blocked by the lock, reads the old value
+        await real_commit(self)
 
-    import src.api.fair_play as fair_play
-    monkeypatch.setattr(fair_play, "engine_requesters_during_game", gated)
+    monkeypatch.setattr(AsyncSession, "commit", gated_commit)
 
     async def evaluate(game_id: int, delay: float) -> None:
         await asyncio.sleep(delay)
@@ -67,5 +58,52 @@ async def test_two_games_evaluated_at_once_lose_no_penalty(pg, real_redis, monke
             await anticheat.evaluate_game_telemetry(db, game_id)
 
     await asyncio.gather(evaluate(game_ids[0], 0), evaluate(game_ids[1], 0.1))
+
+
+async def _users(pg, *names: str) -> list[int]:
+    async with pg() as db:
+        users = [User(username=name, hashed_password="pw") for name in names]
+        db.add_all(users)
+        await db.commit()
+        return [u.id for u in users]
+
+
+async def _games(pg, pairs: list[tuple[int, int]], moves_by: list[int]) -> list[int]:
+    async with pg() as db:
+        games = [Game(white_player_id=w, black_player_id=b, status=GameStatus.COMPLETED, result="1-0") for w, b in pairs]
+        db.add_all(games)
+        await db.flush()
+        for game in games:
+            for number, player_id in enumerate(moves_by, 1):
+                db.add(Move(game_id=game.id, player_id=player_id, move_number=number, notation="e2e4",
+                            time_taken_ms=1000))
+        await db.commit()
+        return [g.id for g in games]
+
+
+async def test_two_games_evaluated_at_once_lose_no_penalty(pg, real_redis, monkeypatch):
+    player_id, other_id = await _users(pg, "ac_player", "ac_other")
+    game_ids = await _games(pg, [(player_id, other_id)] * 2, [player_id])
+
+    def penalised(moves):
+        return {"penalty": PENALTY if moves and moves[0].player_id == player_id else 0, "blur_ratio": 0.0,
+                "timing_cv": 0.0}
+
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", penalised)
+    await _evaluate_overlapping(pg, game_ids, monkeypatch)
     async with pg() as db:
         assert (await db.get(User, player_id)).trust_factor == 100 - 2 * PENALTY
+
+
+async def test_swapped_colours_evaluated_at_once_neither_deadlock_nor_lose_a_penalty(pg, real_redis, monkeypatch):
+    a_id, b_id = await _users(pg, "ac_a", "ac_b")
+    game_ids = await _games(pg, [(a_id, b_id), (b_id, a_id)], [a_id, b_id])
+
+    def penalised(moves):
+        return {"penalty": PENALTY if moves else 0, "blur_ratio": 0.0, "timing_cv": 0.0}
+
+    monkeypatch.setattr(anticheat, "compute_telemetry_penalty", penalised)
+    await _evaluate_overlapping(pg, game_ids, monkeypatch)          # a deadlock would raise here
+    async with pg() as db:
+        for user_id in (a_id, b_id):
+            assert (await db.get(User, user_id)).trust_factor == 100 - 2 * PENALTY
