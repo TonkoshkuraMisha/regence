@@ -794,7 +794,7 @@ section 3). Revoke the old value at its issuer only after the new one works.
 
 | Secret | How to rotate | What players notice |
 |---|---|---|
-| `SECRET_KEY` | section 1 (a new random value) | everyone signs in again; two-step secrets need a new setup (recovery codes work) |
+| `SECRET_KEY` | section 1 (a new random value); drain first and let the `notify` queue empty | everyone signs in again; two-step secrets need a new setup (recovery codes work); a letter still queued, sealed with the old key, is dropped (logged) |
 | `POSTGRES_PASSWORD` (owner role) | `docker compose ... exec db psql -U <owner> -d postgres -c "ALTER ROLE <owner> PASSWORD '<new>'"`, then `.env`, then `up -d` | nothing |
 | `POSTGRES_APP_PASSWORD`, `POSTGRES_READONLY_PASSWORD` | change in `.env`, then `up -d`: `migrate` reruns `scripts/db_roles.py`, which sets the new passwords before the API starts | nothing |
 | `SMTP_PASSWORD` | a new SMTP key at the provider, `.env`, `up -d`, then delete the old key | nothing (queued letters retry) |
@@ -804,6 +804,13 @@ section 3). Revoke the old value at its issuer only after the new one works.
 | `PATREON_WEBHOOK_SECRET` | regenerate it in the Patreon webhook settings, `.env`, `up -d` | nothing |
 | `RCLONE_CONFIG_OFFSITE_*` | a new access key at the storage provider, `.env`, `up -d backup-offsite`, then delete the old key | nothing |
 | `WEB_PUSH_PRIVATE_KEY` | only if it leaked: `scripts/dev/make_vapid_keys.py`, `.env`, `up -d` | every push subscription ends; players turn notifications on again |
+| `BREVO_WEBHOOK_TOKEN` | a new random value in `.env`, `up -d`, then the same value in the Brevo webhook address | nothing (bounces sent meanwhile are refused and retried by Brevo) |
+| Grafana Cloud tokens (`GRAFANA_CLOUD_TOKEN_FILE`, `GRAFANA_CLOUD_RULES_TOKEN_FILE`) | a new access policy token in Grafana Cloud, write it to the file, `up -d alloy`, then delete the old token | nothing (metrics and logs pause for a minute) |
+
+**Security reports (task 49.5).** Vulnerabilities are reported privately through GitHub (the repository's Security tab,
+`SECURITY.md`); the site publishes the contact at `/.well-known/security.txt` (`frontend/public/.well-known/`), whose
+`Expires` date `tests/test_security_txt.py` keeps within a year - renew it when that test fails. A confirmed report that
+exposes players' data follows the data breach procedure as well.
 
 ## 8j. Bot protection of the sign-up (Cloudflare Turnstile)
 
