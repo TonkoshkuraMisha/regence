@@ -47,8 +47,9 @@ def test_the_preview_and_search_tags_are_there():
 
 def test_canonical_and_an_alternate_for_every_site_language():
     links = _head().links
-    assert {"rel": "canonical", "href": SITE}.items() <= next(l for l in links if l.get("rel") == "canonical").items()
-    alternates = {l["hreflang"]: l["href"] for l in links if l.get("rel") == "alternate" and "hreflang" in l}
+    assert {"rel": "canonical", "href": SITE}.items() <= next(link for link in links if link.get("rel") == "canonical").items()
+    alternates = {link["hreflang"]: link["href"] for link in links
+                  if link.get("rel") == "alternate" and "hreflang" in link}
     languages = re.search(r"LANGUAGES = \[([^\]]+)\]", LANGUAGES_FILE.read_text(encoding="utf-8"))
     assert languages, "the language list of i18n/core.ts was not found"
     for code in re.findall(r"'(\w+)'", languages.group(1)):
