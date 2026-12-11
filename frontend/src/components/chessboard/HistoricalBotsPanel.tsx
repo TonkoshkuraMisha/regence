@@ -74,7 +74,7 @@ export function HistoricalBotsPanel({
                                     : 'bg-black/35 text-boxwood/85 border-amber-900/40 hover:border-amber-600/50 hover:bg-black/55'
                             }`}
                         >
-                            <img
+                            <img loading="lazy" decoding="async"
                                 src={botItem.avatar}
                                 alt={botItem.shortName}
                                 onError={(e) => {
@@ -105,7 +105,7 @@ export function HistoricalBotsPanel({
             <div className="flex flex-col gap-2 lg:w-80 lg:shrink-0">
             <div className="p-2.5 rounded-md bg-black/40 border border-amber-800/50 flex flex-col gap-2">
                 <div className="flex items-center gap-2.5">
-                    <img
+                    <img loading="eager"
                         src={selectedBotProfile.avatar}
                         alt={selectedBotProfile.name}
                         onError={(e) => {

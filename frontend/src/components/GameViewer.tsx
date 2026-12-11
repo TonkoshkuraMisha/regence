@@ -414,7 +414,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
         const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
         return (
             <div className="relative w-full h-full pointer-events-none flex items-center justify-center">
-                <img
+                <img loading="eager"
                     src={getPieceSvgUrl(pieceSetKey, piece.color, piece.type)}
                     className="object-contain select-none"
                     style={styleProps}
