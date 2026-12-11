@@ -15,6 +15,8 @@ Previously the JWT lived a day in localStorage — any script injected into the 
   refresh
   route (src/api/auth.py); this module only stores and reads the record.
 
+Absolute lifetime (task 43.15): a sign-in ends REFRESH_SESSION_MAX_DAYS after it began, however often it is refreshed
+(the device's first sign-in time "c" in its entry); the next refresh answers "no session".
 Rotation (task 36.12): every refresh gives a new token; the replaced one is still accepted for GRACE_S without a new
 cookie, so a second tab refreshing at the same moment is not logged out (tabs share the cookie). A replaced token used
 after its grace means someone copied the cookie: that device's session is closed. The swap is one WATCH/MULTI
@@ -217,6 +219,17 @@ async def _rotate(redis: Any, token: str, user_agent: str | None, now: int) -> t
             sid = record.get("s") or secrets.token_hex(8)
             known = await pipe.hget(_sessions_key(user_id), sid)
             created = _created_at(known)
+            if created is not None and now - created > settings.REFRESH_SESSION_MAX_DAYS * 86400:
+                # Past the absolute lifetime (task 43.15): however active, a sign-in ends and the player signs in again
+                # - a stolen cookie that keeps being refreshed cannot live for ever.
+                pipe.multi()
+                pipe.delete(key)
+                pipe.hdel(_sessions_key(user_id), sid)
+                try:
+                    await pipe.execute()
+                except WatchError:
+                    continue
+                return None
             fresh = secrets.token_urlsafe(32)
             pipe.multi()
             pipe.set(key, _record(user_id, version, sid, now + GRACE_S), ex=OLD_TOKEN_MEMORY_S)

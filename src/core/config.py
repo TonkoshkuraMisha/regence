@@ -116,6 +116,9 @@ class Settings(BaseSettings):
     # The access token is short, the client keeps it in memory; the long login is a refresh token in an httpOnly cookie (17.5).
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    # The absolute lifetime of a sign-in (task 43.15): REFRESH_TOKEN_EXPIRE_DAYS slides with every use, this does not -
+    # after it the player signs in again, however active (src/services/auth_sessions.py).
+    REFRESH_SESSION_MAX_DAYS: int = 90
     # The Secure flag of the login cookie; by default - only in production (ENVIRONMENT=production).
     COOKIE_SECURE: bool | None = None
 
