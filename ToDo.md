@@ -132,6 +132,7 @@
 Prometheus/Alertmanager не запущено, правила `alerts.yml` жодного разу не спрацьовували; у воркерів і beat немає перевірок
 здоров'я; немає тривог на зупинений beat, диск, архів WAL, пам'ять Redis. Мінімальний робочий стек тривог і навчальне
 спрацювання кожної.
+**Зроблено 11.12:** пульс планувальника (`beat_heartbeat` щохвилини → `regence_beat_last_tick_age_seconds`, тривога `RegenceBeatStopped`) і пам'ять Redis (`regence_redis_used_memory_bytes`, `RegenceRedisMemoryHigh`) з інструкціями в DEPLOY. **Залишилось:** перевірки здоров'я воркерів і beat у compose (після 43.8), диск і архів WAL, правила в Grafana Cloud (власник імпортує `alerts.yml`), навчальне спрацювання кожної тривоги.
 
 ### - [ ] Таск 43.8. P1: контейнери без меж і без самовідновлення (R-08)
 Лише `backup` має `mem_limit`; `api`, `db`, `redis`, `web` — без меж пам'яті й CPU, `pids_limit`, `read_only`, `cap_drop`;

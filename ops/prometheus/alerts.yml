@@ -137,3 +137,25 @@ groups:
           summary: "A game result and its rating could not be recorded"
           description: "Players see the game over but not the rating change yet: look at the api log for 'finish_game'."
           runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencegamerecordfailing"
+
+      - alert: RegenceBeatStopped
+        # Task 43.7: the scheduler's heartbeat (beat_heartbeat, every minute) has not run for 5 minutes - reminders, Swiss
+        # rounds, awards and the nightly jobs are not running.
+        expr: max(regence_beat_last_tick_age_seconds) > 300
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The scheduler (celery beat) or the notify worker has stopped"
+          description: "No heartbeat for {{ $value | humanizeDuration }}: look at `docker compose ps beat worker-notify`."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regencebeatstopped"
+
+      - alert: RegenceRedisMemoryHigh
+        # Task 43.7: Redis uses more than 80% of its 1 GiB container cap (REDIS_MEM_LIMIT); at the cap it is killed and
+        # restarted - games survive (AOF), but every socket and queue stalls meanwhile. Change the threshold with the cap.
+        expr: max(regence_redis_used_memory_bytes) > 0.8 * 1073741824
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Redis memory is near its cap"
+          description: "Redis uses {{ $value | humanize1024 }}B: look at the biggest keys before it hits the cap."
+          runbook_url: "https://github.com/TonkoshkuraMisha/regence/blob/master/DEPLOY.md#regenceredismemoryhigh"

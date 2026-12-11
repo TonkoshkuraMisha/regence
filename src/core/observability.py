@@ -128,6 +128,18 @@ LAG_REFUND_MS = Histogram(
 GAME_RECORD_FAILURES = Counter(
     "regence_game_record_failures_total", "Failed records of a game result and its rating", ["kind"],
 )
+# The scheduler is alive (task 43.7): seconds since the beat_heartbeat task last ran (beat schedules it every minute on
+# the notify queue, it writes BEAT_HEARTBEAT_KEY). A stopped beat means no reminders, rounds or nightly jobs - silently.
+BEAT_HEARTBEAT_KEY = "beat:last_tick"
+BEAT_LAST_TICK_AGE = Gauge(
+    "regence_beat_last_tick_age_seconds", "Seconds since the scheduler's heartbeat task last ran",
+    multiprocess_mode="mostrecent",
+)
+# Redis memory (task 43.7): used_memory from INFO - game states, the Celery queues and the caches live there, and the
+# container has a memory cap (REDIS_MEM_LIMIT); near it Redis is killed and restarted.
+REDIS_USED_MEMORY = Gauge(
+    "regence_redis_used_memory_bytes", "Memory used by Redis (INFO used_memory)", multiprocess_mode="mostrecent",
+)
 # Games between people running now: SCARD of the Redis set active_games, read on every /metrics request.
 ACTIVE_GAMES = Gauge(
     "regence_active_games", "Games between people in progress", multiprocess_mode="mostrecent",
@@ -199,6 +211,23 @@ async def refresh_queue_lengths() -> None:
             CELERY_QUEUE_LENGTH.labels(queue=queue).set(await redis_module.redis_client.llen(queue))
         except Exception as exc:  # a metric must not bring down /metrics
             logger.debug("Queue length failed for %s: %s", queue, exc)
+
+
+async def refresh_scheduler_and_redis(now: float | None = None) -> None:
+    """
+    Before serving /metrics (task 43.7): the age of the scheduler's last heartbeat (no heartbeat at all reads as a very
+    old one) and Redis's used memory.
+    """
+    from src.db import redis as redis_module
+
+    now = time.time() if now is None else now
+    try:
+        last = await redis_module.redis_client.get(BEAT_HEARTBEAT_KEY)
+        BEAT_LAST_TICK_AGE.set(max(0.0, now - float(last)) if last else now)
+        memory = await redis_module.redis_client.info("memory")
+        REDIS_USED_MEMORY.set(float(memory.get("used_memory", 0)))
+    except Exception as exc:  # a metric must not bring down /metrics
+        logger.debug("Scheduler or Redis memory metric failed: %s", exc)
 
 
 async def refresh_active_games() -> None:

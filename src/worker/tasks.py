@@ -27,6 +27,7 @@ Tasks are queued by src/services/task_dispatch.py.
 import asyncio
 import logging
 import smtplib
+import time
 from collections.abc import Coroutine
 from typing import Any
 
@@ -51,6 +52,9 @@ logger = logging.getLogger(__name__)
 
 ENGINE_BUSY_RETRY_S = 15
 
+
+# How long the heartbeat outlives its writer: well past the alert's threshold, so a stale value reads as old, not missing.
+BEAT_HEARTBEAT_TTL_S = 24 * 3600
 
 def _run[T](work: Coroutine[Any, Any, T]) -> T:
     """
@@ -524,6 +528,23 @@ async def _send_web_push_async(user_id: int, notification: JsonObject) -> int:
             return await web_push.send(db, user_id, notification)
     finally:
         await engine.dispose()
+
+
+async def _beat_heartbeat_async(now: float) -> None:
+    from src.core.observability import BEAT_HEARTBEAT_KEY
+    from src.db import redis as redis_module
+
+    await redis_module.redis_client.set(BEAT_HEARTBEAT_KEY, str(now), ex=BEAT_HEARTBEAT_TTL_S)
+
+
+@celery_app.task(name="beat_heartbeat", ignore_result=True)
+def beat_heartbeat_task() -> None:
+    """
+    The scheduler's heartbeat (task 43.7): beat sends it every minute and a worker records the moment; /metrics turns it
+    into regence_beat_last_tick_age_seconds, and RegenceBeatStopped fires when it grows old (beat or the notify worker
+    stopped).
+    """
+    _run(_beat_heartbeat_async(time.time()))
 
 
 @celery_app.task(name="send_web_push", ignore_result=True)
