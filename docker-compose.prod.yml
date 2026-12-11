@@ -22,9 +22,11 @@ x-worker-db: &worker-db
   DB_MAX_OVERFLOW: "3"
   DB_STATEMENT_TIMEOUT_MS: "900000"
 
-# One-off jobs (migrations, the puzzle import): no statement timeout - a big import or index build must finish.
+# One-off jobs (the puzzle import): no statement or idle-transaction timeout - a big import must finish (the migrations
+# set their own limits, migrations/env.py).
 x-job-db: &job-db
   DB_STATEMENT_TIMEOUT_MS: "0"
+  DB_IDLE_TX_TIMEOUT_MS: "0"
 
 x-backend: &backend
   build: .
@@ -105,8 +107,6 @@ services:
     # A migration waits for a table lock at most MIGRATION_LOCK_TIMEOUT_MS (migrations/env.py, task 43.6) instead of
     # queueing every player's query behind it; refused, it is tried again a few times while the old version serves.
     command: ["sh", "-c", "for attempt in 1 2 3 4 5; do alembic upgrade head && break; [ \"$$attempt\" = 5 ] && exit 1; sleep 10; done && python -m scripts.db_roles"]
-    environment:
-      <<: [*backend-env, *job-db]
     restart: "no"
     depends_on:
       db:

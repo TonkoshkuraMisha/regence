@@ -58,7 +58,7 @@ from src.core.logging_setup import (
     unbind_log_context,
 )
 from src.core.types import JsonObject
-from src.db.session import get_session_factory
+from src.db.session import db_busy, get_session_factory
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
 from src.services import contact_rules, drain, game_chat_log, kid_mode, lag_probe, moderation, notifications, player_marks
@@ -1051,10 +1051,16 @@ async def _dispatch_action(
         except MatchmakingError as mm_err:
             outcome = obs.OUTCOME_REJECTED
             await ctx.error(mm_err.code, **mm_err.params)
-        except Exception:
-            outcome = obs.OUTCOME_ERROR
-            logger.exception("Error processing WS action '%s' for user %s", action_name, user.id)
-            await ctx.error("internal_error")
+        except Exception as exc:
+            if db_busy(exc):
+                # A session limit's refusal (task 43.6): the player is told to retry, the connection lives on.
+                outcome = obs.OUTCOME_REJECTED
+                logger.warning("WS action '%s' refused by a database limit: %r", action_name, exc)
+                await ctx.error("db_busy")
+            else:
+                outcome = obs.OUTCOME_ERROR
+                logger.exception("Error processing WS action '%s' for user %s", action_name, user.id)
+                await ctx.error("internal_error")
     # action_name is a key from ACTION_HANDLERS, i.e. a finite set of label values.
     obs.WS_ACTIONS.labels(action_name, outcome).inc()
     elapsed = time.perf_counter() - start

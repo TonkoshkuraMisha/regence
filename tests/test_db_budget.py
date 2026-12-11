@@ -38,7 +38,9 @@ def test_every_pool_fits_max_connections():
     workers = 0
     for name in ("worker", "worker-simulation", "worker-notify"):
         command = " ".join(services[name]["command"])
-        workers += _default(re.search(r"--concurrency=(\S+)", command).group(1)) * worker_pool
+        children = _default(re.search(r"--concurrency=(\S+)", command).group(1))
+        # Each child: its pool, plus one connection of a task's own NullPool engine (src/worker/tasks.py).
+        workers += children * (worker_pool + 1)
     beat = worker_pool
     db_command = " ".join(str(part) for part in services["db"]["command"])
     limit = _default(re.search(r"max_connections=(\S+)", db_command).group(1))
@@ -51,8 +53,8 @@ def test_the_workers_and_jobs_get_their_limits():
     services = compose["services"]
     for name in ("worker", "worker-simulation", "worker-notify", "beat"):
         assert services[name]["environment"]["DB_POOL_SIZE"] == "2", name
-    for name in ("migrate", "puzzles"):
-        assert services[name]["environment"]["DB_STATEMENT_TIMEOUT_MS"] == "0", name
+    assert services["puzzles"]["environment"]["DB_STATEMENT_TIMEOUT_MS"] == "0"
+    assert services["puzzles"]["environment"]["DB_IDLE_TX_TIMEOUT_MS"] == "0"
 
 
 def test_the_session_limits_follow_the_settings(monkeypatch):
@@ -61,3 +63,20 @@ def test_the_session_limits_follow_the_settings(monkeypatch):
     monkeypatch.setattr(settings, "DB_STATEMENT_TIMEOUT_MS", 1234)
     assert session.server_settings() == {"statement_timeout": "1234", "lock_timeout": "10000",
                                          "idle_in_transaction_session_timeout": "300000"}
+
+
+def test_a_limits_refusal_is_told_apart_from_other_database_errors():
+    class Driver(Exception):
+        def __init__(self, sqlstate: str):
+            super().__init__(sqlstate)
+            self.sqlstate = sqlstate
+
+    class Wrapped(Exception):
+        def __init__(self, orig: BaseException):
+            super().__init__("wrapped")
+            self.orig = orig
+
+    assert session.db_busy(Wrapped(Driver("55P03")))                 # lock_timeout
+    assert session.db_busy(Wrapped(Driver("57014")))                 # statement_timeout
+    assert not session.db_busy(Wrapped(Driver("23505")))             # a unique key: a real error
+    assert not session.db_busy(ValueError("no database here"))

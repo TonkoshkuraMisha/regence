@@ -45,7 +45,9 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    (`src/api/rate_limit.py`) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
-   `src/models/`.
+   `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
+   statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
+   them is `db_busy` (503, a WebSocket refusal), not a 500.
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.

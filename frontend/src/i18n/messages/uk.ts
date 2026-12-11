@@ -1455,6 +1455,7 @@ export const uk: Messages = {
         invalid_message: 'Неправильне поле {field} у повідомленні {action} — оновіть сторінку',
         password_hashing_busy: 'Сервер зайнятий, спробуйте ще раз за кілька секунд',
         engine_busy: 'Рушій зайнятий — повторіть запит за кілька секунд',
+        db_busy: 'Сервер зайнятий, спробуйте ще раз за мить',
         game_session_busy: 'Партія зайнята — спробуйте ще раз',
         engine_rate_limited: 'Забагато запитів до рушія — спробуйте за {retry_after} с',
         daily_limit_reached: 'Безкоштовний денний ліміт ({limit}) вичерпано — оновиться за {hours} год',

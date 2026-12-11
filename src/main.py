@@ -32,6 +32,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from src.api import (
     account,
@@ -94,7 +95,7 @@ from src.core.observability import (
 from src.core.security import PasswordHasherBusyError
 from src.core.types import JsonObject
 from src.db import redis as redis_module
-from src.db.session import AsyncSessionLocal
+from src.db.session import AsyncSessionLocal, db_busy
 from src.services import drain, password_policy
 from src.services.bots.base import resolve_stockfish_path
 from src.services.connection_manager import manager
@@ -211,6 +212,14 @@ def create_app() -> FastAPI:
         # offer, a game import's analysis - never a 500 and never a weaker answer computed without the engine.
         return JSONResponse(status_code=503, content={"detail": error_payload("engine_busy")},
                             headers={"Retry-After": str(ENGINE_BUSY_RETRY_AFTER_S)})
+
+    @app.exception_handler(DBAPIError)
+    async def _db_busy(_request: Request, exc: DBAPIError) -> JSONResponse:
+        # A refusal by the session limits (task 43.6: a lock waited for too long, a statement over its time) is "busy,
+        # retry", not a 500; any other database error goes on to the 500 of the logging middleware.
+        if not db_busy(exc):
+            raise exc
+        return JSONResponse(status_code=503, content={"detail": error_payload("db_busy")}, headers={"Retry-After": "2"})
 
     @app.exception_handler(FairSessionBusyError)
     async def _fair_session_busy(_request: Request, _exc: FairSessionBusyError) -> JSONResponse:

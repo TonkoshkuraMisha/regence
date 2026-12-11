@@ -32,6 +32,23 @@ def server_settings() -> dict[str, str]:
             "idle_in_transaction_session_timeout": str(settings.DB_IDLE_TX_TIMEOUT_MS)}
 
 
+# PostgreSQL's codes of a refusal by the session limits (task 43.6): lock_not_available (lock_timeout) and query_canceled
+# (statement_timeout). They mean "busy right now", not a broken request.
+BUSY_SQLSTATES = frozenset({"55P03", "57014"})
+
+
+def db_busy(exc: BaseException) -> bool:
+    """Whether a database error is a session limit's refusal (BUSY_SQLSTATES), looking through the wrapped driver errors."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if (getattr(current, "sqlstate", None) or getattr(current, "pgcode", None)) in BUSY_SQLSTATES:
+            return True
+        current = getattr(current, "orig", None) or current.__cause__
+    return False
+
+
 # The engine - one per API process. pool_timeout - how long a request waits for a free connection (DB_POOL_TIMEOUT_S);
 # pool_pre_ping checks the connection before handing it out so that after a PostgreSQL restart requests do not fail on
 # broken connections. instrument_engine counts busy connections for the regence_db_pool_checked_out metric.

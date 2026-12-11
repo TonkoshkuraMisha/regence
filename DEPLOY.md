@@ -120,9 +120,14 @@ Loading the archive of world champions' games (optional; run it again after an u
 the load - for example task 29.3, which reads the own files of nine champions skipped before; games already in the
 database are not added twice):
 
-    docker compose exec api python -m src.db.seed
+    docker compose run --rm -e DB_STATEMENT_TIMEOUT_MS=0 -e DB_IDLE_TX_TIMEOUT_MS=0 api python -m src.db.seed
 
 ## 3. Updating
+
+> **Once, with task 43.6:** the first update that brings PostgreSQL's `max_connections` (`DB_MAX_CONNECTIONS`) restarts
+> the `db` container - a few seconds without the database. Drain first (below); the data is safe (named volume, WAL
+> archive). A migration that cannot get its lock in 5 s is retried five times; if `migrate` still exits 1, the old API
+> and workers keep running - drain, then `docker compose run --rm migrate` and `docker compose up -d`.
 
 An update restarts the API, so it is done without losing games (task 35.10): first a drain - no new live games, every
 player sees "the server restarts soon", the running games finish - then the restart.
@@ -450,7 +455,8 @@ Off by default — the pricing model (25.1) will turn it on. Bot moves, puzzles 
 
 **Alerts.** The ready rules are in `ops/prometheus/alerts.yml` (verified with `promtool`): a target not responding, 5xx share > 2%,
 95th percentile of a move > 0.5 s, the `analysis` queue > 50 (10 min) and `simulation` > 500 (30 min), the DB pool 80% busy
-(60 connections with `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes), engine pool refusals, host CPU > 85%
+(of the API's 60 connections: `DB_POOL_SIZE` 10 + `DB_MAX_OVERFLOW` 20 and two processes; the workers keep their own
+small pools), engine pool refusals, host CPU > 85%
 (needs `node_exporter`, job `node`), failures of the flag check. Include the file in `prometheus.yml`:
 `rule_files: ["/etc/prometheus/alerts.yml"]` and add Alertmanager with a receiver (email, Telegram, etc.) — without it
 Prometheus only shows the rules that fired. The thresholds are for a single server; adjust them to the load. Check:

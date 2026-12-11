@@ -33,3 +33,27 @@ async def test_a_statement_over_its_limit_is_cancelled(monkeypatch):
                 await conn.execute(text("SELECT pg_sleep(1)"))
     finally:
         await engine.dispose()
+
+
+
+async def test_a_lock_waited_for_too_long_is_a_busy_refusal(monkeypatch):
+    """A row held by another transaction: the second waits lock_timeout, is refused, and db_busy tells it apart."""
+    monkeypatch.setattr(settings, "DB_LOCK_TIMEOUT_MS", 200)
+    engine = create_async_engine(os.environ["TEST_DATABASE_URL"], poolclass=NullPool,
+                                 connect_args={"server_settings": session.server_settings()})
+    try:
+        async with engine.connect() as setup:
+            await setup.execute(text("CREATE TABLE IF NOT EXISTS limits_probe (id int primary key)"))
+            await setup.execute(text("INSERT INTO limits_probe VALUES (1) ON CONFLICT DO NOTHING"))
+            await setup.commit()
+        async with engine.connect() as holder, engine.connect() as waiter:
+            await holder.execute(text("SELECT id FROM limits_probe WHERE id = 1 FOR UPDATE"))
+            with pytest.raises(DBAPIError) as refused:
+                await waiter.execute(text("SELECT id FROM limits_probe WHERE id = 1 FOR UPDATE"))
+            assert session.db_busy(refused.value)
+            await holder.rollback()
+        async with engine.connect() as cleanup:
+            await cleanup.execute(text("DROP TABLE limits_probe"))
+            await cleanup.commit()
+    finally:
+        await engine.dispose()
