@@ -134,6 +134,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     password_policy.common_passwords()
     await state_manager.check_redis_durability()
     await state_manager.check_redis_memory_cap()
+    if problem := settings.public_base_url_problem:
+        logger.error("PUBLIC_BASE_URL %r is wrong for production (%s): set the public https address of the site in .env",
+                     settings.PUBLIC_BASE_URL, problem)
     # Before any move is served: a downtime since the last heartbeat must not be charged to anyone's clock (task 35.2).
     try:
         await state_manager.compensate_outage()

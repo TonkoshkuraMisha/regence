@@ -387,10 +387,29 @@ class Settings(BaseSettings):
     def ws_allowed_origins(self) -> set[str]:
         """
         Browser origins allowed to open the game WebSocket (task 35.8, protection against cross-site WebSocket hijacking):
-        the site itself (PUBLIC_BASE_URL) and allowed_origins.
+        the site itself (PUBLIC_BASE_URL) and allowed_origins. In production a loopback PUBLIC_BASE_URL (the development
+        default left in place) is not trusted, like the loopback CORS origins (task 42.18).
         """
         site = self.PUBLIC_BASE_URL.rstrip("/")
+        if self.is_production and urlsplit(site).hostname in LOOPBACK_HOSTS:
+            return set(self.allowed_origins)
         return set(self.allowed_origins) | {site}
+
+    @property
+    def public_base_url_problem(self) -> str | None:
+        """
+        What is wrong with PUBLIC_BASE_URL in production, or None (task 42.18): "loopback" - the development default was
+        left in place (links in e-mails lead nowhere), "not_https" - the public site is served over TLS. The API logs it
+        as an error at startup and still starts: the address is not a secret, and a wrong one breaks links, not safety.
+        """
+        if not self.is_production:
+            return None
+        parts = urlsplit(self.PUBLIC_BASE_URL)
+        if parts.hostname in LOOPBACK_HOSTS:
+            return "loopback"
+        if parts.scheme.lower() != "https":
+            return "not_https"
+        return None
 
     @property
     def is_production(self) -> bool:
