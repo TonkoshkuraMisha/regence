@@ -627,8 +627,9 @@ class GameStateManager:
         self._last_reconcile_ms = 0
         self._missing_state_seen: set[int] = set()
         self.clock: Clock = SystemClock()
-        # The post-game follow-ups running in the background (task 43.13, P2-05): kept so they are not collected, and
-        # awaited at shutdown (settle_followups). followups_inline - run them in the caller instead (the test default).
+        # The post-game follow-ups and the clock_sync sends after an outage (42.17) running in the background (task
+        # 43.13, P2-05): kept so they are not collected, and awaited at shutdown (settle_followups). followups_inline -
+        # run the post-game follow-ups in the caller instead (the test default).
         self._followups: set[asyncio.Task[None]] = set()
         self.followups_inline = False
 
@@ -1477,7 +1478,8 @@ class GameStateManager:
           every beat and turn its own lifetime into a false outage (task 39.39).
         With a notifier, both players and the spectators of every shifted game get a clock_sync event once the lock is
         released (task 42.17): the screens kept counting down through the outage, and a shift changes no state_version,
-        so nothing else would correct them before the next move. A failed send is logged and changes nothing.
+        so nothing else would correct them before the next move. The sends run in the background (settle_followups
+        awaits them), so they never delay a beat; a failed send is logged and changes nothing.
         Returns the compensated gap in ms (0 - none).
         """
         now_ms = self.clock.now_ms()
@@ -1517,7 +1519,11 @@ class GameStateManager:
             # would have been removed, letting a third one shift the clocks twice.
             await delete_if_equal(self.redis, OUTAGE_LOCK_KEY, token)
         if notifier is not None and shifted:
-            await self._send_clock_sync(notifier, shifted)
+            # In the background, kept with the follow-ups (awaited at shutdown): a slow socket must never delay the next
+            # beat - a beat later than OUTAGE_MIN_MS would read as a new outage and shift the clocks again (task 39.39).
+            task = asyncio.create_task(self._send_clock_sync(notifier, shifted), name="clock_sync")
+            self._followups.add(task)
+            task.add_done_callback(self._followups.discard)
         return compensated
 
     async def _send_clock_sync(self, notifier: GameNotifier, shifted: list[tuple[int, GameState]]) -> None:
@@ -1640,7 +1646,7 @@ class GameStateManager:
         return updates, followup
 
     async def settle_followups(self) -> None:
-        """Waits for the post-game follow-ups still running (a shutdown, tests)."""
+        """Waits for the post-game follow-ups and clock_sync sends still running (a shutdown, tests)."""
         while self._followups:
             await asyncio.gather(*list(self._followups), return_exceptions=True)
 

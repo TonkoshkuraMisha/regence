@@ -599,7 +599,9 @@ export function useGameSocket({
         };
 
         // The clocks after the server compensated an outage (task 42.17): this screen kept counting down while the server
-        // could not. Only for the position shown (the same state_version) - a newer move brings its own clocks.
+        // could not. Only for the position shown (the same state_version) - a newer move brings its own clocks. An own
+        // move still on its way keeps the old version, so the sync applies: its clocks are right for the position the
+        // server has, and the move's snapshot replaces them a moment later.
         const handleClockSync = (data: any) => {
             if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
             if (Number(data.state_version) !== stateVersionRef.current) return;
