@@ -3,7 +3,8 @@
 Task 42.2 on a real PostgreSQL and Redis: a Swiss round is decided in one transaction under the arena lock. Before, every
 pair committed on its own (matchmaker._create_game_record on the shared session): the lock was gone after the first
 pair while its arena row did not exist yet, so a parallel advance opened the next round; and a later pair's failure rolled
-back the first pair's arena row while its game was already being played.
+back the first pair's arena row while its game was already being played. And (owner's review of 11.12.2026) a drain that
+starts while a round is paired defers the whole round, instead of scoring the remaining pairs as draws without play.
 """
 
 import asyncio
@@ -122,3 +123,38 @@ async def test_a_game_that_cannot_go_live_is_committed_and_recovered(pg, real_re
     for _ in range(2):                                       # an orphan is recovered on its second sighting
         await state_manager.reconcile_unfinished_games()
     assert await real_redis.exists(f"game:{failed[0]}:state")
+
+
+async def test_a_drain_during_the_pairing_defers_the_round_not_draws_it(pg, real_redis, monkeypatch):
+    """
+    The drain begins after advance_swiss's own check, while the pairs start (the second pair meets server_draining):
+    the round is not opened at all - no number, no bye point, no game, no live slot, no Redis state - and the next
+    advance after the restart opens it whole.
+    """
+    from src.services import drain
+    from src.services.matchmaker import MatchmakingError
+
+    arena_id, _ = await _swiss(pg, 7)                    # odd: the round also gives a bye, which must be undone too
+    calls = []
+    restarted = drain.ensure_accepting_games
+
+    async def draining_from_the_second_pair() -> None:
+        calls.append(1)
+        if len(calls) >= 2:
+            raise MatchmakingError("server_draining")
+
+    monkeypatch.setattr(drain, "ensure_accepting_games", draining_from_the_second_pair)
+    await _advance(pg, arena_id)
+
+    assert len(calls) == 2
+    assert await _round_of(pg, arena_id) == (0, {})
+    async with pg() as db:
+        assert (await db.execute(select(func.count()).select_from(Game))).scalar_one() == 0
+        assert (await db.execute(select(func.count()).select_from(ActiveGamePlayer))).scalar_one() == 0
+        players = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == arena_id))).scalars().all()
+        assert all(p.score == 0 and p.games == 0 and p.byes == 0 for p in players)
+    assert not await real_redis.keys("game:*:state")
+
+    monkeypatch.setattr(drain, "ensure_accepting_games", restarted)   # the restart is over
+    await _advance(pg, arena_id)
+    assert await _round_of(pg, arena_id) == (1, {1: 3})
