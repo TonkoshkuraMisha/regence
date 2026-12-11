@@ -86,6 +86,9 @@ class MockPipeline:
     async def hget(self, name, key):
         return await self.redis.hget(name, key)
 
+    async def exists(self, *names):
+        return await self.redis.exists(*names)
+
     async def zcard(self, name):
         return await self.redis.zcard(name)
 
@@ -247,6 +250,11 @@ class MockAsyncRedis:
         bucket = self.store.get(name, {})
         removed = sum(1 for key in keys if bucket.pop(str(key), None) is not None)
         return removed
+
+    async def exists(self, *names):
+        """How many of the names hold a value of any kind (EXISTS)."""
+        return sum(1 for name in names
+                   if any(name in container for container in (self.store, self.sets, self.lists, self.kv, self.zsets)))
 
     async def delete(self, *names):
         count = 0
