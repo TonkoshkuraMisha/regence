@@ -139,7 +139,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                      settings.PUBLIC_BASE_URL, problem)
     # Before any move is served: a downtime since the last heartbeat must not be charged to anyone's clock (task 35.2).
     try:
-        await state_manager.compensate_outage()
+        await state_manager.compensate_outage(notifier=manager)
     except Exception:
         logger.exception("Outage compensation at startup failed; the heartbeat loop will retry")
     # The heartbeat and the timeout pass start only now: a beat before the start-up check would hide the downtime it has

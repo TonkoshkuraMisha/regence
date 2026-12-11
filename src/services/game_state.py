@@ -27,8 +27,10 @@ Clocks: time runs for the side to move, from the moment of the last move by the 
 stop it. A server outage does (task 35.2): every API process beats the heartbeat server:heartbeat_ms on a task of its own
 (heartbeat_loop - not a step of the timeout pass, so a slow pass is no outage, task 39.39), and a gap of OUTAGE_MIN_MS or
 more moves every running game's clock timestamps forward by the gap (compensate_outage: at process start before any move
-is served, then on every beat); a game recovered from the database after a Redis loss restarts the mover's clock at the
-recovery moment. All time reads go through the injected clock (Clock, SystemClock).
+is served, then on every beat), and both players and the spectators of a shifted game get a clock_sync event with the
+clocks as they are now (task 42.17: the screens counted down through the outage); a game recovered from the database
+after a Redis loss restarts the mover's clock at the recovery moment. All time reads go through the injected clock
+(Clock, SystemClock).
 The lag quota is LAG_PER_MOVE_MS and LAG_PER_GAME_MS: network delay (server time minus the
 thinking time stated by the client) is returned to the player within the quota, and the flag falls with a delay by its
 remainder.
@@ -310,6 +312,20 @@ def live_clock_ms(state: GameState, color: str, now_ms: int) -> int:
     if color != side_to_move(state):
         return stored + elapsed if is_hourglass(state) else stored
     return stored - elapsed
+
+
+def clock_sync_event(game_id: int, state: GameState, now_ms: int) -> JsonObject:
+    """
+    The clocks of a running game as they are now, for screens that counted down while the server could not (task 42.17,
+    sent after an outage compensation). state_version lets a client apply it only to the position it shows.
+    """
+    return {
+        "event": "clock_sync",
+        "game_id": game_id,
+        "state_version": int(state.get("state_version", 0) or 0),
+        "white_time_ms": max(0, live_clock_ms(state, "white", now_ms)),
+        "black_time_ms": max(0, live_clock_ms(state, "black", now_ms)),
+    }
 
 
 def clocks_after_move(
@@ -1449,7 +1465,7 @@ class GameStateManager:
             except WatchError:
                 return False
 
-    async def compensate_outage(self, wait: bool = True) -> int:
+    async def compensate_outage(self, wait: bool = True, notifier: GameNotifier | None = None) -> int:
         """
         Task 35.2: if the heartbeat is OUTAGE_MIN_MS or more behind now, the server was down (or the clock jumped forward):
         every running game's clock fields move forward by the gap, so nobody loses time to it. Then the heartbeat is
@@ -1459,6 +1475,9 @@ class GameStateManager:
         - otherwise (a beat of heartbeat_loop) - only writes the heartbeat and goes on: the holder has already read the gap,
           and a lock left behind by a Redis drop inside the critical section (it lives OUTAGE_LOCK_TTL_MS) must not stop
           every beat and turn its own lifetime into a false outage (task 39.39).
+        With a notifier, both players and the spectators of every shifted game get a clock_sync event once the lock is
+        released (task 42.17): the screens kept counting down through the outage, and a shift changes no state_version,
+        so nothing else would correct them before the next move. A failed send is logged and changes nothing.
         Returns the compensated gap in ms (0 - none).
         """
         now_ms = self.clock.now_ms()
@@ -1476,27 +1495,48 @@ class GameStateManager:
                     break
                 await asyncio.sleep(OUTAGE_LOCK_POLL_S)
             return 0
+        compensated = 0
+        shifted: list[tuple[int, GameState]] = []
         try:
             gap = now_ms - int(last) if last is not None else 0
-            compensated = 0
             if gap >= OUTAGE_MIN_MS:
                 game_ids = await self.redis.smembers("active_games")
                 for game_id_str in game_ids:
                     try:
-                        await self._shift_game_clock(int(game_id_str), gap)
+                        state = await self._shift_game_clock(int(game_id_str), gap)
                     except Exception:
                         logger.exception("Could not compensate the outage for game %s", game_id_str)
+                        continue
+                    if state is not None:
+                        shifted.append((int(game_id_str), state))
                 compensated = gap
                 logger.warning("Server outage of %s ms: clocks of %s running games moved forward", gap, len(game_ids))
             await self.redis.set(HEARTBEAT_KEY, now_ms)
-            return compensated
         finally:
             # Only our own lock (task 51.6): one that expired and was taken by another process between a GET and a DELETE
             # would have been removed, letting a third one shift the clocks twice.
             await delete_if_equal(self.redis, OUTAGE_LOCK_KEY, token)
+        if notifier is not None and shifted:
+            await self._send_clock_sync(notifier, shifted)
+        return compensated
 
-    async def _shift_game_clock(self, game_id: int, gap_ms: int) -> None:
-        """Moves the clock timestamps of one running game forward by gap_ms and re-plans its deadline (WATCH/MULTI)."""
+    async def _send_clock_sync(self, notifier: GameNotifier, shifted: list[tuple[int, GameState]]) -> None:
+        """The clock_sync event of every shifted game to both players and its spectators; a failed send is only logged."""
+        now_ms = self.clock.now_ms()
+        for game_id, state in shifted:
+            event = clock_sync_event(game_id, state, now_ms)
+            try:
+                for user_id in (int(state["white_id"]), int(state["black_id"])):
+                    await notifier.send_personal_message(event, user_id)
+                await notifier.broadcast_to_spectators(game_id, event)
+            except Exception:
+                logger.exception("Could not send the compensated clocks of game %s", game_id)
+
+    async def _shift_game_clock(self, game_id: int, gap_ms: int) -> GameState | None:
+        """
+        Moves the clock timestamps of one running game forward by gap_ms and re-plans its deadline (WATCH/MULTI).
+        Returns the shifted state, or None when the game is not running.
+        """
         key = self._get_key(game_id)
         async with self.redis.pipeline() as pipe:
             while True:
@@ -1504,7 +1544,7 @@ class GameStateManager:
                     await pipe.watch(key)
                     raw = await pipe.hgetall(key)
                     if not raw or raw.get("status") != "in_progress":
-                        return
+                        return None
                     shifted = {
                         name: str(int(raw[name]) + gap_ms)
                         for name in CLOCK_TIMESTAMP_FIELDS
@@ -1514,7 +1554,7 @@ class GameStateManager:
                     pipe.hset(key, mapping=shifted)
                     pipe.zadd(GAME_DEADLINES_KEY, {str(game_id): next_timeout_deadline_ms({**raw, **shifted})})
                     await pipe.execute()
-                    return
+                    return _coerce_state({**raw, **shifted})
                 except WatchError:
                     continue
 
@@ -1941,9 +1981,9 @@ class GameStateManager:
         The loops every API process runs once the start-up outage check is done (src/main.py lifespan): the heartbeat and
         the timeout pass - two tasks, so a slow pass never delays a beat (task 39.39).
         """
-        return [self.heartbeat_loop(), self.check_timeouts_loop(manager)]
+        return [self.heartbeat_loop(manager), self.check_timeouts_loop(manager)]
 
-    async def heartbeat_loop(self) -> None:
+    async def heartbeat_loop(self, notifier: GameNotifier | None = None) -> None:
         """
         An endless loop of every API process, every HEARTBEAT_EVERY_S: the heartbeat, with the outage check
         (compensate_outage). It is not a step of the timeout pass, so a slow pass is never taken for an outage (task 39.39);
@@ -1953,7 +1993,7 @@ class GameStateManager:
         failures = 0
         while True:
             try:
-                await self.compensate_outage(wait=False)
+                await self.compensate_outage(wait=False, notifier=notifier)
                 if failures:
                     logger.info("Heartbeat restored after %s failed beats", failures)
                 failures = 0

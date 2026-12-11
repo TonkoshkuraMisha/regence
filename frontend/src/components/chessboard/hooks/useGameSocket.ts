@@ -10,7 +10,7 @@
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
 // spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
 // refusal with a code from src/core/errors.py, or a refused move with its position), move_ack (a resent move answered
-// with the current position). An error or move_ack reaches every tab of the player: one naming a game touches only the
+// with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17). An error or move_ack reaches every tab of the player: one naming a game touches only the
 // tab with that game, and a position goes only onto that tab's own live game, never older than it shows (task 51.3,
 // isOwnGamePosition). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
@@ -598,6 +598,15 @@ export function useGameSocket({
             setBerserk(berserkFrom(data));
         };
 
+        // The clocks after the server compensated an outage (task 42.17): this screen kept counting down while the server
+        // could not. Only for the position shown (the same state_version) - a newer move brings its own clocks.
+        const handleClockSync = (data: any) => {
+            if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
+            if (Number(data.state_version) !== stateVersionRef.current) return;
+            setWhiteTimeMs(Number(data.white_time_ms));
+            setBlackTimeMs(Number(data.black_time_ms));
+        };
+
         const handleDrawOffered = (data: any) => {
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
@@ -815,6 +824,7 @@ export function useGameSocket({
         gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
         gameSocket.on('move_ack', handleMoveAck);
+        gameSocket.on('clock_sync', handleClockSync);
 
         return () => {
             gameSocket.off('connected', handleConnected);
@@ -835,6 +845,7 @@ export function useGameSocket({
             gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);
             gameSocket.off('move_ack', handleMoveAck);
+            gameSocket.off('clock_sync', handleClockSync);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
         exitBotGame, playAudio, later]);
