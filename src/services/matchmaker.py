@@ -174,7 +174,7 @@ def _odds_start(invite: JsonObject, creator_id: int, white_id: int) -> JsonObjec
     giver = chess.WHITE if giver_white else chess.BLACK
     white_ms, black_ms = odds_times(kind, giver, int(invite.get("base_time_ms", 180000)))
     return {"start_fen": odds_fen(kind, giver), "white_time_ms": white_ms, "black_time_ms": black_ms, "kind": kind,
-            "hourglass": kind == HOURGLASS}
+            "hourglass": kind == HOURGLASS, "giver": "white" if giver_white else "black"}
 
 
 class Matchmaker:
@@ -534,6 +534,10 @@ class Matchmaker:
             "white_time_ms": white_ms,
             "black_time_ms": black_ms,
             "hourglass": bool(odds.get("hourglass")),
+            # Odds with a giver (material, time, tempo): kept in the game state so a rematch gives the same odds to the
+            # same player (task 43.13, P2-07).
+            "odds_kind": odds.get("kind") if odds.get("giver") else None,
+            "odds_giver": odds.get("giver"),
         }
 
     async def _create_match_record(
@@ -640,6 +644,8 @@ class Matchmaker:
             black_time_ms=created.get("black_time_ms"),
             arena=arena,
             hourglass=bool(created.get("hourglass")),
+            odds_kind=created.get("odds_kind"),
+            odds_giver=created.get("odds_giver"),
         )
         await self._notify_match_found(connection_manager, created, base_time, inc_time, arena)
         logger.info(
