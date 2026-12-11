@@ -601,7 +601,6 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
     A player's "berserk" in an arena game: a mark in the game record and a new clock in the game state. Returns
     {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
     """
-    from src.models.game import Game
     from src.services.game_state import state_manager
 
     record = (await db.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one_or_none()
@@ -614,11 +613,11 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
         return None
     color = res["color"]
     setattr(record, f"{color}_berserk", True)
-    # Copy of the clock in the game record: until the first move nobody updates it, and the state is restored from it.
-    game = await db.get(Game, game_id)
-    if game is not None:
-        setattr(game, f"{color}_time_ms", int(res["state"][f"{color}_time_ms"]))
     await db.commit()
+    # Copy of the clock in the game record: until the first move nobody updates it, and the state is restored from it.
+    # Under the games row lock and never over a newer copy (task 42.17): a first move landing between the berserk in
+    # Redis and this write has already copied the clock after the move, which includes the berserk.
+    await state_manager.copy_clock_to_db(db, game_id, res["state"])
     return {"color": color, "state": res["state"]}
 
 
