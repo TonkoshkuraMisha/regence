@@ -64,6 +64,21 @@ def _engine_signal_key(game_id: int, user_id: int) -> str:
     return f"fairplay:engine_requesters:{int(game_id)}:{int(user_id)}"
 
 
+async def players_seen_at(ip: str | None) -> set[int]:
+    """
+    The players who opened a game connection from this address within PLAYER_IP_TTL_S (the ban evasion review of a new
+    account, src/services/ban_evasion.py, task 49.8). A Redis failure - an empty set (logged): nothing is reviewed.
+    """
+    if not ip or ip == "unknown":
+        return set()
+    try:
+        members = await redis_module.redis_client.smembers(_ip_players_key(ip))
+    except Exception as exc:
+        logger.warning("Could not read the players seen at an address: %s", exc)
+        return set()
+    return {int(member) for member in members if str(member).isdigit()}
+
+
 async def remember_player_ip(user_id: int, ip: str | None) -> None:
     """
     Remembers the address from which the player opened a game connection (called by src/api/websockets.py on every
