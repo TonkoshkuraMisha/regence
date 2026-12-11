@@ -71,3 +71,6 @@ logs/
 
 # Hypothesis example database (tests/test_properties.py)
 .hypothesis/
+
+# Worktrees of Claude Code agents (local only, never committed)
+.claude/worktrees/
