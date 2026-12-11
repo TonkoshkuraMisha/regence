@@ -536,7 +536,7 @@ class Matchmaker:
             "hourglass": bool(odds.get("hourglass")),
             # Odds with a giver (material, time, tempo): kept in the game state so a rematch gives the same odds to the
             # same player (task 43.13, P2-07).
-            "odds_kind": odds.get("kind") if odds.get("giver") else None,
+            "odds_kind": odds.get("kind") if odds.get("giver") and not odds.get("hourglass") else None,
             "odds_giver": odds.get("giver"),
         }
 
