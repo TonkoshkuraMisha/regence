@@ -363,7 +363,7 @@ async def _join_queue(ctx: ActionContext, data: JsonObject) -> None:
 @action("leave_queue")
 async def _leave_queue(ctx: ActionContext, data: JsonObject) -> None:
     """Withdraw one's own challenge from the lobby."""
-    await matchmaker.leave_queue(ctx.user.id)
+    await matchmaker.withdraw(ctx.user.id)
     await ctx.send({"event": "queue_left"})
 
 

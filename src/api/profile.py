@@ -375,7 +375,7 @@ async def join_matchmaking_http(
 async def leave_matchmaking_http(current_user: User = Depends(get_current_user)) -> JsonObject:
     """Removes the player's challenge from the lobby queue."""
     from src.services.matchmaker import matchmaker
-    await matchmaker.leave_queue(current_user.id)
+    await matchmaker.withdraw(current_user.id)
     return {"status": "left"}
 
 
