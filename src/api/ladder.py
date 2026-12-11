@@ -10,13 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
+from src.api.rate_limit import section_limit
 from src.core.errors import DomainError
 from src.db.session import get_db
 from src.models.user import User
 from src.services import ladder
 from src.services.bots.personality import BotPersonalityConfig
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("ladder"))])
 
 
 class RungOut(BaseModel):

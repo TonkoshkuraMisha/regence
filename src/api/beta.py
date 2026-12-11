@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
-from src.api.rate_limit import client_identity, client_ip, enforce_rate_limit
+from src.api.rate_limit import client_identity, client_ip, enforce_rate_limit, section_limit
 from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
@@ -22,7 +22,7 @@ from src.db.session import get_db
 from src.models.user import User
 from src.services import beta, google_oauth, turnstile
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("beta"))])
 
 _CODES = {"moderator_only": status.HTTP_403_FORBIDDEN, "moderator_two_factor_required": status.HTTP_403_FORBIDDEN,
           "moderator_appointment_required": status.HTTP_403_FORBIDDEN,

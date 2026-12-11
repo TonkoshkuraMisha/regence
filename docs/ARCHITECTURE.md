@@ -42,7 +42,8 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    other `fetch` is in `services/authToken.ts` (the refresh and logout requests carry the cookie, and `http.ts` reads the
    token from that module).
 2. The route in `src/api/<section>.py` checks the input (`src/api/deps.py`), the request rate limit
-   (`src/api/rate_limit.py`) and, if the endpoint returns an evaluation or an engine move, the fair play rule
+   (`src/api/rate_limit.py`; every route has one - a section's default `section_limit` sits on its router, and
+   `tests/test_route_limits.py` fails on a route without a limit or a named reason, task 43.12) and, if the endpoint returns an evaluation or an engine move, the fair play rule
    (`src/api/fair_play.py`).
 3. The route calls a service from `src/services/`; the service reads and writes the database through the models in
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a

@@ -234,9 +234,23 @@ class Settings(BaseSettings):
     RATE_LIMIT_MOVE_CHECK: int = 60
     RATE_LIMIT_MOVE_CHECK_GUEST: int = 20
     # Puzzles (/puzzles/*): move, hint, serving - with a margin for the timed mode. The same number (each section has
-    # its own counter) bounds the engine-free sections: exam, feed, messages, library, repertoire, "Watch",
-    # trainers, mini-games, teams, joint review, moderation, "Guess the move", players and notifications.
+    # its own counter) bounds these older engine-free sections (the rest use RATE_LIMIT_SECTION below): exam, feed,
+    # messages, library, repertoire, "Watch", trainers, mini-games, teams, joint review, moderation, "Guess the move",
+    # players and notifications.
     RATE_LIMIT_PUZZLES: int = 240
+    # The default limit of every other section (task 43.12, rate_limit.section_limit, put on the router): requests per
+    # window per player; without a token per address - higher, since a school class or a cafe shares one address.
+    RATE_LIMIT_SECTION: int = 240
+    RATE_LIMIT_SECTION_GUEST: int = 600
+    # The lobby's polls (the queue, the live games, the player's active game - profile.lobby_router): an open board asks
+    # every 6 s, a searching one every 1.5 s (about 80 a minute), so a player with a few windows and a class of guests on
+    # one address fit.
+    RATE_LIMIT_LOBBY: int = 600
+    RATE_LIMIT_LOBBY_GUEST: int = 3000
+    # Tournaments against bots a player creates (POST /tournaments, task 43.12): each queues its bot games for simulation
+    # at once, so their number per RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S is limited (the volume, not who may create).
+    RATE_LIMIT_TOURNAMENT_CREATE: int = 10
+    RATE_LIMIT_TOURNAMENT_CREATE_WINDOW_S: int = 3600
     # Daily quotas of the free tier for costly engine work (task 23.3). Off until tiers (25.1) turn
     # on FREE_TIER_LIMITS; basic play (bot moves, puzzles) has no quotas.
     FREE_TIER_LIMITS: bool = False

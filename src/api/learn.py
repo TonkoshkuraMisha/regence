@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import ApiError
 from src.core.types import JsonObject
 from src.db.session import get_db
@@ -29,7 +29,7 @@ from src.models.user import User
 from src.services import coach_cards, product_metrics
 from src.services import course_progress as course_progress_service
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("learn"))])
 
 LESSON_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{1,63}$"
 MAX_STEPS = 200

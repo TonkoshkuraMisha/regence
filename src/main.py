@@ -79,6 +79,7 @@ from src.api import (
 )
 from src.api.analysis import router as analysis_router
 from src.api.auth import router as auth_router
+from src.api.profile import lobby_router
 from src.api.profile import router as profile_router
 from src.api.websockets import router as ws_router
 from src.core.config import settings
@@ -232,6 +233,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(two_factor.router, prefix=settings.API_V1_STR)
     app.include_router(ws_router, prefix=settings.API_V1_STR)
+    app.include_router(lobby_router, prefix=settings.API_V1_STR)   # its own limit (task 43.12); before the profile routes
     app.include_router(profile_router, prefix=settings.API_V1_STR)
     app.include_router(analysis_router, prefix=settings.API_V1_STR)
     app.include_router(bots.router, prefix="/api/v1/bots", tags=["bots"])

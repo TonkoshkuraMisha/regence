@@ -54,7 +54,8 @@ draw or berserk); the match score is match_view. There are no trophies for a mat
 
 import asyncio
 import logging
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, delete, func, select
@@ -969,6 +970,31 @@ async def bot_ids(db: AsyncSession, user_ids: list[int]) -> set[int]:
     if not user_ids:
         return set()
     return set((await db.execute(select(User.id).where(User.id.in_(user_ids), User.is_bot.is_(True)))).scalars().all())
+
+
+# A guest's view of an arena page (task 43.12): the page is open without sign-in, so many guests polling it must not each
+# rebuild the table in Python - a guest reads a table at most GUEST_TABLE_TTL_S old, built once per process. A signed-in
+# player always gets the fresh table (their own request limit bounds them). Advancing a round needs no such guard: its
+# cheap check runs first and the locked work is done once per round (advance_swiss).
+GUEST_TABLE_TTL_S = 2.0
+_guest_tables: dict[tuple[int, bool], tuple[float, tuple[list[JsonObject], JsonObject | None]]] = {}
+
+
+async def guest_results(db: AsyncSession, arena_id: int, *, with_summary: bool,
+                        clock: Callable[[], float] = time.monotonic) -> tuple[list[JsonObject], JsonObject | None]:
+    """
+    results() for a guest: the table built at most GUEST_TABLE_TTL_S ago in this process, or a fresh one. Guests only:
+    kid_mode.mask_hidden_players masks the cached rows in place, the same for every guest (and harmless twice).
+    """
+    key, now = (arena_id, with_summary), clock()
+    cached = _guest_tables.get(key)
+    if cached is not None and now - cached[0] < GUEST_TABLE_TTL_S:
+        return cached[1]
+    fresh = await results(db, arena_id, with_summary=with_summary)
+    for stale in [k for k, (at, _) in _guest_tables.items() if now - at >= GUEST_TABLE_TTL_S]:
+        del _guest_tables[stale]
+    _guest_tables[key] = (now, fresh)
+    return fresh
 
 
 async def results(db: AsyncSession, arena_id: int, *, with_summary: bool) -> tuple[list[JsonObject], JsonObject | None]:

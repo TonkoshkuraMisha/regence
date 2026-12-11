@@ -12,14 +12,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, optional_user
-from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit
+from src.api.rate_limit import client_ip, enforce_rate_limit, rate_limit, section_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import patreon, sponsors
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("support"))])
 
 
 class ClaimRequest(BaseModel):

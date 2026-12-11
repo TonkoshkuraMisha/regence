@@ -90,6 +90,32 @@ describe('arenas', () => {
         expect(readyCalls).toBeGreaterThanOrEqual(2);
     });
 
+    it('a "too many requests" answer pauses the search instead of ending it (task 43.12)', async () => {
+        let readyCalls = 0;
+        const fetchMock = vi.fn(async (url: string) => {
+            const u = String(url);
+            if (u.endsWith('/ready')) {
+                readyCalls += 1;
+                if (readyCalls === 1) {
+                    return {ok: false, status: 429, headers: new Headers({'Retry-After': '1'}),
+                        json: async () => ({detail: {code: 'rate_limited', params: {}}})} as unknown as Response;
+                }
+                return {ok: true, status: 200, json: async () => ({game_id: 77})} as unknown as Response;
+            }
+            const body = {...RUNNING, standings: [], me: {joined: true, waiting: false, current_game_id: null}};
+            return {ok: true, status: 200, json: async () => body} as unknown as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-play'));
+        expect(await screen.findByTestId('arena-searching')).toBeInTheDocument();
+        await act(async () => {
+            vi.advanceTimersByTime(WAIT_POLL_MS + 100);
+        });
+        expect(await screen.findByTestId('probe')).toHaveTextContent('/');
+        expect(readyCalls).toBeGreaterThanOrEqual(2);
+    });
+
     it('the lobby announcement', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arena: RUNNING})} as Response)));
         render(<MemoryRouter><ArenaBanner/></MemoryRouter>);

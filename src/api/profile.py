@@ -38,7 +38,7 @@ from sqlalchemy.orm import aliased
 
 from src.api.bots import CUSTOM_BOT_USERNAME
 from src.api.deps import get_current_user, optional_user
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.config import settings
 from src.core.errors import ApiError
 from src.core.moments import as_utc
@@ -62,7 +62,13 @@ from src.services.rating import (
     classify_time_control,
 )
 
-router = APIRouter(prefix="/profile", tags=["Profile & Games"])
+router = APIRouter(prefix="/profile", tags=["Profile & Games"], dependencies=[Depends(section_limit("profile"))])
+# The lobby's polls (task 43.12, review): every open board asks for the queue and the live games every few seconds (more
+# often while searching), so they have their own, higher counter - a school class of guests on one address must not use up
+# the profile section for everyone. Included before `router` (src/main.py).
+lobby_router = APIRouter(prefix="/profile", tags=["Profile & Games"],
+                         dependencies=[Depends(rate_limit("lobby", "RATE_LIMIT_LOBBY", "RATE_LIMIT_LOBBY_GUEST",
+                                                          code="rate_limited"))])
 
 
 class QueueJoinRequest(BaseModel):
@@ -303,7 +309,7 @@ async def get_leaderboard(
     ]
 
 
-@router.get("/games/my-active", response_model=None)
+@lobby_router.get("/games/my-active", response_model=None)
 async def get_my_active_game(
         current_user: User = Depends(get_current_user),
         db: AsyncSession = Depends(get_db),
@@ -421,7 +427,7 @@ async def accept_challenge_http(
     return payload
 
 
-@router.get("/games/live", response_model=None)
+@lobby_router.get("/games/live", response_model=None)
 async def get_live_games(db: AsyncSession = Depends(get_db),
                          viewer: User | None = Depends(optional_user)) -> list[JsonObject]:
     """
@@ -933,7 +939,7 @@ async def download_pgn(game_id: int, db: AsyncSession = Depends(get_db),
     return PlainTextResponse(content=pgn_text, media_type="application/x-chess-pgn", headers=headers)
 
 
-@router.get("/matchmaking/queue", response_model=None)
+@lobby_router.get("/matchmaking/queue", response_model=None)
 async def get_matchmaking_queue(db: AsyncSession = Depends(get_db),
                                 viewer: User | None = Depends(optional_user)) -> list[JsonObject]:
     """

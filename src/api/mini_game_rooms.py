@@ -13,14 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
-from src.api.rate_limit import rate_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.user import User
 from src.services import mini_game_rooms as service
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(section_limit("mini_game_rooms"))])
 _LIMIT = Depends(rate_limit("mini_rooms", "RATE_LIMIT_PUZZLES"))
 # HTTP statuses for refusal codes; the others are 409 (conflict with the room state).
 _CODES = {
