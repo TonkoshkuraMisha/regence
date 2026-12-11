@@ -112,7 +112,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(18);   // chat_history joined in task 44.8, move_ack in task 51.3
+        expect(socket.handlers.size).toBe(19);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -263,6 +263,23 @@ describe('useGameSocket: game events', () => {
         opts.setWhiteTimeMs.mockClear();
         opts.gameOverResultRef.current = '1-0';
         await emit('berserk', {white_time_ms: 7});
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+    });
+
+    it('clock_sync after an outage: the clocks of the shown position; another game or version, or a finished game — no (42.17)', async () => {
+        const {opts} = mount();
+        await flush();
+        opts.gameIdRef.current = 5;
+        opts.stateVersionRef.current = 3;
+        await emit('clock_sync', {game_id: 5, state_version: 3, white_time_ms: 41000, black_time_ms: 52000});
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(41000);
+        expect(opts.setBlackTimeMs).toHaveBeenCalledWith(52000);
+        opts.setWhiteTimeMs.mockClear();
+        await emit('clock_sync', {game_id: 6, state_version: 3, white_time_ms: 1, black_time_ms: 1});   // not this board
+        await emit('clock_sync', {game_id: 5, state_version: 2, white_time_ms: 1, black_time_ms: 1});   // an older position
+        await emit('clock_sync', {game_id: 5, state_version: 4, white_time_ms: 1, black_time_ms: 1});   // a move not shown yet
+        opts.gameOverResultRef.current = '1-0';
+        await emit('clock_sync', {game_id: 5, state_version: 3, white_time_ms: 1, black_time_ms: 1});   // the game is over
         expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
     });
 
