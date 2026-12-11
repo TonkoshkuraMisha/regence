@@ -34,11 +34,22 @@ def source_url(engine_name: str | None) -> str:
 
 
 @lru_cache(maxsize=1)
+def _known_name(path: str) -> str:
+    """The engine name from UCI, cached once it is known; a failure raises and so is never cached (task 43.14, P2-19)."""
+    with get_engine_pool(path).acquire() as engine:
+        name = str(engine.id.get("name") or "")
+    if not name:
+        raise RuntimeError("the engine gave no name")
+    return name
+
+
 def engine_name(path: str) -> str | None:
-    """The engine name from UCI (once per process lifetime). None -- the engine does not start."""
+    """
+    The engine name from UCI (asked once per process lifetime once it answers). None -- the engine does not start right
+    now; the next call asks again (a transient failure used to be cached as None for the life of the process).
+    """
     try:
-        with get_engine_pool(path).acquire() as engine:
-            return str(engine.id.get("name") or "") or None
+        return _known_name(path)
     except Exception as exc:
         logger.warning("Engine name unavailable (%s): %s", path, exc)
         return None

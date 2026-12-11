@@ -435,6 +435,16 @@ class RatingChange:
     delta: int
 
 
+async def locked_rated_user(db: AsyncSession, user_id: int) -> User:
+    """
+    The player's row read fresh under its lock before a rating change (task 43.14, P2-15): a tournament result, a forfeit
+    or a withdrawal is a read-modify-write of the rating, and a PvP game finishing in the same category at the same moment
+    (game_state locks the players' rows too) used to lose one of the two updates.
+    """
+    return (await db.execute(select(User).where(User.id == user_id).with_for_update(key_share=True)
+                             .execution_options(populate_existing=True))).scalar_one()
+
+
 def apply_rating(user: User, played: PlayerGame, result: str) -> RatingChange:
     """
     All tournaments are rated (owner's decision, 15.11): the player's game changes their rating in the tournament's
@@ -542,7 +552,7 @@ async def start_player_game(
             return StartResult(played, already_started=True, forfeited=False)
         await ladder.clear_session(user.id, "tournament")
         # An abandoned game is a rated loss (the user comes from this same session, otherwise the change will not be written).
-        apply_rating(await db.get(User, user.id) or user, played, loss_for(played.color))
+        apply_rating(await locked_rated_user(db, user.id), played, loss_for(played.color))
         await record_result(db, played.tournament, played.game, loss_for(played.color))
         return StartResult(played, already_started=True, forfeited=True)
     # The start claims the game with one conditional UPDATE (task 45.17, B-7): two devices at once both found
@@ -616,6 +626,6 @@ async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None
             # Resigning in the middle of a started game is a rated loss; unplayed games do not change the rating.
             seats = {p.seat: p for p in await players_of(db, tournament.id)}
             opponent = seats[game.black_seat if color == "white" else game.white_seat]
-            fresh = await db.get(User, user.id) or user
+            fresh = await locked_rated_user(db, user.id)
             apply_rating(fresh, PlayerGame(tournament, game, color, opponent), loss_for(color))  # type: ignore[arg-type]
         await record_result(db, tournament, game, loss_for(color))
