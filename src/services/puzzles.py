@@ -39,6 +39,7 @@ import zlib
 from dataclasses import asdict, dataclass
 
 import chess
+from redis.exceptions import WatchError
 from sqlalchemy import ColumnElement, and_, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -130,6 +131,30 @@ async def _save_session(owner: str, session: PuzzleSession) -> None:
 
 async def _drop_session(owner: str) -> None:
     await redis_module.redis_client.delete(_session_key(owner))
+
+
+async def _claim_session(owner: str, puzzle_id: int) -> bool:
+    """
+    Takes the active puzzle for its result - compare (still this puzzle) and delete in one WATCH/MULTI (task 43.4). Two
+    requests at once (a double click on "Show solution", a move racing a give-up) both read the session, and both
+    credited the rating; only the one that takes it credits now. False - another request took it, or a newer puzzle
+    replaced it (a stale request must not delete the new one).
+    """
+    key = _session_key(owner)
+    async with redis_module.redis_client.pipeline(transaction=True) as pipe:
+        while True:
+            try:
+                await pipe.watch(key)
+                raw = await pipe.get(key)
+                if not raw or json.loads(raw).get("puzzle_id") != puzzle_id:
+                    await pipe.unwatch()
+                    return False
+                pipe.multi()
+                pipe.delete(key)
+                await pipe.execute()
+                return True
+            except WatchError:
+                continue
 
 
 def solver_color(puzzle: Puzzle) -> str:
@@ -547,11 +572,14 @@ async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: Puzzl
     """
     Finishing a puzzle with one commit: the solver's rating (not in a run and not in a course; not below MIN_RATING), the
     attempt record in puzzle_attempts, theme progress in training (clean - solved without hints) and a product metrics event.
-    After the commit the active puzzle is deleted from Redis, and a run puzzle is credited to its score. A guest's puzzle
-    only ends: nothing is written, the result has no rating (guest_result).
+    The active puzzle is taken from Redis first (_claim_session): a second request for the same result is refused
+    puzzle_not_active instead of crediting it again (task 43.4); a failed commit gives the puzzle back. A run puzzle is
+    credited to its score after the commit. A guest's puzzle only ends: nothing is written, the result has no rating.
     """
+    owner = session_owner(user)
+    if not await _claim_session(owner, puzzle.id):
+        raise PuzzleError("puzzle_not_active", 409, puzzle_id=puzzle.id)
     if isinstance(user, Guest):
-        await _drop_session(session_owner(user))
         return guest_result(puzzle, solved)
     before = user.puzzle_rating
     if session.run is None and session.course is None:
@@ -565,8 +593,13 @@ async def _finish(db: AsyncSession, user: Solver, puzzle: Puzzle, session: Puzzl
         training = await update_theme_progress(db, user.id, session.training, session.stage,
                                           clean=solved and session.hints == 0)
     await product_metrics.record_event(db, user.id, product_metrics.PUZZLE_ATTEMPT)
-    await db.commit()
-    await _drop_session(session_owner(user))
+    try:
+        await db.commit()
+    except Exception:
+        # Nothing was credited: the puzzle is the player's again, to finish once more (not lost with the session).
+        await db.rollback()
+        await _save_session(owner, session)
+        raise
     run = await _count_in_run(user.id, session.run, solved) if session.run else None
     return {
         "run": run,
