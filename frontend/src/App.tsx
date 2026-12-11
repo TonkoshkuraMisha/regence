@@ -10,9 +10,6 @@ import {lazy, Suspense, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
-import AuthModal from './components/AuthModal';
-import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
-import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
@@ -20,7 +17,6 @@ import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
 import {moderationApi} from './services/moderation';
-import {ReportProblem} from './components/beta/ReportProblem';
 import {useSiteConfig} from './services/beta';
 import {NotificationBell, PlayerSearch} from './components/social/SocialHeader';
 import {MainNav} from './components/nav/MainNav';
@@ -47,6 +43,25 @@ import {useDocumentTitle} from './components/nav/useDocumentTitle';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
+// Windows that are not needed to show the first page (task 48.10): off the first load. The sign-in window is fetched as
+// soon as the browser is idle for a guest (preloadSignIn below), so it still opens at once.
+const loadAuthModal = () => import('./components/AuthModal');
+const AuthModal = lazy(loadAuthModal);
+const GoogleSignupModal = lazy(() => import('./components/auth/GoogleSignupModal').then((m) => ({default: m.GoogleSignupModal})));
+const TermsUpdateModal = lazy(() => import('./components/auth/TermsUpdateModal').then((m) => ({default: m.TermsUpdateModal})));
+const ReportProblem = lazy(() => import('./components/beta/ReportProblem').then((m) => ({default: m.ReportProblem})));
+
+/** Runs work when the browser is idle (or after IDLE_FALLBACK_MS where requestIdleCallback is missing); returns a cancel. */
+const IDLE_FALLBACK_MS = 2000;
+function whenIdle(work: () => void): () => void {
+    if (typeof window.requestIdleCallback === 'function') {
+        const id = window.requestIdleCallback(work);
+        return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(work, IDLE_FALLBACK_MS);
+    return () => window.clearTimeout(id);
+}
+
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -173,6 +188,10 @@ export default function App() {
     // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
     // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
+    // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10).
+    useEffect(() => (token ? undefined : whenIdle(() => {
+        void loadAuthModal();
+    })), [token]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
@@ -701,10 +720,11 @@ export default function App() {
                 </PageErrorBoundary>
             </main>
             <TranslationHelper/>
-            {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
             <FailureToasts/>
-
+            {/* Each window loads on demand (task 48.10) under its own boundary: nothing else waits for it. */}
+            {showReport && <Suspense fallback={null}><ReportProblem onClose={() => setShowReport(false)}/></Suspense>}
             {showAuthModal && (
+                <Suspense fallback={null}>
                 <AuthModal
                     onSuccess={(newToken) => {
                         setToken(newToken);
@@ -723,14 +743,18 @@ export default function App() {
                     inviteOnly={siteConfig.inviteOnly}
                     inviteCode={inviteCode}
                 />
+                </Suspense>
             )}
             <ServerDrainBanner/>
             <MaintenanceBanner/>
             {userProfile?.consent_outdated && userProfile.terms_version && !TERMS_WINDOW_FREE_PATHS.has(location.pathname) && (
+                <Suspense fallback={null}>
                 <TermsUpdateModal version={userProfile.terms_version}
                                   onAccepted={() => setUserProfile({...userProfile, consent_outdated: false})}/>
+                </Suspense>
             )}
             {googleSignup && (
+                <Suspense fallback={null}>
                 <GoogleSignupModal token={googleSignup} inviteOnly={siteConfig.inviteOnly}
                                    onDone={(newToken, next) => {
                                        setToken(newToken);
@@ -738,6 +762,7 @@ export default function App() {
                                        navigate(next);
                                    }}
                                    onClose={() => setGoogleSignup(null)}/>
+                </Suspense>
             )}
         </div>
     );

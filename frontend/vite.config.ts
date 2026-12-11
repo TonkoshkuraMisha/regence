@@ -25,7 +25,23 @@ export default defineConfig({
         })] : []),
     ],
     // hidden: maps exist, but the build files have no references to them; without the token the maps are not needed at all.
-    build: {sourcemap: sentryToken ? 'hidden' : false},
+    build: {
+        sourcemap: sentryToken ? 'hidden' : false,
+        rollupOptions: {
+            output: {
+                // Libraries that change only with a dependency update get files of their own (task 48.10): a release of
+                // our code then reloads only our code, and a returning player keeps React, the router and chess.js
+                // from the cache. The first load is the same bytes, fetched in parallel (index.html preloads them).
+                manualChunks(id: string) {
+                    if (!id.includes('node_modules')) return undefined;
+                    if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+                    if (/node_modules\/(react-router|react-router-dom)\//.test(id)) return 'vendor-router';
+                    if (/node_modules\/chess\.js\//.test(id)) return 'vendor-chess';
+                    return undefined;
+                },
+            },
+        },
+    },
     server: {
         host: '127.0.0.1',
         port: 3000,
