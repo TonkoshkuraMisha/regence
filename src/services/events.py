@@ -14,6 +14,10 @@ players or whoever has the entry code (AUDIENCE_CHECKS; never by strength, CLAUD
 The arena is then joined through arena.join(admitted=True): the participant cap is counted under the arena's row lock,
 and the site's own join route refuses a custom tournament (event_entry_only), so the audience cannot be bypassed.
 
+The organiser's log (task 47.5; section 15.7 - the players see what the organiser did): announcing, cancelling and
+removing a player with a reason code (EventAction, written in the same transaction as the action). A removed player
+cannot enter again; their games and results so far stay - a result is the server's, never the organiser's.
+
 The whole feature is behind CUSTOM_EVENTS_ENABLED (src/core/config.py) until stage 1 is complete: the pairing and
 rounds (47.3, 47.4) and the wizard (47.5).
 """
@@ -32,7 +36,7 @@ from src.core.moments import as_utc
 from src.core.types import JsonObject
 from src.models.arena import Arena, ArenaPlayer, ArenaReminder
 from src.models.club import Club, ClubMember
-from src.models.event import Event, EventInvite
+from src.models.event import REMOVE_REASONS, Event, EventAction, EventInvite
 from src.models.team import TeamMember
 from src.models.user import User
 from src.services import (
@@ -130,6 +134,7 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
     db.add(event)
     await db.flush()
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
+    db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="created", created_at=now))
     await db.commit()
     await _notify(db, invited, "event_invite", {"event_id": event.id, "title": title})
     return await view(db, event.id, organizer, now)
@@ -183,6 +188,7 @@ async def cancel(db: AsyncSession, event_id: int, organizer: User, now: datetime
     if closed or now >= as_utc(row.starts_at):
         raise DomainError("event_cancel_closed")
     event.cancelled_at = now
+    db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="cancelled", created_at=now))
     row.ends_at = row.starts_at
     row.finished_at = now
     entered = list((await db.execute(select(ArenaPlayer.user_id).where(
@@ -338,8 +344,8 @@ async def _event(db: AsyncSession, event_id: int) -> tuple[Event, Arena]:
 async def join(db: AsyncSession, event_id: int, user: User, code: str | None = None) -> JsonObject:
     """
     Enter a tournament: the audience's check (its refusal code), then the arena's own admission - fair play, a
-    finished arena, the last start - and the cap (event_full); event_cancelled for a cancelled one. A repeat returns
-    the same entry.
+    finished arena, the last start - and the cap (event_full); event_cancelled for a cancelled one, event_removed for a
+    player the organiser removed (task 47.5). A repeat returns the same entry.
     """
     ensure_enabled()
     event, row = await _event(db, event_id)
@@ -351,6 +357,13 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
     swiss = row.format == "swiss"
     if swiss and not event_rules.late_entry_open(row.current_round, event.late_rounds):
         raise DomainError("event_late_entry_closed", round=event.late_rounds)
+    # The arena row's lock - the one remove holds, and arena.join's root lock (this tournament's arena has no parent) -
+    # before asking whether the organiser removed this player: a removal at the same moment either commits before the
+    # question or waits until this entry is done, so a removed player never slips back in. Taken after the cheap
+    # refusals, so a wrong code typed again and again does not hold up the tournament's rounds.
+    await db.execute(select(Arena.id).where(Arena.id == row.id).with_for_update())
+    if await _removed(db, event.id, user.id):
+        raise DomainError("event_removed")
     player = await arena.join(db, row, user, admitted=True, late_rounds=event.late_rounds if swiss else None)
     now = _now()
     # Back after leaving, while entry is still open: paired again. Entering after the start is being here: with
@@ -451,12 +464,121 @@ async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | Non
     return await view(db, event.id, user, now)
 
 
+# --- the organiser's tools and log (task 47.5) ----------------------------------------------------------------------
+
+# How many entries the log shows, newest first.
+LOG_SIZE = 200
+
+
+async def _removed(db: AsyncSession, event_id: int, user_id: int) -> bool:
+    """The organiser removed this player from the tournament (they may not enter it again)."""
+    return await db.scalar(select(EventAction.id).where(
+        EventAction.event_id == event_id, EventAction.kind == "removed", EventAction.target_id == user_id)
+        .limit(1)) is not None
+
+
+async def remove(db: AsyncSession, event_id: int, organizer: User, entry_id: int, reason: str,
+                 now: datetime | None = None) -> JsonObject:
+    """
+    The organiser removes a player with a reason code (REMOVE_REASONS). Before the start the entry is deleted and the
+    seat freed; after it the player is withdrawn - no new pairing, a game in play is played out and every result stays
+    (only the server decides a result). The action is logged in the same transaction and the player is told
+    (event_removed); they cannot enter again; a repeat changes nothing. Under the arena row, then the entry - the order
+    of advance_swiss and leave. The entry is named by its own id, not the player's: a hidden child's account id never
+    reaches the organiser.
+    Refusals: event_organizer_only, event_reason_invalid, event_cancelled, arena_finished, event_remove_self,
+    arena_not_joined (no such entry in this tournament, or it was removed a moment ago).
+    """
+    ensure_enabled()
+    now = now or _now()
+    event, row = await _event(db, event_id)
+    if event.organizer_id != organizer.id:
+        raise DomainError("event_organizer_only")
+    if reason not in REMOVE_REASONS:
+        raise DomainError("event_reason_invalid")
+    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
+                            .execution_options(populate_existing=True))).scalar_one()
+    await db.refresh(event)
+    if event.cancelled_at is not None:
+        raise DomainError("event_cancelled")
+    if row.finished_at is not None or (row.format not in arena.ROUND_FORMATS and now >= as_utc(row.ends_at)):
+        raise DomainError("arena_finished")
+    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.id == entry_id, ArenaPlayer.arena_id == row.id)
+                               .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    if player is None:
+        raise DomainError("arena_not_joined")
+    if player.user_id == organizer.id:
+        raise DomainError("event_remove_self")
+    target_id = player.user_id
+    if await _removed(db, event.id, target_id):
+        # Removed already (a double click, a second tab, a retry): after the start the entry stays, so the repeat
+        # finds it - one entry in the log and one notification, whatever the second reason.
+        return await view(db, event.id, organizer, now)
+    if now < as_utc(row.starts_at) and row.current_round == 0:
+        await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id == row.id,
+                                                     ArenaReminder.user_id == target_id))
+        await db.delete(player)
+    else:
+        player.withdrawn_at = player.withdrawn_at or now
+        player.skip_round = None
+    db.add(EventAction(event_id=event.id, actor_id=organizer.id, kind="removed", target_id=target_id, reason=reason,
+                       created_at=now))
+    await db.commit()
+    await arena.leave_waiting(row.id, target_id)     # Redis after the commit: no row lock held across the network
+    await _notify(db, [target_id], "event_removed", {"event_id": event.id, "title": event.title, "reason": reason})
+    return await view(db, event.id, organizer, now)
+
+
+async def roster(db: AsyncSession, event_id: int, organizer: User) -> JsonObject:
+    """
+    The organiser's list of the players who entered, to remove one: the entry id (the handle of remove), the name,
+    withdrawn and checked in. A hidden child's name is masked as everywhere (kid_mode). Refusal: event_organizer_only.
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    if event.organizer_id != organizer.id:
+        raise DomainError("event_organizer_only")
+    rows = (await db.execute(select(ArenaPlayer.id, User.username, ArenaPlayer.withdrawn_at, ArenaPlayer.checked_in_at)
+                             .join(User, User.id == ArenaPlayer.user_id)
+                             .where(ArenaPlayer.arena_id == row.id, ArenaPlayer.user_id != organizer.id)
+                             .order_by(func.lower(User.username)))).tuples().all()
+    out: JsonObject = {"players": [{"entry": entry, "username": name, "withdrawn": withdrawn is not None,
+                                    "checked_in": checked is not None}
+                                   for entry, name, withdrawn, checked in rows]}
+    return await kid_mode.mask_hidden_players(db, organizer.id, out)
+
+
+async def log(db: AsyncSession, event_id: int, viewer: User) -> JsonObject:
+    """
+    The organiser's log, newest first: the action, when, the player it was about and the reason. Shown to the
+    organiser, to whoever has an entry (withdrawn too - one who left before the start has none any more) and to a
+    removed player - the people the actions concern (section 15.7); others get event_log_closed. Names of hidden
+    children are masked (kid_mode).
+    """
+    ensure_enabled()
+    event, row = await _event(db, event_id)
+    concerned = viewer.id == event.organizer_id or await _removed(db, event.id, viewer.id) or await db.scalar(
+        select(ArenaPlayer.id).where(ArenaPlayer.arena_id == row.id, ArenaPlayer.user_id == viewer.id)) is not None
+    if not concerned:
+        raise DomainError("event_log_closed")
+    rows = (await db.execute(select(EventAction.kind, EventAction.created_at, User.username, EventAction.reason)
+                             .outerjoin(User, User.id == EventAction.target_id)
+                             .where(EventAction.event_id == event.id)
+                             .order_by(EventAction.created_at.desc(), EventAction.id.desc())
+                             .limit(LOG_SIZE))).tuples().all()
+    out: JsonObject = {"entries": [{"kind": kind, "at": as_utc(at).isoformat(), "username": name, "reason": reason}
+                                   for kind, at, name, reason in rows]}
+    return await kid_mode.mask_hidden_players(db, viewer.id, out)
+
+
 def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_games: int = 0, players: int = 0,
-          entry: ArenaPlayer | None = None, admitted: bool = False, organizer: str | None = None) -> JsonObject:
+          entry: ArenaPlayer | None = None, admitted: bool = False, organizer: str | None = None,
+          removed: bool = False) -> JsonObject:
     """
     The tournament card: its own fields and its arena's (format, control, start, end, status). For a signed-in viewer:
     joined; may_enter - "Enter" would work now (the audience lets them in, the tournament is not cancelled, full or
-    closed, no fair-play flag); needs_code - the audience is a code they have not given yet (the client asks for it).
+    closed, no fair-play flag, not removed by the organiser); needs_code - the audience is a code they have not given
+    yet (the client asks for it); removed - the organiser removed them (task 47.5).
     The club or team id only for those the audience lets in (others do not learn a private club's id), the entry code
     only for the organiser.
     """
@@ -475,7 +597,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
     is_organizer = viewer.id == event.organizer_id
     joined = entry is not None
     withdrawn = entry is not None and entry.withdrawn_at is not None
-    returning = withdrawn and entry_open         # a player who left may come back while entry is open
+    returning = withdrawn and entry_open and not removed   # one who left may come back while entry is open
     out["me"] = {"joined": joined, "organizer": is_organizer, "may_enter": returning or (entry_open and not joined and admitted
                                                             and players < event.max_players),
                  "needs_code": event.audience == "code" and not (joined or is_organizer),
@@ -484,6 +606,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
                  "skip_round": entry.skip_round if entry is not None and (entry.skip_round or 0) > row.current_round
                  else None,
                  "requested_byes": entry.requested_byes if entry is not None else 0,
+                 "removed": removed,
                  "checkin_open": joined and event_rules.checkin_open(as_utc(row.starts_at), event.checkin_minutes, now)}
     if admitted or joined:
         out["audience_ref"] = event.audience_ref
@@ -499,13 +622,14 @@ async def view(db: AsyncSession, event_id: int, viewer: User | None = None, now:
     event, row = await _event(db, event_id)
     players, unfinished = await arena.counts(db, [row.id])
     entry: ArenaPlayer | None = None
-    admitted = False
+    admitted = removed = False
     if viewer is not None:
         entry = await db.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
                                                           ArenaPlayer.user_id == viewer.id))
-        admitted = await _may_enter(db, event, viewer, None)
+        removed = await _removed(db, event.id, viewer.id)
+        admitted = not removed and await _may_enter(db, event, viewer, None)
     names = await _organizer_names(db, [event.organizer_id])
     card = _view(event, row, now, viewer, open_games=unfinished.get(row.id, 0), players=players.get(row.id, 0),
-                 entry=entry, admitted=admitted, organizer=names.get(event.organizer_id or 0))
+                 entry=entry, admitted=admitted, organizer=names.get(event.organizer_id or 0), removed=removed)
     return _hide_masked_ids(await kid_mode.mask_hidden_players(db, viewer.id if viewer else None, card,
                                                                name_keys=("organizer",)))

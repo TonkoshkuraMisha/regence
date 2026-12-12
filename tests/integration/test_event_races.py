@@ -9,6 +9,7 @@ concurrency, so only this test proves it.
 """
 
 import asyncio
+import contextvars
 import os
 from datetime import UTC, datetime, timedelta
 
@@ -218,22 +219,25 @@ async def test_two_cancels_at_once_cancel_once_and_tell_once(pg, monkeypatch):
 async def test_a_join_racing_a_cancel_does_not_enter_the_cancelled_tournament(pg, monkeypatch):
     """
     Task 47.5a: the join passed its "cancelled?" check before the cancel committed, and reaches the arena only after
-    it (made certain by holding arena.join until the cancel is done): arena.join reads the arena again under its root
-    lock and refuses - no ghost entry in a cancelled tournament, whose players were already told.
+    it (made certain by holding the join right after it read the tournament, until the cancel is done - not later:
+    from task 47.5c the join holds the arena row's lock the cancel needs): arena.join reads the arena again under its
+    root lock and refuses - no ghost entry in a cancelled tournament, whose players were already told.
     """
     from src.models.arena import ArenaPlayer
-    from src.services import arena
 
     monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", True)
     made, ids = await _open_swiss(pg, "ev_cjoin", 2)
     cancelled = asyncio.Event()
-    real_join = arena.join
+    joining = contextvars.ContextVar("joining", default=False)
+    real_event = events._event
 
-    async def join_after_the_cancel(*args, **kwargs):
-        await asyncio.wait_for(cancelled.wait(), 10)
-        return await real_join(*args, **kwargs)
+    async def read_then_wait_for_the_cancel(*args, **kwargs):
+        found = await real_event(*args, **kwargs)
+        if joining.get():
+            await asyncio.wait_for(cancelled.wait(), 10)
+        return found
 
-    monkeypatch.setattr(arena, "join", join_after_the_cancel)
+    monkeypatch.setattr(events, "_event", read_then_wait_for_the_cancel)
 
     async def cancel() -> None:
         async with pg() as db:
@@ -241,6 +245,7 @@ async def test_a_join_racing_a_cancel_does_not_enter_the_cancelled_tournament(pg
         cancelled.set()
 
     async def join() -> str | None:
+        joining.set(True)
         async with pg() as db:
             try:
                 await events.join(db, made["id"], await db.get(User, ids[1]))

@@ -1,6 +1,7 @@
 """
 Custom tournaments (sprint 47; concept - docs/owner-decisions/README.md, section 15): announcing one, its card and
-entering it (task 47.2: by the audience - a club, a team, an invitation list or an entry code). The routes validate the
+entering it (task 47.2: by the audience - a club, a team, an invitation list or an entry code), the organiser's tools
+and log (task 47.5: removing a player with a reason; the log the players see). The routes validate the
 input; the rules are src/services/event_rules.py, the course src/services/events.py. Behind
 CUSTOM_EVENTS_ENABLED until stage 1 is complete (events_off, 404).
 """
@@ -40,7 +41,8 @@ _CODES = {
     "event_daily_limit": status.HTTP_429_TOO_MANY_REQUESTS, "event_skip_closed": status.HTTP_409_CONFLICT,
     "event_byes_used": status.HTTP_409_CONFLICT, "event_withdrawn": status.HTTP_409_CONFLICT,
     "event_organizer_only": status.HTTP_403_FORBIDDEN, "event_kid_mode_text": status.HTTP_403_FORBIDDEN,
-    "event_cancel_closed": status.HTTP_409_CONFLICT,
+    "event_cancel_closed": status.HTTP_409_CONFLICT, "event_removed": status.HTTP_403_FORBIDDEN,
+    "event_remove_self": status.HTTP_409_CONFLICT, "event_log_closed": status.HTTP_403_FORBIDDEN,
 }
 
 
@@ -65,6 +67,12 @@ class EventIn(BaseModel):
     checkin_minutes: int = Field(0, ge=0)
     late_rounds: int | None = Field(None, ge=0)
     round_gap_s: int = Field(0, ge=0)
+
+
+class RemoveIn(BaseModel):
+    """The organiser removes a player: their entry (from GET /players) and the reason code (events.REMOVE_REASONS)."""
+    entry: int
+    reason: str = Field(..., max_length=16)
 
 
 class JoinIn(BaseModel):
@@ -99,6 +107,36 @@ async def cancel(event_id: int, user: User = Depends(get_current_user),
     """The organiser cancels the tournament before its start; its players are told (task 47.5)."""
     try:
         return await service.cancel(db, event_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{event_id}/remove", response_model=None)
+async def remove(event_id: int, payload: RemoveIn, user: User = Depends(get_current_user),
+                 db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The organiser removes a player with a reason; the action goes to the log the players see (task 47.5)."""
+    try:
+        return await service.remove(db, event_id, user, payload.entry, payload.reason)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/{event_id}/players", response_model=None)
+async def players(event_id: int, user: User = Depends(get_current_user),
+                  db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The organiser's list of entered players, to remove one (task 47.5)."""
+    try:
+        return await service.roster(db, event_id, user)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.get("/{event_id}/log", response_model=None)
+async def log(event_id: int, user: User = Depends(get_current_user),
+              db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The organiser's log, for the organiser and the tournament's players (task 47.5)."""
+    try:
+        return await service.log(db, event_id, user)
     except DomainError as exc:
         raise _http(exc) from exc
 

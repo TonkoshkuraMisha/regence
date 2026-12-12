@@ -143,7 +143,8 @@ describe('App: beta programme (task 24.4)', () => {
         fireEvent.click(screen.getByTestId('report-problem-menu'));
         expect(await screen.findByTestId('report-problem')).toBeInTheDocument();   // a lazy window (task 48.10)
         expect(screen.getByTestId('report-problem-context')).toHaveTextContent('/puzzles');
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        // The window's own Close: under load a failure toast of the page behind (also "Close") may already be shown.
+        fireEvent.click(within(screen.getByTestId('report-problem')).getByRole('button', {name: 'Close'}));
         expect(screen.queryByTestId('report-problem')).not.toBeInTheDocument();
     });
 
