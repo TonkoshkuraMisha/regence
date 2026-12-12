@@ -41,7 +41,7 @@ export function PlayerAvatar({username, avatar, className = 'w-8 h-8', alt = '',
     const picture = (
         <span className={`inline-flex items-center justify-center overflow-hidden shrink-0 ${className}${sponsor ? ' ring-2 ring-amber-400' : ''}`}
               style={{backgroundColor: AVATAR_BACKGROUNDS[Number(background)]}} data-testid="player-avatar" data-avatar={`${piece}-${background}`}>
-            <img src={`/assets/pieces/lewis/${piece}.svg`} alt={alt} className="w-[86%] h-[86%] object-contain" draggable={false}/>
+            <img loading="eager" src={`/assets/pieces/lewis/${piece}.svg`} alt={alt} className="w-[86%] h-[86%] object-contain" draggable={false}/>
         </span>
     );
     if (!presence) return picture;

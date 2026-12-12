@@ -278,7 +278,7 @@ export function PuzzleBoard({
                                       className={`absolute pointer-events-none text-yellow-400 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)] leading-none ${piece ? 'top-0.5 right-1 text-sm' : 'text-3xl'}`}>★</span>
                             )}
                             {ghost?.square === square && !piece && (
-                                <img src={getPieceSvgUrl(pieceSet, ghost.piece[0] as 'w' | 'b', ghost.piece[1].toLowerCase())}
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, ghost.piece[0] as 'w' | 'b', ghost.piece[1].toLowerCase())}
                                      alt="" aria-hidden="true" data-testid={`board-ghost-${square}`} draggable={false}
                                      className="absolute inset-0 w-full h-full object-contain opacity-40 pointer-events-none"/>
                             )}
@@ -292,7 +292,7 @@ export function PuzzleBoard({
                                      className="absolute w-1/4 h-1/4 rounded-full bg-black/25 pointer-events-none z-10"/>
                             )}
                             {piece && (
-                                <img src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={`${piece.color}${piece.type}`}
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={`${piece.color}${piece.type}`}
                                      draggable={false}
                                      className={`w-full h-full object-contain pointer-events-none relative ${lifted ? 'opacity-30' : ''}`}
                                      style={getHarmoniousPieceStyle(pieceSet, themeKey, piece.color)}/>
@@ -328,7 +328,7 @@ export function PuzzleBoard({
                 </svg>
             )}
             {drag && dragged && (
-                <img src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true" draggable={false}
+                <img loading="eager" src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true" draggable={false}
                      data-testid="puzzle-drag-piece"
                      className="fixed w-[12%] max-w-[90px] aspect-square object-contain pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2"
                      style={{left: drag.x, top: drag.y, ...getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}}/>
@@ -346,7 +346,7 @@ export function PuzzleBoard({
                                         setPromotion(null);
                                     }}
                                     className="w-14 h-14 bg-boxwood/80 rounded hover:bg-boxwood cursor-pointer">
-                                <img src={getPieceSvgUrl(pieceSet, game.turn(), type)} alt={type} className="w-full h-full"/>
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, game.turn(), type)} alt={type} className="w-full h-full"/>
                             </button>
                         ))}
                     </div>
