@@ -46,8 +46,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.api.deps import check_ws_origin, get_current_user_ws
 from src.api.fair_play import remember_player_ip
 from src.api.rate_limit import try_consume
+from src.api.ws_protocol import MAX_CODE_CHARS, PROTOCOL_VERSION, ProtocolError, parse_action
 from src.api.ws_protocol import MAX_FIELD_NAME_CHARS as MAX_ECHOED_ACTION_CHARS
-from src.api.ws_protocol import PROTOCOL_VERSION, ProtocolError, parse_action
 from src.core import feature_flags
 from src.core import observability as obs
 from src.core.config import settings
@@ -231,10 +231,16 @@ class ActionContext:
     # The game the action names (its game_id, checked by the schema), None for a lobby action: every refusal carries it
     # (task 51.3), since the error reaches all tabs of the player and only the id tells a tab whether it concerns its board.
     game_id: int | None = None
+    # The command id of a move (make_move), echoed in every refusal of it (task 39.67): the client keeps a move until it
+    # is answered and sends it again on a new socket, and only the id tells which of its waiting moves was refused.
+    command_id: str | None = None
 
     def _game_ref(self) -> JsonObject:
-        """{"game_id": id} for a refusal of an action on a game, {} for a lobby one."""
-        return {} if self.game_id is None else {"game_id": self.game_id}
+        """{"game_id": id} for a refusal of an action on a game, {} for a lobby one; a move's command_id with it."""
+        ref: JsonObject = {} if self.game_id is None else {"game_id": self.game_id}
+        if self.command_id is not None:
+            ref["command_id"] = self.command_id
+        return ref
 
     async def send(self, payload: JsonObject, *, keep: bool = True) -> None:
         """
@@ -296,7 +302,8 @@ class ActionContext:
         """
         position = {key: res[key] for key in ("fen", "pgn", "state_version") if res.get(key) is not None}
         await self.send({
-            "event": "error", "game_id": game_id, "reason": res["reason"], "message": res["reason"], **position,
+            "event": "error", **self._game_ref(), "game_id": game_id, "reason": res["reason"], "message": res["reason"],
+            **position,
         }, keep=False)
 
 
@@ -1099,7 +1106,8 @@ async def _dispatch_action(
     named_game = game_id if type(game_id) is int else None     # the schema made it an int; a bool is never an id
     bind_log_context(game_id=named_game, action=action_name)
     async with session_factory() as db:
-        ctx = ActionContext(user=user, db=db, websocket=websocket, game_id=named_game)
+        ctx = ActionContext(user=user, db=db, websocket=websocket, game_id=named_game,
+                            command_id=_echoed_command_id(action_name, data))
         try:
             await handler(ctx, data)
         except _Ignore:
@@ -1185,6 +1193,17 @@ async def _within_rate_limit(user_id: int, action_name: str) -> bool:
     return await try_consume(f"ws:{group}", f"user:{user_id}", limit, window_s)
 
 
+def _echoed_command_id(action_name: str, data: JsonObject) -> str | None:
+    """
+    The command id a refusal of this message echoes (task 39.67): a move's own, so the client forgets exactly the move
+    refused. data may be a raw message (_reject), so only a plain string within MAX_CODE_CHARS is echoed.
+    """
+    command_id = data.get("command_id")
+    if action_name != "make_move" or type(command_id) is not str or not 0 < len(command_id) <= MAX_CODE_CHARS:
+        return None
+    return command_id
+
+
 async def _reject(user: User, action_name: str, data: JsonObject, code: str, **params: Any) -> None:
     """
     A refusal of a whole message before its handler (rate_limited, unknown_action, invalid_message); for a move -
@@ -1200,6 +1219,9 @@ async def _reject(user: User, action_name: str, data: JsonObject, code: str, **p
     game_id = raw_game_id if type(raw_game_id) is int and raw_game_id > 0 else None
     if game_id is not None:
         payload["game_id"] = game_id
+    command_id = _echoed_command_id(action_name, data)
+    if command_id is not None:
+        payload["command_id"] = command_id
     if action_name == "make_move" and game_id is not None:
         # The client has already shown the move on the board - we return the current position to it. Redis only: a
         # refusal (even rate_limited) must not restore any named game from the database (owner's review of 11.12.2026).

@@ -186,6 +186,34 @@ async def test_rejected_move_has_no_code_but_returns_the_position(game):
     assert error["state_version"] == 0 and error["fen"]
 
 
+async def test_every_refusal_of_a_move_echoes_its_command_id(game, monkeypatch):
+    """
+    Task 39.67: the client keeps a move until it is answered and resends it on a new socket; a refusal tells which move
+    it answers by the command id - from reject_move, a refusal before the handler (_reject) and a handler failure
+    (ctx.error). A raw id that is not a short string is not echoed.
+    """
+    refused = await _run(_user(902), [{"action": "make_move", "game_id": game, "move": "e7e5", "state_version": 0,
+                                       "command_id": "c-refused"}])
+    assert refused.events("error")[0]["command_id"] == "c-refused"
+    malformed = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0,
+                                         "command_id": "c-malformed"}])
+    assert malformed.events("error")[0]["command_id"] == "c-malformed"
+    long_id = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "zz", "state_version": 0,
+                                       "command_id": "x" * 500}])
+    assert "command_id" not in long_id.events("error")[0]
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("redis is gone")
+
+    monkeypatch.setattr(state_manager, "process_atomic_move", broken)
+    failed = await _run(_user(901), [{"action": "make_move", "game_id": game, "move": "e2e4", "state_version": 0,
+                                      "command_id": "c-failed"}])
+    (error,) = failed.events("error")
+    assert error["code"] == "internal_error" and error["command_id"] == "c-failed" and error["game_id"] == game
+    chat = await _run(_user(950), [{"action": "chat_message", "game_id": game, "text": "hi", "command_id": "c"}])
+    assert "command_id" not in chat.events("error")[0]
+
+
 async def test_probe_answers_never_use_up_the_resignation_bucket(game):
     """Task 39.19: many tabs answering the lag probe used to share "other" with resign and accept_draw."""
     probe_limit = ws_module.WS_RATE_LIMITS["probe"][0]

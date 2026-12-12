@@ -1,7 +1,7 @@
 // A move without an answer is never lost (task 39.67, cold audit 12.12): a make_move written to a socket that died
 // (closed, or half-open - still reading OPEN) goes out again, once, on the next socket; the server applies a command_id
-// once (websockets._make_move, move_ack). Answered moves - by move_made with their command_id, a move_ack, a refusal
-// naming the game, a newer position, game_over - are not sent again; a move queued while offline goes out once; a
+// once (websockets._make_move, move_ack). Answered moves - by move_made, move_ack or a refusal with their command_id
+// (a refusal of another tab's move is not this one's), a newer position, game_over - are not sent again; a move queued while offline goes out once; a
 // move waiting for its answer makes a silent socket count as dead sooner; logout forgets them; the list is bounded.
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -133,6 +133,33 @@ describe('gameSocket: a move without an answer is sent again (task 39.67)', () =
         first.receive({event: 'move_made', game_id: 7, command_id: 'y', state_version: 4});   // not newer than sent
         const second = await reconnect();
         expect(moves(second).map((m) => m.command_id)).toEqual(['c1']);
+    });
+
+    it('a refusal names its move by command_id: another tab\'s refusal leaves this move waiting', async () => {
+        const first = await openSocket();
+        gameSocket.send('make_move', move('mine'));
+        // A refusal of a move of another tab of the same player reaches every tab; its command id is not this one.
+        first.receive({event: 'error', game_id: 7, command_id: 'other-tab', reason: 'version_mismatch'});
+        first.receive({event: 'error', action: 'make_move', game_id: 7, command_id: 'other-tab', code: 'rate_limited'});
+        expect(gameSocket.hasUnansweredMove(7)).toBe(true);
+        // A failure of the handler (internal_error, db_busy) has neither action nor reason, only the command id.
+        first.receive({event: 'error', game_id: 7, command_id: 'mine', code: 'internal_error'});
+        expect(gameSocket.hasUnansweredMove(7)).toBe(false);
+        const second = await reconnect();
+        expect(moves(second)).toEqual([]);
+    });
+
+    it('another player signing in on this device forgets the waiting moves and the queued actions', async () => {
+        await openSocket();
+        gameSocket.send('make_move', move('c1'));
+        latest().onclose?.({code: 1006});
+        gameSocket.send('offer_draw', {game_id: 7});          // queued while offline
+        gameSocket.connect('another-jwt');
+        expect(gameSocket.hasUnansweredMove(7)).toBe(false);
+        await vi.advanceTimersByTimeAsync(5_000);
+        const next = await openSocket();
+        expect(next.sent.map((m) => JSON.parse(m).action)).not.toContain('make_move');
+        expect(next.sent.map((m) => JSON.parse(m).action)).not.toContain('offer_draw');
     });
 
     it('a move queued while offline goes out once when the socket opens', async () => {
