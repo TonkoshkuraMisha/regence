@@ -22,8 +22,8 @@
 // connection is dead - it is dropped and a reconnect starts (the game snapshot comes back with it).
 // Moves without an answer (task 39.67, cold audit 12.12): a make_move written to a socket that died - closed, or half-open
 // and still reading OPEN - was gone, the board took it back with the next snapshot and the player's clock ran on. Every
-// make_move is kept until the server answers it (its move_made or move_ack by command_id, a refusal naming its game, a
-// newer position of that game, game_over) and goes out again on every new socket before anything queued since; the
+// make_move is kept until the server answers it (its move_made, move_ack or refusal by command_id, a newer position of
+// that game, game_over) and goes out again on every new socket before anything queued since; the
 // server applies a command_id once (websockets._make_move). While a move waits for its answer and no frame came since,
 // the socket counts as dead after MOVE_ANSWER_SILENCE_MS instead of HALF_OPEN_MS.
 
@@ -79,13 +79,17 @@ export const MAX_UNANSWERED_MOVES = 8;
  */
 export const UNANSWERED_MOVE_MAX_AGE_MS = 10 * 60_000;
 
-/** A make_move kept until the server answers it (task 39.67); socket - the one it last went out on (null: still queued). */
+/**
+ * A make_move kept until the server answers it (task 39.67): at - when the player made it (its age), sentAt - when it last
+ * went out, socket - the one it last went out on (null: still queued).
+ */
 interface UnansweredMove {
     commandId: string;
     gameId: number;
     sentVersion: number;
     text: string;
     at: number;
+    sentAt: number;
     socket: WebSocket | null;
 }
 
@@ -213,6 +217,9 @@ class GameWebSocketService {
 
         if (this.currentUser && this.currentUser !== user) {
             this.closeSocket();
+            // Another player's moves and queued actions are not theirs to send (review of #911).
+            this.unanswered = [];
+            this.pendingMessages = [];
             this.attempt += 1;
             this.connecting = false;
             this.failures = 0;
@@ -296,7 +303,11 @@ class GameWebSocketService {
                 else socket.send(msg.text);
             }
             if (stale) console.warn(`Dropped ${stale} chat line(s) or probe(s) that waited too long for the connection`);
-            for (const move of this.unanswered) move.socket = socket;      // the queued ones went out just now
+            for (const move of this.unanswered) {
+                if (move.socket !== null) continue;
+                move.socket = socket;                                          // the queued ones went out just now
+                move.sentAt = Date.now();
+            }
         };
 
         socket.onmessage = (event) => {
@@ -371,13 +382,15 @@ class GameWebSocketService {
         const socket = this.ws;
         if (!this.liveGame || !socket || socket.readyState !== WebSocket.OPEN) return;
         // A move waiting for its answer with no frame since it went out (task 39.67): dead sooner than plain silence.
-        const waiting = this.unanswered.find((move) => move.socket === socket && move.at >= this.lastFrameAt);
-        const moveSilent = waiting !== undefined && Date.now() - waiting.at > MOVE_ANSWER_SILENCE_MS;
+        const waiting = this.unanswered.find((move) => move.socket === socket && move.sentAt >= this.lastFrameAt);
+        const moveSilent = waiting !== undefined && Date.now() - waiting.sentAt > MOVE_ANSWER_SILENCE_MS;
         if (!moveSilent && Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
         if (this.silentReplacements >= MAX_SILENT_REPLACEMENTS) return;      // the server is not pinging this game
         this.silentReplacements += 1;
-        addBreadcrumb('socket', 'half-open: replaced');
-        console.warn(`No frame from the server for ${HALF_OPEN_MS} ms during a game: reconnecting`);
+        addBreadcrumb('socket', moveSilent ? 'half-open: a move unanswered, replaced' : 'half-open: replaced');
+        console.warn(moveSilent
+            ? `No frame from the server for ${MOVE_ANSWER_SILENCE_MS} ms after a move: reconnecting`
+            : `No frame from the server for ${HALF_OPEN_MS} ms during a game: reconnecting`);
         this.ws = null;                       // its late close event is ignored (onclose checks the socket)
         try {
             socket.close(4000);
@@ -466,27 +479,31 @@ class GameWebSocketService {
         if (typeof commandId !== 'string' || !commandId) return;
         this.unanswered.push({
             commandId, gameId: Number(payload.game_id), sentVersion: Number(payload.state_version ?? 0), text,
-            at: Date.now(), socket,
+            at: Date.now(), sentAt: Date.now(), socket,
         });
         if (this.unanswered.length > MAX_UNANSWERED_MOVES) this.unanswered.shift();
     }
 
     /**
-     * Forgets the moves a server event answers (task 39.67): move_made or move_ack with their command_id; a refusal of a
-     * move naming the game (reject_move: a reason; _reject: action make_move); a position of that game newer than the one
-     * the move was sent from (it went in, or the game moved past it); game_over of that game.
+     * Forgets the moves a server event answers (task 39.67): move_made, move_ack or a refusal (error) with their
+     * command_id - the server echoes it in every refusal of a move (reject_move, _reject, ctx.error); a position of that
+     * game newer than the one the move was sent from (it went in, or the game moved past it); game_over of that game.
+     * A refusal without a command id (a server before 39.67) answers every waiting move of the game it names.
      */
     private noteAnswer(data: Record<string, unknown> | null) {
         if (this.unanswered.length === 0 || !data || typeof data !== 'object') return;
         const event = data.event;
         const gameId = data.game_id == null ? null : Number(data.game_id);
         const version = data.state_version == null ? null : Number(data.state_version);
-        const refusal = event === 'error' && gameId !== null
+        const named = typeof data.command_id === 'string';
+        const legacyRefusal = event === 'error' && !named && gameId !== null
             && (data.action === 'make_move' || (data.action === undefined && data.reason !== undefined));
         this.unanswered = this.unanswered.filter((move) => {
-            if ((event === 'move_made' || event === 'move_ack') && data.command_id === move.commandId) return false;
+            if ((event === 'move_made' || event === 'move_ack' || event === 'error') && data.command_id === move.commandId) {
+                return false;
+            }
             if (gameId !== move.gameId) return true;
-            if (refusal || event === 'game_over') return false;
+            if (legacyRefusal || event === 'game_over') return false;
             return !(version !== null && version > move.sentVersion
                 && (event === 'move_made' || event === 'move_ack' || event === 'match_found'));
         });
@@ -501,6 +518,7 @@ class GameWebSocketService {
             if (move.socket === null || move.socket === socket) continue;      // queued: the flush sends it
             socket.send(move.text);
             move.socket = socket;
+            move.sentAt = Date.now();
             resent += 1;
         }
         if (resent) addBreadcrumb('socket', `resent ${resent} unanswered move(s)`);
