@@ -55,6 +55,9 @@ class Event(Base):
     # A Swiss's pause between rounds, seconds (task 47.4b): the next round opens this long after the last game of the
     # previous one (checked by the minute's beat task, so up to a minute later); 0 - at once.
     round_gap_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # A Swiss's tie-breaks in the organiser's order, codes of src/services/tiebreaks.py joined by commas (task 47.3);
+    # empty - an arena, ranked by its own rule.
+    tiebreaks: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # The participant cap the organiser chose, within the organiser's level (event_rules.max_players).
     max_players: Mapped[int] = mapped_column(Integer)
     # The organiser cancelled it before the start; a cancelled tournament takes no entries and no longer counts towards

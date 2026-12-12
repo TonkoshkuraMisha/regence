@@ -17,7 +17,7 @@ import {eventsApi} from '../../services/events';
 import type {EventAudience} from '../../services/events';
 import {
     applyPreset, buildBody, categoryOf, CONTROLS, estimatedMinutes, initialState, inviteNames, PRESETS, refusalCode, startValid, stepOf,
-    STEPS, wholeNumber,
+    moveUp, STEPS, wholeNumber,
 } from '../../services/eventWizard';
 import type {ControlCategory, Step, WizardState} from '../../services/eventWizard';
 import {useKidMode} from '../../services/kidMode';
@@ -185,6 +185,24 @@ export function EventWizard() {
                                 <input type="number" min={0} max={30} value={state.roundGapMinutes}
                                        onChange={(e) => set({roundGapMinutes: wholeNumber(e.target.value, 0, 30)})} className={field}/>
                             </label>
+                            <div className="flex flex-col gap-1" data-testid="wizard-tiebreaks">
+                                <span>{t('events.wizard.tiebreaks')}</span>
+                                <ol className="flex flex-col gap-1 list-decimal pl-6">
+                                    {state.tiebreaks.map((code, i) => (
+                                        <li key={code}>
+                                            <span className="inline-flex items-center gap-2">
+                                                {t(`events.tiebreaks.${code}`)}
+                                                {i > 0 && (
+                                                    <button type="button" onClick={() => set({tiebreaks: moveUp(state.tiebreaks, i)})}
+                                                            aria-label={t('events.wizard.tiebreakUp', {name: t(`events.tiebreaks.${code}`)})}
+                                                            data-testid={`tiebreak-up-${code}`}
+                                                            className="px-1.5 rounded border border-acacia-dark text-amber-300">↑</button>
+                                                )}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ol>
+                            </div>
                         </>
                     ) : (
                         <label className="flex flex-col gap-1">{t('events.wizard.length')}

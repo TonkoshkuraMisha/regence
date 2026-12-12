@@ -197,6 +197,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "event_full": "The tournament is full: {max} players",
     "event_cancelled": "The organiser cancelled this tournament",
     "event_removed": "The organiser removed you from this tournament",
+    "event_tiebreaks_invalid": "Choose each tie-break once, from the list",
     "event_remove_self": "The organiser cannot remove themselves - leave the tournament instead",
     "event_reason_invalid": "Choose why the player is removed",
     "event_log_closed": "The organiser's log is shown to the tournament's players",

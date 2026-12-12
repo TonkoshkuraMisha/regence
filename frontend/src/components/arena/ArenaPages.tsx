@@ -31,7 +31,8 @@ import {ArenaPodium, ScoreLine} from './ArenaPodium';
 import {quietFailure, showFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {useBackOverride} from '../nav/BackBar';
-import {eventsApi} from '../../services/events';
+import {eventsApi, TIEBREAKS} from '../../services/events';
+import type {Tiebreak} from '../../services/events';
 import type {ArenaReturnState} from './ArenaReturnButton';
 import {ArenaChat} from './ArenaChat';
 import {groupArenas, shownArenas} from './arenaList';
@@ -236,6 +237,9 @@ export function ArenaPage() {
     // Results screen (33.5, the table is 21.11): the results are final and the player played at least one game: once per arena.
     // The prize winner's place is from the server awards; for the others, the row with their name in the results table.
     const myName = arena?.me?.username;
+    // A custom Swiss's tie-break columns (task 47.3), in its organiser's order as the server sent them.
+    const tiebreakCodes = Object.keys(arena?.standings.find((s) => s.tiebreaks)?.tiebreaks ?? {})
+        .filter((code): code is Tiebreak => (TIEBREAKS as readonly string[]).includes(code));
     const myRow = arena?.standings.find((s) => s.username === myName && s.games > 0);
     const podium = arena?.status === 'finished' ? arena.me?.podium_place ?? myRow?.place ?? null : null;
     useEffect(() => {
@@ -355,6 +359,11 @@ export function ArenaPage() {
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
+                                {tiebreakCodes.map((code) => (
+                                    <th key={code} className="text-right" title={t(`events.tiebreaks.${code}`)}>
+                                        {t(`events.tiebreakShort.${code}`)}
+                                    </th>
+                                ))}
                                 <th className="text-right">{t('arenas.games')}</th>
                                 <th className="text-right">{t('arenas.performance')}</th>
                                 <th className="text-right hidden sm:table-cell">{t('arenas.scoreLine')}</th>
@@ -386,6 +395,11 @@ export function ArenaPage() {
                                         {s.fire && <Flame size={14} className="text-orange-400" aria-label={t('arenas.fire')}/>}
                                     </div></td>
                                     <td className="text-right font-bold">{s.score}</td>
+                                    {tiebreakCodes.map((code) => (
+                                        <td key={code} className="text-right font-mono text-boxwood/80" data-testid={`arena-tb-${code}-${s.username}`}>
+                                            {s.tiebreaks?.[code] ?? '—'}
+                                        </td>
+                                    ))}
                                     <td className="text-right font-mono text-boxwood/80">{s.games}</td>
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
                                         {s.performance ?? '—'}

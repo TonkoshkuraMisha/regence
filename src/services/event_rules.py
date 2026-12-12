@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from src.core.errors import DomainError
+from src.services import tiebreaks
 
 EventFormat = Literal["arena", "swiss"]
 
@@ -91,6 +92,8 @@ class EventSpec:
     late_rounds: int | None = None
     # Task 47.4b: the pause between a Swiss's rounds, seconds.
     round_gap_s: int = 0
+    # Task 47.3: a Swiss's tie-breaks in the organiser's order (codes of tiebreaks.TIEBREAKS); empty - the default.
+    tiebreaks: tuple[str, ...] = ()
 
 
 def level(games_played: int) -> Level:
@@ -113,8 +116,9 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
     Refuses a tournament the organiser may not announce, with the bound in the parameters: event_limit (as many ahead as
     the level allows), event_daily_limit (CREATED_PER_DAY), event_players_invalid, event_start_invalid (also a start
     without a time zone - it would be read as UTC and silently shift by the client's offset), event_length_invalid
-    (arena), event_rounds_invalid (Swiss), event_title_invalid. upcoming and created_today are the organiser's
-    tournaments ahead and created in the last day, counted under their lock - refusals do not use up the day.
+    (arena), event_rounds_invalid (Swiss), event_title_invalid, event_tiebreaks_invalid. upcoming and created_today are
+    the organiser's tournaments ahead and created in the last day, counted under their lock - refusals do not use up
+    the day.
     """
     allowed = level(games_played).upcoming
     if upcoming >= allowed:
@@ -143,6 +147,23 @@ def check_new_event(spec: EventSpec, games_played: int, upcoming: int, now: date
     gap_most = ROUND_GAP_S[1] if spec.format == "swiss" else 0
     if not ROUND_GAP_S[0] <= spec.round_gap_s <= gap_most:
         raise DomainError("event_round_gap_invalid", max=gap_most // 60)
+    check_tiebreaks(spec.format, spec.tiebreaks)
+
+
+def check_tiebreaks(event_format: str, codes: tuple[str, ...]) -> tuple[str, ...]:
+    """
+    The tie-breaks to store (task 47.3): a Swiss's chosen order, each code known and once, or the default order when
+    none was chosen; an arena ranks by its own rule and takes none. Refusal: event_tiebreaks_invalid.
+    """
+    if event_format != "swiss":
+        if codes:
+            raise DomainError("event_tiebreaks_invalid")
+        return ()
+    if not codes:
+        return tiebreaks.DEFAULT_ORDER
+    if len(set(codes)) != len(codes) or any(code not in tiebreaks.TIEBREAKS for code in codes):
+        raise DomainError("event_tiebreaks_invalid")
+    return codes
 
 
 def check_skip(current_round: int, rounds: int, granted: int, pending: bool) -> int:

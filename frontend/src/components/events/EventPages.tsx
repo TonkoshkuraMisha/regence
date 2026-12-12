@@ -252,6 +252,11 @@ export function EventPage() {
                     <li>{event.late_rounds > 0 ? t('events.rules.late', {round: event.late_rounds}) : t('events.rules.noLate')}</li>
                     {event.round_gap_s > 0 && <li>{t('events.rules.gap', {minutes: Math.round(event.round_gap_s / 60)})}</li>}
                     <li>{t('events.rules.byes')}</li>
+                    {(event.tiebreaks ?? []).length > 0 && (
+                        <li data-testid="event-tiebreaks">{t('events.rules.tiebreaks', {
+                            list: (event.tiebreaks ?? []).map((code) => t(`events.tiebreaks.${code}`)).join(', '),
+                        })}</li>
+                    )}
                 </ul>
             )}
             {event.cancelled && <p className="text-rose-300 font-bold" data-testid="event-cancelled">{t('events.cancelledNote')}</p>}

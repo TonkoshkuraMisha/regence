@@ -755,6 +755,13 @@ For each section: what it does → files → where the data comes from → how i
   two), withdrawal after two no-shows in a row (`arena_players.missed_in_row`, custom tournaments only), and the
   organiser's pause between rounds (`events.round_gap_s` up to 30 minutes; `arenas.next_round_at`, opened by the
   minute's beat task).
+- **Tie-breaks of a custom Swiss** (task 47.3b, FIDE C.07; `src/services/tiebreaks.py`, pure): Buchholz cut 1,
+  Buchholz, Sonneborn-Berger, wins, direct encounter (only when every pair of the tied group has met). The organiser
+  sets their order in the wizard (`events.tiebreaks`, codes joined by commas; checked by `event_rules.check_tiebreaks`,
+  `event_tiebreaks_invalid`; none chosen or stored - `DEFAULT_ORDER`). Opponents' points count every opponent who
+  played, a bye counts as a virtual opponent with the player's own points. `arena.ranked_with_tiebreaks` puts them
+  between points and performance and returns their values; the results rows carry `tiebreaks`, the table shows a column
+  each. A site arena or Swiss keeps its own order.
 - **Lists and the organiser** (task 47.5a): `GET /events?scope=open|for_me|mine` (open - anyone may enter; for_me -
   the club, team and invitation tournaments that let the viewer in, never a code one; mine - organised or entered,
   30 days back); `POST /events/{id}/cancel` before the start. Notifications `event_invite` and `event_cancelled`
@@ -778,9 +785,9 @@ For each section: what it does → files → where the data comes from → how i
   hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`,
   `services/events.ts`, `services/eventWizard.ts`.
 - **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`), `src/services/event_rules.py`,
-  `src/services/events.py`,
+  `src/services/events.py`, `src/services/tiebreaks.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`,
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`, `tiebreaks`,
   `integration/test_event_races`, `integration/test_event_remove_race`.
 
 ## 5. Background and scheduled tasks

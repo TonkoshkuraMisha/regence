@@ -35,6 +35,10 @@ export interface EventMe {
     removed: boolean;
 }
 
+/** A Swiss's tie-breaks - the server's codes (src/services/tiebreaks.py, TIEBREAKS) in its default order. */
+export const TIEBREAKS = ['buchholz_cut1', 'buchholz', 'sonneborn_berger', 'wins', 'direct_encounter'] as const;
+export type Tiebreak = typeof TIEBREAKS[number];
+
 /** Why the organiser removes a player - the server's codes (src/models/event.py, REMOVE_REASONS). */
 export const REMOVE_REASONS = ['no_show', 'conduct', 'request', 'other'] as const;
 export type RemoveReason = typeof REMOVE_REASONS[number];
@@ -76,6 +80,8 @@ export interface EventCard {
     checkin_minutes: number;
     late_rounds: number;
     round_gap_s: number;
+    /** A Swiss's tie-breaks in the organiser's order (task 47.3); an arena has none. */
+    tiebreaks?: Tiebreak[];
     next_round_at: string | null;
     cancelled: boolean;
     arena: ArenaInfo;
@@ -101,6 +107,7 @@ export interface EventBody {
     checkin_minutes: number;
     late_rounds: number | null;
     round_gap_s: number;
+    tiebreaks: Tiebreak[];
 }
 
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/events${path}`, init);
