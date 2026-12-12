@@ -132,3 +132,68 @@ describe('ClubPage', () => {
         expect(screen.getByTestId('club-leave')).toBeInTheDocument();
     });
 });
+
+// Task 48.17: the club page's own actions - leaving, disbanding (with its confirmation), copying the invite link, and a
+// failure said in the page instead of a crash.
+describe('ClubPage: leaving, disbanding, the invite link and failures', () => {
+    const lists = (url: string) => (url.endsWith('/clubs') || url.endsWith('/clubs/') ? {coached: [], joined: [], max_clubs: 5}
+        : url.endsWith('/catalog') ? {clubs: []} : null);
+
+    it('a student leaves the club and lands on the club list', async () => {
+        const calls = stub((url, method) => (method === 'DELETE' ? null : lists(url)
+            ?? {...CLUB, is_coach: false, invite_code: undefined}));
+        renderAt('/clubs/7');
+        const leaveButton = await screen.findByTestId('club-leave');
+        await act(async () => fireEvent.click(leaveButton));
+        expect(calls.find((c) => c.method === 'DELETE')?.url).toMatch(/\/clubs\/7\/membership$/);
+        expect(await screen.findByTestId('clubs-page')).toBeInTheDocument();
+    });
+
+    it('a failed leave is said in the page and the player stays', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+            if (init?.method === 'DELETE') {
+                return {ok: false, status: 409, json: async () => ({detail: {code: 'internal_error', params: {}}})} as Response;
+            }
+            return {ok: true, status: 200, json: async () => ({...CLUB, is_coach: false, invite_code: undefined})} as Response;
+        }));
+        renderAt('/clubs/7');
+        const leaveButton = await screen.findByTestId('club-leave');
+        await act(async () => fireEvent.click(leaveButton));
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(screen.getByTestId('club-page')).toBeInTheDocument();
+    });
+
+    it('disbanding asks first: "no" keeps the club, "yes" disbands it', async () => {
+        const calls = stub((url, method) => (method === 'DELETE' ? null : url.endsWith('/progress') ? PROGRESS
+            : lists(url) ?? CLUB));
+        const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        renderAt('/clubs/7');
+        const disbandButton = await screen.findByTestId('club-disband');
+        await act(async () => fireEvent.click(disbandButton));
+        expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+        await act(async () => fireEvent.click(disbandButton));
+        expect(ask).toHaveBeenCalledTimes(2);
+        expect(calls.find((c) => c.method === 'DELETE')?.url).toMatch(/\/clubs\/7$/);
+        expect(await screen.findByTestId('clubs-page')).toBeInTheDocument();
+        ask.mockRestore();
+    });
+
+    it('the coach copies the invite link', async () => {
+        stub((url) => (url.endsWith('/progress') ? PROGRESS : CLUB));
+        const writeText = vi.fn(async () => undefined);
+        Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+        renderAt('/clubs/7');
+        await screen.findByTestId('club-invite-code');
+        const copyButton = screen.getByTestId('club-invite-code').parentElement!.querySelector('button')!;
+        await act(async () => fireEvent.click(copyButton));
+        expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/clubs/join/ABCD2345'));
+    });
+
+    it('a club that cannot be loaded says why instead of "loading" for ever', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: false, status: 404, json: async () => ({detail: {code: 'club_not_found', params: {}}}),
+        }) as Response));
+        renderAt('/clubs/7');
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+    });
+});
