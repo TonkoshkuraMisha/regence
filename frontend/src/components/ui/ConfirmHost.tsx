@@ -9,6 +9,7 @@ import {useI18n} from '../../i18n';
 import {setConfirmAsker} from '../../services/confirm';
 import type {ConfirmRequest} from '../../services/confirm';
 import {Modal} from './Modal';
+import {Button} from './Button';
 
 interface Pending extends ConfirmRequest {
     resolve: (answer: boolean) => void;
@@ -38,14 +39,11 @@ export function ConfirmHost() {
         <Modal open={current !== undefined} onClose={cancel} title={t('common.confirmTitle')} testId="confirm-dialog">
             <p className="text-sm text-boxwood-light whitespace-pre-line" data-testid="confirm-message">{current?.message}</p>
             <div className="flex justify-end gap-2 pt-1">
-                <button type="button" onClick={cancel} data-testid="confirm-cancel"
-                        className="px-3 py-1.5 rounded border border-amber-900/60 text-boxwood hover:bg-black/30 cursor-pointer">
-                    {t('common.cancel')}
-                </button>
-                <button type="button" onClick={() => answer(true)} data-testid="confirm-ok"
-                        className="px-3 py-1.5 rounded bg-amber-700 text-amber-50 font-semibold hover:bg-amber-600 cursor-pointer">
+                <Button variant="secondary" onClick={cancel} data-testid="confirm-cancel">{t('common.cancel')}</Button>
+                {/* Every question here is about an irreversible action (task 46.4): the one "danger" colour of the site. */}
+                <Button variant="danger" onClick={() => answer(true)} data-testid="confirm-ok">
                     {current?.confirmLabel ?? t('common.confirmAction')}
-                </button>
+                </Button>
             </div>
         </Modal>
     );

@@ -12,6 +12,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {betaApi, FEEDBACK_STATUSES, inviteLink} from '../../services/beta';
 import type {FeedbackItem, FeedbackStatus, Invite} from '../../services/beta';
 import {showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 // Styles of the input field and the panels' buttons (extracted so as not to repeat long class strings).
 const inputClass = 'bg-black/40 border border-amber-900/60 rounded px-2 py-1 text-sm text-amber-100 focus:outline-none focus:border-amber-600';
@@ -110,7 +111,8 @@ export function InvitesPanel() {
                                 {t(copied === invite.id ? 'beta.invites.copied' : 'beta.invites.copyLink')}
                             </button>
                             <button type="button" className={buttonClass} data-testid={`beta-invite-revoke-${invite.id}`}
-                                    onClick={() => void betaApi.revokeInvite(invite.id).then(load).catch(fail)}>
+                                    onClick={() => void confirmAction(t('beta.invites.revokeConfirm'))
+                                        .then((yes) => yes && betaApi.revokeInvite(invite.id).then(load).catch(fail))}>
                                 {t('beta.invites.revoke')}
                             </button>
                         </span>

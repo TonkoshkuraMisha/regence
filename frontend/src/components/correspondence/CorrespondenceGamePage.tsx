@@ -20,6 +20,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {fenAfterUci, sanMoves} from '../puzzles/puzzleNotation';
 import {Button, Page, PageHeader} from '../ui';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {confirmAction} from '../../services/confirm';
 
 /** How often the page asks for the opponent's move while waiting. */
 const POLL_MS = 15_000;
@@ -140,7 +141,7 @@ export function CorrespondenceGamePage() {
                                 </Button>
                             )}
                             <Button size="sm" variant="danger" icon={<Flag size={14}/>} disabled={busy} data-testid="corr-resign"
-                                    onClick={() => void act(() => correspondenceApi.resign(game.id))}>
+                                    onClick={() => void confirmAction(t('controls.resignConfirm')).then((yes) => yes && act(() => correspondenceApi.resign(game.id)))}>
                                 {t('correspondence.resign')}
                             </Button>
                         </div>

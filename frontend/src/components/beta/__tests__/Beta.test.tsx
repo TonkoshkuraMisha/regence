@@ -129,7 +129,10 @@ describe('invitations for the moderator', () => {
         expect(screen.getByTestId('beta-invite-2')).toHaveTextContent('revoked');
         // A revoked code has no actions.
         expect(screen.queryByTestId('beta-invite-revoke-2')).toBeNull();
+        const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);   // revoking asks first (task 46.4)
         await act(async () => fireEvent.click(screen.getByTestId('beta-invite-revoke-1')));
+        expect(ask).toHaveBeenCalledTimes(1);
+        ask.mockRestore();
         expect(calls(fetchMock, 'POST', '/beta/invites/1/revoke')).toHaveLength(1);
     });
 

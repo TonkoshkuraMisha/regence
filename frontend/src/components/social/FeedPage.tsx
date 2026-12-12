@@ -252,7 +252,8 @@ export function PostPage() {
         });
     };
 
-    const removeComment = (commentId: number) => feedApi.removeComment(commentId).then(() => {
+    // An irreversible action asks first (task 46.4), like deleting the post itself.
+    const removeComment = async (commentId: number) => (await confirmAction(t('feed.deleteCommentConfirm'))) && feedApi.removeComment(commentId).then(() => {
         setComments((prev) => prev.filter((c) => c.id !== commentId));
         setPost((prev) => prev && {...prev, comments: Math.max(0, prev.comments - 1)});
     }).catch(showFailure());

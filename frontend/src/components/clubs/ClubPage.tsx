@@ -236,7 +236,8 @@ export function ClubPage() {
             )}
             <Section title={t('clubs.homework')}>
                 <HomeworkList assignments={view.assignments} facts={view.is_coach ? null : facts}
-                              onDelete={view.is_coach ? (aid) => void act(() => clubsApi.unassign(id, aid)) : undefined}
+                              onDelete={view.is_coach ? (aid) => void confirmAction(t('clubs.unassignConfirm'))
+                                  .then((yes) => yes && act(() => clubsApi.unassign(id, aid))) : undefined}
                               canReport={!view.is_coach}/>
             </Section>
             <Section title={t('clubs.members')}>
@@ -248,7 +249,8 @@ export function ClubPage() {
                                 {view.is_coach && (
                                     <Button size="sm" variant="ghost" icon={<UserMinus size={13}/>}
                                             aria-label={t('clubs.removeStudent', {name})}
-                                            onClick={() => void act(() => clubsApi.remove(id, name))}/>
+                                            onClick={() => void confirmAction(t('clubs.removeStudentConfirm', {name}))
+                                                .then((yes) => yes && act(() => clubsApi.remove(id, name)))}/>
                                 )}
                             </li>
                         ))}

@@ -2805,6 +2805,7 @@ export const uk: Messages = {
         noComments: 'Коментарів ще немає.',
         delete: 'Видалити',
         deleteConfirm: 'Видалити цю публікацію?',
+        deleteCommentConfirm: 'Видалити цей коментар?',
         hidden: 'Приховано модератором — бачите лише ви.',
         more: 'Попередні публікації',
         loginRequired: 'Увійдіть, щоб бачити стрічку гравців, на яких ви підписані.',
@@ -2991,6 +2992,7 @@ export const uk: Messages = {
         },
     },
     correspondence: {
+        withdrawConfirm: 'Відкликати цей виклик?',
         vacation: {
             title: 'Відпустка',
             left: 'Цього року лишилося {left} з {total} днів відпустки',
@@ -3157,6 +3159,8 @@ export const uk: Messages = {
         members: 'Учні',
         noStudents: 'Учнів ще немає: надішліть їм посилання-запрошення.',
         removeStudent: 'Вилучити {name} з клубу',
+        removeStudentConfirm: 'Вилучити {name} з клубу? Поступ у клубі вам більше не показуватиметься.',
+        unassignConfirm: 'Видалити це домашнє завдання для всіх у клубі?',
         settings: 'Налаштування клубу',
         save: 'Зберегти',
         disband: 'Розпустити клуб',
@@ -4038,6 +4042,7 @@ export const uk: Messages = {
             usesOf: 'прийшло: {n} із {max}',
             active: 'почали грати: {n}',
             expires: 'до {date}',
+            revokeConfirm: 'Відкликати це запрошення? Його посилання перестане діяти.',
             copyLink: 'Скопіювати посилання',
             copied: 'Скопійовано',
             revoke: 'Відкликати',
