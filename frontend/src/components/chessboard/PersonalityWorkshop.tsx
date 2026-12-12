@@ -31,6 +31,7 @@ import {t as translate} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {renderUiMessage, uiMessage} from '../../i18n';
 import type {UiMessage} from '../../i18n';
+import {confirmAction} from '../../services/confirm';
 
 type SliderKey = 'aggression' | 'center_control' | 'mobility' | 'king_safety' | 'pawn_structure'
     | 'randomness' | 'blunder_guard_cp' | 'target_elo' | 'draw_attitude' | 'passed_pawns';
@@ -206,7 +207,7 @@ export function PersonalityWorkshop({
     };
 
     const remove = async (p: Personality) => {
-        if (!window.confirm(t('workshop.deleteConfirm', {name: p.name}))) return;
+        if (!(await confirmAction(t('workshop.deleteConfirm', {name: p.name})))) return;
         try {
             if (token && typeof p.id === 'number') await deletePersonality(token, p.id);
             else deleteGuestPersonality(String(p.id));

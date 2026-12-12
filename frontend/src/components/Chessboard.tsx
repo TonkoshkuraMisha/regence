@@ -126,6 +126,7 @@ import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
 import {quietFailure, showFailure} from '../services/failures';
+import {confirmAction} from '../services/confirm';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
 const PersonalityWorkshop = lazy(() => import('./chessboard/PersonalityWorkshop').then((m) => ({default: m.PersonalityWorkshop})));
@@ -947,9 +948,9 @@ export default function Chessboard() {
 
     // Resignation (after confirmation): in a game against a human the server announces the result (resign -> game_over), in a game against a
     // bot the result is set at once and the game is saved with the reason "resignation".
-    const handleResign = () => {
+    const handleResign = async () => {
         if ((!gameId && !activeBot) || gameOverResult) return;
-        if (window.confirm(t('controls.resignConfirm'))) {
+        if (await confirmAction(t('controls.resignConfirm'))) {
             setPendingPromotion(null);
             setPremove(null);
             if (gameId) {

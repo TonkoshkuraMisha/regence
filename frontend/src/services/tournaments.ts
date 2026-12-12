@@ -165,12 +165,12 @@ export type PlayOutcome = 'play' | 'resume' | 'forfeited' | 'cancelled';
  * tab or a press while the game is on the board cannot turn a game in progress into a loss.
  */
 export async function playMyGame(
-    tournamentId: number, gameId: number, hasSnapshot: (gameId: number) => boolean, confirmLoss: () => boolean,
+    tournamentId: number, gameId: number, hasSnapshot: (gameId: number) => boolean, confirmLoss: () => boolean | Promise<boolean>,
 ): Promise<PlayOutcome> {
     const started = await startMyGame(tournamentId, gameId);
     if (!started.already_started) return 'play';
     if (hasSnapshot(gameId)) return 'resume';
-    if (!confirmLoss()) return 'cancelled';
+    if (!(await confirmLoss())) return 'cancelled';
     return (await startMyGame(tournamentId, gameId, true)).forfeited ? 'forfeited' : 'play';
 }
 

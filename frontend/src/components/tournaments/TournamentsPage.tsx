@@ -42,6 +42,7 @@ import {Career} from './Career';
 import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
 import {quietFailure, showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 // Tournament page refresh period (ms) while the server plays bot games.
 const POLL_MS = 3000;
@@ -312,7 +313,7 @@ export function TournamentView() {
             // The server starts the game (task A.2): an abandoned game restarted with the player's consent is a loss, and one
             // this browser holds is resumed (task 41.41).
             const outcome = await playMyGame(tournament.id, pending.id, tournamentGameHeldHere,
-                () => window.confirm(t('tournaments.abandonedConfirm')));
+                () => confirmAction(t('tournaments.abandonedConfirm')));
             if (outcome === 'cancelled') return;
             if (outcome === 'resume') {
                 navigate('/');
@@ -332,7 +333,7 @@ export function TournamentView() {
     };
 
     const withdraw = async () => {
-        if (!window.confirm(t('tournaments.withdrawConfirm'))) return;
+        if (!(await confirmAction(t('tournaments.withdrawConfirm')))) return;
         try {
             setTournament(await withdrawTournament(tournament.id));
             setNotice({key: 'tournaments.withdrawn'});

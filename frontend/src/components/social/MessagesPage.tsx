@@ -27,6 +27,7 @@ import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits';
 import {quietFailure, showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -198,14 +199,14 @@ function ThreadView({username, initialAttach, onChanged}: {
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit();
     };
 
-    const toggleBlock = () => {
+    const toggleBlock = async () => {
         if (!thread) return;
         if (thread.blocked) {
             messagesApi.unblock(username).then(() => {
                 load();
                 notifyChanged();
             }).catch(showFailure());
-        } else if (window.confirm(t('dm.blockConfirm', {name: thread.username}))) {
+        } else if (await confirmAction(t('dm.blockConfirm', {name: thread.username}))) {
             messagesApi.block(username).then(() => {
                 load();
                 notifyChanged();

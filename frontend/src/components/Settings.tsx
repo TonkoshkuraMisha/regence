@@ -53,6 +53,7 @@ import {downloadMyGamesPgn} from '../services/transparency';
 import {saveProfileSettings, setTranslationHelper} from '../services/profileSettings';
 import {clearToken, setToken} from '../services/authToken';
 import {showFailure} from '../services/failures';
+import {confirmAction} from '../services/confirm';
 
 
 /** token and username are empty for a guest: then only local appearance is available. */
@@ -217,7 +218,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
     const deleteAccount = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!token || !deletePassword || !window.confirm(t('settings.deleteConfirm'))) return;
+        if (!token || !deletePassword || !(await confirmAction(t('settings.deleteConfirm')))) return;
         setDataError(null);
         setIsDeleting(true);
         try {
