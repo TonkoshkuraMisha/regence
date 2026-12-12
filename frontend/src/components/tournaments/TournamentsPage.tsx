@@ -43,6 +43,7 @@ import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
 import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {LoadFailed} from '../ui/LoadFailed';
 
 // Tournament page refresh period (ms) while the server plays bot games.
 const POLL_MS = 3000;
@@ -289,7 +290,17 @@ export function TournamentView() {
         accountApi.me().then((me) => me.username && setMyName(me.username)).catch(quietFailure('own profile'));
     }, []);
 
-    if (error) return <p role="alert" className="p-6 text-center text-rose-300">{renderUiMessage(error, t)}</p>;
+    // A failed load can be tried again (task 45.19, E-5): it used to be the end of the page.
+    if (error) {
+        return (
+            <div className="p-6 flex justify-center">
+                <LoadFailed error={error} testId="tournament-failed" onRetry={() => {
+                    setError(null);
+                    setReloadKey((k) => k + 1);
+                }}/>
+            </div>
+        );
+    }
     if (!tournament) return null;
 
     const name = (seat: number) => participantName(tournament.players.find((p) => p.seat === seat)!, t);
