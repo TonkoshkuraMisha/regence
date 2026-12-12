@@ -121,7 +121,10 @@ export function PuzzleBoard({
 }: Props) {
     const {t} = useI18n();
     const [selection, setSelection] = useState<{ square: string; fen: string } | null>(null);
-    const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
+    // The choice belongs to the position it was opened on (task 45.19, E-6): a new puzzle closes it, so a click in an
+    // old chooser can never send the previous puzzle's move.
+    const [promotionState, setPromotion] = useState<{ from: string; to: string; fen: string } | null>(null);
+    const promotion = promotionState && promotionState.fen === fen ? promotionState : null;
     // The promotion choice is a dialog: focus on its pieces, Tab among them, back to the board after (task 48.8).
     const promotionDialog = useRef<HTMLDivElement>(null);
     useDialogFocus(promotionDialog, promotion !== null);
@@ -178,7 +181,7 @@ export function PuzzleBoard({
         if (candidates.length === 0) return false;
         setSelection(null);
         if (candidates.some((m) => m.promotion)) {
-            setPromotion({from, to});
+            setPromotion({from, to, fen});
             return true;
         }
         onMove(`${from}${to}`);

@@ -233,6 +233,17 @@ describe('special moves', () => {
         expect(screen.getByRole('dialog')).toBeTruthy();
     });
 
+    it('a new puzzle closes an open promotion choice: no old move can be sent (task 45.19, E-6)', () => {
+        const {onMove, rerender} = setup({fen: PROMOTION});
+        click('a7');
+        click('a8');
+        expect(screen.getByRole('dialog')).toBeTruthy();
+        rerender(<PuzzleBoard fen={START} orientation="white" interactive onMove={onMove}/>);   // the next puzzle
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(screen.queryByTestId('puzzle-promote-q')).toBeNull();
+        expect(onMove).not.toHaveBeenCalled();
+    });
+
     it('the promotion pieces are named for a screen reader, not "q" (task 45.19)', () => {
         setup({fen: PROMOTION});
         click('a7');
