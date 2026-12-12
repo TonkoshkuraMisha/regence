@@ -15,7 +15,7 @@ import type {Relation} from '../../services/social';
 import {ReportButton} from './ModerationPage';
 import {PresenceDot} from '../PresenceDot';
 import {useKidMode} from '../../services/kidMode';
-import {showFailure} from '../../services/failures';
+import {quietFailure, showFailure} from '../../services/failures';
 
 /** Action panel over another player's profile: "online" status, follow, challenge, message and report. */
 export function ProfileSocial({username, kidMode: theirKidMode = false}: { username: string; kidMode?: boolean }) {
@@ -26,7 +26,10 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
 
     useEffect(() => {
         if (!getToken()) return;
-        socialApi.relation(username).then(setRelation).catch(() => setRelation(null));
+        socialApi.relation(username).then(setRelation).catch((err) => {
+            quietFailure('profile relation')(err);
+            setRelation(null);
+        });
     }, [username]);
 
     if (!relation || relation.self) return null;

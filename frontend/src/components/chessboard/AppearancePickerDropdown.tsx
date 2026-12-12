@@ -52,7 +52,7 @@ export function AppearancePickerDropdown({
                     className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
                     style={{backgroundColor: activeTheme.dark}}
                 >
-                    <img src={getPieceSvgUrl(pieceSetKey, 'w', 'N')} alt="" className="w-6 h-6 object-contain"/>
+                    <img loading="eager" src={getPieceSvgUrl(pieceSetKey, 'w', 'N')} alt="" className="w-6 h-6 object-contain"/>
                 </span>
             </button>
 
@@ -99,12 +99,12 @@ export function AppearancePickerDropdown({
                                                 background: `linear-gradient(90deg, ${activeTheme.dark} 50%, ${activeTheme.light} 50%)`
                                             }}
                                         >
-                                            <img
+                                            <img loading="lazy" decoding="async"
                                                 src={getPieceSvgUrl(pset.id, 'w', 'N')}
                                                 alt={pset.shortName}
                                                 className="w-5 h-5 object-contain"
                                             />
-                                            <img src={getPieceSvgUrl(pset.id, 'b', 'Q')} alt="" className="w-5 h-5 object-contain"/>
+                                            <img loading="lazy" decoding="async" src={getPieceSvgUrl(pset.id, 'b', 'Q')} alt="" className="w-5 h-5 object-contain"/>
                                         </div>
                                         <span className="truncate w-full text-center text-[12px]">
                                             {pset.shortName}
