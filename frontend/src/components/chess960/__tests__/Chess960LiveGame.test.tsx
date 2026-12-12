@@ -73,6 +73,23 @@ describe('a 960 game with a person', () => {
         expect(screen.getByTestId('c960-live-moves')).toHaveTextContent('4. O-O');
     });
 
+    it('a move the server refuses is said on the page, and the next move clears it (task 45.19, E-15)', async () => {
+        renderPage();
+        fireEvent.click(cell('e1'));
+        fireEvent.click(cell('h1'));
+        await act(async () => handlers.get('error')!({
+            event: 'error', code: 'illegal_move', params: {move: 'e1h1'}, message: 'Illegal move', game_id: 42,
+        }));
+        expect(screen.getByTestId('c960-live-refused')).toHaveTextContent('Illegal move in this position: e1h1');
+        await act(async () => handlers.get('error')!({event: 'error', code: 'illegal_move', params: {}, game_id: 99}));
+        expect(screen.getByTestId('c960-live-refused')).toHaveTextContent('e1h1');   // another game's refusal: not ours
+        await act(async () => handlers.get('move_made')!({
+            game_id: 42, move: 'e1h1', state_version: 7, white_time_ms: 175000, black_time_ms: 180000,
+            fen: 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b ha - 7 4', pgn: `${PGN} 4. O-O`,
+        }));
+        expect(screen.queryByTestId('c960-live-refused')).toBeNull();
+    });
+
     it('a draw: the opponent\'s offer, accept; the game result', async () => {
         renderPage();
         await act(async () => handlers.get('draw_offered')!({game_id: 42}));
