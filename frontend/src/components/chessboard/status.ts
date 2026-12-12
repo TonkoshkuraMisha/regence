@@ -51,6 +51,19 @@ function isKnownReason(reason: string): reason is GameOverReason {
 }
 
 /**
+ * An arena first-move no-show (task 46.5, owner's decision of 12.12.2026): the arena counts it as a win for the other side,
+ * so the screen says so instead of "aborted". noShow - the side that did not move (game_over's no_show); myColor - the
+ * viewer's colour, null for a spectator. null - not an arena no-show.
+ */
+export function describeNoShow(noShow: unknown, myColor: 'white' | 'black' | null): GameStatus | null {
+    if (noShow !== 'white' && noShow !== 'black') return null;
+    if (myColor === null) {
+        return status('status.noShowSide', {side: messageParam(noShow === 'white' ? 'common.white' : 'common.black')});
+    }
+    return status(myColor === noShow ? 'status.noShowLoss' : 'status.noShowWin');
+}
+
+/**
  * Game result: "The game is over. Result: 1-0 (checkmate)"; a game cancelled on move 1 has its own message. An unknown
  * reason (a new server code) gives a result without a reason; an empty result gives null (nothing to show).
  */

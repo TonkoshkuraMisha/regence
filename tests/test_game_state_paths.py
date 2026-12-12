@@ -284,6 +284,7 @@ async def test_first_move_timeout_aborts_and_notifies(db_session):
     await state_manager.check_timeouts_once(manager, now_ms=now)
     assert {uid for uid, _ in manager.sent} == {white.id, black.id}
     assert manager.sent[0][1]["reason"] == "aborted" and manager.spectators
+    assert "no_show" not in manager.sent[0][1]          # outside an arena an abort is only an abort (task 46.5)
     await db_session.refresh(game)
     assert game.status == GameStatus.ABORTED
 

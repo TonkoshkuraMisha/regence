@@ -248,7 +248,10 @@ async def test_a_reconciled_arena_no_show_scores_the_winner_and_counts_the_no_sh
     await db_session.commit()
     await state_manager.claim_game_end(game.id, "*", "aborted", status="aborted")   # White never moved; then a crash
 
-    report = await state_manager.reconcile_unfinished_games(_after_grace(), manager=DummyManager())
+    manager = DummyManager()
+    report = await state_manager.reconcile_unfinished_games(_after_grace(), manager=manager)
+    # The players are told it is a no-show, as the arena counted it (task 46.5), not a plain abort.
+    assert {msg.get("no_show") for _, msg in manager.sent if msg["event"] == "game_over"} == {"white"}
 
     assert report["aborted"] == [game.id]
     async with session_factory() as db:

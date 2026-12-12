@@ -146,6 +146,53 @@ async def test_the_next_round_starts_after_game_over_even_if_a_send_fails(db_ses
     assert item.current_round == 2
 
 
+async def test_an_arena_no_show_is_told_as_a_win_by_no_show(db_session, swiss):
+    """
+    Owner's decision of 12.12.2026 (task 46.5): the arena counts a first-move no-show as a win for the other side, so the
+    game_over the players and spectators get names the side that did not move - the screen says "win by no-show",
+    not "aborted".
+    """
+    item, _third = swiss
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    first = await _games(db_session, item.id, 1)
+    sent: list[dict] = []
+
+    class Manager:
+        async def send_personal_message(self, payload, user_id):
+            sent.append(payload)
+
+        async def broadcast_to_spectators(self, game_id, payload):
+            sent.append(payload)
+
+    await state_manager.check_first_move_abort_timeout(db_session, first[0].game_id, Manager(), timeout_ms=0)
+    assert sent and all(p["event"] == "game_over" and p["reason"] == "aborted" for p in sent)
+    assert {p.get("no_show") for p in sent} == {"white"}      # White was to move and did not
+
+
+async def test_a_black_no_show_after_whites_move_is_a_black_no_show(db_session, swiss):
+    """Task 46.5, review: White moved, Black never did - the words and the arena both name Black."""
+    item, _third = swiss
+    await arena.advance_swiss(db_session, item)
+    await db_session.commit()
+    first = await _games(db_session, item.id, 1)
+    await state_manager.update_game_state(first[0].game_id, {"turn": "black", "state_version": "1"})
+    sent: list[dict] = []
+
+    class Manager:
+        async def send_personal_message(self, payload, user_id):
+            sent.append(payload)
+
+        async def broadcast_to_spectators(self, game_id, payload):
+            sent.append(payload)
+
+    await state_manager.check_first_move_abort_timeout(db_session, first[0].game_id, Manager(), timeout_ms=0)
+    assert {p.get("no_show") for p in sent} == {"black"}
+    record = (await db_session.execute(select(ArenaGame).where(ArenaGame.game_id == first[0].game_id))).scalar_one()
+    await db_session.refresh(record)
+    assert record.result == "1-0"                              # and the arena gave the win to White
+
+
 async def test_a_drain_met_while_pairing_defers_the_round_instead_of_draws(client, db_session, swiss, monkeypatch):
     """
     Owner's review of 11.12.2026: a drain that began after advance_swiss's own check made every remaining pair a draw
