@@ -49,9 +49,9 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
    statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
    them is `db_busy` (503, a WebSocket refusal), not a 500. One random row of a filtered query (a puzzle, a defence
-   drill) is `src/db/sampling.pick_random`, not `ORDER BY random()` over every matching row (task 43.14): up to
-   `EXACT_PICK_LIMIT` matches a bounded count and a random offset (exactly even, whatever the import order - task 39.70),
-   above it a random pivot inside the matches' own id range.
+   drill) is `src/db/sampling.pick_random`, not `ORDER BY random()` over every matching row (task 43.14), and it is even
+   whatever the import order (task 39.70): up to `EXACT_PICK_LIMIT` matches one of their distinct ids, above it the
+   first hit among `PIVOT_CANDIDATES` random ids inside the matches' own id range.
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.
