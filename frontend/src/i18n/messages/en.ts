@@ -2771,6 +2771,7 @@ export const en = {
         noComments: 'No comments yet.',
         delete: 'Delete',
         deleteConfirm: 'Delete this post?',
+        deleteCommentConfirm: 'Delete this comment?',
         hidden: 'Hidden by a moderator — only you can see it.',
         more: 'Earlier posts',
         loginRequired: 'Log in to see the feed of the players you follow.',
@@ -2957,6 +2958,7 @@ export const en = {
         },
     },
     correspondence: {
+        withdrawConfirm: 'Withdraw this challenge?',
         vacation: {
             title: 'Vacation',
             left: '{left} of {total} vacation days left this year',
@@ -3123,6 +3125,8 @@ export const en = {
         members: 'Students',
         noStudents: 'No students yet: send them the invite link.',
         removeStudent: 'Remove {name} from the club',
+        removeStudentConfirm: 'Remove {name} from the club? Their progress in the club is no longer shown to you.',
+        unassignConfirm: 'Delete this homework for everyone in the club?',
         settings: 'Club settings',
         save: 'Save',
         disband: 'Disband the club',
@@ -4004,6 +4008,7 @@ export const en = {
             usesOf: 'joined: {n} of {max}',
             active: 'started to play: {n}',
             expires: 'until {date}',
+            revokeConfirm: 'Revoke this invitation? Its link stops working.',
             copyLink: 'Copy link',
             copied: 'Copied',
             revoke: 'Revoke',

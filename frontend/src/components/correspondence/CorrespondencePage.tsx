@@ -17,6 +17,7 @@ import {correspondenceApi} from '../../services/correspondence';
 import type {ChallengeColor, CorrespondenceChallenge, CorrespondenceGame, CorrespondenceOverview} from '../../services/correspondence';
 import {Badge, Button, EmptyState, Page, PageHeader, Section} from '../ui';
 import {VacationPanel} from './VacationPanel';
+import {confirmAction} from '../../services/confirm';
 
 const COLORS: ChallengeColor[] = ['random', 'white', 'black'];
 
@@ -105,7 +106,7 @@ export function CorrespondencePage() {
                     </Button>
                 )}
                 {kind !== 'open' && (
-                    <Button size="sm" disabled={busy} onClick={() => void act(() => correspondenceApi.withdraw(challenge.id))}>
+                    <Button size="sm" disabled={busy} onClick={() => void confirmAction(t('correspondence.withdrawConfirm')).then((yes) => yes && act(() => correspondenceApi.withdraw(challenge.id)))}>
                         {t(kind === 'incoming' ? 'correspondence.decline' : 'correspondence.cancel')}
                     </Button>
                 )}

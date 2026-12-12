@@ -106,6 +106,19 @@ function renderGame() {
 }
 
 describe('CorrespondenceGamePage', () => {
+    it('resigning asks first: "no" keeps the game, "yes" resigns it (task 46.4)', async () => {
+        const calls = stub((_url, method) => (method === 'POST' ? {...GAME, status: 'finished', result: '0-1'} : GAME));
+        const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+        renderGame();
+        const resign = await screen.findByTestId('corr-resign');
+        await act(async () => fireEvent.click(resign));
+        expect(calls.some((c) => c.url.endsWith('/resign'))).toBe(false);
+        await act(async () => fireEvent.click(resign));
+        expect(ask).toHaveBeenCalledTimes(2);
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/correspondence/games/5/resign'))).toBe(true);
+        ask.mockRestore();
+    });
+
     it('sends a move with the number of moves the page shows', async () => {
         const after = {...GAME, moves: [...GAME.moves, 'g1f3'], my_turn: false, turn: 'black' as const};
         const calls = stub((_url, method) => (method === 'POST' ? after : GAME));

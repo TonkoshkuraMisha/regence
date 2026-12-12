@@ -135,7 +135,10 @@ describe('post page', () => {
         const calls = stubFetch(postHandler((c) => (c.method === 'DELETE' ? {deleted: true} : undefined)));
         at('/feed/post/3');
         await screen.findByTestId('post-comment');
+        const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);   // deleting a comment asks first (task 46.4)
         await act(async () => fireEvent.click(screen.getByRole('button', {name: 'Delete'})));
+        expect(ask).toHaveBeenCalledTimes(1);
+        ask.mockRestore();
         expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/comments/1'))).toBe(true);
         await waitFor(() => expect(screen.queryByTestId('post-comment')).toBeNull());
     });
