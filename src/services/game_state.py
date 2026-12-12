@@ -1379,7 +1379,8 @@ class GameStateManager:
     async def _write_db_copy(db: AsyncSession, game_id: int, fields: JsonObject) -> bool:
         """
         Writes the given state fields (None - leave as is) into the games row under a row lock, unless the row already
-        holds the same or a newer state_version or the game is finished there. True - the row holds the version now.
+        holds a newer state_version or the game is finished there; the same version is written again (the berserk copy of
+        the clock, copy_clock_to_db, writes at the current version). True - the row holds the version now.
         """
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         if not db_game:

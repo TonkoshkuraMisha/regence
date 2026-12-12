@@ -4,9 +4,9 @@ account registered from an address where, within the last hours, an account play
 under a chat ban gets a review request (moderation.flag_for_review, context "banned_same_address:<id>"). Nothing is
 refused - a school, a family or a cafe shares one address - a moderator looks and decides.
 
-The addresses are the ones the fair-play rule already keeps for a while (src/api/fair_play.py, players_seen_at:
-fairplay:ip:<address>, PLAYER_IP_TTL_S), so no new personal data is stored. Called by src/api/auth.py after the account
-is committed; a failure here is logged and never stops a registration.
+The addresses are the ones the fair-play rule already keeps for a while (src/api/fair_play.py, players_seen_at: the
+sorted set fairplay:ip_seen:<address>, PLAYER_IP_TTL_S), so no new personal data is stored. Called by src/api/auth.py
+after the account is committed; a failure here is logged and never stops a registration.
 """
 
 import logging
