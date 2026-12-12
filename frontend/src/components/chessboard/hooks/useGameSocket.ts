@@ -186,11 +186,6 @@ function berserkFrom(data: any): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
 
-/**
- * The claim panel data from a snapshot of one's own game (match_found over WebSocket or HTTP): opponent_gone_ms,
- * claim_after_ms, max_wait_ms (src/services/game_state.opponent_gone_fields); null when the snapshot has none - both
- * players are there.
- */
 /** A position as the server sends it in a refusal, a move_ack or a snapshot (only the fields read from it). */
 export interface ServerPosition {
     game_id?: number | string | null;
@@ -207,6 +202,11 @@ export interface OpponentGoneFields {
     max_wait_ms?: number | string | null;
 }
 
+/**
+ * The claim panel data from a snapshot of one's own game (match_found over WebSocket or HTTP): opponent_gone_ms,
+ * claim_after_ms, max_wait_ms (src/services/game_state.opponent_gone_fields); null when the snapshot has none - both
+ * players are there.
+ */
 export function opponentGoneFrom(data: OpponentGoneFields | null | undefined): OpponentGone | null {
     const goneMs = Number(data?.opponent_gone_ms);
     if (data?.game_id == null || data.opponent_gone_ms == null || !Number.isFinite(goneMs)) return null;
