@@ -216,6 +216,31 @@ describe('special moves', () => {
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 
+    it.each([
+        ['Esc', () => fireEvent.keyDown(screen.getByTestId('puzzle-promotion'), {key: 'Escape'})],
+        ['a click beside the pieces', () => fireEvent.click(screen.getByTestId('puzzle-promotion'))],
+        ['the cross', () => fireEvent.click(screen.getByTestId('puzzle-promote-cancel'))],
+    ])('the promotion choice can be cancelled with %s: no move, the board is back (task 45.19)', (_how, cancel) => {
+        const {onMove} = setup({fen: PROMOTION});
+        click('a7');
+        click('a8');
+        expect(screen.getByRole('dialog')).toBeTruthy();
+        act(() => cancel());
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(onMove).not.toHaveBeenCalled();
+        click('a7');
+        click('a8');                                  // the move can be tried again
+        expect(screen.getByRole('dialog')).toBeTruthy();
+    });
+
+    it('the promotion pieces are named for a screen reader, not "q" (task 45.19)', () => {
+        setup({fen: PROMOTION});
+        click('a7');
+        click('a8');
+        expect(screen.getByAltText('white queen')).toBeInTheDocument();
+        expect(screen.getByAltText('white knight')).toBeInTheDocument();
+    });
+
     it('promotion with a capture by dragging', () => {
         const {onMove} = setup({fen: PROMOTION});
         drag('a7', 'b8');

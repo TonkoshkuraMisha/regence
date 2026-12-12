@@ -17,6 +17,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
+import type {MessageKey} from '../../i18n';
 import {useDialogFocus} from '../ui/useDialogFocus';
 import {resolveMoveSound, soundEngine} from '../../services/soundEngine';
 import {AnnotationsOverlay, useBoardAnnotations} from '../chessboard/annotations';
@@ -336,9 +337,20 @@ export function PuzzleBoard({
             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={orientation === 'black'}
                                 idPrefix="puzzle-notes"/>
             {promotion && (
+                // The choice can be cancelled (task 45.19): Esc, a click beside the pieces or the cross take the move back,
+                // as on the main board's promotion dialog.
                 <div ref={promotionDialog} className="absolute inset-0 bg-black/60 flex items-center justify-center z-30" role="dialog"
-                     aria-label={t('puzzles.promotion')}>
-                    <div className="flex gap-2 bg-acacia-dark p-3 rounded-md border border-amber-600">
+                     aria-label={t('puzzles.promotion')} data-testid="puzzle-promotion"
+                     onClick={(event) => {
+                         if (event.target === event.currentTarget) setPromotion(null);
+                     }}
+                     onKeyDown={(event) => {
+                         if (event.key === 'Escape') {
+                             event.stopPropagation();
+                             setPromotion(null);
+                         }
+                     }}>
+                    <div className="relative flex gap-2 bg-acacia-dark p-3 rounded-md border border-amber-600">
                         {PROMOTIONS.map((type) => (
                             <button key={type} type="button" data-testid={`puzzle-promote-${type}`}
                                     onClick={() => {
@@ -346,9 +358,16 @@ export function PuzzleBoard({
                                         setPromotion(null);
                                     }}
                                     className="w-14 h-14 bg-boxwood/80 rounded hover:bg-boxwood cursor-pointer">
-                                <img src={getPieceSvgUrl(pieceSet, game.turn(), type)} alt={type} className="w-full h-full"/>
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, game.turn(), type)}
+                                     alt={t(`a11y.piece.${game.turn()}${type}` as MessageKey)}
+                                     className="w-full h-full"/>
                             </button>
                         ))}
+                        <button type="button" onClick={() => setPromotion(null)} data-testid="puzzle-promote-cancel"
+                                aria-label={t('common.cancel')} title={t('common.cancelEsc')}
+                                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black/80 text-boxwood-light text-sm leading-none cursor-pointer">
+                            ×
+                        </button>
                     </div>
                 </div>
             )}
