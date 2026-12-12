@@ -2,8 +2,9 @@
 Custom tournaments (sprint 47, owner decision of 10.12.2026; concept - docs/owner-decisions/README.md, section 15): a
 tournament any player may organise. Its games run in an arena row of its own (src/models/arena.py: format, time
 control, start, rounds) with the arena engine of src/services/arena.py; this table holds only what the site's schedule
-does not have - the organiser, the name and description, who may enter and the participant cap. The rules of creation
-are src/services/event_rules.py, the course src/services/events.py.
+does not have - the organiser, the name and description, who may enter and the participant cap, and the organiser's log
+(EventAction, task 47.5: what the organiser did, shown to the players). The rules of creation are
+src/services/event_rules.py, the course src/services/events.py.
 """
 
 from datetime import datetime
@@ -18,6 +19,13 @@ from src.models.base import Base, one_of
 # players of event_invites; "code" - whoever gives entry_code. Never by rating or strength (CLAUDE.md, rule 7). The
 # organiser may always enter their own tournament.
 EVENT_AUDIENCES = ("open", "club", "team", "invited", "code")
+# What the organiser's log records (task 47.5; owner decision of 10.12.2026, section 15.7: the players see every action of
+# the organiser): the tournament announced, cancelled before its start, a player removed with a reason. A new action is
+# one entry here (with a migration of the check constraint) and its text in the client catalogues.
+EVENT_ACTIONS = ("created", "cancelled", "removed")
+# Why the organiser removed a player - a code, never free text (a child organises too, and the log is public to the
+# players): did not show up, behaviour, the player asked, another reason. The service checks a request against it.
+REMOVE_REASONS = ("no_show", "conduct", "request", "other")
 
 
 class Event(Base):
@@ -63,3 +71,23 @@ class EventInvite(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+
+
+class EventAction(Base):
+    """One entry of a tournament's organiser log: who acted, what they did, to whom and why; never edited."""
+    __tablename__ = "event_actions"
+    __table_args__ = (one_of("event_actions", "kind", EVENT_ACTIONS),
+                      one_of("event_actions", "reason", REMOVE_REASONS))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    # The organiser who acted; an erased account leaves the entry without a name.
+    actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+                                                 index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    # The player the action was about ("removed"); an erased account leaves the entry without a name. Indexed: entry
+    # looks up whether the player was removed.
+    target_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+                                                  index=True)
+    reason: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -27,6 +27,8 @@ export const PUSH_TEXTS: Record<string, PushText> = {
     // Custom tournaments (sprint 47): the title only - an organiser's name could be a hidden child's.
     event_invite: {key: 'social.notify.eventInvite', params: {title: 'title'}, link: '/events/{event_id}'},
     event_cancelled: {key: 'social.notify.eventCancelled', params: {title: 'title'}, link: '/events/{event_id}'},
+    // The reason is on the tournament's page (the organiser's log): a push template fills fields, it cannot translate codes.
+    event_removed: {key: 'social.notify.eventRemoved', params: {title: 'title'}, link: '/events/{event_id}'},
 };
 
 const FIELD = /\{(\w+)\}/g;
