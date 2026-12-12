@@ -8,7 +8,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Chess} from 'chess.js';
 import {BookOpen, CheckCircle2, Dumbbell, Shuffle} from 'lucide-react';
-import {renderUiMessage, useI18n} from '../../i18n';
+import {useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {UiError} from '../../services/apiErrors';
 import {DEFENSE_DRILL_THEMES, PUZZLE_GOALS, THEME_DRILLS, puzzlesApi} from '../../services/puzzles';
@@ -17,6 +17,7 @@ import type {DemoExample, ThemeOverview, TrainingOverview, TrainingTarget} from 
 import {themeText} from '../../services/themes';
 import type {ThemeSection} from '../../services/themes';
 import {PuzzleBoard} from './PuzzleBoard';
+import {LoadFailed} from '../ui/LoadFailed';
 
 /** Panel parameters: starting a training, a jump to the generator and the progress refresh key. */
 interface Props {
@@ -107,9 +108,10 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
     const [demo, setDemo] = useState<DemoExample[] | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
 
+    const [attempt, setAttempt] = useState(0);
     useEffect(() => {
         puzzlesApi.training().then(setOverview).catch((err) => setError(err instanceof UiError ? err.ui : {key: 'common.networkError'}));
-    }, [refreshKey]);
+    }, [refreshKey, attempt]);
 
     const sections = useMemo(() => {
         const map = new Map<string, ThemeOverview[]>();
@@ -130,7 +132,13 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
         }
     };
 
-    if (error) return <p className="text-rose-300" role="alert">{renderUiMessage(error, t)}</p>;
+    // A failed load can be tried again (task 45.19, E-5) instead of being the end of the panel.
+    if (error) {
+        return <LoadFailed error={error} testId="training-failed" onRetry={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+        }}/>;
+    }
     if (!overview) return <p className="animate-pulse">{t('puzzles.training.loading')}</p>;
 
     return (
