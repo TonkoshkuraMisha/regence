@@ -2207,6 +2207,9 @@ class GameStateManager:
             "status": "aborted",
             "result": "*",
             "termination": Termination.ABORTED,
+            # An arena game's no-show (the side that did not move): the other side wins by no-show there (owner's
+            # decision of 12.12.2026, task 46.5) - the screens say so instead of "aborted". None outside an arena.
+            "no_show": no_show if state.get("arena_id") else None,
             "white_id": white_id,
             "black_id": black_id,
             "white_delta": 0,
@@ -2351,6 +2354,8 @@ class GameStateManager:
                     "event": "game_over", "game_id": game_id, "reason": "aborted", "result": "*",
                     "white_delta": 0, "black_delta": 0,
                     "white_new_rating": w_rating, "black_new_rating": b_rating,
+                    # An arena no-show is a win for the other side (task 46.5); None outside an arena.
+                    "no_show": side_to_move(raw) if raw.get("arena_id") else None,
                 })
             finally:
                 await self._after_abort(game_id)  # after game_over, even if a send failed
@@ -2409,6 +2414,8 @@ class GameStateManager:
                 "white_new_rating": res["white_new_rating"],
                 "black_new_rating": res["black_new_rating"],
             }
+            if res.get("no_show"):
+                payload["no_show"] = res["no_show"]   # an arena win by no-show, not just an abort (task 46.5)
             try:
                 await manager.send_personal_message(payload, res["white_id"])
                 await manager.send_personal_message(payload, res["black_id"])

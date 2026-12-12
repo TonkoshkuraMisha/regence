@@ -226,6 +226,24 @@ describe('useGameSocket: game events', () => {
         expect(opts.playOutcomeSound).toHaveBeenCalledTimes(1);
     });
 
+    it('an arena no-show is said as a win or a loss by no-show, not as "aborted" (task 46.5)', async () => {
+        const {opts} = mount();
+        await flush();
+        opts.gameIdRef.current = 5;
+        opts.myColorRef.current = 'black';
+        await emit('game_over', {game_id: 5, result: '*', reason: 'aborted', no_show: 'white'});
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'status.noShowWin'}));
+        opts.setGameOverResult.mockClear();
+        opts.gameOverResultRef.current = null;
+        opts.gameIdRef.current = 6;
+        await emit('game_over', {game_id: 6, result: '*', reason: 'aborted', no_show: 'black'});
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'status.noShowLoss'}));
+        opts.gameIdRef.current = 7;
+        opts.gameOverResultRef.current = null;
+        await emit('game_over', {game_id: 7, result: '*', reason: 'aborted'});      // outside an arena: an abort
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'status.aborted'}));
+    });
+
     it('move_made: broken PGN and FEN do not break the board', async () => {
         const {opts} = mount();
         await flush();

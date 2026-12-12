@@ -37,7 +37,7 @@ import {SEARCH_ENDING_CODES} from '../types';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
-import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
+import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
 import {displayFen} from '../../chess960/fen';
@@ -586,7 +586,9 @@ export function useGameSocket({
             concludeGame(data);
             if (data.white_time_ms !== undefined) setWhiteTimeMs(data.white_time_ms);
             if (data.black_time_ms !== undefined) setBlackTimeMs(data.black_time_ms);
-            const summary = describeGameOver(data.result, data.reason);
+            // An arena no-show is a win for the other side (task 46.5): said as such, not as "aborted".
+            const summary = describeNoShow(data.no_show, isOwnGameEvent(data) ? myColorRef.current : null)
+                ?? describeGameOver(data.result, data.reason);
             if (summary) setDrawOfferStatus(summary);
         };
 
