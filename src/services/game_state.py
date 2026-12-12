@@ -2198,7 +2198,8 @@ class GameStateManager:
         # an arena is forbidden at entry, only the first-move timeout comes here). The side to move, not "White first":
         # a game from a position may start with Black (task 42.1).
         no_show = side_to_move(state)
-        w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id, no_show=no_show)
+        w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(db, game_id, white_id, black_id,
+                                                                                no_show=no_show)
         # The record is in the database: the state, the command and move logs go (task 43.3 - an abort used to leave them
         # in Redis for ever). Not before the record: a failure in between is finished by reconciliation from that state.
         await self.clear_game_state(game_id)
@@ -2207,9 +2208,10 @@ class GameStateManager:
             "status": "aborted",
             "result": "*",
             "termination": Termination.ABORTED,
-            # An arena game's no-show (the side that did not move): the other side wins by no-show there (owner's
-            # decision of 12.12.2026, task 46.5) - the screens say so instead of "aborted". None outside an arena.
-            "no_show": no_show if state.get("arena_id") else None,
+            # An arena game's no-show (the side that did not move), as the arena counted it: the other side wins by
+            # no-show there (owner's decision of 12.12.2026, task 46.5) - the screens say so instead of "aborted".
+            # None outside an arena.
+            "no_show": counted_no_show,
             "white_id": white_id,
             "black_id": black_id,
             "white_delta": 0,
@@ -2219,13 +2221,15 @@ class GameStateManager:
         }
 
     async def _finalize_abort_in_db(self, db: AsyncSession, game_id: int, white_id: int, black_id: int,
-                                    no_show: str | None = None) -> tuple[int, int]:
+                                    no_show: str | None = None) -> tuple[int, int, str | None]:
         """
         Writes a game abort to the DB (idempotently). Called after a successful capture of
         completion with the status aborted -- from abort_game or from reconciliation after a failure.
-        Returns the players' current ratings (an abort does not change them).
+        Returns the players' current ratings (an abort does not change them) and the no-show side the arena counted now
+        (None - not an arena game, or the abort was already recorded): the one source of the "win by no-show" words.
         """
         from datetime import datetime
+        counted_no_show: str | None = None
 
         db_game = await db.get(Game, game_id, with_for_update=True, populate_existing=True)
         white_user = await db.get(User, white_id)
@@ -2248,10 +2252,11 @@ class GameStateManager:
             # Arena: a no-show -- a loss for the one who did not make the first move (abort_game and reconciliation both
             # pass the side to move); no side given -- a game without points.
             from src.services import arena as arena_service
-            await arena_service.on_game_aborted(db, game_id, no_show)
+            if await arena_service.on_game_aborted(db, game_id, no_show) and no_show in ("white", "black"):
+                counted_no_show = no_show
         await db.commit()  # and releases the lock if the game was already finished
         await self._mark_finished_in_db(game_id)
-        return w_rating, b_rating
+        return w_rating, b_rating, counted_no_show
 
     # --- Redis and DB reconciliation ------------------------------------------------------------
 
@@ -2346,8 +2351,8 @@ class GameStateManager:
             # The no-show is the side to move in the claimed state, as in abort_game (task 51.6): without it an arena
             # first-move no-show finished here closed without the winner's points and without counting the no-show.
             async with AsyncSessionLocal() as db:
-                w_rating, b_rating = await self._finalize_abort_in_db(db, game_id, white_id, black_id,
-                                                                      no_show=side_to_move(raw))
+                w_rating, b_rating, counted_no_show = await self._finalize_abort_in_db(
+                    db, game_id, white_id, black_id, no_show=side_to_move(raw))
             await self.clear_game_state(game_id)
             try:
                 await self._notify_reconciled(manager, raw, {
@@ -2355,7 +2360,7 @@ class GameStateManager:
                     "white_delta": 0, "black_delta": 0,
                     "white_new_rating": w_rating, "black_new_rating": b_rating,
                     # An arena no-show is a win for the other side (task 46.5); None outside an arena.
-                    "no_show": side_to_move(raw) if raw.get("arena_id") else None,
+                    "no_show": counted_no_show,
                 })
             finally:
                 await self._after_abort(game_id)  # after game_over, even if a send failed
