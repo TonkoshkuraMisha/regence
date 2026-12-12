@@ -7,6 +7,7 @@
 // only by Chessboard, and without sign-in it renders a stub, so the guest branch from the main board is unreachable.
 
 import {useCallback, useEffect, useState} from 'react';
+import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
 import {PolarAngleAxis, PolarGrid, Radar, RadarChart} from 'recharts';
 import {Pencil, Save, Trash2} from 'lucide-react';
 import {STRENGTH_BUCKETS, STYLE_TAGS, strengthBucket, strengthNote, styleRadar, styleTags} from '../../config/archetypes';
@@ -121,6 +122,9 @@ export function PersonalityWorkshop({
     const [notice, setNotice] = useState<'workshop.savedProfile' | 'workshop.savedBrowser' | null>(null);
     const [busy, setBusy] = useState(false);
     const [archetypes, setArchetypes] = useState<CatalogArchetype[]>([]);
+    // A failed catalog says so with "Try again" (task 48.12) instead of "loading" for ever.
+    const [catalogError, setCatalogError] = useState<UiMessage | null>(null);
+    const [catalogAttempt, retryCatalog] = useRetry();
     // Opponent selection filters (task 21.4).
     const [show, setShow] = useState<'all' | 'archetypes' | 'mine'>('all');
     const [bucket, setBucket] = useState<StrengthBucket | 'any'>('any');
@@ -134,12 +138,16 @@ export function PersonalityWorkshop({
     useEffect(() => {
         let alive = true;
         fetchBotCatalog()
-            .then((catalog) => alive && setArchetypes(catalog.archetypes))
-            .catch(() => alive && setArchetypes([]));
+            .then((catalog) => {
+                if (!alive) return;
+                setCatalogError(null);
+                setArchetypes(catalog.archetypes);
+            })
+            .catch((err) => alive && setCatalogError(loadFailure(err)));
         return () => {
             alive = false;
         };
-    }, []);
+    }, [catalogAttempt]);
 
     const reload = useCallback(async () => {
         setError(null);
@@ -293,7 +301,8 @@ export function PersonalityWorkshop({
             {show !== 'mine' && (
             <section>
                 <h3 className="font-bold text-amber-300 mb-1">{t('workshop.archetypes')}</h3>
-                {archetypes.length === 0 && <p className="text-boxwood/70">{t('workshop.archetypesLoading')}</p>}
+                {catalogError && <LoadFailed error={catalogError} onRetry={retryCatalog} testId="archetypes-failed"/>}
+                {archetypes.length === 0 && !catalogError && <p className="text-boxwood/70">{t('workshop.archetypesLoading')}</p>}
                 {archetypes.length > 0 && shownArchetypes.length === 0 && <p className="text-boxwood/70">{t('workshop.filters.nothing')}</p>}
                 <div className="flex flex-wrap gap-1" data-testid="archetype-list">
                     {shownArchetypes.map((a) => (

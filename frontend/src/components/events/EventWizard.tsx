@@ -22,6 +22,7 @@ import {
 import type {ControlCategory, Step, WizardState} from '../../services/eventWizard';
 import {useKidMode} from '../../services/kidMode';
 import {teamsApi} from '../../services/teams';
+import {showFailure} from '../../services/failures';
 
 const AUDIENCES: readonly EventAudience[] = ['open', 'club', 'team', 'invited', 'code'];
 
@@ -39,8 +40,10 @@ export function EventWizard() {
     const set = (patch: Partial<WizardState>) => setState((current) => ({...current, ...patch}));
 
     useEffect(() => {
-        clubsApi.mine().then((r) => setClubs(r.coached)).catch(() => setClubs([]));
-        teamsApi.mine().then((r) => setTeam(r.team ? {id: r.team.id, name: r.team.name} : null)).catch(() => setTeam(null));
+        // The clubs and the team the entry may be limited to: a failure is said (task 48.12), not shown as "none".
+        clubsApi.mine().then((r) => setClubs(r.coached)).catch(showFailure('common.noConnection'));
+        teamsApi.mine().then((r) => setTeam(r.team ? {id: r.team.id, name: r.team.name} : null))
+            .catch(showFailure('common.noConnection'));
     }, []);
 
     const index = STEPS.indexOf(step);

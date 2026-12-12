@@ -69,7 +69,10 @@ function DmSettingsPanel() {
     const [settings, setSettings] = useState<DmSettings | null>(null);
 
     useEffect(() => {
-        messagesApi.settings().then(setSettings).catch(() => setSettings(null));
+        messagesApi.settings().then(setSettings).catch((err) => {
+            quietFailure('message settings')(err);
+            setSettings(null);
+        });
     }, []);
 
     if (!settings) return null;
