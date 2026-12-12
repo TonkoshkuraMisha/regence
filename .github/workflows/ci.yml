@@ -109,7 +109,12 @@ jobs:
           TEST_REDIS_URL: redis://localhost:6379/15
         # The coverage threshold (fail_under) is in pyproject.toml.
         run: |
-          python -m pytest -v --cov --cov-report=term
+          python -m pytest -v --cov --cov-report=term --cov-report=json:coverage.json
+
+      # The total threshold hides a risk module losing its tests (task 43.17): each module of the risk zones keeps its
+      # own floor, a ratchet in scripts/dev/coverage_floor.py.
+      - name: Coverage floors of the risk zones
+        run: python scripts/dev/coverage_floor.py coverage.json
 
   frontend-test:
     name: Frontend Lint, Test and Build
