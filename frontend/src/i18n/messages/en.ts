@@ -125,6 +125,7 @@ export const en = {
             newGame: 'New game',
             tournaments: 'Tournaments',
             arenas: 'Arenas',
+            events: 'Tournaments by players',
             timeMachine: 'Time machine',
             masters: 'Masters of the past',
             chess960: 'Chess960',

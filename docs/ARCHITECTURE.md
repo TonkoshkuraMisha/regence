@@ -745,8 +745,9 @@ For each section: what it does → files → where the data comes from → how i
 - **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
   event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
   - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code and cancel). The games and
-  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). No menu link
-  until the flag is on. `frontend/src/components/events/`, `services/events.ts`, `services/eventWizard.ts`.
+  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). The menu item
+  ("Play" group) appears only while the flag is on: `GET /beta/config` carries `custom_events`, and `navGroups`
+  hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`, `services/events.ts`, `services/eventWizard.ts`.
 - **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
   `src/api/events.py`.
 - **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.
