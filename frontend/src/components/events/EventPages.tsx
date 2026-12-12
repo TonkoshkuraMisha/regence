@@ -17,6 +17,7 @@ import {eventsApi} from '../../services/events';
 import type {EventCard, EventScope} from '../../services/events';
 import {showFailure} from '../../services/failures';
 import {playerLabel} from '../PlayerNameLink';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 const SCOPES: readonly EventScope[] = ['open', 'for_me', 'mine'];
 // How often an open tournament page refreshes (ms): entries, the round and the status change while it is open.
@@ -115,8 +116,7 @@ export function EventPage() {
     const over = event?.cancelled || event?.arena.status === 'finished';
     useEffect(() => {
         if (over || busy) return;
-        const timer = window.setInterval(load, REFRESH_MS);
-        return () => window.clearInterval(timer);
+        return everyWhileVisible(load, REFRESH_MS);   // paused in a hidden tab (task 48.18)
     }, [load, over, busy]);
 
     if (!event) {

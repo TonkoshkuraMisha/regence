@@ -812,6 +812,7 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   keyboard inside every dialog, task 48.8) and the colour glyphs of
   site functions (`ui/glyphs/`: `glyphArt.tsx` holds the drawings and style rules, `Glyph.tsx` draws one); rules —
   `docs/ARCHITECTURE.md#regence-shared-design-components`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
+- `hooks/` — hooks shared across sections: `useTick` (repeating work paused in a hidden tab, task 48.18).
 - `components/<section>/` — section pages; `services/<section>.ts` — calls to that section's API, all through
   `services/http.ts` (profile — `profile.ts`, account — `account.ts`, game viewing and review — `analysis.ts`, ladder —
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live

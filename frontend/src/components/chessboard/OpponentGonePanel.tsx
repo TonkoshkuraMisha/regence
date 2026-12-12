@@ -8,6 +8,7 @@ import {useEffect, useState} from 'react';
 import {UserX} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import type {OpponentGone} from './hooks/useGameSocket';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 /** How often the countdown is redrawn, ms. */
 const TICK_MS = 500;
@@ -21,8 +22,7 @@ export function OpponentGonePanel({gone, onClaim}: { gone: OpponentGone; onClaim
 
     useEffect(() => {
         setSent(false);
-        const timer = window.setInterval(() => setNow(Date.now()), TICK_MS);
-        return () => window.clearInterval(timer);
+        return everyWhileVisible(() => setNow(Date.now()), TICK_MS);   // a countdown to look at (task 48.18)
     }, [gone]);
 
     const away = now - gone.since;

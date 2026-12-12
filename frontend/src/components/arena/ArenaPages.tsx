@@ -29,6 +29,7 @@ import {arenaRows} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournaments/TournamentCelebration';
 import {ArenaPodium, ScoreLine} from './ArenaPodium';
 import {quietFailure, showFailure} from '../../services/failures';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -39,8 +40,7 @@ const REFRESH_MS = 5000;
 function useNow(intervalMs = 1000): number {
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
-        const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-        return () => window.clearInterval(id);
+        return everyWhileVisible(() => setNow(Date.now()), intervalMs);   // a countdown to look at (task 48.18)
     }, [intervalMs]);
     return now;
 }
@@ -143,8 +143,7 @@ export function ArenaPage() {
     }, [load]);
     useEffect(() => {
         if (finished) return;
-        const timer = window.setInterval(load, REFRESH_MS);
-        return () => window.clearInterval(timer);
+        return everyWhileVisible(load, REFRESH_MS);
     }, [load, finished]);
 
     useEffect(() => {
