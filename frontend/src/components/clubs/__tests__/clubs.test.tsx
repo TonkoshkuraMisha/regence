@@ -150,7 +150,7 @@ describe('ClubPage: leaving, disbanding, the invite link and failures', () => {
     });
 
     it('a failed leave is said in the page and the player stays', async () => {
-        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        vi.stubGlobal('fetch', vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
             if (init?.method === 'DELETE') {
                 return {ok: false, status: 409, json: async () => ({detail: {code: 'internal_error', params: {}}})} as Response;
             }
