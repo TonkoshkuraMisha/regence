@@ -37,6 +37,16 @@ describe('navGroups', () => {
         expect(tools).toEqual(['/tools']);
     });
 
+    it('shows custom tournaments only while the server has them switched on (sprint 47)', () => {
+        const off = visibleItems(group('play'), {signedIn: true, kidMode: false}).map((item) => item.to);
+        expect(off).not.toContain('/events');
+        const stillOff = visibleItems(group('play'), {signedIn: true, kidMode: false, features: {customEvents: false}});
+        expect(stillOff.map((item) => item.to)).not.toContain('/events');
+        const on = visibleItems(group('play'), {signedIn: false, kidMode: true, features: {customEvents: true}});
+        expect(on.map((item) => item.to)).toContain('/events');       // open to guests and kids, like any tournament
+        expect(isGroupActive(group('play'), '/events/7')).toBe(true);
+    });
+
     it('marks the group of the current page: "/" only on the home page, other prefixes with their sub-pages', () => {
         expect(isGroupActive(group('play'), '/')).toBe(true);
         expect(isGroupActive(group('play'), '/puzzles')).toBe(false);
@@ -99,7 +109,7 @@ describe('MainNav', () => {
         fireEvent.click(screen.getByTestId('nav-group-play'));
         const entries = within(screen.getByTestId('nav-panel-play')).getAllByRole('menuitem');
         expect(entries.map((entry) => entry.querySelector('svg')!.dataset.glyph))
-            .toEqual(group('play').items.map((item) => item.glyph));
+            .toEqual(visibleItems(group('play'), {signedIn: true, kidMode: false}).map((item) => item.glyph));
         expect(screen.getByTestId('nav-group-play').querySelector('svg')!.dataset.glyph).toBe('knight');
     });
 

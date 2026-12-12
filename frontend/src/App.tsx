@@ -107,7 +107,7 @@ const HelpPage = lazy(() => import('./components/HelpPage').then((m) => ({defaul
 const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
 const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
 const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
-// Custom tournaments (sprint 47): no menu link until stage 1 is switched on (CUSTOM_EVENTS_ENABLED); the routes answer.
+// Custom tournaments (sprint 47): the menu shows them only while the server has CUSTOM_EVENTS_ENABLED (GET /beta/config).
 const EventsPage = lazy(() => import('./components/events/EventPages').then((m) => ({default: m.EventsPage})));
 const EventPage = lazy(() => import('./components/events/EventPages').then((m) => ({default: m.EventPage})));
 const EventWizard = lazy(() => import('./components/events/EventWizard').then((m) => ({default: m.EventWizard})));
