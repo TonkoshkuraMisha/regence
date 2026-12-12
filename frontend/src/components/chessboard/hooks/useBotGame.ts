@@ -672,6 +672,9 @@ export function useBotGame({
         return () => {
             isCancelled = true;
             if (delayTimer) clearTimeout(delayTimer);
+            // A cancelled request has no answer to clear the mark (task 45.19, E-8): a pause, a take-back or a resignation
+            // during the bot's turn left "thinking" on and the buttons disabled. The next bot turn sets it again.
+            setIsBotThinking(false);
         };
     }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, setGameOverResult, setDrawOfferStatus, moveStartTime, botNameParam]);
 

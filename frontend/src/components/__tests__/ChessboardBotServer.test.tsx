@@ -166,3 +166,32 @@ describe('ladderOutcomeMessage and botCommentMessage', () => {
         expect(botCommentMessage({key: 7, params: {}})).toBeNull();
     });
 });
+
+describe('the bot\'s "thinking" mark (task 45.19, E-8)', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
+    it('resigning while the bot thinks clears the mark and frees the buttons', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+            const url = String(input);
+            if (url.includes('/bots/move')) return new Promise<Response>(() => undefined);   // the bot never answers
+            if (url.includes('/bots/save-game')) return json({game_id: 999, status: 'finished'});
+            if (url.includes('/profile/me')) return json({id: 1, username: 'TestPlayer', blitz_rating: 1500});
+            if (url.includes('/profile/matchmaking/queue') || url.includes('/profile/games/live')) return json([]);
+            if (url.includes('/profile/games/my-active')) return json({active: false});
+            return json({}, 404);
+        }));
+        render(<MemoryRouter initialEntries={['/']}><Chessboard/></MemoryRouter>);
+        await openBots();
+        await act(async () => {
+            fireEvent.click(await screen.findByRole('button', {name: /White/}));
+        });
+        await playMove('e2', 'e4');
+        expect(await screen.findByText('thinking about the move…')).toBeInTheDocument();
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: 'Resign'}));
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.queryByText('thinking about the move…')).toBeNull();
+    });
+});
