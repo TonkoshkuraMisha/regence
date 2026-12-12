@@ -20,6 +20,12 @@
 // Half-open sockets (task 43.13, P2-09): a dead TCP connection still reads OPEN, so the badge said "online" and moves went
 // nowhere. While a live game is on (setLiveGame), the server pings every 5 s; no frame for HALF_OPEN_MS means the
 // connection is dead - it is dropped and a reconnect starts (the game snapshot comes back with it).
+// Moves without an answer (task 39.67, cold audit 12.12): a make_move written to a socket that died - closed, or half-open
+// and still reading OPEN - was gone, the board took it back with the next snapshot and the player's clock ran on. Every
+// make_move is kept until the server answers it (its move_made or move_ack by command_id, a refusal naming its game, a
+// newer position of that game, game_over) and goes out again on every new socket before anything queued since; the
+// server applies a command_id once (websockets._make_move). While a move waits for its answer and no frame came since,
+// the socket counts as dead after MOVE_ANSWER_SILENCE_MS instead of HALF_OPEN_MS.
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
@@ -60,6 +66,29 @@ export const WS_TICKET_TIMEOUT_MS = 10_000;
  * always waits and is never dropped (an independent review caught a lost move in the first version).
  */
 export const DROPPABLE_WHILE_WAITING: ReadonlySet<string> = new Set(['chat', 'chat_message', 'ping', 'pong']);
+/**
+ * A move sent with no frame from the server since, for this long, during a live game: the socket is dead (task 39.67).
+ * The server pings every 5 s and answers a move at once, so a living socket always speaks within it.
+ */
+export const MOVE_ANSWER_SILENCE_MS = 6_000;
+/** At most this many moves wait for their answer (one per game in practice); a newer one pushes the oldest out. */
+export const MAX_UNANSWERED_MOVES = 8;
+/**
+ * An unanswered move older than this is not sent again: after so long the board has been resynced by the snapshot and
+ * the polls, and the server would refuse a move for a position that moved on anyway (state_version, ply).
+ */
+export const UNANSWERED_MOVE_MAX_AGE_MS = 10 * 60_000;
+
+/** A make_move kept until the server answers it (task 39.67); socket - the one it last went out on (null: still queued). */
+interface UnansweredMove {
+    commandId: string;
+    gameId: number;
+    sentVersion: number;
+    text: string;
+    at: number;
+    socket: WebSocket | null;
+}
+
 /** At most this many droppable actions wait; a newer one pushes the oldest droppable out. */
 export const MAX_PENDING_MESSAGES = 50;
 /** A droppable action that waited longer than this is not sent on reconnect. */
@@ -101,6 +130,8 @@ class GameWebSocketService {
     private failures = 0;
     private listeners: { [event: string]: EventCallback[] } = {};
     private pendingMessages: {text: string; at: number; droppable: boolean}[] = [];
+    // Moves sent and not yet answered, oldest first (task 39.67).
+    private unanswered: UnansweredMove[] = [];
     // How many board components of this tab are shown (setBoard); above zero the socket is a board for the server.
     private boards = 0;
     // A live game is on (setLiveGame): the server pings, so silence means a dead connection (task 43.13, P2-09).
@@ -255,6 +286,7 @@ class GameWebSocketService {
             // The role first, so a join_queue or a move queued while offline already comes from a board (task 45.13).
             if (this.boards > 0) socket.send(this.encode('board', {on: true}));
             this.lastFrameAt = Date.now();
+            this.resendUnanswered(socket);
             const oldest = Date.now() - PENDING_MAX_AGE_MS;
             let stale = 0;
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
@@ -264,6 +296,7 @@ class GameWebSocketService {
                 else socket.send(msg.text);
             }
             if (stale) console.warn(`Dropped ${stale} chat line(s) or probe(s) that waited too long for the connection`);
+            for (const move of this.unanswered) move.socket = socket;      // the queued ones went out just now
         };
 
         socket.onmessage = (event) => {
@@ -280,6 +313,7 @@ class GameWebSocketService {
                 return;
             }
             const eventType = data?.event;
+            this.noteAnswer(data);
             // The server measures the network delay itself (task 35.9a): a ping is answered at once, before any
             // listener, so the round trip is not stretched by the page's own work.
             if (eventType === 'ping') {
@@ -336,7 +370,10 @@ class GameWebSocketService {
     private checkHalfOpen() {
         const socket = this.ws;
         if (!this.liveGame || !socket || socket.readyState !== WebSocket.OPEN) return;
-        if (Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
+        // A move waiting for its answer with no frame since it went out (task 39.67): dead sooner than plain silence.
+        const waiting = this.unanswered.find((move) => move.socket === socket && move.at >= this.lastFrameAt);
+        const moveSilent = waiting !== undefined && Date.now() - waiting.at > MOVE_ANSWER_SILENCE_MS;
+        if (!moveSilent && Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
         if (this.silentReplacements >= MAX_SILENT_REPLACEMENTS) return;      // the server is not pinging this game
         this.silentReplacements += 1;
         addBreadcrumb('socket', 'half-open: replaced');
@@ -418,6 +455,57 @@ class GameWebSocketService {
         this.listeners[event] = this.listeners[event].filter(cb => cb !== callback);
     }
 
+    /** Whether a move of this game was sent and has no answer yet (task 39.67): the game hook keeps it on the board. */
+    hasUnansweredMove(gameId: number): boolean {
+        return this.unanswered.some((move) => move.gameId === gameId);
+    }
+
+    /** Keeps a make_move until its answer (task 39.67); one without a command id cannot be told apart, so it is not kept. */
+    private keepUntilAnswered(payload: Record<string, unknown>, text: string, socket: WebSocket | null) {
+        const commandId = payload.command_id;
+        if (typeof commandId !== 'string' || !commandId) return;
+        this.unanswered.push({
+            commandId, gameId: Number(payload.game_id), sentVersion: Number(payload.state_version ?? 0), text,
+            at: Date.now(), socket,
+        });
+        if (this.unanswered.length > MAX_UNANSWERED_MOVES) this.unanswered.shift();
+    }
+
+    /**
+     * Forgets the moves a server event answers (task 39.67): move_made or move_ack with their command_id; a refusal of a
+     * move naming the game (reject_move: a reason; _reject: action make_move); a position of that game newer than the one
+     * the move was sent from (it went in, or the game moved past it); game_over of that game.
+     */
+    private noteAnswer(data: Record<string, unknown> | null) {
+        if (this.unanswered.length === 0 || !data || typeof data !== 'object') return;
+        const event = data.event;
+        const gameId = data.game_id == null ? null : Number(data.game_id);
+        const version = data.state_version == null ? null : Number(data.state_version);
+        const refusal = event === 'error' && gameId !== null
+            && (data.action === 'make_move' || (data.action === undefined && data.reason !== undefined));
+        this.unanswered = this.unanswered.filter((move) => {
+            if ((event === 'move_made' || event === 'move_ack') && data.command_id === move.commandId) return false;
+            if (gameId !== move.gameId) return true;
+            if (refusal || event === 'game_over') return false;
+            return !(version !== null && version > move.sentVersion
+                && (event === 'move_made' || event === 'move_ack' || event === 'match_found'));
+        });
+    }
+
+    /** Sends again, on a new socket, the moves that went out on an earlier one and got no answer (task 39.67). */
+    private resendUnanswered(socket: WebSocket) {
+        const oldest = Date.now() - UNANSWERED_MOVE_MAX_AGE_MS;
+        this.unanswered = this.unanswered.filter((move) => move.at >= oldest);
+        let resent = 0;
+        for (const move of this.unanswered) {
+            if (move.socket === null || move.socket === socket) continue;      // queued: the flush sends it
+            socket.send(move.text);
+            move.socket = socket;
+            resent += 1;
+        }
+        if (resent) addBreadcrumb('socket', `resent ${resent} unanswered move(s)`);
+    }
+
     /**
      * Send an action {action, v, ...payload} (v - the protocol version, services/wsProtocol.ts). Without an open connection the message waits in the queue and is sent after
      * connecting (the connection is started right here); only chat and probes (DROPPABLE_WHILE_WAITING) are bounded
@@ -442,8 +530,10 @@ class GameWebSocketService {
 
     send(action: string, payload: any = {}) {
         const serialized = this.encode(action, payload);
+        const open = this.ws !== null && this.ws.readyState === WebSocket.OPEN;
+        if (action === 'make_move') this.keepUntilAnswered(payload, serialized, open ? this.ws : null);
 
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        if (open && this.ws) {
             this.ws.send(serialized);
             return;
         }
@@ -469,6 +559,7 @@ class GameWebSocketService {
         this.currentUser = null;
         this.failures = 0;
         this.pendingMessages = [];
+        this.unanswered = [];
         this.attempt += 1;  // cancels the ticket request if it is still in flight
         this.connecting = false;
         if (this.reconnectTimer) {
