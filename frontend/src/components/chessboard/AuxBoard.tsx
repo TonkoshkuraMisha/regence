@@ -13,6 +13,9 @@ import type {PromotionPiece} from './boardUtils';
 import {PromotionDialog} from './PromotionDialog';
 import type {PendingPromotion} from './types';
 import {XrayOverlay} from '../xray/XrayOverlay';
+import {useBoardKeyboard} from './hooks/useBoardKeyboard';
+import {squareLabel} from '../../services/a11y/speech';
+import type {Translate} from '../../services/a11y/speech';
 import type {XrayMode} from '../xray/useXraySettings';
 
 interface Props {
@@ -97,6 +100,8 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
         const piece = board.get(square as never);
         setSelected(piece && piece.color === board.turn() ? square : null);
     };
+    // The squares are buttons for the keyboard and screen readers, as on the main and the puzzle board (task 48.14).
+    const boardKeys = useBoardKeyboard(`${files[0]}${ranks[0]}`, flipped, click);
 
     /** Move from -> to if it is legal; promotion goes through a piece choice. */
     const attempt = (from: string, to: string) => {
@@ -157,13 +162,17 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                 </button>
             </div>
             <div className="relative">
-            <div className="grid grid-cols-8 grid-rows-8 w-full aspect-square border border-black/60 rounded-[2px] overflow-hidden">
+            <div className="grid grid-cols-8 grid-rows-8 w-full aspect-square border border-black/60 rounded-[2px] overflow-hidden"
+                 role="group" aria-label={t('a11y.board')}>
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
                     const piece = board.get(square as never);
                     const isDark = (FILES.indexOf(file) + Number(rank)) % 2 === 1;
                     return (
                         <div key={square} data-aux-square={square} onClick={() => click(square)}
+                             {...boardKeys.squareProps(square)}
+                             aria-pressed={selected === square}
+                             aria-label={squareLabel(square, piece || null, t as Translate)}
                              onPointerDown={(event) => pointerDown(square, event)}
                              style={{backgroundColor: isDark ? darkColor : lightColor}}
                              className="relative flex items-center justify-center cursor-pointer">
