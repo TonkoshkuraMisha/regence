@@ -9,6 +9,7 @@ import {Wrench} from 'lucide-react';
 import {useI18n} from '../i18n';
 import {siteStatusApi} from '../services/siteStatus';
 import {quietFailure} from '../services/failures';
+import {everyWhileVisible} from '../hooks/useTick';
 
 /** How often the page asks whether maintenance is announced, ms. */
 export const POLL_MS = 5 * 60_000;
@@ -25,10 +26,10 @@ export function MaintenanceBanner() {
             })
             .catch(quietFailure('site status'));
         load();
-        const timer = window.setInterval(load, POLL_MS);
+        const stop = everyWhileVisible(load, POLL_MS);   // paused in a hidden tab (task 48.18)
         return () => {
             alive = false;
-            window.clearInterval(timer);
+            stop();
         };
     }, []);
 

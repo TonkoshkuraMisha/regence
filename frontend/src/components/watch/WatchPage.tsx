@@ -27,6 +27,7 @@ export const BOT_GAMES_POLL_MS = 3000;
 /** Size of a bot game's diagram, px. */
 const BOT_GAME_DIAGRAM_PX = 144;
 import {quietFailure} from '../../services/failures';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 /** Page tabs: games in progress, masters' archive, collections. */
 type Tab = 'live' | 'archive' | 'collections';
@@ -79,8 +80,8 @@ function BotGames({onLoaded}: { onLoaded: (count: number) => void }) {
                 });
         };
         load();
-        const timer = window.setInterval(load, BOT_GAMES_POLL_MS);
-        return () => { alive = false; window.clearInterval(timer); };
+        const stop = everyWhileVisible(load, BOT_GAMES_POLL_MS);   // paused in a hidden tab (task 48.18)
+        return () => { alive = false; stop(); };
     }, [onLoaded]);
     if (games.length === 0) return null;
     return (
