@@ -53,6 +53,24 @@ def test_a_bye_counts_as_an_opponent_with_the_players_own_points():
     assert tiebreaks.wins(f)[1] == 1.0                    # a bye is not a win
 
 
+def test_cut_one_of_a_single_game_leaves_nothing():
+    """A late entrant with one game is not ahead on the cut Buchholz of a player with two (review of 47.3b)."""
+    f = tiebreaks.Field(points={1: 1.0, 2: 0.5, 3: 1.0, 4: 1.5}, games=[
+        tiebreaks.Game(1, 2, 1.0), tiebreaks.Game(3, 2, 1.0), tiebreaks.Game(3, 4, 0.0)])
+    assert tiebreaks.buchholz_cut1(f)[1] == 0.0                      # one contribution (0.5): nothing left
+    assert tiebreaks.buchholz_cut1(f)[3] == 1.5                      # contributions 0.5 and 1.5, the lowest left out
+
+
+def test_a_player_out_of_the_places_does_not_block_the_direct_encounter():
+    """A flagged player on the same points who met nobody of the group must not void it (review of 47.3b)."""
+    f = tiebreaks.Field(points={1: 1.0, 2: 1.0, 3: 1.0, 4: 0.0},
+                        games=[tiebreaks.Game(1, 2, 1.0), tiebreaks.Game(2, 1, 1.0), tiebreaks.Game(3, 4, 1.0)],
+                        standing={1, 2, 4})
+    values = tiebreaks.direct_encounter(f)
+    assert (values[1], values[2], values[3]) == (1.0, 1.0, 0.0)
+    assert tiebreaks.buchholz(f)[4] == 1.0                           # the flagged player still counts for opponents
+
+
 def test_the_direct_encounter_needs_every_tied_pair_to_have_met():
     f = tiebreaks.Field(points={1: 1.0, 2: 1.0, 3: 1.0},
                         games=[tiebreaks.Game(1, 2, 1.0), tiebreaks.Game(3, 9, 1.0), tiebreaks.Game(9, 2, 0.0)])

@@ -1226,7 +1226,8 @@ async def ranked_with_tiebreaks(
     rows = [(p, name) for p, name, standing in everyone if standing]
     rating_of = {p.user_id: p.rating for p, _, _ in everyone}
     results: dict[int, list[tuple[int, float]]] = {p.user_id: [] for p, _ in rows}
-    for g in games if games is not None else await _played_games(db, arena_id):
+    games = games if games is not None else await _played_games(db, arena_id)
+    for g in games:
         white_score = game_outcome.white_score(g.result or "")
         if g.white_id in results:
             results[g.white_id].append((rating_of.get(g.black_id, 1500), white_score))
@@ -1236,12 +1237,13 @@ async def ranked_with_tiebreaks(
     order = await _tiebreak_order(db, arena_id)
     values: dict[int, dict[str, float]] = {}
     if order:
-        win = points(1.0, 0)
-        played = games if games is not None else await _played_games(db, arena_id)
+        # Game points from arena points: a Swiss has no "fire", so a win is always BASE_POINTS[1.0].
+        win = arena_results.BASE_POINTS[1.0]
         tied = tiebreaks.Field(
             points={p.user_id: p.score / win for p, _, _ in everyone},
-            games=[tiebreaks.Game(g.white_id, g.black_id, game_outcome.white_score(g.result)) for g in played],
-            byes={p.user_id: (p.byes or 0) + (p.requested_byes or 0) for p, _, _ in everyone})
+            games=[tiebreaks.Game(g.white_id, g.black_id, game_outcome.white_score(g.result)) for g in games],
+            byes={p.user_id: (p.byes or 0) + (p.requested_byes or 0) for p, _, _ in everyone},
+            standing={p.user_id for p, _ in rows})
         values = tiebreaks.compute(tied, order)
 
     def key(row: tuple[ArenaPlayer, str]) -> tuple[float | int | datetime, ...]:

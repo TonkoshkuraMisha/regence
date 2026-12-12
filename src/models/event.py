@@ -56,7 +56,8 @@ class Event(Base):
     # previous one (checked by the minute's beat task, so up to a minute later); 0 - at once.
     round_gap_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # A Swiss's tie-breaks in the organiser's order, codes of src/services/tiebreaks.py joined by commas (task 47.3);
-    # empty - an arena, ranked by its own rule.
+    # a Swiss announced since stores its order (the default when none was chosen), an empty Swiss value (announced
+    # before) reads as the default order (tiebreaks.stored_order); an arena stores none and ranks by its own rule.
     tiebreaks: Mapped[str] = mapped_column(String(120), default="", server_default="")
     # The participant cap the organiser chose, within the organiser's level (event_rules.max_players).
     max_players: Mapped[int] = mapped_column(Integer)

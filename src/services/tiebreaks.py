@@ -14,16 +14,19 @@ game. Byes - the odd field's bye and a round the player asked to sit out - are r
   points, so a bye neither lifts nor lowers it (the "virtual opponent" idea of the FIDE regulations, simplified - their
   exact formula for unplayed rounds is left out). A round the player did not take part in at all (a late entry, after
   leaving) adds nothing;
-- buchholz_cut1: the same without the single lowest contribution (one bad opponent does not decide);
+- buchholz_cut1: the same without the single lowest contribution (one bad opponent does not decide); a single
+  contribution leaves 0;
 - sonneborn_berger: for every game, the opponent's final points times the player's result (a win - all, a draw - half);
+  a bye has no opponent to weigh and adds nothing;
 - wins: games won over the board (a bye is not a win);
-- direct_encounter: within a group of players with the same points, the points each scored against the others of the
-  group - only when every two of them have met; otherwise nobody in the group gets it (0), as in the regulations. The
-  group is formed by points alone, not by the tie-breaks before this one (simplified).
+- direct_encounter: within a group of players in the standings with the same points, the points each scored against
+  the others of the group - only when every two of them have met; otherwise nobody in the group gets it (0), as in the
+  regulations. The group is formed by points alone, not by the tie-breaks before this one (simplified); a player left
+  out of the places (unfair play, a closed account) is in no group, though their games count for the others' Buchholz.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 
 
 @dataclass(frozen=True)
@@ -36,21 +39,29 @@ class Game:
 
 @dataclass
 class Field:
-    """Everything the tie-breaks read: each player's points and byes, and the played games."""
+    """
+    Everything the tie-breaks read: each player's points and byes, the played games and who is in the standings. The
+    games are indexed by player once (the arena page polls the table, so every tie-break must not scan every game).
+    """
     points: dict[int, float]
     games: list[Game]
     # Byes of each player (both kinds), counted as rounds against a virtual opponent with the player's own points.
     byes: dict[int, int] = field(default_factory=dict)
+    # The players in the places (player_kinds.standing_players); None - everyone in points.
+    standing: InitVar[set[int] | None] = None
+    placed: set[int] = field(init=False)
+    _results: dict[int, list[tuple[int, float]]] = field(init=False, repr=False)
+
+    def __post_init__(self, standing: set[int] | None) -> None:
+        self.placed = set(self.points) if standing is None else standing & set(self.points)
+        self._results = {}
+        for g in self.games:
+            self._results.setdefault(g.white, []).append((g.black, g.white_score))
+            self._results.setdefault(g.black, []).append((g.white, 1.0 - g.white_score))
 
     def results(self, player: int) -> list[tuple[int, float]]:
         """(opponent, the player's score) of every game of the player."""
-        out: list[tuple[int, float]] = []
-        for g in self.games:
-            if g.white == player:
-                out.append((g.black, g.white_score))
-            elif g.black == player:
-                out.append((g.white, 1.0 - g.white_score))
-        return out
+        return self._results.get(player, [])
 
 
 def _contributions(f: Field, player: int) -> list[float]:
@@ -67,7 +78,7 @@ def buchholz_cut1(f: Field) -> dict[int, float]:
     out = {}
     for p in f.points:
         parts = _contributions(f, p)
-        out[p] = sum(parts) - min(parts) if len(parts) > 1 else sum(parts)
+        out[p] = sum(parts) - min(parts) if parts else 0.0
     return out
 
 
@@ -82,19 +93,19 @@ def wins(f: Field) -> dict[int, float]:
 def direct_encounter(f: Field) -> dict[int, float]:
     out = {p: 0.0 for p in f.points}
     groups: dict[float, list[int]] = {}
-    for p, pts in f.points.items():
-        groups.setdefault(pts, []).append(p)
+    for p in f.placed:
+        groups.setdefault(f.points[p], []).append(p)
     for group in groups.values():
         if len(group) < 2:
             continue
         members = set(group)
         scored = {p: 0.0 for p in group}
         met: set[frozenset[int]] = set()
-        for g in f.games:
-            if g.white in members and g.black in members:
-                met.add(frozenset((g.white, g.black)))
-                scored[g.white] += g.white_score
-                scored[g.black] += 1.0 - g.white_score
+        for p in group:
+            for opponent, score in f.results(p):
+                if opponent in members:
+                    met.add(frozenset((p, opponent)))
+                    scored[p] += score
         pairs = len(group) * (len(group) - 1) // 2
         if len(met) == pairs:
             out.update(scored)
