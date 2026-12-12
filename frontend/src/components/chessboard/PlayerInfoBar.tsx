@@ -76,7 +76,7 @@ export function PlayerInfoBar({
         >
             <div className="flex items-center gap-2.5 min-w-0">
                 {botProfile ? (
-                    <img
+                    <img loading="eager"
                         src={botProfile.avatar}
                         alt={botProfile.name}
                         onError={(e) => {

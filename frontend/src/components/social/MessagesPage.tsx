@@ -28,6 +28,7 @@ import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} fro
 import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits';
 import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -69,7 +70,10 @@ function DmSettingsPanel() {
     const [settings, setSettings] = useState<DmSettings | null>(null);
 
     useEffect(() => {
-        messagesApi.settings().then(setSettings).catch(() => setSettings(null));
+        messagesApi.settings().then(setSettings).catch((err) => {
+            quietFailure('message settings')(err);
+            setSettings(null);
+        });
     }, []);
 
     if (!settings) return null;
@@ -145,14 +149,14 @@ function ThreadView({username, initialAttach, onChanged}: {
     useEffect(() => {
         setThread(null);
         load();
-        const timer = window.setInterval(load, POLL_MS);
+        const stop = everyWhileVisible(load, POLL_MS);   // paused in a hidden tab (task 48.18)
         const onMessage = (data: unknown) => {
             const from = (data as { from?: unknown } | null)?.from;
             if (typeof from === 'string' && from.toLowerCase() === username.toLowerCase()) load();
         };
         gameSocket.on('direct_message', onMessage);
         return () => {
-            window.clearInterval(timer);
+            stop();
             gameSocket.off('direct_message', onMessage);
         };
     }, [username, load]);
@@ -307,10 +311,10 @@ export function MessagesPage() {
     useEffect(() => {
         if (!getToken()) return;
         refresh();
-        const timer = window.setInterval(refresh, POLL_MS);
+        const stop = everyWhileVisible(refresh, POLL_MS);   // paused in a hidden tab (task 48.18)
         gameSocket.on('direct_message', refresh);
         return () => {
-            window.clearInterval(timer);
+            stop();
             gameSocket.off('direct_message', refresh);
         };
     }, [refresh]);

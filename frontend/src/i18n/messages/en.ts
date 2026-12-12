@@ -37,6 +37,7 @@ export const en = {
         cancelEsc: 'Cancel (Esc)',
         confirmTitle: 'Are you sure?',
         confirmAction: 'Confirm',
+        retry: 'Try again',
         downloadPgn: 'Download PGN',
         gameReview: 'Game review',
         playAsWhite: '♔ White',

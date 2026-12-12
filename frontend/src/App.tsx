@@ -36,11 +36,12 @@ import {PlayerAvatar} from './components/PlayerAvatar';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
-import {showFailure} from './services/failures';
+import {quietFailure, showFailure} from './services/failures';
 import {FailureToasts} from './components/ui/FailureToasts';
 import {ConfirmHost} from './components/ui/ConfirmHost';
 import {dropPushSubscription} from './services/push';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
+import {everyWhileVisible} from './hooks/useTick';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -242,7 +243,10 @@ export default function App() {
             setShowModeration(false);
             return;
         }
-        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.moderator_needs_appointment || m.is_cheater)).catch(() => setShowModeration(false));
+        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.moderator_needs_appointment || m.is_cheater)).catch((err) => {
+            quietFailure('moderation menu')(err);   // the entry stays hidden; the failure is logged (task 48.12)
+            setShowModeration(false);
+        });
     }, [token, userProfile]);
 
     const [showAuthModal, setShowAuthModal] = useState(false);
@@ -379,8 +383,7 @@ export default function App() {
         if (!isProfileOpen || !token) return;
         const measurePing = async () => setServerPing(await pingServer());
         measurePing();
-        const interval = setInterval(measurePing, 3000);
-        return () => clearInterval(interval);
+        return everyWhileVisible(measurePing, 3000);   // paused in a hidden tab (task 48.18)
     }, [isProfileOpen, token]);
 
     /** Closes the header menu (the profile menu or a guest's settings menu) and opens a page or the problem report. */

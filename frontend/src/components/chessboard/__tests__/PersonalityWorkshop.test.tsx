@@ -176,3 +176,21 @@ describe('a logged-in player', () => {
         expect(fetchMock.mock.calls.some(([url, init]) => init?.method === 'DELETE' && String(url).endsWith('/5'))).toBe(true);
     });
 });
+
+describe('a failed bot catalogue (task 48.12)', () => {
+    it('says so with "Try again" instead of "loading" for ever, and "Try again" loads the archetypes', async () => {
+        let down = true;
+        const fetchMock = vi.fn(async (input: string | URL | Request) => {
+            const url = input.toString();
+            if (url.endsWith('/bots/catalog') && down) return {ok: false, status: 503, json: async () => ({})} as Response;
+            return {ok: true, status: 200, json: async () => (url.endsWith('/bots/catalog') ? CATALOG : undefined)} as Response;
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderWorkshop(null);
+        expect(await screen.findByTestId('archetypes-failed')).toBeInTheDocument();
+        down = false;
+        await act(async () => fireEvent.click(screen.getByTestId('archetypes-failed-retry')));
+        expect(await screen.findByTestId('archetype-list')).not.toBeEmptyDOMElement();
+        expect(screen.queryByTestId('archetypes-failed')).toBeNull();
+    });
+});

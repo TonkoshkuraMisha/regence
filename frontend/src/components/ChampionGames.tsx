@@ -108,7 +108,7 @@ export default function ChampionGames() {
                     <Crown size={180}/>
                 </div>
 
-                <img
+                <img loading="lazy" decoding="async"
                     src={champion.img}
                     alt={champion.name}
                     referrerPolicy="no-referrer"

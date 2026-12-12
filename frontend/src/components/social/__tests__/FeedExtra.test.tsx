@@ -64,10 +64,16 @@ describe('feed: list', () => {
         expect(screen.queryByTestId('feed-more')).toBeNull();
     });
 
-    it('the server is unavailable — the feed is empty, it does not crash', async () => {
-        stubFetch(() => new Error('internal_error'));
+    it('the server is unavailable — the feed says so and "Try again" loads it (task 48.12, not "no posts")', async () => {
+        let down = true;
+        stubFetch(() => (down ? new Error('internal_error') : {posts: [post(7)], page: 20}));
         at('/feed');
-        expect(await screen.findByTestId('feed-empty')).toBeInTheDocument();
+        expect(await screen.findByTestId('feed-failed')).toBeInTheDocument();
+        expect(screen.queryByTestId('feed-empty')).toBeNull();
+        down = false;
+        fireEvent.click(screen.getByTestId('feed-failed-retry'));
+        await waitFor(() => expect(screen.queryByTestId('feed-failed')).toBeNull());
+        expect(screen.queryByTestId('feed-empty')).toBeNull();
     });
 
     it('one\'s own post is deleted after confirmation; refusing the confirmation does nothing', async () => {

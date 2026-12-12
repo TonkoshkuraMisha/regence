@@ -19,6 +19,7 @@ import type {CorrespondenceGame} from '../../services/correspondence';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {fenAfterUci, sanMoves} from '../puzzles/puzzleNotation';
 import {Button, Page, PageHeader} from '../ui';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 /** How often the page asks for the opponent's move while waiting. */
 const POLL_MS = 15_000;
@@ -49,8 +50,7 @@ export function CorrespondenceGamePage() {
     const waiting = Boolean(game && game.status === 'active' && !game.my_turn);
     useEffect(() => {
         if (!waiting) return;
-        const timer = setInterval(() => void load(), POLL_MS);
-        return () => clearInterval(timer);
+        return everyWhileVisible(() => void load(), POLL_MS);   // paused in a hidden tab (task 48.18)
     }, [waiting, load]);
 
     const act = async (action: () => Promise<CorrespondenceGame>) => {

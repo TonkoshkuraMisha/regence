@@ -140,3 +140,42 @@ describe('moderation', () => {
         expect(screen.queryByTestId('mod-queue')).not.toBeInTheDocument();
     });
 });
+
+// Task 48.17: the page's remaining states - a moderator who still has to set up two-step sign-in, an empty queue, and an
+// appeal that could not be sent (said in the page, the text kept).
+describe('moderation: setup, empty queue and a failed appeal', () => {
+    it('a moderator without two-step sign-in is pointed to the settings and sees no queue', async () => {
+        stub((url) => (url.endsWith('/me')
+            ? {is_moderator: false, moderator_needs_two_factor: true, moderator_needs_appointment: false,
+                is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : []));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        const notice = await screen.findByTestId('mod-needs-two-step');
+        expect(notice.querySelector('a')).toHaveAttribute('href', '/settings#two-step');
+        expect(screen.queryByTestId('mod-queue')).not.toBeInTheDocument();
+    });
+
+    it('an empty queue says so', async () => {
+        stub((url) => (url.endsWith('/me')
+            ? {is_moderator: true, is_cheater: false, open_appeal: false, chat_banned_until: null}
+            : url.endsWith('/queue') ? {reports: []} : url.endsWith('/summary') ? SUMMARY : {entries: []}));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        expect(await screen.findByTestId('mod-queue')).toHaveTextContent('The queue is empty.');
+        expect(screen.queryByTestId(/^mod-item-/)).not.toBeInTheDocument();
+    });
+
+    it('a failed appeal is said in the page and nothing is marked as sent', async () => {
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (init?.method === 'POST') {
+                return {ok: false, status: 503, json: async () => ({detail: {code: 'internal_error', params: {}}})} as Response;
+            }
+            return {ok: true, status: 200, json: async () => (String(url).endsWith('/me')
+                ? {is_moderator: false, is_cheater: true, open_appeal: false, chat_banned_until: null} : [])} as Response;
+        }));
+        render(<MemoryRouter><ModerationPage/></MemoryRouter>);
+        fireEvent.change(await screen.findByTestId('appeal-text'), {target: {value: 'played myself'}});
+        await act(async () => fireEvent.click(screen.getByRole('button', {name: 'File an appeal'})));
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(screen.getByTestId('appeal-text')).toHaveValue('played myself');
+    });
+});

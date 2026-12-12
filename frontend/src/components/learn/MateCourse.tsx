@@ -272,7 +272,8 @@ export function MateConstructionPage() {
 
     useEffect(() => {
         if (!loggedIn) return;
-        puzzlesApi.demo(theme).then((r) => setExamples(r.examples)).catch(() => setExamples([]));
+        // A failure is said, as for the course itself (task 48.12), not shown as "no examples".
+        puzzlesApi.demo(theme).then((r) => setExamples(r.examples)).catch((err) => setError(errorMessage(err, 'common.networkError')));
         puzzlesApi.mateCourse()
             .then((o) => setTotal(o.constructions.find((c) => c.code === theme)?.available ?? 0))
             .catch((err) => setError(errorMessage(err, 'common.networkError')));

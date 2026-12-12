@@ -113,3 +113,21 @@ describe('Watch', () => {
         expect(screen.queryByTestId('collection-checks')).toBeNull();
     });
 });
+
+describe('Watch: a failed load of the running games (task 48.12)', () => {
+    it('says the connection failed instead of "nobody is playing", and "Try again" loads the list', async () => {
+        let down = true;
+        const fetchMock = stub();
+        const ok = fetchMock.getMockImplementation()!;
+        fetchMock.mockImplementation(async (url: string) => (down && String(url).includes('/games/live')
+            ? {ok: false, status: 503, json: async () => ({})} as Response
+            : ok(url)));
+        renderPage();
+        expect(await screen.findByTestId('watch-live-failed')).toBeInTheDocument();
+        expect(screen.queryByTestId('watch-live-empty')).toBeNull();
+        down = false;
+        await act(async () => fireEvent.click(screen.getByTestId('watch-live-failed-retry')));
+        expect(await screen.findByTestId('watch-live-empty')).toBeInTheDocument();
+        expect(screen.queryByTestId('watch-live-failed')).toBeNull();
+    });
+});
