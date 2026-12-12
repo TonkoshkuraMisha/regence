@@ -124,3 +124,22 @@ describe('prizewinner celebration', () => {
         expect(shouldCelebrate(41)).toBe(false);
     });
 });
+
+describe('the tournament page: a failed load (task 45.19, E-5)', () => {
+    it('says so with "Try again" instead of ending the page, and "Try again" loads it', async () => {
+        vi.spyOn(soundEngine, 'playFanfare').mockImplementation(() => undefined);
+        let down = true;
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            if (String(url).includes('/profile/me')) return {ok: true, status: 200, json: async () => ({username: 'misha'})} as Response;
+            if (down) return {ok: false, status: 503, json: async () => ({})} as Response;
+            return {ok: true, status: 200, json: async () => finished(5)} as Response;
+        }));
+        render(<MemoryRouter initialEntries={['/tournaments/41']}><Routes>
+            <Route path="/tournaments/:tournamentId" element={<TournamentView/>}/>
+        </Routes></MemoryRouter>);
+        expect(await screen.findByTestId('tournament-failed')).toBeInTheDocument();
+        down = false;
+        await act(async () => fireEvent.click(screen.getByTestId('tournament-failed-retry')));
+        await waitFor(() => expect(screen.queryByTestId('tournament-failed')).toBeNull());
+    });
+});

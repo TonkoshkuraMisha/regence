@@ -180,6 +180,22 @@ describe('generator exercises', () => {
         expect(screen.getByTestId('drill-run-result').textContent).toContain('New personal record');
     });
 
+    it('the run clock follows the real time even when the tab fired its timer rarely (task 45.19)', async () => {
+        stub((url) => (url.includes('/run/start') ? RUN : url.includes('/run/next') ? {...CAPTURE, run: RUN} : undefined));
+        await openDrills();
+        fireEvent.click(screen.getByTestId('drill-piece-r'));
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('drill-timed'));
+        });
+        expect(screen.getByTestId('drill-run').textContent).toContain('1:00');
+        // A hidden tab: 45 s pass on the clock while the timer fires only once.
+        vi.setSystemTime(Date.now() + 45_000);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+        expect(screen.getByTestId('drill-run').textContent).toContain('0:15');
+    });
+
     it('the knight does not pin: the buttons are unavailable', async () => {
         stub(() => undefined);
         await openDrills();

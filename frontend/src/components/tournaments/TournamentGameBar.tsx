@@ -86,7 +86,13 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
     const [showTable, setShowTable] = useState(false);
     const [notice, setNotice] = useState<UiMessage | null>(null);
 
-    const load = useCallback(() => getTournament(tournamentId).then(setTournament).catch(quietFailure('tournament bar poll')), [tournamentId]);
+    // A failed poll counts (task 45.19, E-5): the next poll is planned when the state changes, and a failure changes
+    // nothing - without this counter one dropped request ended the waiting for good.
+    const [failedPolls, setFailedPolls] = useState(0);
+    const load = useCallback(() => getTournament(tournamentId).then(setTournament).catch((err) => {
+        quietFailure('tournament bar poll')(err);
+        setFailedPolls((n) => n + 1);
+    }), [tournamentId]);
     useEffect(() => {
         void load();
     }, [load, gameOver]);
@@ -101,7 +107,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
         if (!waiting) return;
         const timer = window.setTimeout(() => void load(), BAR_POLL_MS);
         return () => window.clearTimeout(timer);
-    }, [waiting, tournament, load]);
+    }, [waiting, tournament, failedPolls, load]);
 
     // The last game is played, the tournament is over - the results screen right at the board (once per tournament).
     const myPlace = tournament?.players.find((p) => p.seat === tournament.my_seat)?.place ?? null;
