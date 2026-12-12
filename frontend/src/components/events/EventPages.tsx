@@ -155,9 +155,11 @@ export function EventPage() {
     const [code, setCode] = useState('');
     // An action is on its way: its buttons wait (no double request), and a poll does not overwrite its fresher answer.
     const [busy, setBusy] = useState(false);
-    // The organiser's list of players and the log (task 47.5): read again with every fresh card.
+    // The organiser's list of players and the log (task 47.5): read again after an action of this page and when the
+    // card's entries, round or status change - not on every poll that changes nothing.
     const [players, setPlayers] = useState<EventPlayer[]>([]);
     const [log, setLog] = useState<EventLogEntry[]>([]);
+    const [acted, setActed] = useState(0);
 
     const load = useCallback(() => {
         if (!Number.isInteger(id) || id <= 0) {
@@ -180,8 +182,9 @@ export function EventPage() {
     const organiser = Boolean(event?.me?.organizer);
     // The log concerns the organiser, whoever entered and a removed player; the server refuses anyone else.
     const concerned = organiser || Boolean(event?.me?.joined || event?.me?.removed);
+    const changed = event ? `${event.players}/${event.arena.current_round ?? 0}/${event.arena.status}/${event.cancelled}` : '';
     useEffect(() => {
-        if (!event || !concerned) return;
+        if (!changed || !concerned) return;
         let current = true;           // a newer card's answer replaces this one
         eventsApi.log(id).then((r) => current && setLog(r.entries)).catch(showFailure('common.networkError'));
         if (organiser && !over) {
@@ -190,7 +193,7 @@ export function EventPage() {
         return () => {
             current = false;
         };
-    }, [event, concerned, organiser, over, id]);
+    }, [changed, acted, concerned, organiser, over, id]);
 
     if (!event) {
         return error ? (
@@ -206,7 +209,10 @@ export function EventPage() {
         if (busy) return;
         setError(null);
         setBusy(true);
-        request().then(setEvent).catch((err) => setError(errorMessage(err, 'common.networkError')))
+        request().then((card) => {
+            setEvent(card);
+            setActed((n) => n + 1);
+        }).catch((err) => setError(errorMessage(err, 'common.networkError')))
             .finally(() => setBusy(false));
     };
     const remove = (player: EventPlayer, reason: RemoveReason) => {

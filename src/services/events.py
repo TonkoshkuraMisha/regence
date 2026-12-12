@@ -351,18 +351,19 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
     event, row = await _event(db, event_id)
     if event.cancelled_at is not None:
         raise DomainError("event_cancelled")
-    # The arena row's lock - the one remove holds, and arena.join's root lock (this tournament's arena has no parent) -
-    # before asking whether the organiser removed this player: a removal at the same moment either commits before the
-    # question or waits until this entry is done, so a removed player never slips back in.
-    await db.execute(select(Arena.id).where(Arena.id == row.id).with_for_update())
-    if await _removed(db, event.id, user.id):
-        raise DomainError("event_removed")
     refusal = AUDIENCE_CHECKS[event.audience][1]
     if refusal is not None and not await _may_enter(db, event, user, code):
         raise refusal()
     swiss = row.format == "swiss"
     if swiss and not event_rules.late_entry_open(row.current_round, event.late_rounds):
         raise DomainError("event_late_entry_closed", round=event.late_rounds)
+    # The arena row's lock - the one remove holds, and arena.join's root lock (this tournament's arena has no parent) -
+    # before asking whether the organiser removed this player: a removal at the same moment either commits before the
+    # question or waits until this entry is done, so a removed player never slips back in. Taken after the cheap
+    # refusals, so a wrong code typed again and again does not hold up the tournament's rounds.
+    await db.execute(select(Arena.id).where(Arena.id == row.id).with_for_update())
+    if await _removed(db, event.id, user.id):
+        raise DomainError("event_removed")
     player = await arena.join(db, row, user, admitted=True, late_rounds=event.late_rounds if swiss else None)
     now = _now()
     # Back after leaving, while entry is still open: paired again. Entering after the start is being here: with
@@ -482,8 +483,9 @@ async def remove(db: AsyncSession, event_id: int, organizer: User, entry_id: int
     The organiser removes a player with a reason code (REMOVE_REASONS). Before the start the entry is deleted and the
     seat freed; after it the player is withdrawn - no new pairing, a game in play is played out and every result stays
     (only the server decides a result). The action is logged in the same transaction and the player is told
-    (event_removed); they cannot enter again. Under the arena row, then the entry - the order of advance_swiss and
-    leave. The entry is named by its own id, not the player's: a hidden child's account id never reaches the organiser.
+    (event_removed); they cannot enter again; a repeat changes nothing. Under the arena row, then the entry - the order
+    of advance_swiss and leave. The entry is named by its own id, not the player's: a hidden child's account id never
+    reaches the organiser.
     Refusals: event_organizer_only, event_reason_invalid, event_cancelled, arena_finished, event_remove_self,
     arena_not_joined (no such entry in this tournament, or it was removed a moment ago).
     """
@@ -508,6 +510,10 @@ async def remove(db: AsyncSession, event_id: int, organizer: User, entry_id: int
     if player.user_id == organizer.id:
         raise DomainError("event_remove_self")
     target_id = player.user_id
+    if await _removed(db, event.id, target_id):
+        # Removed already (a double click, a second tab, a retry): after the start the entry stays, so the repeat
+        # finds it - one entry in the log and one notification, whatever the second reason.
+        return await view(db, event.id, organizer, now)
     if now < as_utc(row.starts_at) and row.current_round == 0:
         await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id == row.id,
                                                      ArenaReminder.user_id == target_id))
@@ -545,8 +551,9 @@ async def roster(db: AsyncSession, event_id: int, organizer: User) -> JsonObject
 async def log(db: AsyncSession, event_id: int, viewer: User) -> JsonObject:
     """
     The organiser's log, newest first: the action, when, the player it was about and the reason. Shown to the
-    organiser, to whoever entered (left or withdrawn too) and to a removed player - the people the actions concern
-    (section 15.7); others get event_log_closed. Names of hidden children are masked (kid_mode).
+    organiser, to whoever has an entry (withdrawn too - one who left before the start has none any more) and to a
+    removed player - the people the actions concern (section 15.7); others get event_log_closed. Names of hidden
+    children are masked (kid_mode).
     """
     ensure_enabled()
     event, row = await _event(db, event_id)

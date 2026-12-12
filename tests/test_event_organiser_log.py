@@ -98,6 +98,12 @@ async def test_removed_after_the_start_is_withdrawn_and_keeps_the_results(client
     assert player.withdrawn_at is not None                    # stays in the table with its results, no new pairing
     back = client.post(f"{API}/{event['id']}/join", headers=auth(create_user_token(users[0])))
     assert _code(back) == "event_removed"                     # leaving and coming back does not undo a removal
+    repeat = _remove(client, event, token_user_1, entry, "other")   # a double click or a retry after the start
+    assert repeat.status_code == 200
+    logged = client.get(f"{API}/{event['id']}/log", headers=auth(token_user_1)).json()["entries"]
+    assert [(e["kind"], e["reason"]) for e in logged if e["kind"] == "removed"] == [("removed", "conduct")]
+    told = (await db_session.execute(select(Notification.kind).where(Notification.user_id == users[0].id))).scalars()
+    assert list(told) == ["event_removed"]
 
 
 async def test_only_the_organiser_removes_and_never_themselves(client, db_session, test_user_1, token_user_1,

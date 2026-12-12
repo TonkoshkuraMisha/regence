@@ -50,7 +50,8 @@ export interface EventLogEntry {
     kind: 'created' | 'cancelled' | 'removed';
     at: string;
     username: string | null;
-    username_hidden?: boolean;
+    /** The name is a hidden child's (kid_mode masks it). */
+    hidden?: boolean;
     reason: RemoveReason | null;
 }
 
