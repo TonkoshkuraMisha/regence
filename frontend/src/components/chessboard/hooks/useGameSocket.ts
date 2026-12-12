@@ -12,7 +12,8 @@
 // refusal with a code from src/core/errors.py, or a refused move with its position), move_ack (a resent move answered
 // with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17). An error or move_ack reaches every tab of the player: one naming a game touches only the
 // tab with that game, and a position goes only onto that tab's own live game, never older than it shows (task 51.3,
-// isOwnGamePosition). Actions the hook sends:
+// isOwnGamePosition). A snapshot of the version shown does not take back one's own move that gameSocket still waits an
+// answer for and sends again on the new socket (task 39.67, gameSocket.hasUnansweredMove). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
 // chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
@@ -412,6 +413,10 @@ export function useGameSocket({
         // #828): a game recovered from the database after a Redis loss may carry a lower version than the screen; its
         // moves then come back through the polls once the version passes the shown one.
         if (!isNewMatch && data.state_version !== undefined && ver < stateVersionRef.current) return;
+        // One's own move sent from this version and not answered yet (task 39.67): gameSocket sends it again on the new
+        // socket, so a snapshot of the same version - the reconnect's, read before the resent move - does not have it yet.
+        // The board keeps the move instead of taking it back and redoing it a moment later; the rest applies.
+        const keepBoard = !isNewMatch && ver === stateVersionRef.current && gameSocket.hasUnansweredMove(incomingGid);
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
@@ -472,7 +477,9 @@ export function useGameSocket({
         }
 
         const restoredGame = new Chess();
-        if (data.pgn) {
+        if (keepBoard) {
+            // the shown position stays: the move on it is on its way to the server
+        } else if (data.pgn) {
             try {
                 restoredGame.loadPgn(data.pgn);
             } catch {
@@ -482,9 +489,11 @@ export function useGameSocket({
             restoredGame.load(data.fen);
         }
 
-        setGame(restoredGame);
-        setHistory(restoredGame.history({verbose: true}));
-        setViewIndex(-1);
+        if (!keepBoard) {
+            setGame(restoredGame);
+            setHistory(restoredGame.history({verbose: true}));
+            setViewIndex(-1);
+        }
         moveStartTime.current = Date.now();
 
         // A draw offer made before a page reload or a connection drop is still in force.

@@ -69,7 +69,9 @@ before the response is sent to the network (`ActionContext.release_db`). Every s
 a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
 on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
 `connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
-sockets and a board is never refused.
+sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
+or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
+socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67).
 
 ## 3. Where the data lives
 
