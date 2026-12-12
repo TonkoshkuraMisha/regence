@@ -4805,6 +4805,12 @@ S-6: `_overturn` скидав `chat_banned_until` повністю; тепер �
 `nav/useDocumentTitle.ts`), змінюється з мовою. Тести: `useDocumentTitle.test.tsx`, `browserLanguage.test.ts`;
 сторож `tests/test_page_meta.py`.
 
+### Таск 48.14. Допоміжна дошка з клавіатури (12.12.2026)
+Дошка задач (`PuzzleBoard`) уже мала клавіатуру й підписи клітинок (`useBoardKeyboard`, `squareLabel`, 26.3).
+Допоміжна дошка (`chessboard/AuxBoard.tsx`) — так само: група з назвою дошки, клітинки-кнопки з підписом («e2, white
+pawn»), одна клітинка в порядку Tab, стрілки, Enter/пробіл — як клік, `aria-pressed` на вибраній. Тест: хід лише з
+клавіатури (`coachMode.test.tsx`).
+
 ## СПРИНТ 49. Прогалини перевірки 11.12
 
 ### Таск 49.5. Відповідальне розкриття й ротація секретів (11.12.2026)
