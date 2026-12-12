@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/services/events.ts ---
 // Custom tournaments any player organises (sprint 47; concept - docs/owner-decisions/README.md, section 15): the card,
-// the lists, announcing, entering, check-in, a requested bye, leaving and cancelling. All requests go to /api/v1/events
+// the lists, announcing, entering, check-in, a requested bye, leaving and cancelling; the organiser's list of players,
+// removing one with a reason and the organiser's log (task 47.5). All requests go to /api/v1/events
 // (routes in src/api/events.py); who may enter, the limits and the rounds are the server's (src/services/events.py,
 // event_rules.py) - the client only shows. The games and the table are the tournament's arena page (/arenas/:id).
 
@@ -26,6 +27,31 @@ export interface EventMe {
     /** The round the viewer asked to sit out; null - none pending. */
     skip_round: number | null;
     requested_byes: number;
+    /** The organiser removed the viewer (task 47.5): they cannot enter again. */
+    removed: boolean;
+}
+
+/** Why the organiser removes a player - the server's codes (src/models/event.py, REMOVE_REASONS). */
+export const REMOVE_REASONS = ['no_show', 'conduct', 'request', 'other'] as const;
+export type RemoveReason = typeof REMOVE_REASONS[number];
+
+/** A player in the organiser's list: the entry is the handle of removing (never the account id). */
+export interface EventPlayer {
+    entry: number;
+    /** null - a hidden child (shown as "Hidden player"). */
+    username: string | null;
+    hidden?: boolean;
+    withdrawn: boolean;
+    checked_in: boolean;
+}
+
+/** One entry of the organiser's log (events.log): the action, when, the player it was about and why. */
+export interface EventLogEntry {
+    kind: 'created' | 'cancelled' | 'removed';
+    at: string;
+    username: string | null;
+    username_hidden?: boolean;
+    reason: RemoveReason | null;
 }
 
 /** A tournament card as the server builds it (events._view). */
@@ -87,4 +113,7 @@ export const eventsApi = {
     unskip: (id: number) => call<EventCard>(`/${id}/skip`, {method: 'DELETE'}),
     leave: (id: number) => post<EventCard>(`/${id}/leave`),
     cancel: (id: number) => post<EventCard>(`/${id}/cancel`),
+    players: (id: number) => call<{ players: EventPlayer[] }>(`/${id}/players`),
+    remove: (id: number, entry: number, reason: RemoveReason) => post<EventCard>(`/${id}/remove`, {entry, reason}),
+    log: (id: number) => call<{ entries: EventLogEntry[] }>(`/${id}/log`),
 };

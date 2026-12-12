@@ -2,7 +2,8 @@
 // Custom tournaments (sprint 47, task 47.5b; concept - docs/owner-decisions/README.md, section 15): /events lists them
 // (open to anyone, the ones that let me in, my own) with the button to announce one; /events/:id is the tournament's page -
 // its rules, who may enter, entering (with the code of a code tournament), check-in, a requested bye, leaving and, for
-// the organiser, the code to share and cancelling. The games and the table are the tournament's arena page
+// the organiser, the code to share, cancelling and removing a player with a reason (task 47.5); the organiser's log is
+// shown to the organiser and the tournament's players (section 15.7). The games and the table are the tournament's arena page
 // (/arenas/:arenaId), which sends a player back here to enter. Data: services/events.ts; every rule is the server's.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -13,8 +14,9 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {controlLabel} from '../../services/arenas';
-import {eventsApi} from '../../services/events';
-import type {EventCard, EventScope} from '../../services/events';
+import {eventsApi, REMOVE_REASONS} from '../../services/events';
+import type {EventCard, EventLogEntry, EventPlayer, EventScope, RemoveReason} from '../../services/events';
+import {confirmAction} from '../../services/confirm';
 import {showFailure} from '../../services/failures';
 import {playerLabel} from '../PlayerNameLink';
 import {everyWhileVisible} from '../../hooks/useTick';
@@ -88,6 +90,60 @@ export function EventsPage() {
     );
 }
 
+/** The organiser's list of players: each with the reason to choose and the button to remove them (task 47.5). */
+function OrganiserPlayers({players, busy, onRemove}: {
+    players: EventPlayer[]; busy: boolean; onRemove: (player: EventPlayer, reason: RemoveReason) => void;
+}) {
+    const {t} = useI18n();
+    const [reasons, setReasons] = useState<Record<number, RemoveReason>>({});
+    if (players.length === 0) return <p className="text-sm text-boxwood/70">{t('events.noPlayers')}</p>;
+    return (
+        <ul className="flex flex-col gap-1.5" data-testid="event-players">
+            {players.map((p) => {
+                const reason = reasons[p.entry] ?? 'no_show';
+                return (
+                    <li key={p.entry} className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-bold">{playerLabel(p.username, t)}</span>
+                        {p.withdrawn && <span className="text-xs text-boxwood/60">{t('events.withdrawnMark')}</span>}
+                        {!p.withdrawn && (
+                            <>
+                                <select value={reason} aria-label={t('events.reasonLabel')} data-testid={`event-reason-${p.entry}`}
+                                        onChange={(e) => setReasons({...reasons, [p.entry]: e.target.value as RemoveReason})}
+                                        className="px-1 py-0.5 rounded bg-acacia-dark border border-acacia-dark">
+                                    {REMOVE_REASONS.map((r) => <option key={r} value={r}>{t(`events.reasons.${r}`)}</option>)}
+                                </select>
+                                <button type="button" disabled={busy} onClick={() => onRemove(p, reason)} data-testid={`event-remove-${p.entry}`}
+                                        className="text-rose-300 hover:underline disabled:opacity-50">{t('events.remove')}</button>
+                            </>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
+/** The organiser's log, newest first (task 47.5): what the organiser did, seen by the tournament's players. */
+function OrganiserLog({entries}: { entries: EventLogEntry[] }) {
+    const {t, date} = useI18n();
+    return (
+        <section className="flex flex-col gap-1 p-3 rounded border border-acacia-dark" data-testid="event-log">
+            <h2 className="font-bold text-amber-200">{t('events.log')}</h2>
+            <p className="text-xs text-boxwood/70">{t('events.logAbout')}</p>
+            <ul className="flex flex-col gap-0.5 text-sm">
+                {entries.map((e, i) => (
+                    <li key={`${e.at}-${i}`}>
+                        <span className="text-boxwood/60">{date(e.at, 'numericDateTime')}</span>{' '}
+                        {e.kind === 'removed'
+                            ? t('events.actions.removed', {name: playerLabel(e.username, t), reason: t(`events.reasons.${e.reason ?? 'other'}`)})
+                            : t(`events.actions.${e.kind}`)}
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
+
 /** A tournament's page: the card, the player's actions and the organiser's. */
 export function EventPage() {
     const i18n = useI18n();
@@ -99,6 +155,9 @@ export function EventPage() {
     const [code, setCode] = useState('');
     // An action is on its way: its buttons wait (no double request), and a poll does not overwrite its fresher answer.
     const [busy, setBusy] = useState(false);
+    // The organiser's list of players and the log (task 47.5): read again with every fresh card.
+    const [players, setPlayers] = useState<EventPlayer[]>([]);
+    const [log, setLog] = useState<EventLogEntry[]>([]);
 
     const load = useCallback(() => {
         if (!Number.isInteger(id) || id <= 0) {
@@ -118,6 +177,20 @@ export function EventPage() {
         if (over || busy) return;
         return everyWhileVisible(load, REFRESH_MS);   // paused in a hidden tab (task 48.18)
     }, [load, over, busy]);
+    const organiser = Boolean(event?.me?.organizer);
+    // The log concerns the organiser, whoever entered and a removed player; the server refuses anyone else.
+    const concerned = organiser || Boolean(event?.me?.joined || event?.me?.removed);
+    useEffect(() => {
+        if (!event || !concerned) return;
+        let current = true;           // a newer card's answer replaces this one
+        eventsApi.log(id).then((r) => current && setLog(r.entries)).catch(showFailure('common.networkError'));
+        if (organiser && !over) {
+            eventsApi.players(id).then((r) => current && setPlayers(r.players)).catch(showFailure('common.networkError'));
+        }
+        return () => {
+            current = false;
+        };
+    }, [event, concerned, organiser, over, id]);
 
     if (!event) {
         return error ? (
@@ -135,6 +208,12 @@ export function EventPage() {
         setBusy(true);
         request().then(setEvent).catch((err) => setError(errorMessage(err, 'common.networkError')))
             .finally(() => setBusy(false));
+    };
+    const remove = (player: EventPlayer, reason: RemoveReason) => {
+        const name = playerLabel(player.username, t);
+        void confirmAction(t('events.removeConfirm', {name, reason: t(`events.reasons.${reason}`)}),
+            {confirmLabel: t('events.remove')})
+            .then((yes) => yes && act(() => eventsApi.remove(id, player.entry, reason)));
     };
     const me = event.me;
     const swiss = event.arena.format === 'swiss';
@@ -158,6 +237,7 @@ export function EventPage() {
                 </ul>
             )}
             {event.cancelled && <p className="text-rose-300 font-bold" data-testid="event-cancelled">{t('events.cancelledNote')}</p>}
+            {me?.removed && <p className="text-rose-300 font-bold" data-testid="event-removed">{t('events.removedNote')}</p>}
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {me && !over && (
                 <div className="flex flex-wrap items-center gap-3" data-testid="event-actions">
@@ -201,8 +281,11 @@ export function EventPage() {
                         <button type="button" onClick={() => act(() => eventsApi.cancel(id))} data-testid="event-cancel"
                                 className="self-start text-sm text-rose-300 hover:underline">{t('events.cancel')}</button>
                     )}
+                    <h3 className="font-bold text-amber-200/90">{t('events.players')}</h3>
+                    <OrganiserPlayers players={players} busy={busy} onRemove={remove}/>
                 </section>
             )}
+            {concerned && log.length > 0 && <OrganiserLog entries={log}/>}
             <Link to={`/arenas/${event.arena.id}`} data-testid="event-arena"
                   className="self-start px-4 py-2 rounded border-2 border-amber-600 text-amber-200 hover:border-amber-400">
                 {t('events.toTable')}
