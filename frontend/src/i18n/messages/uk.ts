@@ -125,6 +125,7 @@ export const uk: Messages = {
             newGame: 'Нова партія',
             tournaments: 'Турніри',
             arenas: 'Арени',
+            events: 'Турніри від гравців',
             timeMachine: 'Машина часу',
             masters: 'Майстри минулого',
             chess960: 'Шахи-960',
