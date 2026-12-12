@@ -10,7 +10,9 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {ArrowLeft, Flag, Handshake, Shuffle, X} from 'lucide-react';
-import {renderUiMessage, useI18n} from '../../i18n';
+import {renderUiMessage, uiMessage, useI18n} from '../../i18n';
+import type {UiMessage} from '../../i18n';
+import {serverErrorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {GameChatPanel} from '../chessboard/GameChatPanel';
 import {useGameChat} from '../chessboard/gameChat';
@@ -55,6 +57,10 @@ export function sansOf(pgn: string): string[] {
  */
 interface GameMessage {
     game_id?: number | string;
+    // A refusal of an action (event "error"): its code from src/core/errors.py, the parameters, the server's text.
+    code?: string;
+    params?: unknown;
+    message?: string;
     variant?: string;
     color?: string;
     white_username?: string;
@@ -122,6 +128,9 @@ export function Chess960LiveGame() {
             && Number(initial.draw_offer_from) === Number(initial.opponent_id) ? 'incoming' : 'none');
     // Rematch after the game ends: the server starts a 960 game with the same setup, colours swap (create_rematch_game).
     const [rematch, setRematch] = useState<'none' | 'sent' | 'incoming' | 'declined'>('none');
+    // A move (or a premove) the server refused, said on the page (task 45.19, E-15): only the server knows the 960 rules,
+    // and a refused move used to vanish without a word - the board simply stayed as it was.
+    const [refusal, setRefusal] = useState<UiMessage | null>(null);
     const [now, setNow] = useState(Date.now());
     //     // Game chat is the same as on the main board (gameChat.ts, GameChatPanel); switching games clears the feed.
     const chat = useGameChat(game?.gameId ?? null);
@@ -159,6 +168,11 @@ export function Chess960LiveGame() {
             }));
             updatedAt.current = Date.now();
             setDrawOffer((prev) => (prev === 'incoming' ? prev : 'none'));
+            setRefusal(null);
+        };
+        const onError = (data: GameMessage) => {
+            if (data.game_id == null || !own(data)) return;   // a refusal names its game (task 51.3)
+            setRefusal(serverErrorMessage(data.code, data.params, data.message) ?? uiMessage('common.actionFailed'));
         };
         const onOver = (data: GameMessage) => {
             if (!own(data)) return;
@@ -186,6 +200,7 @@ export function Chess960LiveGame() {
         gameSocket.on('draw_declined', onDrawDeclined);
         gameSocket.on('rematch_offered', onRematchOffered);
         gameSocket.on('rematch_declined', onRematchDeclined);
+        gameSocket.on('error', onError);
         return () => {
             gameSocket.off('match_found', onMatch);
             gameSocket.off('move_made', onMove);
@@ -194,6 +209,7 @@ export function Chess960LiveGame() {
             gameSocket.off('draw_declined', onDrawDeclined);
             gameSocket.off('rematch_offered', onRematchOffered);
             gameSocket.off('rematch_declined', onRematchDeclined);
+            gameSocket.off('error', onError);
         };
     }, []);
 
@@ -289,6 +305,9 @@ export function Chess960LiveGame() {
                         <p className="font-mono text-xs break-words" data-testid="c960-live-moves">
                             {numberedMoves(sans).join(' ')}
                         </p>
+                    )}
+                    {!result && refusal && (
+                        <p role="status" className="text-xs text-rose-300" data-testid="c960-live-refused">{renderUiMessage(refusal, t)}</p>
                     )}
                     {!result && premove && (
                         <p className="text-xs text-sky-300 flex items-center gap-2" data-testid="c960-live-premove">
