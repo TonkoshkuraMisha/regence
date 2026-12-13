@@ -107,7 +107,7 @@ export function SupportPage() {
                             <label className="flex flex-col gap-1">
                                 <span className="text-boxwood/80">{t('support.way')}</span>
                                 <select value={method} onChange={(e) => setMethod(e.target.value)} data-testid="support-method"
-                                        className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light">
+                                        className="field">
                                     {info.methods.map((m) => <option key={m.key} value={m.key}>{methodLabel(m, t)}</option>)}
                                 </select>
                             </label>
@@ -115,7 +115,7 @@ export function SupportPage() {
                                 <span className="text-boxwood/80">{t('support.reference')}</span>
                                 <input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={200}
                                        data-testid="support-reference"
-                                       className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light"/>
+                                       className="field"/>
                             </label>
                             <Button type="submit" variant="primary" disabled={!reference.trim()} data-testid="support-send">
                                 {t('support.send')}

@@ -21,7 +21,7 @@ interface Props {
     onClose: () => void;
 }
 
-const FIELD = 'w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600';
+const FIELD = 'field w-full py-2';
 
 export function GoogleSignupModal({token, inviteOnly, onDone, onClose}: Props) {
     const {t} = useI18n();

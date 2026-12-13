@@ -16,7 +16,7 @@ import type {ClubCard, MyClubs} from '../../services/clubs';
 import {GuestNotice} from '../GuestNotice';
 import {Badge, Button, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
 
-const FIELD = 'px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light';
+const FIELD = 'field';
 
 function ClubCards({clubs, empty}: { clubs: ClubCard[]; empty: string }) {
     const {t, tp} = useI18n();

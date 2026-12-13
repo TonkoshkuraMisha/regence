@@ -20,7 +20,7 @@ const GUARDIAN_CODE_MAX = 32;
 
 // Shared styling classes of the window and the input field on both pages.
 const boxClass = 'w-full max-w-md bg-acacia-dark border border-amber-900/40 p-6 rounded shadow-heavy text-boxwood-light flex flex-col gap-3';
-const inputClass = 'w-full px-3 py-2 rounded bg-black/40 border border-amber-900/60 text-boxwood-light text-sm outline-none focus:border-amber-500';
+const inputClass = 'field w-full py-2';
 
 /**
  * The link's token, read once and then taken out of the address (task 43.15): it no longer stays in the browser history,
