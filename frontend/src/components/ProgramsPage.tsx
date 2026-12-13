@@ -22,6 +22,7 @@ import {lessonById, localized} from '../content/lessons';
 import {classicIdTitle} from '../content/classics';
 import {quietFailure, showFailure} from '../services/failures';
 import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 /** Lesson record code that stores programme progress (the lesson progress table, services/lessonProgress.ts). */
 export const progressId = (programId: string) => `program-${programId}`;
@@ -94,7 +95,7 @@ export function ProgramsPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('programs.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('programs.intro')}</p>
-            {!getToken() && <p className="text-amber-300 text-sm">{t('programs.loginToSave')}</p>}
+            {!getToken() && <GuestNotice text="programs.loginToSave" compact/>}
             <div className="grid sm:grid-cols-2 gap-3">
                 {PROGRAMS.map((program) => (
                     <Link key={program.id} to={`/programs/${program.id}`} data-testid={`program-${program.id}`}

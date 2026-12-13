@@ -30,6 +30,7 @@ import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -321,7 +322,7 @@ export function MessagesPage() {
     }, [refresh]);
 
     if (!getToken()) {
-        return <p className="p-6 text-center text-boxwood/80" data-testid="dm-login">{t('dm.loginRequired')}</p>;
+        return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="dm.loginRequired" testId="dm-login"/></div>;
     }
 
     return (

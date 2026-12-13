@@ -1,6 +1,6 @@
 // The feed and posts (task 30.2): the feed, a post with a card, "like", comments, posts in the profile.
 
-import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {setToken} from '../../../services/authToken';
@@ -108,6 +108,8 @@ describe('feed', () => {
         stubFetch(() => ({posts: [post(3)], page: 20}));
         at('/feed');
         expect(screen.getByTestId('feed-login')).toBeInTheDocument();
+        // Visual pass, step 11: the request to log in carries the sign-in button, not only a line of text.
+        expect(within(screen.getByTestId('feed-login')).getByRole('button', {name: 'Log in'})).toBeInTheDocument();
         render(<MemoryRouter><ProfilePosts username="magnus"/></MemoryRouter>);
         await waitFor(() => expect(screen.getByTestId('profile-posts')).toHaveTextContent('Post 3'));
     });

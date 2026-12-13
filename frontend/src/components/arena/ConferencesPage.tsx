@@ -21,6 +21,7 @@ import {conferencesApi, countryName, localeCountry} from '../../services/confere
 import type {ConferencesData} from '../../services/conferences';
 import {MatchList} from './ConferenceMatches';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Conferences page: the season Cup, matches and the country choice form (for a signed-in player; a guest gets an invitation to sign in). */
 export function ConferencesPage() {
@@ -108,7 +109,7 @@ export function ConferencesPage() {
 
             <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-2" data-testid="my-country">
                 <h2 className="font-bold text-amber-200">{t('conferences.myCountry')}</h2>
-                {!loggedIn || !me ? <p className="text-sm">{t('conferences.loginToChoose')}</p> : (
+                {!loggedIn || !me ? <GuestNotice text="conferences.loginToChoose" compact/> : (
                     <>
                         <p className="text-sm" data-testid="my-conference">
                             {me.conference

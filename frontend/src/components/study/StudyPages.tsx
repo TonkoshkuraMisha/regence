@@ -28,6 +28,7 @@ import type {CourseInfo, Lesson} from '../../content/lessons/format';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -73,7 +74,7 @@ export function StudyLobby() {
     useEffect(() => {
         if (getToken()) studyApi.materials().then((r) => setMaterials(r?.materials ?? [])).catch(showFailure('common.networkError'));
     }, []);
-    if (!getToken()) return <p className="p-4 text-amber-300">{t('study.loginRequired')}</p>;
+    if (!getToken()) return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="study.loginRequired"/></div>;
     const create = () => studyApi.create().then((room) => navigate(`/study/${room.code}`))
         .catch((err) => setError(errorMessage(err, 'common.networkError')));
     return (
@@ -143,7 +144,7 @@ export function StudyRoomPage() {
         return () => window.clearInterval(timer);
     }, [code, apply]);
 
-    if (!getToken()) return <p className="p-4 text-amber-300">{t('study.loginRequired')}</p>;
+    if (!getToken()) return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="study.loginRequired"/></div>;
     if (!room) return error ? <p role="alert" className="p-4 text-rose-300">{renderUiMessage(error, t)}</p> : null;
 
     const host = room.is_host;

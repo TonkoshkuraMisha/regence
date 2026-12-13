@@ -18,6 +18,7 @@ import {examCall} from '../services/exam';
 import {useReleaseHold} from '../services/releaseCheck';
 import {PuzzleBoard} from './puzzles/PuzzleBoard';
 import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 /** Levels by rank that the server assigns to a strength estimate (src/services/exam.py, LEVELS). */
 export type ExamLevel = 'novice' | 'fourth' | 'third' | 'second' | 'first' | 'candidate' | 'master';
@@ -288,7 +289,7 @@ export function ExamPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('exam.title')}</h1>
             </header>
             {!section && <p className="text-boxwood/85">{t('exam.intro')}</p>}
-            {!logged && <p className="text-amber-300" data-testid="exam-login">{t('exam.loginRequired')}</p>}
+            {!logged && <GuestNotice text="exam.loginRequired" testId="exam-login"/>}
             {/* With a question on screen the error is shown beside the board (below): a line above it would shift the board. */}
             {error && !current && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
 

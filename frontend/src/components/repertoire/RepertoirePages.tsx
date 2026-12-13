@@ -21,6 +21,7 @@ import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 // Style of the editor panel's secondary button (extracted so as not to repeat a long class string).
 const BUTTON = 'px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40';
@@ -87,7 +88,7 @@ export function RepertoireListPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('repertoire.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('repertoire.intro')}</p>
-            {!logged && <p className="text-amber-300" data-testid="repertoire-login">{t('repertoire.loginRequired')}</p>}
+            {!logged && <GuestNotice text="repertoire.loginRequired" testId="repertoire-login"/>}
             {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
 
             {logged && (

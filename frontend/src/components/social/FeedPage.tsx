@@ -28,6 +28,7 @@ import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 
 /** New post field with an attachment; on a filter refusal it shows FlaggedNotice and lets one send it for review. */
@@ -202,7 +203,7 @@ export function FeedPage() {
     const load = useCallback((beforeId?: number) => feedApi.following(beforeId), []);
     const list = usePostList(load);
 
-    if (!getToken()) return <p className="p-6 text-center text-boxwood/80" data-testid="feed-login">{t('feed.loginRequired')}</p>;
+    if (!getToken()) return <div className="w-full max-w-md mx-auto p-4"><GuestNotice text="feed.loginRequired" testId="feed-login"/></div>;
 
     return (
         <div className="max-w-2xl mx-auto w-full px-4 py-4 flex flex-col gap-3" data-testid="feed-page">
