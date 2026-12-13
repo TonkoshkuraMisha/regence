@@ -23,6 +23,8 @@
 // game); joining the lobby and accepting a challenge are duplicated by POST /profile/matchmaking/join, /leave and /accept/{id};
 // an own invitation is withdrawn by POST /profile/matchmaking/invite/{code}/cancel (there is no socket action for it).
 // The source of truth for position, clocks and result is the server: the hook puts on the board what it sent.
+// The pure rules of reading a snapshot (the version step, clocks, player bars, a pending draw offer and the status after
+// a move) are chessboard/gameSnapshot.ts (task 48.13), tested on their own.
 
 import {inviteOddsFields} from '../odds';
 import type {OddsChoice} from '../odds';
@@ -35,6 +37,7 @@ import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {withTimeLimit} from '../../../services/timeLimit';
 import {SEARCH_ENDING_CODES} from '../types';
+import {drawStatusAfterMove, incomingDrawOffer, snapshotClocks, snapshotPlayers, versionStep} from '../gameSnapshot';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -465,17 +468,13 @@ export function useGameSocket({
         setMyColor(assignedColor);
         stateVersionRef.current = ver;
 
-        const initialWhiteTime = data.white_time_ms !== undefined ? Number(data.white_time_ms) : Number(data.base_time_ms || 180000);
-        const initialBlackTime = data.black_time_ms !== undefined ? Number(data.black_time_ms) : Number(data.base_time_ms || 180000);
-        setWhiteTimeMs(initialWhiteTime);
-        setBlackTimeMs(initialBlackTime);
+        const clocks = snapshotClocks(data);
+        setWhiteTimeMs(clocks.white);
+        setBlackTimeMs(clocks.black);
 
-        if (data.white_username) {
-            setWhitePlayer({username: data.white_username, rating: String(data.white_rating || '1200'), sponsor: Boolean(data.white_sponsor), podium: data.white_podium ?? null, bot: Boolean(data.white_bot)});
-        }
-        if (data.black_username) {
-            setBlackPlayer({username: data.black_username, rating: String(data.black_rating || '1200'), sponsor: Boolean(data.black_sponsor), podium: data.black_podium ?? null, bot: Boolean(data.black_bot)});
-        }
+        const players = snapshotPlayers(data);
+        if (players.white) setWhitePlayer(players.white);
+        if (players.black) setBlackPlayer(players.black);
 
         const restoredGame = new Chess();
         if (keepBoard) {
@@ -498,8 +497,7 @@ export function useGameSocket({
         moveStartTime.current = Date.now();
 
         // A draw offer made before a page reload or a connection drop is still in force.
-        const hasIncomingDrawOffer = data.draw_offer_from !== undefined && data.draw_offer_from !== null
-            && Number(data.draw_offer_from) === Number(data.opponent_id);
+        const hasIncomingDrawOffer = incomingDrawOffer(data);
 
         // "Game started" - its sound and status - only for a game with no move yet (task 39.60, owner report 09.12): after a
         // page reload a game in progress is new to this page too, and it used to sound like a fresh start mid-game.
@@ -523,12 +521,10 @@ export function useGameSocket({
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
     const applyMoveMadeSnapshot = useCallback((data: any) => {
-        if (data.state_version !== undefined) {
-            const ver = Number(data.state_version);
-            // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
-            if (ver <= stateVersionRef.current) return;
-            stateVersionRef.current = ver;
-        }
+        // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
+        const step = versionStep(data, stateVersionRef.current);
+        if (!step.apply) return;
+        stateVersionRef.current = step.version;
         if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
         if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
         moveStartTime.current = Date.now();
@@ -552,11 +548,7 @@ export function useGameSocket({
             // the offer was made. The offerer's own move does not cancel the offer.
             const moverColor = nextGame.turn() === 'w' ? 'black' : 'white';
             const moverIsMe = moverColor === myColorRef.current;
-            setDrawOfferStatus(prev => {
-                if (hasStatusKey(prev, 'status.drawOffered') && moverIsMe) return null;
-                if (hasStatusKey(prev, 'status.drawOfferSent') && !moverIsMe) return null;
-                return prev;
-            });
+            setDrawOfferStatus(prev => drawStatusAfterMove(prev, moverIsMe));
         }
 
         if (data.game_over) {
