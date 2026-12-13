@@ -27,6 +27,7 @@ import {COORD_TRAINERS, levelToOptions, optionsToLevel} from '../../trainers/coo
 import type {CoordTrainer} from '../../trainers/coordinates';
 import {quietFailure, showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
@@ -51,7 +52,7 @@ export function TrainersPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('trainers.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('trainers.intro')}</p>
-            {!getToken() && <p className="text-sm text-amber-300">{t('trainers.loginToSave')}</p>}
+            {!getToken() && <GuestNotice text="trainers.loginToSave" compact/>}
             <Link to="/workout" data-testid="trainer-workout"
                   className="bg-amber-900/40 p-4 rounded-lg border-2 border-amber-600 hover:border-amber-400 flex flex-col gap-1">
                 <span className="font-bold text-amber-200">{t('workout.title')}</span>

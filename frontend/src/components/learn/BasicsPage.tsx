@@ -22,6 +22,7 @@ import type {BoardState, Level} from '../../content/basics/rules';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** localStorage: best rating (1-3 stars) by the key "section:level number"; only in this browser, the server knows nothing of ratings. */
 const RATINGS_KEY = 'regence.basics.ratings';
@@ -87,7 +88,7 @@ export function BasicsPage() {
             <Link to="/learn" className="text-sm text-amber-400 hover:underline flex items-center gap-1"><ArrowLeft size={14}/> {t('learn.title')}</Link>
             <h1 className="text-2xl font-bold text-amber-200">{t('basics.title')}</h1>
             <p className="text-boxwood/85">{t('basics.intro')}</p>
-            {!getToken() && <p className="text-sm text-amber-300">{t('learn.loginToSave')}</p>}
+            {!getToken() && <GuestNotice text="learn.loginToSave" compact/>}
             <div className="grid sm:grid-cols-2 gap-3">
                 {BASICS.map((section, i) => {
                     const done = levelsDone(progress[progressId(section.id)]);

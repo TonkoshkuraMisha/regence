@@ -19,6 +19,7 @@ import type {ImportedGameView, ImportedList, ImportResult, ImportSource} from '.
 import {DailyImport} from './DailyImport';
 import {confirmAction} from '../../services/confirm';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 // Source tab: a site by username, or pasting PGN.
 type Tab = ImportSource | 'pgn';
@@ -137,7 +138,7 @@ export function ImportPage() {
         return (
             <div className="w-full max-w-3xl mx-auto p-3 text-boxwood-light" data-testid="import-page">
                 <h1 className="text-2xl font-bold text-amber-200 mb-2">{t('gameImport.title')}</h1>
-                <p data-testid="import-login">{t('gameImport.loginFirst')}</p>
+                <GuestNotice text="gameImport.loginFirst" testId="import-login"/>
             </div>
         );
     }
