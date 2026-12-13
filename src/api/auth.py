@@ -116,6 +116,8 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     )
     key = username_key(form_data.username)
     account_key = f"account:{key}"
+    # Only the sign-in splits its counter by device: the other checks of the account's secret (password change, account
+    # settings, the second step's setup) need a signed-in session, so a stranger cannot spend their shared counter.
     device = known_device.device_of(known_device.read_cookie(request.cookies), key)
     if device is not None:
         account_key = f"{account_key}:device:{device}"
@@ -163,7 +165,8 @@ async def _open_session(response: Response, user: User, request: Request) -> Jso
     """
     token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
     auth_sessions.set_refresh_cookie(response, token)
-    known_device.set_cookie(response, username_key(user.username))   # the password was just proven here (P2-22)
+    # The password was just proven here (P2-22); the stored key is what the sign-in form's name is looked up by.
+    known_device.set_cookie(response, user.username_key or username_key(user.username))
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 

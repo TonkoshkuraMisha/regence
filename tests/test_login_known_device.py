@@ -92,3 +92,41 @@ async def test_the_device_cookie_ends_after_its_lifetime(owner):
     token = known_device.issue("owner", issued)
     assert known_device.device_of(token, "owner", issued + timedelta(days=known_device.KNOWN_DEVICE_DAYS - 1)) is not None
     assert known_device.device_of(token, "owner", issued + timedelta(days=known_device.KNOWN_DEVICE_DAYS + 1)) is None
+
+
+async def test_a_known_devices_sign_in_does_not_free_the_shared_counter_for_strangers(client, owner):
+    assert _login(client, PASSWORD).status_code == 200
+    _lock_out_by_a_stranger(client)
+    assert _login(client, PASSWORD).status_code == 200          # the owner on the known device
+    client.cookies.delete(known_device.KNOWN_DEVICE_COOKIE)
+    locked = _login(client, PASSWORD)                           # any browser without the cookie is still locked
+    assert locked.status_code == 429 and locked.json()["detail"]["code"] == "account_login_locked"
+
+
+@pytest.mark.parametrize("cookie", ["other_account", "tampered", "access_token"])
+async def test_a_cookie_that_is_not_this_accounts_device_does_not_unlock_the_sign_in(client, owner, cookie):
+    from src.core.security import create_access_token
+    now = datetime.now(UTC)
+    token = {"other_account": known_device.issue("someone-else", now),
+             "tampered": known_device.issue("owner", now)[:-2] + "xx",
+             "access_token": create_access_token({"sub": "1", "ver": 0})}[cookie]
+    client.cookies.set(known_device.KNOWN_DEVICE_COOKIE, token, path=known_device.cookie_path())
+    _lock_out_by_a_stranger(client)
+    assert _login(client, PASSWORD).status_code == 429
+
+
+async def test_a_failed_sign_in_marks_no_device(client, owner):
+    response = _login(client, "wrong")
+    assert response.status_code == 401
+    assert known_device.KNOWN_DEVICE_COOKIE not in response.headers.get("set-cookie", "")
+
+
+async def test_two_known_devices_have_counters_of_their_own(client, owner):
+    first = known_device.issue("owner")
+    second = known_device.issue("owner")
+    client.cookies.set(known_device.KNOWN_DEVICE_COOKIE, first, path=known_device.cookie_path())
+    for _ in range(LIMIT):
+        assert _login(client, "wrong").status_code == 401
+    assert _login(client, PASSWORD).status_code == 429          # the first device spent its own attempts
+    client.cookies.set(known_device.KNOWN_DEVICE_COOKIE, second, path=known_device.cookie_path())
+    assert _login(client, PASSWORD).status_code == 200
