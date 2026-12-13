@@ -55,7 +55,7 @@ describe('arenas', () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arenas: [{...RUNNING, players: 12}]})} as Response)));
         routes('/arenas');
         expect(await screen.findByTestId('arena-3')).toHaveTextContent('Arena 3+2');
-        expect(screen.getByTestId('arena-3')).toHaveTextContent('players: 12');
+        expect(screen.getByTestId('arena-3-players')).toHaveTextContent('players: 12');
     });
 
     it('joining, a search with a retry and a move to the board when the game is created', async () => {
@@ -202,9 +202,16 @@ describe('conference schedule and reminders (33.4)', () => {
             {...RUNNING, id: 5, conference: 'lunar', players: 0}];
         vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({arenas})} as Response)));
         routes('/arenas');
-        expect(await screen.findByTestId('arena-4')).toHaveTextContent('Evening arena 5+3 · Central conference');
-        expect(screen.getByTestId('arena-3')).toHaveTextContent('Arena 3+2 · Northern conference');
-        expect(screen.getByTestId('arena-5')).toHaveTextContent(/^Arena 3\+2(?! ·)/);
+        // Visual pass, step 6: the conference is the row's second line, under the name.
+        expect(await screen.findByTestId('arena-4-name')).toHaveTextContent(/^Evening arena 5\+3$/);
+        expect(screen.getByTestId('arena-4-place')).toHaveTextContent(/^Central conference$/);
+        expect(screen.getByTestId('arena-3-name')).toHaveTextContent(/^Arena 3\+2$/);
+        expect(screen.getByTestId('arena-3-place')).toHaveTextContent(/^Northern conference$/);
+        expect(screen.getByTestId('arena-5-name')).toHaveTextContent(/^Arena 3\+2$/);
+        expect(screen.queryByTestId('arena-5-place')).toBeNull();
+        // Grouped by status: running ones under "Now", the scheduled one under "Next".
+        expect(screen.getByTestId('arenas-group-now')).toContainElement(screen.getByTestId('arena-3'));
+        expect(screen.getByTestId('arenas-group-next')).toContainElement(screen.getByTestId('arena-4'));
         expect(screen.getByTestId('arenas-conference-note')).toHaveTextContent('five world conferences');
     });
 

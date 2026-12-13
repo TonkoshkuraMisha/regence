@@ -12,6 +12,7 @@ import {Lock, Medal, Star} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
+import {getToken} from '../../services/authToken';
 import {getCareer, startCareerStage} from '../../services/tournaments';
 import type {CareerStage} from '../../services/tournaments';
 import {ladderOpponentName} from '../../config/players';
@@ -29,7 +30,9 @@ export function Career() {
     const [error, setError] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
 
+    // The career is a signed-in player's: a visitor's page does not ask for it (no refusal toast).
     useEffect(() => {
+        if (!getToken()) return;
         getCareer().then((r) => setStages(r.stages)).catch(showFailure('common.networkError'));
     }, []);
 
