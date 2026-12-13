@@ -128,6 +128,21 @@ describe('tournament list (layout on shared components, owner plan 18.11)', () =
     });
 });
 
+describe('a signed-out visitor', () => {
+    it('does not ask for "my tournaments" or the career, so no refusal shows as an error', async () => {
+        setToken(null);
+        const fetchMock = stub({
+            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+            '/bots/personalities': () => [],
+        });
+        render(<MemoryRouter><TournamentsPage/></MemoryRouter>);
+        await act(async () => {});
+        const asked = fetchMock.mock.calls.map(([input]) => new URL(input.toString(), 'http://x').pathname);
+        expect(asked.some((path) => path.endsWith('/tournaments') || path.endsWith('/tournaments/career'))).toBe(false);
+        expect(screen.getByTestId('arenas-link')).toBeInTheDocument();
+    });
+});
+
 describe('creating a tournament', () => {
     it('choosing opponents by tournament size and sending', async () => {
         const fetchMock = stub({

@@ -193,7 +193,9 @@ export function TournamentsPage() {
     const {t} = useI18n();
     const {customEvents} = useLoadedSiteConfig();
     const [items, setItems] = useState<TournamentSummary[]>([]);
+    // A signed-out visitor has no tournaments of their own: asking would only bring back a refusal shown as an error.
     useEffect(() => {
+        if (!getToken()) return;
         listTournaments().then(setItems).catch(showFailure('common.networkError'));
     }, []);
     return (

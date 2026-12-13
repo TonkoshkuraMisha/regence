@@ -33,8 +33,10 @@ from src.db.session import end_reads, get_db, get_session_factory
 from src.models.user import User
 from src.services import kid_mode, product_metrics
 
-# The scheme for extracting the token from the Authorization: Bearer header
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
+# The scheme for extracting the token from the Authorization: Bearer header. auto_error=False: without the header the
+# scheme's own refusal is a bare English "Not authenticated" with no code, which the client showed as is to a signed-out
+# visitor; get_current_user answers that case with the coded not_authenticated like a bad token.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
 
 WS_TICKET_PREFIX = "ws_ticket:"
 # Header with the random id of a guest's browser (frontend/src/services/guestId.ts).
@@ -57,7 +59,7 @@ async def user_from_token(db: AsyncSession, token: str) -> User | None:
 
 
 async def get_current_user(
-        token: str = Depends(oauth2_scheme),
+        token: str | None = Depends(oauth2_scheme),
         db: AsyncSession = Depends(get_db),
         session_factory: async_sessionmaker[AsyncSession] = Depends(get_session_factory),
 ) -> User:
@@ -66,7 +68,7 @@ async def get_current_user(
     401 not_authenticated. It also marks the player as active for the day: a counter in Redis for the metric
     regence_active_players_today and an event in product_events (at most once a day).
     """
-    user = await user_from_token(db, token)
+    user = await user_from_token(db, token) if token else None
     if user is None:
         raise _not_authenticated()
     await _mark_active(user, db, session_factory)

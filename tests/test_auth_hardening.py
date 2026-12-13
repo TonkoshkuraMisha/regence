@@ -165,3 +165,19 @@ async def test_an_attempt_counted_while_redis_was_down_is_given_back_in_the_proc
         flaky.down = False  # Redis is back before the check ends
     assert flaky.calls == []
     assert rate_limit._local.get(guard._key) == 0
+
+
+@pytest.mark.parametrize("path", ["/tournaments", "/tournaments/career", "/profile/me"])
+def test_a_request_without_a_token_gets_the_coded_refusal(client, path):
+    """No Authorization header at all: the same coded 401 as a bad token, not the security scheme's bare English text
+    (a signed-out visitor saw "Not authenticated" on the tournaments page)."""
+    answer = client.get(f"{settings.API_V1_STR}{path}")
+    assert answer.status_code == 401
+    assert answer.json()["detail"]["code"] == "not_authenticated"
+    assert answer.headers["www-authenticate"] == "Bearer"
+
+
+def test_a_bad_token_and_no_token_are_refused_alike(client):
+    bad = client.get(f"{settings.API_V1_STR}/profile/me", headers={"Authorization": "Bearer nonsense"})
+    none = client.get(f"{settings.API_V1_STR}/profile/me")
+    assert (bad.status_code, bad.json()["detail"]["code"]) == (none.status_code, none.json()["detail"]["code"])
