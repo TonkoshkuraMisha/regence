@@ -13,6 +13,7 @@ import {fetchWorkoutPlan} from '../services/workout';
 import {WeekSummaryCard} from './WeekSummaryCard';
 import type {WorkoutPlan, WorkoutStep} from '../services/workout';
 import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 // Step done: for puzzles the goal is reached, for the others a flag from the server.
 const stepDone = (step: WorkoutStep) => (step.kind === 'puzzles' ? step.done >= step.target : step.done);
@@ -46,7 +47,7 @@ export function WorkoutPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{t('workout.title')}</h1>
             </header>
             <p className="text-boxwood/85">{t('workout.intro')}</p>
-            {!logged && <p className="text-amber-300" data-testid="workout-login">{t('workout.loginRequired')}</p>}
+            {!logged && <GuestNotice text="workout.loginRequired" testId="workout-login"/>}
             {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
             {plan && (
                 <>

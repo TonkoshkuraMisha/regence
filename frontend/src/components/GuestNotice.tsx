@@ -16,14 +16,16 @@ interface Props {
     text: MessageKey;
     /** One line with a sign-in link instead of a box with a button. */
     compact?: boolean;
+    /** The test hook of the place (default guest-notice). */
+    testId?: string;
 }
 
 /** A guest's note with a sign-in button. */
-export function GuestNotice({text, compact = false}: Props) {
+export function GuestNotice({text, compact = false, testId = 'guest-notice'}: Props) {
     const {t} = useI18n();
     if (compact) {
         return (
-            <p data-testid="guest-notice" className="text-xs text-boxwood/75 leading-snug shrink-0 px-1">
+            <p data-testid={testId} className="text-xs text-boxwood/75 leading-snug shrink-0 px-1">
                 {t(text)}{' '}
                 <button type="button" onClick={requestSignIn}
                         className="text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer">
@@ -33,7 +35,7 @@ export function GuestNotice({text, compact = false}: Props) {
         );
     }
     return (
-        <div data-testid="guest-notice"
+        <div data-testid={testId}
              className="flex flex-col gap-2 rounded-md bg-black/35 border border-amber-700/40 px-3 py-2 text-sm text-boxwood-light shrink-0">
             <p className="leading-snug">{t(text)}</p>
             <Button size="sm" icon={<LogIn size={15}/>} onClick={requestSignIn} className="self-start">
