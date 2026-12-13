@@ -42,6 +42,8 @@ import {Career} from './Career';
 import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
 import {quietFailure, showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
+import {LoadFailed} from '../ui/LoadFailed';
 
 // Tournament page refresh period (ms) while the server plays bot games.
 const POLL_MS = 3000;
@@ -244,7 +246,7 @@ function knockoutRoundName(t: ReturnType<typeof useI18n>['t'], size: number, rou
 
 /** Single tournament page: table (round robin, Swiss) or bracket, round schedule, player actions, diploma and celebration. */
 export function TournamentView() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const navigate = useNavigate();
     const id = Number(useParams().tournamentId);
     const [tournament, setTournament] = useState<Tournament | null>(null);
@@ -288,7 +290,17 @@ export function TournamentView() {
         accountApi.me().then((me) => me.username && setMyName(me.username)).catch(quietFailure('own profile'));
     }, []);
 
-    if (error) return <p role="alert" className="p-6 text-center text-rose-300">{renderUiMessage(error, t)}</p>;
+    // A failed load can be tried again (task 45.19, E-5): it used to be the end of the page.
+    if (error) {
+        return (
+            <div className="p-6 flex justify-center">
+                <LoadFailed error={error} testId="tournament-failed" onRetry={() => {
+                    setError(null);
+                    setReloadKey((k) => k + 1);
+                }}/>
+            </div>
+        );
+    }
     if (!tournament) return null;
 
     const name = (seat: number) => participantName(tournament.players.find((p) => p.seat === seat)!, t);
@@ -312,7 +324,7 @@ export function TournamentView() {
             // The server starts the game (task A.2): an abandoned game restarted with the player's consent is a loss, and one
             // this browser holds is resumed (task 41.41).
             const outcome = await playMyGame(tournament.id, pending.id, tournamentGameHeldHere,
-                () => window.confirm(t('tournaments.abandonedConfirm')));
+                () => confirmAction(t('tournaments.abandonedConfirm')));
             if (outcome === 'cancelled') return;
             if (outcome === 'resume') {
                 navigate('/');
@@ -332,7 +344,7 @@ export function TournamentView() {
     };
 
     const withdraw = async () => {
-        if (!window.confirm(t('tournaments.withdrawConfirm'))) return;
+        if (!(await confirmAction(t('tournaments.withdrawConfirm')))) return;
         try {
             setTournament(await withdrawTournament(tournament.id));
             setNotice({key: 'tournaments.withdrawn'});
@@ -537,7 +549,7 @@ export function TournamentView() {
                 <Diploma name={myName || t('tournaments.you')} place={me.place}
                          format={historic && tournament.event_key ? eventTitle(tournament.event_key, t)
                              : t(`tournaments.formats.${tournament.format}`)} size={tournament.size}
-                         date={new Date(tournament.finished_at ?? tournament.created_at).toLocaleDateString(dateLocale.code)}/>
+                         date={date(tournament.finished_at ?? tournament.created_at, 'numericDate')}/>
             )}
             {tournament.status === 'finished' && me?.place != null && (
                 <button type="button" onClick={() => setCelebrating(true)} data-testid="celebrate-again"

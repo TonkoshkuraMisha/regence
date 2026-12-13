@@ -377,6 +377,8 @@ SOCIAL_TABLES = (
 # (tests/test_account_erasure_coverage.py) fails when a table referring to users is in none of PERSONAL_TABLES,
 # SOCIAL_TABLES and this map, so a new personal table cannot be forgotten again.
 KEPT_TABLES: dict[str, str] = {
+    "event_actions": "the organiser's log of a custom tournament (task 47.5): its other players read it too; the erased "
+                     "account shows in it as the anonymised name",
     "event_invites": "an entry of another player's invitation list (sprint 47); it names only the anonymised account",
     "games": "shared with the opponent: the game stays in their history and rating under deleted_<id> (the PGN tags too, "
              "account_names.scrub)",

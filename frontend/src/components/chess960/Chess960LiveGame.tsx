@@ -1,8 +1,8 @@
 // Fischer Random game against a human (task 21.3 / 21.1): /play/960/live. The 960 rules live only on the server
 // (python-chess in 960 mode, src/services/game_engine.py): the client chess library does not know 960 castling, so here
 // the board only draws the position and relays clicks, as in the game against a bot (Chess960Page). Castling is a click
-// on the king, then on one's own rook; a premove is placed the same way on the opponent's turn (it is sent as soon as it
-// is our turn; the server rejects an impossible one). State arrives over the shared WebSocket (services/gameSocket):
+// on the king, then on one's own rook; a pawn reaching the last rank asks which piece (task 45.19, E-9); a premove is
+// placed the same way on the opponent's turn (it is sent as soon as it is our turn; the server rejects an impossible one). State arrives over the shared WebSocket (services/gameSocket):
 // match_found (at start and on every reconnect), move_made, game_over, chat, draw and rematch offers (a rematch is the
 // same setup with colours swapped, websockets.create_rematch_game). The main board (useGameSocket.ts) itself redirects
 // here a game with variant chess960, passing the snapshot in location.state.match. These games are unrated.
@@ -10,7 +10,9 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {ArrowLeft, Flag, Handshake, Shuffle, X} from 'lucide-react';
-import {renderUiMessage, useI18n} from '../../i18n';
+import {renderUiMessage, uiMessage, useI18n} from '../../i18n';
+import type {UiMessage} from '../../i18n';
+import {serverErrorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {GameChatPanel} from '../chessboard/GameChatPanel';
 import {useGameChat} from '../chessboard/gameChat';
@@ -18,9 +20,10 @@ import {gameSocket} from '../../services/gameSocket';
 import {fenPly} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
-import {clickStep} from './Chess960Page';
+import {clickStep, promotionOf} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
+import {confirmAction} from '../../services/confirm';
 
 // Game snapshot for rendering: clocks (ms) are values as of the last server message; the state version is needed for make_move.
 interface LiveState {
@@ -54,6 +57,10 @@ export function sansOf(pgn: string): string[] {
  */
 interface GameMessage {
     game_id?: number | string;
+    // A refusal of an action (event "error"): its code from src/core/errors.py, the parameters, the server's text.
+    code?: string;
+    params?: unknown;
+    message?: string;
     variant?: string;
     color?: string;
     white_username?: string;
@@ -116,17 +123,24 @@ export function Chess960LiveGame() {
     //     // Premove (as on the main board): a move chosen on the opponent's turn is sent to the server as soon as it is our turn.
     //     // Only the server knows the 960 rules: it rejects an impossible premove, the position does not change.
     const [premove, setPremove] = useState<string | null>(null);
+    // A promotion (a move or a premove) waiting for the piece choice (task 45.19, E-9).
+    const [promotionAsk, setPromotionAsk] = useState<{ from: string; to: string } | null>(null);
     const [drawOffer, setDrawOffer] = useState<'none' | 'incoming' | 'sent' | 'declined'>(
         initial && initial.draw_offer_from !== undefined && initial.draw_offer_from !== null
             && Number(initial.draw_offer_from) === Number(initial.opponent_id) ? 'incoming' : 'none');
     // Rematch after the game ends: the server starts a 960 game with the same setup, colours swap (create_rematch_game).
     const [rematch, setRematch] = useState<'none' | 'sent' | 'incoming' | 'declined'>('none');
+    // A move (or a premove) the server refused, said on the page (task 45.19, E-15): only the server knows the 960 rules,
+    // and a refused move used to vanish without a word - the board simply stayed as it was.
+    const [refusal, setRefusal] = useState<UiMessage | null>(null);
     const [now, setNow] = useState(Date.now());
     //     // Game chat is the same as on the main board (gameChat.ts, GameChatPanel); switching games clears the feed.
     const chat = useGameChat(game?.gameId ?? null);
     const updatedAt = useRef(Date.now());
     const gameRef = useRef(game);
     gameRef.current = game;
+    const resultRef = useRef(result);
+    resultRef.current = result;
 
     // A live Fischer game is a board (task 45.13): leaving this page is leaving the game for the opponent.
     useEffect(() => {
@@ -143,6 +157,7 @@ export function Chess960LiveGame() {
             setGame(fromSnapshot(data));
             setResult(null);
             setFrom(null);
+            setPromotionAsk(null);
             updatedAt.current = Date.now();
             const incoming = data.draw_offer_from !== undefined && data.draw_offer_from !== null
                 && Number(data.draw_offer_from) === Number(data.opponent_id);
@@ -158,6 +173,11 @@ export function Chess960LiveGame() {
             }));
             updatedAt.current = Date.now();
             setDrawOffer((prev) => (prev === 'incoming' ? prev : 'none'));
+            setRefusal(null);
+        };
+        const onError = (data: GameMessage) => {
+            if (data.game_id == null || !own(data)) return;   // a refusal names its game (task 51.3)
+            setRefusal(serverErrorMessage(data.code, data.params, data.message) ?? uiMessage('common.actionFailed'));
         };
         const onOver = (data: GameMessage) => {
             if (!own(data)) return;
@@ -185,6 +205,7 @@ export function Chess960LiveGame() {
         gameSocket.on('draw_declined', onDrawDeclined);
         gameSocket.on('rematch_offered', onRematchOffered);
         gameSocket.on('rematch_declined', onRematchDeclined);
+        gameSocket.on('error', onError);
         return () => {
             gameSocket.off('match_found', onMatch);
             gameSocket.off('move_made', onMove);
@@ -193,6 +214,7 @@ export function Chess960LiveGame() {
             gameSocket.off('draw_declined', onDrawDeclined);
             gameSocket.off('rematch_offered', onRematchOffered);
             gameSocket.off('rematch_declined', onRematchDeclined);
+            gameSocket.off('error', onError);
         };
     }, []);
 
@@ -236,11 +258,32 @@ export function Chess960LiveGame() {
         const step = clickStep(game.fen, game.color, from, square);
         setFrom(step.from);
         if (!step.move) return;
-        if (myTurn) send(step.move);
-        else setPremove(step.move);
+        const promotion = promotionOf(step.move);
+        if (promotion) setPromotionAsk(promotion);
+        else play(step.move);
+    };
+
+    /** A finished move: sent on our turn, kept as the premove on the opponent's (the choice may outlast a turn change). */
+    const play = (move: string) => {
+        setPromotionAsk(null);
+        if (!game || result) return;
+        if (myTurn) send(move);
+        else setPremove(move);
     };
 
     const action = (name: string) => game && gameSocket.send(name, {game_id: game.gameId});
+
+    /**
+     * Resignation after the question (task 39.74, cold audit 13.12, the class of 39.68): the answer comes later, so it acts
+     * on the game as it is then - not if that game ended meanwhile or another one took the board.
+     */
+    const resign = async () => {
+        const asked = gameRef.current?.gameId;
+        if (!(await confirmAction(t('chess960.live.resignConfirm')))) return;
+        const now = gameRef.current;
+        if (!now || now.gameId !== asked || resultRef.current) return;
+        gameSocket.send('resign', {game_id: now.gameId});
+    };
 
     if (!game) {
         return (
@@ -276,8 +319,9 @@ export function Chess960LiveGame() {
             <div className="flex flex-col lg:flex-row gap-5 items-start">
                 <div className="w-full max-w-[480px] flex flex-col gap-1.5">
                     {bar(opponent, !result && turn !== game.color, 'c960-live-opponent')}
-                    <PuzzleBoard fen={displayFen(game.fen)} orientation={game.color} interactive={!result} onMove={() => undefined}
-                                 onSquare={onSquare} highlights={from ? [from] : premove ? [premove.slice(0, 2), premove.slice(2, 4)] : []}
+                    <PuzzleBoard fen={displayFen(game.fen)} orientation={game.color} interactive={!result} onMove={play}
+                                 onSquare={onSquare} promotionAsk={result ? null : promotionAsk}
+                                 onPromotionCancel={() => setPromotionAsk(null)} highlights={from ? [from] : premove ? [premove.slice(0, 2), premove.slice(2, 4)] : []}
                                  lastMove={game.lastMove ? {from: game.lastMove.slice(0, 2), to: game.lastMove.slice(2, 4)} : null}/>
                     {bar(me, !result && turn === game.color, 'c960-live-me')}
                 </div>
@@ -288,6 +332,9 @@ export function Chess960LiveGame() {
                         <p className="font-mono text-xs break-words" data-testid="c960-live-moves">
                             {numberedMoves(sans).join(' ')}
                         </p>
+                    )}
+                    {!result && refusal && (
+                        <p role="status" className="text-xs text-rose-300" data-testid="c960-live-refused">{renderUiMessage(refusal, t)}</p>
                     )}
                     {!result && premove && (
                         <p className="text-xs text-sky-300 flex items-center gap-2" data-testid="c960-live-premove">
@@ -323,7 +370,7 @@ export function Chess960LiveGame() {
                                         <Handshake size={14}/> {t('chess960.live.offerDraw')}
                                     </button>
                                     <button type="button" data-testid="c960-live-resign"
-                                            onClick={() => { if (window.confirm(t('chess960.live.resignConfirm'))) action('resign'); }}
+                                            onClick={() => { void resign(); }}
                                             className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-rose-900/60 hover:border-rose-500">
                                         <Flag size={14}/> {t('chess960.live.resign')}
                                     </button>

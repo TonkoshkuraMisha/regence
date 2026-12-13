@@ -218,6 +218,8 @@ export interface UseBotGameResult {
     resumeBotGame: (snapshot: BotGameSnapshot) => boolean;
     /** Flags of the game in progress for a snapshot: ladder, tournament game number, workshop opponent. */
     botGameInfo: () => { ladder: boolean; tournamentGameId: number | null; custom: CustomOpponent | null };
+    /** Which bot game this is: changes whenever a bot game is entered or left (task 39.68). */
+    botGameGeneration: () => number;
 }
 
 /**
@@ -672,6 +674,9 @@ export function useBotGame({
         return () => {
             isCancelled = true;
             if (delayTimer) clearTimeout(delayTimer);
+            // A cancelled request has no answer to clear the mark (task 45.19, E-8): a pause, a take-back or a resignation
+            // during the bot's turn left "thinking" on and the buttons disabled. The next bot turn sets it again.
+            setIsBotThinking(false);
         };
     }, [activeBot, game, myColor, gameOverResult, holdBot, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, setGame, setHistory, setViewIndex, clearPremove, setGameOverResult, setDrawOfferStatus, moveStartTime, botNameParam]);
 
@@ -711,6 +716,11 @@ export function useBotGame({
         ladder: ladderRef.current, tournamentGameId: tournamentGameRef.current, custom: customOpponentRef.current,
     }), []);
 
+    // The game as the last render saw it, for offerDrawToBot after its request (task 39.74): its closure holds the values
+    // from before the request, and meanwhile a flag may fall or the bot's move land. Written on every render.
+    const liveGameRef = useRef({game, gameOverResult});
+    liveGameRef.current = {game, gameOverResult};
+
     const offerDrawToBot = useCallback(async () => {
         if (!activeBot || gameOverResult) return;
         // In the ladder and tournament the server does not remember the bot's agreement: a draw there is on the board only.
@@ -725,16 +735,22 @@ export function useBotGame({
             ...(custom ? (custom.personalityId ? {personality_id: custom.personalityId} : {config: custom.config}) : {}),
         };
         setDrawOfferStatus(status('status.drawOfferSent'));
+        // The answer acts only on the game it was asked about, still in progress (task 39.74): a flag or the bot's mate
+        // while the request ran keeps the real result - no draw over it, no second count in the session, no second save.
+        const generation = saveGenerationRef.current;
+        const sameGameRunning = () => generation === saveGenerationRef.current && !liveGameRef.current.gameOverResult;
         try {
             const res = await apiResponse(`/bots/draw-offer`, {
                 method: 'POST',
                 body: JSON.stringify(body),
             });
+            if (!sameGameRunning()) return;
             if (!res.ok) {
                 setDrawOfferStatus(status('status.botDrawFailed'));
                 return;
             }
             const data = await res.json() as { accepted: boolean; comment: unknown };
+            if (!sameGameRunning()) return;
             setBotComment(botCommentMessage(data.comment));
             if (!data.accepted) {
                 setDrawOfferStatus(status('status.botDrawDeclined', {bot: botNameParam(activeBot)}));
@@ -745,17 +761,21 @@ export function useBotGame({
             setDrawOfferStatus(status('status.botDrawAccepted', {bot: botNameParam(activeBot)}));
             updateSessionStats(result);
             playOutcomeSound(result, myColorNow);
-            await saveBotGameToDatabase(activeBot, myColorNow, result, game, 'draw_agreement');
+            await saveBotGameToDatabase(activeBot, myColorNow, result, liveGameRef.current.game, 'draw_agreement');
         } catch {
-            setDrawOfferStatus(status('status.botDrawFailed'));
+            if (sameGameRunning()) setDrawOfferStatus(status('status.botDrawFailed'));
         }
     }, [activeBot, gameOverResult, game, setDrawOfferStatus, setGameOverResult, updateSessionStats, playOutcomeSound,
         saveBotGameToDatabase, botNameParam, myColorRef]);
+
+    // Which bot game this is: changes whenever a bot game is entered or left (saveGenerationRef). A handler that waits on the
+    // player compares it before and after, so two games against the same bot are told apart (task 39.68).
+    const botGameGeneration = useCallback(() => saveGenerationRef.current, []);
 
     return {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
         startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
-        resumeBotGame, botGameInfo,
+        resumeBotGame, botGameInfo, botGameGeneration,
     };
 }

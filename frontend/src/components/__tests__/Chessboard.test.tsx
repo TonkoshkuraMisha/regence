@@ -21,6 +21,7 @@ import {playMove} from '../../test/boardMoves';
 import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
 import {loadPendingSaves} from '../../services/pendingBotSave';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
+import {gameSocket} from '../../services/gameSocket';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -194,6 +195,27 @@ describe('move', () => {
     });
 });
 
+describe('live-game subscriptions (task 44.10)', () => {
+    // useGameSocket's handlers list every setter and callback of the board in their dependencies: had one of them a new
+    // identity each render, every move would drop the subscriptions and subscribe again, and an event arriving between
+    // the two would be lost.
+    it('moves and renders of the board keep the WebSocket subscriptions; nothing is resubscribed', async () => {
+        const subscriptions = () => vi.mocked(gameSocket.on).mock.calls.filter(([event]) => event === 'move_made').length;
+        const removals = () => vi.mocked(gameSocket.off).mock.calls.filter(([event]) => event === 'move_made').length;
+        await startBotGame('white');
+        const subscribed = subscriptions();
+        const removed = removals();
+        expect(subscribed).toBeGreaterThan(0);
+        await makeFirstMove('white');
+        await waitFor(() => expect(screen.getByText('e5')).toBeInTheDocument());
+        await act(async () => {
+            clickSquare('g1');
+        });
+        expect(subscriptions()).toBe(subscribed);
+        expect(removals()).toBe(removed);
+    });
+});
+
 describe('tap to move on a phone (production 06.12.2026)', () => {
     // A real tap: the press starts a drag on the piece, the finger is lifted on the same square, then the browser sends a
     // click to that square. That click used to toggle the selection off, so on a phone a piece could only be dragged.
@@ -358,6 +380,8 @@ describe('rematch', () => {
         expect(screen.queryByText(/You resigned/)).not.toBeInTheDocument();
         // A fresh game before the player's first move offers "Abort game" where "Resign" stands (owner, 08.12, task 44.7).
         expect(screen.getByTestId('bot-abort')).toBeInTheDocument();
+        // So a game with no moves cannot be "resigned" - it would say "You resigned" with nothing recorded (task 46.5, K-8).
+        expect(screen.queryByRole('button', {name: /Resign/})).toBeNull();
     });
 });
 
@@ -473,13 +497,13 @@ describe('a game with a bot from an arbitrary position', () => {
 
         await loadFen(KQ_VS_K);
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-        expect(squareEl('h7').querySelector('img')?.getAttribute('alt')).toBe('wq');
+        expect(squareEl('h7').querySelector('img')?.getAttribute('alt')).toBe('white queen');
         expect(squareEl('e2').querySelector('img')).toBeNull();
         // Reset returns the ordinary setup even without moves made.
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Reset board/}));
         });
-        expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('wp');
+        expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('white pawn');
     });
 
     it('a game with a bot starts from the position on the board and is saved together with it', async () => {
@@ -492,7 +516,7 @@ describe('a game with a bot from an arbitrary position', () => {
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /White/}));
         });
-        expect(squareEl('h7').querySelector('img')?.getAttribute('alt')).toBe('wq');
+        expect(squareEl('h7').querySelector('img')?.getAttribute('alt')).toBe('white queen');
 
         // Qa7# — mate; the game goes to the server with the start position.
         clickSquare('h7');
@@ -592,7 +616,7 @@ describe('a game with a bot from an arbitrary position', () => {
             fireEvent.click(screen.getByRole('button', {name: /White/}));
         });
 
-        expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('wp');
+        expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('white pawn');
         expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/bots/save-game'))).toBe(false);
     });
 
@@ -608,7 +632,7 @@ describe('a game with a bot from an arbitrary position', () => {
         });
         // I play White, the opponent gives the odds — Black has no b8 knight, White has everything in place.
         expect(squareEl('b8').querySelector('img')).toBeNull();
-        expect(squareEl('b1').querySelector('img')?.getAttribute('alt')).toBe('wn');
+        expect(squareEl('b1').querySelector('img')?.getAttribute('alt')).toBe('white knight');
     });
 
     it('on the ordinary setup there is no "from a position" choice', async () => {
@@ -745,15 +769,15 @@ describe('keyboard', () => {
             squareEl(square).focus();
         }
         fireEvent.keyDown(document.activeElement as HTMLElement, {key: 'ArrowUp'});
-        await waitFor(() => expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('wp'));
+        await waitFor(() => expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('white pawn'));
         fireEvent.keyDown(document.activeElement as HTMLElement, {key: 'ArrowRight'});
-        await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp'));
+        await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('white pawn'));
         // A keyboard player who came with Tab still moves across the board with the arrows.
         fireEvent.keyDown(document, {key: 'Tab'});
         const focused = document.activeElement as HTMLElement;
         fireEvent.keyDown(focused, {key: 'ArrowLeft'});
         expect(document.activeElement).not.toBe(focused);
-        expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp');
+        expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('white pawn');
     });
 
     it('arrows page through the moves, the handler is registered once', async () => {
@@ -771,11 +795,11 @@ describe('keyboard', () => {
         clickSquare('e2');
         clickSquare('e4');
         fireEvent.keyDown(window, {key: 'ArrowLeft'});
-        await waitFor(() => expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('wp'));
+        await waitFor(() => expect(squareEl('e2').querySelector('img')?.getAttribute('alt')).toBe('white pawn'));
         expect(squareEl('e4').querySelector('img')).toBeNull();
 
         fireEvent.keyDown(window, {key: 'ArrowDown'});
-        await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('wp'));
+        await waitFor(() => expect(squareEl('e4').querySelector('img')?.getAttribute('alt')).toBe('white pawn'));
 
         // Two window listeners, each registered once and never again: Escape and the shared move keys.
         expect(addListener.mock.calls.filter(([type]) => type === 'keydown')).toHaveLength(2);

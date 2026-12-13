@@ -11,6 +11,8 @@ import {useI18n} from '../../i18n';
 import {fetchOpenings, MAX_FAVORITE_OPENINGS} from '../../services/personalities';
 import type {OpeningEntry} from '../../services/personalities';
 import {quietFailure} from '../../services/failures';
+import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
+import type {UiMessage} from '../../i18n';
 
 type Side = 'white' | 'black';
 
@@ -50,12 +52,16 @@ function SidePicker({side, value, onChange}: { side: Side; value: string[]; onCh
     const {t} = useI18n();
     const [query, setQuery] = useState('');
     const [results, setResults] = useState<OpeningEntry[]>([]);
+    // A failed search says so (task 48.12) - an empty list would read as "no such opening".
+    const [searchError, setSearchError] = useState<UiMessage | null>(null);
+    const [attempt, retry] = useRetry();
     const known = useOpeningNames(value);
     const full = value.length >= MAX_FAVORITE_OPENINGS;
 
     // Search by name: from two characters, with a 250 ms pause after typing (not a request per letter), up to 8 rows.
     useEffect(() => {
         const text = query.trim();
+        setSearchError(null);
         if (text.length < 2 || full) {
             setResults([]);
             return;
@@ -65,13 +71,17 @@ function SidePicker({side, value, onChange}: { side: Side; value: string[]; onCh
             fetchOpenings({q: text}).then((found) => {
                 for (const entry of found) names.set(entry.epd, entry);
                 if (alive) setResults(found.slice(0, 8));
-            }).catch(() => alive && setResults([]));
+            }).catch((err) => {
+                if (!alive) return;
+                setResults([]);
+                setSearchError(loadFailure(err));
+            });
         }, 250);
         return () => {
             alive = false;
             clearTimeout(timer);
         };
-    }, [query, full]);
+    }, [query, full, attempt]);
 
     const add = (entry: OpeningEntry) => {
         if (value.includes(entry.epd) || full) return;
@@ -102,6 +112,7 @@ function SidePicker({side, value, onChange}: { side: Side; value: string[]; onCh
                        data-testid={`openings-search-${side}`}
                        className="px-2 py-1 rounded bg-black/50 border border-amber-800/60 text-boxwood-light"/>
             )}
+            {searchError && <LoadFailed error={searchError} onRetry={retry} testId={`openings-search-failed-${side}`}/>}
             {results.length > 0 && (
                 <ul className="flex flex-col bg-black/50 rounded border border-amber-900/50 max-h-40 overflow-y-auto">
                     {results.map((entry) => (

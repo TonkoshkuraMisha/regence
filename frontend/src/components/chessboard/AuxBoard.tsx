@@ -4,7 +4,7 @@
 // coach panel (CoachPanel), so only in a game against a bot and on the free board. Everything is computed in the browser
 // (chess.js), the server is not involved.
 
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent, ReactNode} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
@@ -13,6 +13,9 @@ import type {PromotionPiece} from './boardUtils';
 import {PromotionDialog} from './PromotionDialog';
 import type {PendingPromotion} from './types';
 import {XrayOverlay} from '../xray/XrayOverlay';
+import {useBoardKeyboard} from './hooks/useBoardKeyboard';
+import {squareLabel} from '../../services/a11y/speech';
+import type {Translate} from '../../services/a11y/speech';
 import type {XrayMode} from '../xray/useXraySettings';
 
 interface Props {
@@ -97,6 +100,8 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
         const piece = board.get(square as never);
         setSelected(piece && piece.color === board.turn() ? square : null);
     };
+    // The squares are buttons for the keyboard and screen readers, as on the main and the puzzle board (task 48.14).
+    const boardKeys = useBoardKeyboard(`${files[0]}${ranks[0]}`, flipped, click);
 
     /** Move from -> to if it is legal; promotion goes through a piece choice. */
     const attempt = (from: string, to: string) => {
@@ -114,8 +119,11 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
         setDrag({from: square, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, moved: false});
     };
 
-    // While a piece is being dragged, movement and release are caught on window: the pointer may leave the board edge. The effect
-    // deliberately has no dependency list: the subscription refreshes on every render and sees fresh drag and attempt.
+    // While a piece is being dragged, movement and release are caught on window: the pointer may leave the board edge. The
+    // subscription is renewed with every drag change (each pointer move) and reaches the latest attempt through a ref, so
+    // the release always plays on the current board (task 44.10: no effect without a dependency list).
+    const attemptRef = useRef(attempt);
+    attemptRef.current = attempt;
     useEffect(() => {
         if (!drag) return;
         const move = (event: PointerEvent) => setDrag((current) => current && {
@@ -124,7 +132,7 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
         });
         const up = (event: PointerEvent) => {
             const target = auxSquareAt(event.clientX, event.clientY);
-            if (drag.moved && target && target !== drag.from) attempt(drag.from, target);
+            if (drag.moved && target && target !== drag.from) attemptRef.current(drag.from, target);
             setDrag(null);
         };
         window.addEventListener('pointermove', move);
@@ -135,7 +143,7 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
             window.removeEventListener('pointerup', up);
             window.removeEventListener('pointercancel', up);
         };
-    });  // eslint-disable-line react-hooks/exhaustive-deps
+    }, [drag]);
 
     const dragged = drag?.moved ? board.get(drag.from as never) : null;
     // X-ray side: usually the one to move on this board; with "Show for the opponent" it is the opposite.
@@ -157,13 +165,17 @@ export function AuxBoard({fen, flipped, lightColor, darkColor, renderPiece, onCl
                 </button>
             </div>
             <div className="relative">
-            <div className="grid grid-cols-8 grid-rows-8 w-full aspect-square border border-black/60 rounded-[2px] overflow-hidden">
+            <div className="grid grid-cols-8 grid-rows-8 w-full aspect-square border border-black/60 rounded-[2px] overflow-hidden"
+                 role="group" aria-label={t('a11y.board')}>
                 {ranks.map((rank) => files.map((file) => {
                     const square = `${file}${rank}`;
                     const piece = board.get(square as never);
                     const isDark = (FILES.indexOf(file) + Number(rank)) % 2 === 1;
                     return (
                         <div key={square} data-aux-square={square} onClick={() => click(square)}
+                             {...boardKeys.squareProps(square)}
+                             aria-pressed={selected === square}
+                             aria-label={squareLabel(square, piece || null, t as Translate)}
                              onPointerDown={(event) => pointerDown(square, event)}
                              style={{backgroundColor: isDark ? darkColor : lightColor}}
                              className="relative flex items-center justify-center cursor-pointer">

@@ -13,6 +13,7 @@ import type {AchievementsData} from '../../services/social';
 import {useI18n} from '../../i18n';
 import {useKidMode} from '../../services/kidMode';
 import type {MessageKey} from '../../i18n';
+import {quietFailure} from '../../services/failures';
 
 /** Profile achievements block: unlocked first, then locked with progress; for someone else's profile without the "share" button. */
 export function Achievements({username}: { username: string }) {
@@ -25,7 +26,10 @@ export function Achievements({username}: { username: string }) {
 
     useEffect(() => {
         if (!getToken()) return;
-        socialApi.relation(username).then((r) => setOwn(r.self)).catch(() => setOwn(false));
+        socialApi.relation(username).then((r) => setOwn(r.self)).catch((err) => {
+            quietFailure('own profile check')(err);
+            setOwn(false);
+        });
     }, [username]);
 
     useEffect(() => {

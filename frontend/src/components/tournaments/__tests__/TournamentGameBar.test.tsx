@@ -95,6 +95,31 @@ describe('tournament game bar', () => {
     });
 });
 
+describe('tournament game bar: a failed poll (task 45.19, E-5)', () => {
+    it('one dropped request does not end the waiting: the bar polls again and shows "Next game"', async () => {
+        vi.useFakeTimers({shouldAdvanceTime: true});
+        let call = 0;
+        const waitingState = tournament([game(31, 1, 1, 2, '1-0'), game(32, 1, 3, 4, null)], 1);
+        const readyState = tournament([game(31, 1, 1, 2, '1-0'), game(32, 1, 3, 4, '1/2-1/2'), game(41, 2, 3, 1, null)], 2);
+        vi.stubGlobal('fetch', vi.fn(async () => {
+            call += 1;
+            if (call === 2) return {ok: false, status: 503, json: async () => ({})} as Response;   // the dropped poll
+            const body = call === 1 ? waitingState : readyState;
+            return {ok: true, status: 200, json: async () => body} as Response;
+        }));
+        render(<MemoryRouter><TournamentGameBar tournamentId={7} tournamentGameId={31} gameOver/></MemoryRouter>);
+        expect(await screen.findByTestId('tournament-bar-waiting')).toBeInTheDocument();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(3100);       // the poll that fails
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(3100);       // and the one after it
+        });
+        expect(await screen.findByTestId('tournament-next-game')).toBeInTheDocument();
+        expect(call).toBeGreaterThanOrEqual(3);
+    });
+});
+
 describe('the way back into a tournament', () => {
     it('the home page: tournaments where a player\'s game is waiting', async () => {
         stub({'/tournaments': () => [

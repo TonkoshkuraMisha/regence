@@ -60,15 +60,15 @@ describe('LessonPlayer: demonstration', () => {
         expect(screen.getByTestId('board-arrow-e2e4')).toBeInTheDocument();
         await tick(4000);
         // The knight is placed on e5, the pawn went e2-e4, the styling is cleared.
-        expect(pieceOn('e5')).toBe('wn');
-        expect(pieceOn('e4')).toBe('wp');
+        expect(pieceOn('e5')).toBe('white knight');
+        expect(pieceOn('e4')).toBe('white pawn');
         expect(screen.queryByTestId('board-arrow-e2e4')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', {name: 'Show again'}));
         expect(pieceOn('e5')).toBeNull();
-        expect(pieceOn('e2')).toBe('wp');
+        expect(pieceOn('e2')).toBe('white pawn');
         await tick(4000);
-        expect(pieceOn('e4')).toBe('wp');
+        expect(pieceOn('e4')).toBe('white pawn');
     });
 });
 

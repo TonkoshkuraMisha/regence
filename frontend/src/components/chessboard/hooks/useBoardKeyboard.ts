@@ -3,7 +3,7 @@
 // had focus, otherwise the top-left on screen), arrows move focus across the screen (for a flipped board too, by screen,
 // stepSquare from services/a11y/speech.ts), Enter or Space does the same as a click on a square. The square label ("e4, white
 // knight") is set by the board itself, squareLabel. The arrows move across the board only when the player came to it
-// with Tab: after a click on a square they page the game's moves (services/a11y/focusSource.ts, useMoveNavigationKeys). Shared by the main board (Chessboard.tsx) and the puzzle and trainer board
+// with Tab: after a click on a square they page the game's moves (services/a11y/focusSource.ts, useMoveNavigationKeys). Shared by the main board (Chessboard.tsx), the auxiliary board (AuxBoard.tsx, task 48.14) and the puzzle and trainer board
 // (puzzles/PuzzleBoard.tsx). No network or data.
 
 import {useRef, useState} from 'react';

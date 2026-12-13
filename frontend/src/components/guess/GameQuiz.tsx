@@ -8,7 +8,7 @@ import {useI18n} from '../../i18n';
 import type {MessageKey} from '../../i18n';
 import {guessApi} from '../../services/guess';
 import type {QuizQuestion, QuizResult} from '../../services/guess';
-import {showFailure} from '../../services/failures';
+import {quietFailure, showFailure} from '../../services/failures';
 
 /** Move code like "12w" means "Move 12, White"; the other option codes come from the guess.quiz.option.<code> catalog. */
 const MOVE_CODE = /^\d+[wb]$/;
@@ -20,7 +20,8 @@ export function GameQuiz({gameId}: { gameId: number }) {
     const [result, setResult] = useState<QuizResult | null>(null);
 
     useEffect(() => {
-        guessApi.quiz(gameId).then((r) => setQuestions(r.questions)).catch(() => setQuestions(null));
+        // An extra under the game: without it the page works, so a failure is only logged (task 48.12).
+        guessApi.quiz(gameId).then((r) => setQuestions(r.questions)).catch(quietFailure('game quiz'));
     }, [gameId]);
 
     if (!questions || questions.length === 0) return null;

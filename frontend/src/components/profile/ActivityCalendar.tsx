@@ -42,7 +42,7 @@ const COMPACT_CELL_PX = 16;
 
 /** The calendar block; nothing inside until the data arrive (its height is reserved, so the page does not jump). */
 export function ActivityCalendar({username, compact = false}: { username: string; compact?: boolean }) {
-    const {t, tp, language} = useI18n();
+    const {t, tp, date: formatDate} = useI18n();
     const [data, setData] = useState<ActivityCalendarData | null>(null);
     const strip = useRef<HTMLDivElement>(null);
 
@@ -68,15 +68,11 @@ export function ActivityCalendar({username, compact = false}: { username: string
         if (strip.current) strip.current.scrollLeft = strip.current.scrollWidth;
     }, [grid]);
 
-    const dayFormat = useMemo(() => new Intl.DateTimeFormat(language, {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'}),
-        [language]);
-    const monthFormat = useMemo(() => new Intl.DateTimeFormat(language, {month: 'short', timeZone: 'UTC'}), [language]);
-    const weekdayFormat = useMemo(() => new Intl.DateTimeFormat(language, {weekday: 'short', timeZone: 'UTC'}), [language]);
     // 2024-01-01 was a Monday: row r is that date plus r days.
-    const weekdayLabel = (row: number) => weekdayFormat.format(new Date(Date.UTC(2024, 0, 1 + row)));
+    const weekdayLabel = (row: number) => formatDate(Date.UTC(2024, 0, 1 + row), 'utcWeekday');
 
     const label = (day: string, games: number, visited: boolean) => {
-        const date = dayFormat.format(asDate(day));
+        const date = formatDate(asDate(day), 'utcLongDay');
         if (games > 0) return tp('profile.activity.dayGames', games, {date});
         return visited ? t('profile.activity.dayVisit', {date}) : t('profile.activity.dayNone', {date});
     };
@@ -108,7 +104,7 @@ export function ActivityCalendar({username, compact = false}: { username: string
                                         <span key={`m${column}`} className="text-[11px] text-boxwood/70 whitespace-nowrap leading-none"
                                               // Compact: a zero-width label runs over the next narrow column instead of widening its own.
                                               style={{height: MONTH_ROW_PX, gridColumn: column + 1, gridRow: 1, ...(compact ? {width: 0} : {})}} aria-hidden>
-                                            {start ? monthFormat.format(new Date(Date.UTC(2024, start.month, 1))) : ''}
+                                            {start ? formatDate(Date.UTC(2024, start.month, 1), 'utcMonth') : ''}
                                         </span>
                                     );
                                 })}

@@ -40,7 +40,7 @@ export function MiniDiagram({fen, size = 160}: { fen: string; size?: number }) {
             {board.flatMap((row, r) => row.map((piece, f) => (
                 <div key={`${r}${f}`} className="flex items-center justify-center"
                      style={{backgroundColor: (r + f) % 2 === 1 ? theme.dark : theme.light}}>
-                    {piece && <img src={getPieceSvgUrl(pieces, piece.color, piece.type)} alt="" draggable={false} className="w-[88%] h-[88%]"/>}
+                    {piece && <img loading="lazy" decoding="async" src={getPieceSvgUrl(pieces, piece.color, piece.type)} alt="" draggable={false} className="w-[88%] h-[88%]"/>}
                 </div>
             )))}
         </div>

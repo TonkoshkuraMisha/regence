@@ -8,6 +8,8 @@
 # mounted at PREVIOUS_DIR) without overwriting; files no release has needed for KEEP_DAYS days are removed (a copy keeps
 # the time of its first deploy). nginx serves /assets/ from the current release first and from this archive second
 # (nginx_locations.inc, @previous_release). The directories are variables so tests/test_previous_assets.py can run it.
+# Keeping old files is a convenience: when the copy or the cleanup fails (a full or read-only volume) the script warns and
+# lets nginx start - before, `set -e` stopped the entrypoint and web restarted in a loop (cold audit 13.12, task 39.77).
 set -eu
 
 ASSETS_DIR="${ASSETS_DIR:-/usr/share/nginx/html/assets}"
@@ -19,6 +21,10 @@ if [ ! -d "$ASSETS_DIR" ] || [ ! -d "$PREVIOUS_DIR" ]; then
     echo "keep-previous-assets: $ASSETS_DIR or $PREVIOUS_DIR is missing, nothing kept" >&2
     exit 0
 fi
-cp -R -n "$ASSETS_DIR"/. "$PREVIOUS_DIR"/
-find "$PREVIOUS_DIR" -type f -mtime +"$KEEP_DAYS" -delete
+if ! cp -R -n "$ASSETS_DIR"/. "$PREVIOUS_DIR"/; then
+    echo "keep-previous-assets: copying into $PREVIOUS_DIR failed (full or read-only?), this release is not kept" >&2
+fi
+if ! find "$PREVIOUS_DIR" -type f -mtime +"$KEEP_DAYS" -delete; then
+    echo "keep-previous-assets: removing old files from $PREVIOUS_DIR failed" >&2
+fi
 echo "keep-previous-assets: $(find "$PREVIOUS_DIR" -type f | wc -l) files of this and earlier releases kept" >&2

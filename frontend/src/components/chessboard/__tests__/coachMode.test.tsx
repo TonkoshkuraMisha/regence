@@ -385,6 +385,28 @@ describe('AuxBoard', () => {
         expect(onClose).toHaveBeenCalled();
     });
 
+    it('plays a move from the keyboard alone: squares are labelled buttons, arrows move, Enter selects and moves (task 48.14)', () => {
+        render(<AuxBoard fen={new Chess().fen()} flipped={false} lightColor="#eee" darkColor="#555"
+                         renderPiece={renderPiece} onClose={vi.fn()}/>);
+        expect(screen.getByRole('group', {name: /^Chessboard./})).toBeInTheDocument();
+        expect(auxSquare('e2')).toHaveAttribute('role', 'button');
+        expect(auxSquare('e2')).toHaveAttribute('aria-label', 'e2, white pawn');
+        expect(auxSquare('e4')).toHaveAttribute('aria-label', 'e4, empty');
+        expect(document.querySelectorAll('[data-aux-square][tabindex="0"]')).toHaveLength(1);   // one square in the Tab order
+
+        fireEvent.keyDown(document, {key: 'Tab'});          // a keyboard player comes with Tab (focusSource.ts)
+        act(() => auxSquare('e3').focus());
+        fireEvent.keyDown(auxSquare('e3'), {key: 'ArrowDown'});
+        expect(document.activeElement).toBe(auxSquare('e2'));
+        fireEvent.keyDown(auxSquare('e2'), {key: 'Enter'});
+        expect(auxSquare('e2')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.keyDown(auxSquare('e2'), {key: 'ArrowUp'});
+        fireEvent.keyDown(auxSquare('e3'), {key: 'ArrowUp'});
+        fireEvent.keyDown(auxSquare('e4'), {key: ' '});
+        expect(screen.getByTestId('aux-moves').textContent).toBe('e4');
+        expect(auxSquare('e4')).toHaveAttribute('aria-label', 'e4, white pawn');
+    });
+
     it('a foreign move is not selected, a1 is a dark square, flip', () => {
         render(<AuxBoard fen={new Chess().fen()} flipped lightColor="#eee" darkColor="#555"
                          renderPiece={renderPiece} onClose={vi.fn()}/>);

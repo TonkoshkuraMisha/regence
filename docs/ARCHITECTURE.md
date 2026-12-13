@@ -49,8 +49,9 @@ a monthly restore drill — task 35.11). Details — `DEPLOY.md`.
    `src/models/`. Every connection runs under the session limits of `src/db/session.server_settings` (task 43.6: a
    statement 60 s, a lock wait 10 s, an idle transaction 5 min; the workers 15 min, the one-off jobs none); a refusal by
    them is `db_busy` (503, a WebSocket refusal), not a 500. One random row of a filtered query (a puzzle, a defence
-   drill) is `src/db/sampling.pick_random` - a random id pivot on the primary key, not `ORDER BY random()` over every
-   matching row (task 43.14).
+   drill) is `src/db/sampling.pick_random`, not `ORDER BY random()` over every matching row (task 43.14), and it is even
+   whatever the import order (task 39.70): up to `EXACT_PICK_LIMIT` matches one of their distinct ids, above it the
+   first hit among `PIVOT_CANDIDATES` random ids inside the matches' own id range.
 4. The response is data and **codes**, not texts. A failure is a code from the registry `src/core/errors.py` with
    parameters; the client assembles the text in the player's language from the catalogs
    `frontend/src/i18n/messages/{en,uk}.ts`.
@@ -68,7 +69,9 @@ before the response is sent to the network (`ActionContext.release_db`). Every s
 a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
 on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
 `connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
-sockets and a board is never refused.
+sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
+or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
+socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67).
 
 ## 3. Where the data lives
 
@@ -83,7 +86,7 @@ sockets and a board is never refused.
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
-| Custom tournaments (sprint 47) | `events`, `event_invites` | `events.py` |
+| Custom tournaments (sprint 47) | `events`, `event_invites`, `event_actions` | `events.py` |
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
@@ -220,7 +223,8 @@ For each section: what it does → files → where the data comes from → how i
   `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
   at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
-  `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
+  `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
+  games, puzzles, ladder - are named systems of `elo.py`),
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
 - **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;
@@ -437,7 +441,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Conferences.** The player specifies their country themselves (`users.country`); the country determines the
   conference (250 codes in `conferences.COUNTRIES`). The conference is remembered when entering an arena; the 10 best
   players of a conference count toward the arena's score; the Conference Cup is the sum of the arena scores of the
-  month. A conference can be changed once a season.
+  month. Which tournaments a season table counts is one rule, `arena.season_arena`: the site's own only (no custom
+  tournament), every format for the Cup (`CUP_FORMATS`), arenas only for the player league (`LEAGUE_FORMATS`). A conference can be changed once a season.
 - **Conference matches** (`conference_match_rules.py` — pure rules, the arena format `match` in `arena.py`): every
   Saturday two conferences play a round-robin (10 pairs, the host alternates by round), a shared evening or 19:00 of
   the host. Only players of the two conferences can sign up, up to an hour before the start; at the start the rosters
@@ -653,6 +658,10 @@ For each section: what it does → files → where the data comes from → how i
   server code or in component markup: the server returns codes, the client returns texts from the catalogs. This is
   checked by the tests `language_policy` (no Russian anywhere), `error_codes`, `bot_content_keys` and the catalog tests on
   the client (identical keys and parameters in both languages).
+- **Dates and numbers** become text only in `frontend/src/i18n/format.ts` (task 49.10): a screen names a style of the
+  `DATE_STYLES` registry (`useI18n().date(value, style)`, `.number(value)`), and the text follows the site's language, not
+  the browser's. The guard `tests/test_date_format_guard.py` fails on `toLocale*String`, `Intl.*Format` or `date-fns`
+  anywhere else in the client.
 - **Appearance:** boards, piece sets, theme bundles, backgrounds, sounds (`frontend/src/config/boardAppearance.ts`,
   `themePresets.ts`, `services/soundEngine.ts`). Every asset has a free licence and an entry in `ATTRIBUTION.md` (test
   `assets_licensing`).
@@ -686,7 +695,10 @@ For each section: what it does → files → where the data comes from → how i
   events.
 - **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
   a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
-  removed by a release reloads the page once (task 41.31, 41.35).
+  removed by a release reloads the page once (task 41.31, 41.35). Windows loaded on demand (sign-in, Google sign-up, new
+  terms, problem report) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
+  is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
+  caught error through `services/renderErrors.ts`.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).
@@ -737,14 +749,26 @@ For each section: what it does → files → where the data comes from → how i
   free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
   hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
   under its root lock.
+- **The organiser's log and removing a player** (task 47.5c; section 15.7): `event_actions` records announced,
+  cancelled and removed (with a reason code from `REMOVE_REASONS`, never free text) in the transaction of the action.
+  `POST /events/{id}/remove` takes the entry id from `GET /events/{id}/players` (the organiser's list; an entry id,
+  never an account id, so a hidden child's id does not leak) - before the start the seat is freed, after it the player
+  is withdrawn and keeps every result; the player is told (`event_removed`, push too) and entry refuses them
+  (`event_removed`), asked under the arena row lock that removal holds. `GET /events/{id}/log` is for the organiser,
+  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked.
 - **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
   event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
-  - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code and cancel). The games and
-  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). No menu link
-  until the flag is on. `frontend/src/components/events/`, `services/events.ts`, `services/eventWizard.ts`.
-- **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
+  - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code, cancel, the list of
+  players with removal and the log, task 47.5c). The games and
+  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). The menu item
+  ("Play" group) appears only while the flag is on: `GET /beta/config` carries `custom_events`, and `navGroups`
+  hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`,
+  `services/events.ts`, `services/eventWizard.ts`.
+- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`), `src/services/event_rules.py`,
+  `src/services/events.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`,
+  `integration/test_event_races`, `integration/test_event_remove_race`.
 
 ## 5. Background and scheduled tasks
 
@@ -804,9 +828,12 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
   the free board's FEN field and reset, `chessboard/SandboxTools.tsx`); the words — `services/a11y/speech.ts` (keys
   `a11y.*`). In blindfold play hidden pieces are not named.
-- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window) and the colour glyphs of
+- `components/ui/` — shared design components (page, cards, buttons, labels, tabs, window; `useDialogFocus` keeps the
+  keyboard inside every dialog, task 48.8; `ConfirmHost` answers every `confirmAction` of `services/confirm.ts` instead
+  of the browser's `window.confirm`, task 48.9) and the colour glyphs of
   site functions (`ui/glyphs/`: `glyphArt.tsx` holds the drawings and style rules, `Glyph.tsx` draws one); rules —
   `docs/ARCHITECTURE.md#regence-shared-design-components`, showcase — `/design`. The interface font Inter is bundled (`main.tsx`, `index.css`).
+- `hooks/` — hooks shared across sections: `useTick` (repeating work paused in a hidden tab, task 48.18).
 - `components/<section>/` — section pages; `services/<section>.ts` — calls to that section's API, all through
   `services/http.ts` (profile — `profile.ts`, account — `account.ts`, game viewing and review — `analysis.ts`, ladder —
   `ladder.ts`, Fischer random chess — `chess960.ts`, exams — `exam.ts`); shared rules without the network also live
@@ -814,7 +841,10 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `chessboard/hooks/useBoardKeyboard.ts` (the main board and the puzzle boards), game chat — `chessboard/gameChat.ts`
   (the main board and the 960 game); text limits — `config/textLimits.ts`; `config/` — appearance and bot data;
   `content/` — educational content; `trainers/` — trainer logic.
-- `i18n/` — the three message catalogs and the translation functions; `test/` — shared test fixtures.
+- `i18n/` — the message catalogs, the translation functions and the one date and number formatter (`format.ts`); a link
+  may ask for a language (`?lang=uk`, the hreflang alternates of `index.html`), and the tab title follows the page and
+  the language (`components/nav/useDocumentTitle.ts`, names from the menu registry, task 48.11); `test/` — shared test
+  fixtures.
 
 ## 7. Rules that must not be broken, and how they are checked
 

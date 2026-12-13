@@ -54,7 +54,7 @@ describe('playing against the tables', () => {
         open('kq_center');
         await playMove('b1', 'f1');
         expect(await screen.findByTestId('endgame-moves')).toHaveTextContent('Moves: 1 · optimum 9 · limit 17');
-        expect(cell('e4').querySelector('img')?.getAttribute('alt')).toBe('bk');
+        expect(cell('e4').querySelector('img')?.getAttribute('alt')).toBe('black king');
         const body = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
         expect(body.fen).toContain('8/8/8/4k3/8/8/8/K4Q2 b');
     });
@@ -82,7 +82,7 @@ describe('tablebases unavailable — the engine replies', () => {
         await playMove('b1', 'f1');
         expect(await screen.findByTestId('endgame-engine-fallback')).toHaveTextContent('The endgame tablebases are unavailable right now');
         expect(screen.queryByTestId('endgame-result')).toBeNull();
-        expect(cell('e4').querySelector('img')?.getAttribute('alt')).toBe('bk');
+        expect(cell('e4').querySelector('img')?.getAttribute('alt')).toBe('black king');
     });
 
     it('verdict rules: for the tables — strict, for the engine — only a clear evaluation', () => {

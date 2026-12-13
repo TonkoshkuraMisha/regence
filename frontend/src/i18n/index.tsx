@@ -4,7 +4,6 @@
 // including in tests where they are rendered one by one.
 
 import {Fragment, useMemo, useSyncExternalStore, type ReactNode} from 'react';
-import {enUS, uk as ukDateLocale, type Locale} from 'date-fns/locale';
 import {
     detectLanguage,
     interpolate,
@@ -18,10 +17,12 @@ import {
     type PluralKey,
     type TextKey,
 } from './core';
+import {formatDate, formatNumber, type DateStyle, type DateValue} from './format';
 import {en, type Messages} from './messages/en';
 
 export * from './core';
 export {LANGUAGE_NATIVE_NAMES, LANGUAGE_SHORT_LABELS} from './messages/languageNames';
+export {DATE_STYLES, dayKey, formatDate, formatNumber, type DateStyle, type DateValue} from './format';
 export type {Messages};
 
 /**
@@ -56,8 +57,6 @@ export async function loadAllCatalogs(): Promise<void> {
 export type MessageKey = TextKey<Messages>;
 export type MessagePluralKey = PluralKey<Messages>;
 
-const DATE_LOCALES: Record<Language, Locale> = {en: enUS, uk: ukDateLocale};
-
 export const LANGUAGE_STORAGE_KEY = 'regence_language';
 
 function readStoredLanguage(): Language | null {
@@ -76,11 +75,22 @@ function browserLanguages(): readonly string[] {
     return navigator.language ? [navigator.language] : [];
 }
 
-// The player's own choice (stored by setLanguage) wins. Without one, the first visit follows the browser: Ukrainian for
+/**
+ * The language a link asks for (?lang=uk, task 48.11): the hreflang alternates of index.html point at it, so a search
+ * engine or a shared link shows that language. It never overrides the player's own stored choice and is not stored.
+ */
+function readUrlLanguage(): Language | null {
+    if (typeof window === 'undefined') return null;
+    const asked = new URLSearchParams(window.location.search).get('lang');
+    return isLanguage(asked) ? asked : null;
+}
+
+// The player's own choice (stored by setLanguage) wins; then a language the link asks for (?lang=). Without either, the
+// first visit follows the browser: Ukrainian for
 // a browser set to Ukrainian, English for every other language (owner decisions: English by default - 22.11; Ukrainian
 // for Ukrainian browsers - 06.12.2026, task 41.23, because a page left in English makes the browser offer its own
 // translation, which broke the page - 41.22). The guess is not stored, so it follows the browser until the player picks.
-let currentLanguage: Language = readStoredLanguage() ?? detectLanguage(browserLanguages());
+let currentLanguage: Language = readStoredLanguage() ?? readUrlLanguage() ?? detectLanguage(browserLanguages());
 const listeners = new Set<() => void>();
 
 function applyDocumentLanguage(language: Language) {
@@ -160,18 +170,16 @@ export function tp(key: MessagePluralKey, count: number, params?: Params): strin
     return translatePlural(currentLanguage, key, count, params);
 }
 
-/** date-fns locale of the current language - for date formatting outside components. */
-export function getDateLocale(): Locale {
-    return DATE_LOCALES[currentLanguage];
-}
-
 export interface I18n {
     language: Language;
     t: (key: MessageKey, params?: Params) => string;
     tp: (key: MessagePluralKey, count: number, params?: Params) => string;
     /** A message with elements substituted (links, emphasis): the whole sentence stays in the catalog. */
     rich: (key: MessageKey, params: Record<string, ReactNode | string | number>) => ReactNode;
-    dateLocale: Locale;
+    /** A date in the language's text, by a style of the registry (i18n/format.ts). */
+    date: (value: DateValue, style: DateStyle) => string;
+    /** A number with the language's digit grouping. */
+    number: (value: number) => string;
     setLanguage: (language: Language) => void;
 }
 
@@ -185,7 +193,8 @@ export function makeI18n(language: Language): I18n {
             const parts = interpolateParts<ReactNode>(template, params);
             return parts.map((part, index) => <Fragment key={index}>{part}</Fragment>);
         },
-        dateLocale: DATE_LOCALES[language],
+        date: (value, style) => formatDate(language, value, style),
+        number: (value) => formatNumber(language, value),
         setLanguage,
     };
 }

@@ -27,6 +27,8 @@ import type {AttachmentDraft} from './AttachmentPicker';
 import {FlaggedNotice, HeldNote, isTextFlagged, RulesLink, TextReportButton} from './Civility';
 import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits';
 import {quietFailure, showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -68,7 +70,10 @@ function DmSettingsPanel() {
     const [settings, setSettings] = useState<DmSettings | null>(null);
 
     useEffect(() => {
-        messagesApi.settings().then(setSettings).catch(() => setSettings(null));
+        messagesApi.settings().then(setSettings).catch((err) => {
+            quietFailure('message settings')(err);
+            setSettings(null);
+        });
     }, []);
 
     if (!settings) return null;
@@ -106,7 +111,7 @@ function ThreadView({username, initialAttach, onChanged}: {
     initialAttach: AttachmentDraft | null;
     onChanged: () => void;
 }) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [thread, setThread] = useState<Thread | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [body, setBody] = useState('');
@@ -144,14 +149,14 @@ function ThreadView({username, initialAttach, onChanged}: {
     useEffect(() => {
         setThread(null);
         load();
-        const timer = window.setInterval(load, POLL_MS);
+        const stop = everyWhileVisible(load, POLL_MS);   // paused in a hidden tab (task 48.18)
         const onMessage = (data: unknown) => {
             const from = (data as { from?: unknown } | null)?.from;
             if (typeof from === 'string' && from.toLowerCase() === username.toLowerCase()) load();
         };
         gameSocket.on('direct_message', onMessage);
         return () => {
-            window.clearInterval(timer);
+            stop();
             gameSocket.off('direct_message', onMessage);
         };
     }, [username, load]);
@@ -198,14 +203,14 @@ function ThreadView({username, initialAttach, onChanged}: {
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit();
     };
 
-    const toggleBlock = () => {
+    const toggleBlock = async () => {
         if (!thread) return;
         if (thread.blocked) {
             messagesApi.unblock(username).then(() => {
                 load();
                 notifyChanged();
             }).catch(showFailure());
-        } else if (window.confirm(t('dm.blockConfirm', {name: thread.username}))) {
+        } else if (await confirmAction(t('dm.blockConfirm', {name: thread.username}))) {
             messagesApi.block(username).then(() => {
                 load();
                 notifyChanged();
@@ -252,7 +257,7 @@ function ThreadView({username, initialAttach, onChanged}: {
                         )}
                         {m.attachment && <AttachmentCard attachment={m.attachment}/>}
                         <span className="flex items-center gap-2 text-[11px] text-boxwood/60 mt-0.5">
-                            {m.created_at && new Date(m.created_at).toLocaleString(dateLocale.code, {dateStyle: 'short', timeStyle: 'short'})}
+                            {m.created_at && date(m.created_at, 'short')}
                             {!m.mine && <TextReportButton subject={`dm:${m.id}`}/>}
                         </span>
                         {m.held && <HeldNote/>}
@@ -306,10 +311,10 @@ export function MessagesPage() {
     useEffect(() => {
         if (!getToken()) return;
         refresh();
-        const timer = window.setInterval(refresh, POLL_MS);
+        const stop = everyWhileVisible(refresh, POLL_MS);   // paused in a hidden tab (task 48.18)
         gameSocket.on('direct_message', refresh);
         return () => {
-            window.clearInterval(timer);
+            stop();
             gameSocket.off('direct_message', refresh);
         };
     }, [refresh]);

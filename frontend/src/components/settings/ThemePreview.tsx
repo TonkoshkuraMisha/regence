@@ -34,7 +34,7 @@ export function ThemePreview({preset, size = 168}: { preset: ThemePreset; size?:
                                 <BoardTextureLayer theme={theme} where="square" isDark={isDark}/>
                                 {LAST_MOVE.includes(square) && <div className="absolute inset-0" style={{backgroundColor: lastMoveColor(theme)}}/>}
                                 {piece && (
-                                    <img src={getPieceSvgUrl(preset.pieces, piece.color, piece.type)} alt="" draggable={false}
+                                    <img loading="lazy" decoding="async" src={getPieceSvgUrl(preset.pieces, piece.color, piece.type)} alt="" draggable={false}
                                          className="relative" style={getHarmoniousPieceStyle(preset.pieces, preset.board, piece.color)}/>
                                 )}
                             </div>

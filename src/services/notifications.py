@@ -34,12 +34,14 @@ logger = logging.getLogger(__name__)
 # reminder of the running deadline), the start of a simul the player joined, coaching clubs (task 25.3: a student
 # joined - to the coach, a new homework - to the students), a moderator's decision against the player with its reason
 # (moderation_action, DSA) and the fair-play flag set or removed, with the reason (fair_play_flag, task 36.5), custom
-# tournaments (sprint 47: an invitation, a tournament the organiser cancelled - to its players). A new
+# tournaments (sprint 47: an invitation, a tournament the organiser cancelled - to its players, a player the organiser
+# removed - to that player, with the reason code). A new
 # kind is added here and to the client catalogues; an unknown kind is a programmer error (assert in ``record``).
 KINDS = ("challenge", "rematch", "tournament_round", "report_answer", "workout_reminder", "post_comment",
          "arena_reminder", "arena_podium", "legends_week", "correspondence_challenge", "correspondence_accepted",
          "correspondence_move", "correspondence_draw", "correspondence_over", "correspondence_reminder", "simul_started",
-         "club_joined", "club_assignment", "moderation_action", "fair_play_flag", "event_invite", "event_cancelled")
+         "club_joined", "club_assignment", "moderation_action", "fair_play_flag", "event_invite", "event_cancelled",
+         "event_removed")
 # The payload keys that hold another player's username, per kind (task 51.2, GDPR): when that player's account is
 # anonymised, account_names.scrub rewrites these keys in everyone's notifications to the anonymous name. A guard test
 # (tests/test_account_name_scrub.py) fails when the code fills a payload key from a username that is not listed here.

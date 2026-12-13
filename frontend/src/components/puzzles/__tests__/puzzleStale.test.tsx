@@ -72,6 +72,6 @@ describe('PuzzlesPage: a late answer', () => {
             await vi.advanceTimersByTimeAsync(3000);
         });
         expect(screen.queryByTestId('puzzle-outcome')).toBeNull();
-        expect(square('d2').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(square('d2').querySelector('img')?.getAttribute('alt')).toBe('white rook');
     });
 });

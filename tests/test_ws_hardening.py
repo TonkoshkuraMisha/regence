@@ -125,3 +125,49 @@ def test_production_drops_loopback_cors_origins(monkeypatch):
     assert settings.allowed_origins == ["https://app.example"]
     monkeypatch.setattr(settings, "ENVIRONMENT", "development")
     assert "http://localhost:5173" in settings.allowed_origins
+
+
+# Task 42.18: the same-site rule also weighs the scheme, and production never trusts a loopback site address.
+@pytest.mark.parametrize(("origin", "host", "scheme", "allowed"), [
+    ("http://regence.club", "regence.club", "https", False),   # a plain-text page reaching the TLS socket
+    ("https://regence.club", "regence.club", "https", True),
+    ("https://regence.club", "regence.club", "http", True),    # TLS ends before nginx (a CDN): the browser is on https
+    ("http://localhost:8080", "localhost:8080", "http", True),  # development without TLS
+    ("http://localhost:8080", "localhost:8080", None, True),    # no scheme known: the host rule alone, as before
+])
+def test_the_same_site_rule_refuses_a_plain_text_page_on_a_tls_socket(origin, host, scheme, allowed):
+    assert ws_origin_allowed(origin, set(), host, scheme) is allowed
+
+
+def test_the_endpoint_refuses_a_plain_text_page_behind_tls(client, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://regence.club")
+    headers = {"origin": "http://testserver", "x-forwarded-proto": "https"}
+    with pytest.raises(WebSocketDisconnect) as closed, client.websocket_connect(
+            "/api/v1/ws/matchmaking?ticket=whatever", headers=headers):
+        pass
+    assert closed.value.code == 1008
+    assert closed.value.reason == "Origin not allowed"
+
+
+def test_production_never_allows_a_loopback_site_address(monkeypatch):
+    monkeypatch.setattr(settings, "CORS_ORIGINS", [])
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "http://localhost:5173")
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    assert settings.ws_allowed_origins == set()
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    assert settings.ws_allowed_origins == {"http://localhost:5173"}
+
+
+@pytest.mark.parametrize(("environment", "url", "problem"), [
+    ("production", "https://regence.club", None),
+    ("production", "http://localhost:5173", "loopback"),
+    ("production", "http://127.0.0.1", "loopback"),
+    ("production", "http://regence.club", "not_https"),
+    ("development", "http://localhost:5173", None),
+])
+def test_a_wrong_site_address_in_production_is_named(monkeypatch, environment, url, problem):
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", url)
+    monkeypatch.setattr(settings, "ENVIRONMENT", environment)
+    assert settings.public_base_url_problem == problem

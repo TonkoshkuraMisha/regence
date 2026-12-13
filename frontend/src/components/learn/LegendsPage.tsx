@@ -22,7 +22,7 @@ export function LegendsPage() {
                 {CHAMPIONS_LIST.map((champ) => (
                     <li key={champ.id}>
                         <Link to={`/champions/${encodeURIComponent(champ.id)}`} className={CARD} data-testid={`legend-${champ.id}`}>
-                            <img src={champ.img} alt="" referrerPolicy="no-referrer"
+                            <img loading="lazy" decoding="async" src={champ.img} alt="" referrerPolicy="no-referrer"
                                  className="w-12 h-12 object-cover rounded-md shrink-0"/>
                             <span className="flex flex-col min-w-0">
                                 <span className="font-bold text-amber-200 truncate">{champ.name}</span>

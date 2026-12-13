@@ -23,6 +23,7 @@ import {solutionSan, toMove} from './puzzleNotation';
 import {SolutionReplay} from './SolutionReplay';
 import type {ReplayView} from './SolutionReplay';
 import {quietFailure} from '../../services/failures';
+import {COUNTDOWN_TICK_MS, secondsUntil} from '../../services/countdown';
 
 /** Exercise stage: idle -> loading -> solving -> waiting (waiting for the server or the opponent's reply) -> done. */
 type Phase = 'idle' | 'loading' | 'solving' | 'waiting' | 'done';
@@ -86,7 +87,9 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     const explorer = usePositionExplorer();
     const exploring = explorer.active && !replay;
 
-    const present = (view: DrillView) => {
+    // Stable (only state setters and the explorer's stable stop), so load can name it as a dependency (task 44.10).
+    const stopExploring = explorer.stop;
+    const present = useCallback((view: DrillView) => {
         setDrill(view);
         setFen(view.fen);
         setLine([]);
@@ -96,9 +99,9 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         setSolution(null);
         setSolutionLine([]);
         setReplay(null);
-        explorer.stop();
+        stopExploring();
         setPhase('solving');
-    };
+    }, [stopExploring]);
 
     const load = useCallback(async (inRun = false) => {
         // A new exercise: answers still in flight for the previous one are dropped, its timers stop (task 45.10).
@@ -120,7 +123,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
             setError(errorMessage(err, 'common.networkError'));
             setPhase('idle');
         }
-    }, [kind, piece, level, epoch]);
+    }, [kind, piece, level, epoch, present]);
 
     const finishRun = useCallback(async () => {
         try {
@@ -137,7 +140,10 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     useEffect(() => {
         if (!run) return;
         setSecondsLeft(run.seconds_left);
-        const interval = setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000);
+        // Counted from the deadline, not by ticks (task 45.19): a hidden tab slows its timers down, and a count of
+        // ticks then showed more time than the server's clock gives.
+        const deadline = Date.now() + run.seconds_left * 1000;
+        const interval = setInterval(() => setSecondsLeft(secondsUntil(deadline)), COUNTDOWN_TICK_MS);
         return () => clearInterval(interval);
     }, [run?.combo, run === null]); // eslint-disable-line react-hooks/exhaustive-deps
 

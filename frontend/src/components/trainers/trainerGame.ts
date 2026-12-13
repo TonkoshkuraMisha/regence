@@ -6,6 +6,7 @@
 import {useEffect, useState} from 'react';
 import {loadAllClassics} from '../../content/classics';
 import type {ClassicGame} from '../../content/classics';
+import {showFailure} from '../../services/failures';
 
 /**
  * Trainer game props: level (task difficulty), seed (the same seed gives the same attempt - tasks
@@ -17,12 +18,15 @@ export interface TrainerGameProps {
     onFinish: (score: number, mistakes: number) => void;
 }
 
-/** Classic games used for tasks; null - still loading, empty list - loading failed. */
+/** Classic games used for tasks; null - still loading, empty list - loading failed (said with a notice, task 48.12). */
 export function useClassics(): ClassicGame[] | null {
     const [games, setGames] = useState<ClassicGame[] | null>(null);
     useEffect(() => {
         let alive = true;
-        loadAllClassics().then((list) => alive && setGames(list)).catch(() => alive && setGames([]));
+        loadAllClassics().then((list) => alive && setGames(list)).catch((err) => {
+            showFailure('common.noConnection')(err);
+            if (alive) setGames([]);
+        });
         return () => {
             alive = false;
         };

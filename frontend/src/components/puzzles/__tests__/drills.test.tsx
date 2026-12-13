@@ -100,7 +100,7 @@ describe('generator exercises', () => {
 
         // After the answer the board is free (owner decision 18.11): the king leaves the check — a review on the board, no requests.
         await clickMove('e8', 'e7');
-        expect(cell('e7').querySelector('img')?.getAttribute('alt')).toBe('bk');
+        expect(cell('e7').querySelector('img')?.getAttribute('alt')).toBe('black king');
         expect(screen.getByTestId('explorer-controls')).toBeTruthy();
         expect(answers(calls)).toHaveLength(1);
     });
@@ -122,9 +122,9 @@ describe('generator exercises', () => {
         // The solution on the board (task B.3): from the exercise position, move by move.
         fireEvent.click(screen.getByTestId('replay-line-solution'));
         const cell = (sq: string) => document.querySelector(`[data-square="${sq}"]`) as HTMLElement;
-        expect(cell('a1').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(cell('a1').querySelector('img')?.getAttribute('alt')).toBe('white rook');
         fireEvent.click(screen.getByTestId('replay-forward'));
-        expect(cell('a8').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(cell('a8').querySelector('img')?.getAttribute('alt')).toBe('white rook');
         expect(screen.getByTestId('replay-step').textContent).toBe('Move 1 of 1');
     });
 
@@ -147,7 +147,7 @@ describe('generator exercises', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(500);
         });
-        expect(cell('f8').querySelector('img')?.getAttribute('alt')).toBe('bk');
+        expect(cell('f8').querySelector('img')?.getAttribute('alt')).toBe('black king');
         expect(screen.getByTestId('drill-status').textContent).toContain('Now mate!');
         await clickMove('b2', 'b8');
         expect(answers(calls).map((b) => (b as { moves: string[] }).moves)).toEqual([['a1a7'], ['a1a7', 'e8f8', 'b2b8']]);
@@ -178,6 +178,22 @@ describe('generator exercises', () => {
         });
         expect(screen.getByTestId('drill-run-result').textContent).toContain('solved 5, record 5');
         expect(screen.getByTestId('drill-run-result').textContent).toContain('New personal record');
+    });
+
+    it('the run clock follows the real time even when the tab fired its timer rarely (task 45.19)', async () => {
+        stub((url) => (url.includes('/run/start') ? RUN : url.includes('/run/next') ? {...CAPTURE, run: RUN} : undefined));
+        await openDrills();
+        fireEvent.click(screen.getByTestId('drill-piece-r'));
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('drill-timed'));
+        });
+        expect(screen.getByTestId('drill-run').textContent).toContain('1:00');
+        // A hidden tab: 45 s pass on the clock while the timer fires only once.
+        vi.setSystemTime(Date.now() + 45_000);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+        expect(screen.getByTestId('drill-run').textContent).toContain('0:15');
     });
 
     it('the knight does not pin: the buttons are unavailable', async () => {

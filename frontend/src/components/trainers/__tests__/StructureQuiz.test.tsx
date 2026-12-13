@@ -48,7 +48,7 @@ describe('free board after the answer (owner decision 18.11)', () => {
         await act(async () => {
             fireEvent.click(cell('d5'));
         });
-        expect(cell('d5').querySelector('img')?.getAttribute('alt')).toBe('wp');
+        expect(cell('d5').querySelector('img')?.getAttribute('alt')).toBe('white pawn');
         expect(screen.getByTestId('explorer-controls')).toBeTruthy();
 
         fireEvent.click(screen.getByTestId('quiz-next'));  // the next question — a question position again

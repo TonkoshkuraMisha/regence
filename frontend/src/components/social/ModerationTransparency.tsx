@@ -20,7 +20,7 @@ function rows(counts: Record<string, number>): [string, number][] {
 }
 
 export function ModerationTransparency() {
-    const {t, language} = useI18n();
+    const {t, number} = useI18n();
     const [days, setDays] = useState<TransparencyPeriod>(TRANSPARENCY_PERIODS[0]);
     const [report, setReport] = useState<ModerationTransparencyReport | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
@@ -38,7 +38,6 @@ export function ModerationTransparency() {
         };
     }, [days]);
 
-    const number = (value: number) => value.toLocaleString(language);
     const table = (counts: Record<string, number>, label: (key: string) => string) => (
         <table className="text-sm">
             <tbody>

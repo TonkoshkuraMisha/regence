@@ -4,7 +4,8 @@
 // berserk, game_over events; useGameSocket sets them via setWhiteTimeMs and setBlackTimeMs), between events the clock runs
 // locally and is reconciled with the server on every move; the flag in such a game is fixed by the server. In a bot game the clock is entirely
 // on the client: useBotGame sets the initial time and increment, and it also declares a loss on time. Elapsed time is measured
-// with the monotonic performance.now(), never the system clock.
+// with the monotonic performance.now(), never the system clock; on a change of turn the rest since the last tick is the
+// mover's, unless the server has just set the mover's time (task 39.73).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
 
@@ -57,15 +58,22 @@ export function displayBucket(ms: number): number {
     return value >= 30000 ? Math.floor(value / 1000) : -1 - Math.floor(value / 100);
 }
 
-/** Exact time in a ref, in state its copy at the display step; the setter changes both. */
+/**
+ * Exact time in a ref, in state its copy at the display step; the setter changes both. An absolute value (the server's
+ * time after an event, a new game) also stamps when it was set (setAt, performance.now()); a relative update (an
+ * increment, a take-back) does not, since it does not say how much time has passed.
+ */
 function useClockValue(initial: number) {
     const exactRef = useRef(initial);
+    const setAtRef = useRef(Number.NEGATIVE_INFINITY);
     const [shown, setShown] = useState(initial);
     const set: React.Dispatch<React.SetStateAction<number>> = useCallback((value) => {
         const next = typeof value === 'function' ? value(exactRef.current) : value;
+        if (typeof value !== 'function') setAtRef.current = performance.now();
         exactRef.current = next;
         setShown(next);
     }, []);
+    const setAt = useCallback(() => setAtRef.current, []);
     /**
      * Clock tick: the exact time always changes, the state only when the digits on the clock change. Returns the time
      * actually taken (an empty clock gives nothing more), so the hourglass passes on no more than the mover lost.
@@ -77,7 +85,7 @@ function useClockValue(initial: number) {
         if (displayBucket(after) !== displayBucket(before) || after === 0) setShown(after);
         return before - after;
     }, []);
-    return [shown, set, tick] as const;
+    return [shown, set, tick, setAt] as const;
 }
 
 /**
@@ -87,8 +95,8 @@ function useClockValue(initial: number) {
  * a placeholder until the first game: the caller sets the real time with the setters.
  */
 export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowTime, hourglass = false}: UseClockOptions): UseClockResult {
-    const [whiteTimeMs, setWhiteTimeMs, tickWhite] = useClockValue(180000);
-    const [blackTimeMs, setBlackTimeMs, tickBlack] = useClockValue(180000);
+    const [whiteTimeMs, setWhiteTimeMs, tickWhite, whiteSetAt] = useClockValue(180000);
+    const [blackTimeMs, setBlackTimeMs, tickBlack, blackSetAt] = useClockValue(180000);
     // The low-time warning has already sounded in this game (resetLowTimeWarning resets it).
     const lowTimeWarnedRef = useRef(false);
 
@@ -101,7 +109,7 @@ export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowT
         // change) moved the mover's time - in a bot game, whose clock lives here, for real.
         let lastTick = performance.now();
 
-        const interval = setInterval(() => {
+        const charge = () => {
             const now = performance.now();
             const delta = Math.max(0, now - lastTick);
             lastTick = now;
@@ -114,10 +122,19 @@ export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowT
                 const taken = tickBlack(delta);
                 if (hourglass) tickWhite(-taken);
             }
-        }, 50);
+        };
+        const interval = setInterval(charge, 50);
 
-        return () => clearInterval(interval);
-    }, [isTicking, currentTurn, tickWhite, tickBlack, hourglass]);
+        return () => {
+            clearInterval(interval);
+            // The rest since the last tick (up to 50 ms, about 1 s in a background tab) is the mover's too (task 39.73): it
+            // was lost on every change of turn, and in a bot game, whose clock lives here, each side gained it per move.
+            // Not when the mover's clock was set from outside since that tick: the server's time after a move already
+            // counts it.
+            const moverSetAt = currentTurn === 'white' ? whiteSetAt() : blackSetAt();
+            if (moverSetAt <= lastTick) charge();
+        };
+    }, [isTicking, currentTurn, tickWhite, tickBlack, whiteSetAt, blackSetAt, hourglass]);
 
     // Audible low-time warning (at most LOW_TIME_MS on the player's clock)
     useEffect(() => {
@@ -140,7 +157,7 @@ export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowT
         } else {
             setBlackTimeMs(prev => prev + incMs);
         }
-    }, []);
+    }, [setWhiteTimeMs, setBlackTimeMs]);
 
     return {whiteTimeMs, blackTimeMs, setWhiteTimeMs, setBlackTimeMs, resetLowTimeWarning, applyIncrement};
 }

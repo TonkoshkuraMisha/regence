@@ -267,3 +267,106 @@ async def test_redis_gone_for_ten_seconds_is_still_an_outage(clock, real_redis, 
 
     assert beats[0] == START_MS + 10_000
     assert int((await state_manager.get_game_state(gid))["last_move_at"]) == before + 10_000
+
+
+# --- Task 42.17: the screens learn about a compensation at once ---------------------------------------------------------
+
+class _Recorder:
+    """A GameNotifier that keeps what it was asked to send."""
+
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.personal: list[tuple[int, dict]] = []
+        self.spectators: list[tuple[int, dict]] = []
+
+    async def send_personal_message(self, message, user_id):
+        if self.fail:
+            raise ConnectionError("socket gone")
+        self.personal.append((user_id, message))
+
+    async def broadcast_to_spectators(self, game_id, message):
+        self.spectators.append((game_id, message))
+
+
+async def test_after_an_outage_both_players_and_the_spectators_get_the_shifted_clocks(clock, real_redis):
+    gid = await _running_game()
+    notifier = _Recorder()
+    await state_manager.compensate_outage(notifier=notifier)
+    for _ in range(20):  # White thinks for 10 s while the heartbeat beats every 0.5 s: no outage, nothing sent
+        clock.advance(500)
+        await state_manager.compensate_outage(notifier=notifier)
+    assert notifier.personal == []
+    clock.advance(5 * 60_000)   # the outage: the screens kept counting down, the server froze the clocks
+
+    assert await state_manager.compensate_outage(notifier=notifier) == 5 * 60_000
+    await state_manager.settle_followups()   # the sends run in the background
+
+    state = await state_manager.get_game_state(gid)
+    now = clock.now_ms()
+    expected = {
+        "event": "clock_sync", "game_id": gid, "state_version": int(state["state_version"]),
+        "white_time_ms": game_state_module.live_clock_ms(state, "white", now),
+        "black_time_ms": game_state_module.live_clock_ms(state, "black", now),
+    }
+    assert sorted(uid for uid, _ in notifier.personal) == [51, 52]
+    assert all(message == expected for _, message in notifier.personal)
+    assert notifier.spectators == [(gid, expected)]
+
+
+async def test_no_compensation_sends_nothing(clock, real_redis):
+    await _running_game()
+    notifier = _Recorder()
+    await state_manager.compensate_outage(notifier=notifier)
+    clock.advance(OUTAGE_MIN_MS - 1)
+    await state_manager.compensate_outage(notifier=notifier)
+    await state_manager.settle_followups()
+    assert notifier.personal == [] and notifier.spectators == []
+
+
+async def test_a_failed_send_never_undoes_or_stops_the_compensation(clock, real_redis):
+    gid = await _running_game()
+    second = await _running_game(502)
+    await state_manager.compensate_outage()
+    before = {g: int((await state_manager.get_game_state(g))["last_move_at"]) for g in (gid, second)}
+    clock.advance(60_000)
+
+    assert await state_manager.compensate_outage(notifier=_Recorder(fail=True)) == 60_000
+    await state_manager.settle_followups()   # the failing sends are logged, nothing is raised
+
+    for g in (gid, second):
+        assert int((await state_manager.get_game_state(g))["last_move_at"]) == before[g] + 60_000
+    assert not await real_redis.exists(OUTAGE_LOCK_KEY)
+
+
+def test_the_heartbeat_loop_carries_the_notifier():
+    import inspect
+
+    loops = state_manager.clock_loops(_Recorder())
+    try:
+        heartbeat = loops[0]
+        assert inspect.getcoroutinelocals(heartbeat).get("notifier") is not None
+    finally:
+        for loop in loops:
+            loop.close()
+
+
+async def test_slow_sockets_never_delay_the_beat(clock, real_redis):
+    # Review of #879: the sends ran inside the heartbeat; stalled sockets (2 s each) could hold the next beat past
+    # OUTAGE_MIN_MS, which reads as a new outage and shifts every clock again.
+    await _running_game()
+    release = asyncio.Event()
+
+    class Stalled(_Recorder):
+        async def send_personal_message(self, message, user_id):
+            await release.wait()
+            await super().send_personal_message(message, user_id)
+
+    notifier = Stalled()
+    await state_manager.compensate_outage()
+    clock.advance(60_000)
+
+    assert await asyncio.wait_for(state_manager.compensate_outage(notifier=notifier), timeout=1) == 60_000
+    assert notifier.personal == []           # the beat is done, the sends still wait for the sockets
+    release.set()
+    await state_manager.settle_followups()
+    assert sorted(uid for uid, _ in notifier.personal) == [51, 52]

@@ -15,6 +15,7 @@ import {Bot, Clock, Swords} from 'lucide-react';
 import {timeControlCategory, timeControlLabel} from '../../config/timeControls';
 import {useI18n} from '../../i18n';
 import {Button} from '../ui';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 // How often the waiting time is redrawn, ms.
 const TICK_MS = 1000;
@@ -54,8 +55,7 @@ export function OwnChallengeCard({challenge, username, rating, onCancel, onPlayB
     const {t} = useI18n();
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
-        const timer = window.setInterval(() => setNow(Date.now()), TICK_MS);
-        return () => window.clearInterval(timer);
+        return everyWhileVisible(() => setNow(Date.now()), TICK_MS);   // the waiting time to look at (task 48.18)
     }, []);
 
     const minutes = challenge.baseMs / 60000;

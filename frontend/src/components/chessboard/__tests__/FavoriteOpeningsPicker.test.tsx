@@ -80,3 +80,25 @@ describe('favourite openings', () => {
         expect(mock).not.toHaveBeenCalled();
     });
 });
+
+describe('a failed opening search (task 48.12)', () => {
+    it('says the search failed instead of showing no openings, and "Try again" searches again', async () => {
+        vi.useFakeTimers();
+        let down = true;
+        const mock = stub();
+        const ok = mock.getMockImplementation()!;
+        mock.mockImplementation(async (url: string) => (down && String(url).includes('q=')
+            ? {ok: false, status: 503, json: async () => ({})} as Response
+            : ok(url)));
+        render(<Harness/>);
+        await search('white', 'ruy');
+        expect(screen.getByTestId('openings-search-failed-white')).toBeInTheDocument();
+        down = false;
+        fireEvent.click(screen.getByTestId('openings-search-failed-white-retry'));
+        await act(async () => {
+            vi.advanceTimersByTime(300);
+        });
+        expect(screen.queryByTestId('openings-search-failed-white')).toBeNull();
+        expect(screen.getByText(/Ruy Lopez/)).toBeInTheDocument();
+    });
+});

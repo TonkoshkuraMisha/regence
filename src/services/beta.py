@@ -26,9 +26,10 @@ from src.core.config import settings
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.models.beta import Feedback, Invite
-from src.models.game import Game, GameStatus
+from src.models.game import Game
 from src.models.user import User
 from src.services import two_factor
+from src.services.played_games import finished
 
 # Without lookalike characters (0/O, 1/I/L): the code is dictated and retyped by hand.
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -158,7 +159,7 @@ async def active_counts(db: AsyncSession, invite_ids: list[int]) -> dict[int, in
     if not invite_ids:
         return {}
     games = (select(func.count(Game.id)).where(
-        Game.status == GameStatus.COMPLETED,
+        finished(),
         or_(Game.white_player_id == User.id, Game.black_player_id == User.id),
     ).correlate(User).scalar_subquery())
     rows = await db.execute(

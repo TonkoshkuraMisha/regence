@@ -69,7 +69,7 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
-from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
+from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.event import Event
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
@@ -141,6 +141,22 @@ def site_arena() -> ColumnElement[bool]:
     their own list and stay out of the site's arena lists, league and trophies.
     """
     return ~select(Event.id).where(Event.arena_id == func.coalesce(Arena.parent_id, Arena.id)).exists()
+
+
+# Which tournaments the monthly season tables count (task 46.7 R-10, consistency review of 09.12). One rule for both:
+# only the site's own tournaments (site_arena) - a custom tournament is its organiser's, and two friends would farm a
+# season table in one. The formats differ on purpose and are named here side by side:
+# - the player league (arena_league) sums one player's points, so it takes only arenas: a Swiss scores per game without
+#   streaks and a conference match in match units, and adding those to arena points would mix scales;
+# - the Conference Cup (conferences.cup) sums each conference's best players per tournament, and every conference has
+#   the same Swisses and matches open to it, so it takes every format.
+LEAGUE_FORMATS: tuple[str, ...] = ("arena",)
+CUP_FORMATS: tuple[str, ...] = ARENA_FORMATS
+
+
+def season_arena(formats: tuple[str, ...]) -> ColumnElement[bool]:
+    """The condition "this tournament counts for a season table of these formats" (the rule above)."""
+    return and_(Arena.format.in_(formats), site_arena())
 
 
 async def event_of(db: AsyncSession, arena: Arena) -> int | None:
@@ -598,10 +614,11 @@ async def game_state_fields(db: AsyncSession, game_id: int) -> dict[str, str]:
 
 async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | None:
     """
-    A player's "berserk" in an arena game: a mark in the game record and a new clock in the game state. Returns
-    {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
+    A player's "berserk" in an arena game: the new clock in the game state (Redis, the source of truth), the mark in the
+    arena record (committed on its own), then the clock copy in the games row (task 42.17: locked and version-checked;
+    a failed copy is queued for the catch-up like a failed move copy, so the berserk still reaches both players).
+    Returns {"color", "state"} (the fresh game state) or None if berserk was already used; a refusal is DomainError.
     """
-    from src.models.game import Game
     from src.services.game_state import state_manager
 
     record = (await db.execute(select(ArenaGame).where(ArenaGame.game_id == game_id))).scalar_one_or_none()
@@ -614,11 +631,16 @@ async def berserk(db: AsyncSession, game_id: int, user_id: int) -> JsonObject | 
         return None
     color = res["color"]
     setattr(record, f"{color}_berserk", True)
-    # Copy of the clock in the game record: until the first move nobody updates it, and the state is restored from it.
-    game = await db.get(Game, game_id)
-    if game is not None:
-        setattr(game, f"{color}_time_ms", int(res["state"][f"{color}_time_ms"]))
     await db.commit()
+    # Copy of the clock in the game record: until the first move nobody updates it, and the state is restored from it.
+    # Under the games row lock and never over a newer copy (task 42.17): a first move landing between the berserk in
+    # Redis and this write has already copied the clock after the move, which includes the berserk.
+    try:
+        await state_manager.copy_clock_to_db(db, game_id, res["state"])
+    except Exception:
+        logger.exception("Could not copy the berserk clock of game %s to the database; queued for catch-up", game_id)
+        await db.rollback()
+        await state_manager.mark_db_sync_pending(game_id)
     return {"color": color, "state": res["state"]}
 
 

@@ -53,6 +53,7 @@ import {downloadMyGamesPgn} from '../services/transparency';
 import {saveProfileSettings, setTranslationHelper} from '../services/profileSettings';
 import {clearToken, setToken} from '../services/authToken';
 import {showFailure} from '../services/failures';
+import {confirmAction} from '../services/confirm';
 
 
 /** token and username are empty for a guest: then only local appearance is available. */
@@ -217,7 +218,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
 
     const deleteAccount = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!token || !deletePassword || !window.confirm(t('settings.deleteConfirm'))) return;
+        if (!token || !deletePassword || !(await confirmAction(t('settings.deleteConfirm')))) return;
         setDataError(null);
         setIsDeleting(true);
         try {
@@ -408,7 +409,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                 className="w-9 h-9 rounded shrink-0 flex items-center justify-center"
                                 style={{backgroundColor: (BOARD_THEMES[boardThemeKey] || BOARD_THEMES.walnut).dark}}
                             >
-                                <img src={getPieceSvgUrl(set.id, 'w', 'n')} alt="" className="w-8 h-8" draggable={false}/>
+                                <img loading="lazy" decoding="async" src={getPieceSvgUrl(set.id, 'w', 'n')} alt="" className="w-8 h-8" draggable={false}/>
                             </span>
                             <span className="truncate">{set.name}</span>
                             {lock && <Lock size={12} className="text-amber-400 shrink-0" aria-label={unlockText(lock)}/>}

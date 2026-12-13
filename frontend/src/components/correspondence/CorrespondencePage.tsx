@@ -9,7 +9,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
 import {Link} from 'react-router-dom';
-import {format, parseISO} from 'date-fns';
 import {Mail} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -18,6 +17,7 @@ import {correspondenceApi} from '../../services/correspondence';
 import type {ChallengeColor, CorrespondenceChallenge, CorrespondenceGame, CorrespondenceOverview} from '../../services/correspondence';
 import {Badge, Button, EmptyState, Page, PageHeader, Section} from '../ui';
 import {VacationPanel} from './VacationPanel';
+import {confirmAction} from '../../services/confirm';
 
 const COLORS: ChallengeColor[] = ['random', 'white', 'black'];
 
@@ -28,7 +28,7 @@ function opponentOf(game: CorrespondenceGame): string {
 }
 
 export function CorrespondencePage() {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [data, setData] = useState<CorrespondenceOverview | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [opponent, setOpponent] = useState('');
@@ -70,7 +70,7 @@ export function CorrespondencePage() {
         });
     };
 
-    const when = (iso: string | null) => (iso ? format(parseISO(iso), 'd MMM, HH:mm', {locale: dateLocale}) : '');
+    const when = (iso: string | null) => (iso ? date(iso, 'dayTime') : '');
 
     const gameRow = (game: CorrespondenceGame) => (
         <li key={game.id}>
@@ -106,7 +106,7 @@ export function CorrespondencePage() {
                     </Button>
                 )}
                 {kind !== 'open' && (
-                    <Button size="sm" disabled={busy} onClick={() => void act(() => correspondenceApi.withdraw(challenge.id))}>
+                    <Button size="sm" disabled={busy} onClick={() => void confirmAction(t('correspondence.withdrawConfirm')).then((yes) => yes && act(() => correspondenceApi.withdraw(challenge.id)))}>
                         {t(kind === 'incoming' ? 'correspondence.decline' : 'correspondence.cancel')}
                     </Button>
                 )}

@@ -19,6 +19,7 @@ import type {MiniGameId} from './MiniGames';
 import {Button} from '../ui';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 /** Room polling period (ms): this is how the page learns about the opponent's move, there is no separate channel for rooms. */
 export const POLL_MS = 1000;
@@ -132,7 +133,7 @@ export function MiniGameRoomPage() {
             {room.you && (
                 <div className="flex flex-wrap gap-2">
                     {!room.result && !room.waiting && (
-                        <Button size="sm" icon={<Flag size={14}/>} onClick={() => act(miniRoomsApi.resign(room.code))}
+                        <Button size="sm" icon={<Flag size={14}/>} onClick={() => void confirmAction(t('controls.resignConfirm')).then((yes) => yes && act(miniRoomsApi.resign(room.code)))}
                                 data-testid="mini-room-resign">{t('miniGames.room.resign')}</Button>
                     )}
                     {room.result && (

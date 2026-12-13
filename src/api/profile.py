@@ -47,6 +47,7 @@ from src.core.public_ids import MAX_NUMERIC_ID, PUBLIC_ID_RE
 from src.core.types import JsonObject
 from src.db.seed import ensure_champion_seeded, extract_pgn_metadata, get_champion_meta
 from src.db.session import get_db
+from src.models.arena import ArenaGame
 from src.models.game import Game, GameStatus
 from src.models.game_outcome import GameResult
 from src.models.rating_history import RatingHistory
@@ -56,6 +57,7 @@ from src.services import account_state, activity, arena_awards, kid_mode, legal,
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
+from src.services.played_games import finished_games
 from src.services.rating import (
     ESTIMATED_MOVES,
     PROVISIONAL_GAMES,
@@ -587,14 +589,44 @@ async def get_user_profile(username: str, db: AsyncSession = Depends(get_db),
 
 
 def _archive_conditions(user_id: int) -> list[ColumnElement[bool]]:
-    """The player's games that are shown in the history: finished and with a move record."""
-    return [
-        or_(Game.white_player_id == user_id, Game.black_player_id == user_id),
-        Game.status == GameStatus.COMPLETED,
-        Game.pgn.is_not(None),
-        Game.pgn != "",
-        Game.is_simulation.is_(False),  # bot games in tournaments are not in the archive and statistics
-    ]
+    """
+    The player's games with a move record: finished, with a PGN. The open API (public.py) lists exactly these; the
+    profile's history and statistics add arena no-shows to them (_history_conditions).
+    """
+    # The player's played games (played_games.finished_games) that have a move record to show.
+    return [*finished_games(user_id), Game.pgn.is_not(None), Game.pgn != ""]
+
+
+# The decisive results an arena gives a first-move no-show (arena.on_game_aborted): the side that moved wins.
+_NO_SHOW_RESULTS = (GameResult.WHITE_WINS, GameResult.BLACK_WINS)
+
+
+def _arena_result() -> Any:
+    """arena_games.result of the game in the query: what the arena counted for it (one row per game, unique game_id)."""
+    return select(ArenaGame.result).where(ArenaGame.game_id == Game.id).scalar_subquery()
+
+
+def _is_no_show() -> ColumnElement[bool]:
+    """
+    An arena no-show (task 42.17, owner's decision of 12.12): the game was aborted because a side did not make its
+    first move, and the arena counted it as a win for the other side. games keeps ABORTED and "*"; the arena row says
+    who won. An ordinary abort (no arena, or an arena abort with no known side) is not one.
+    """
+    return and_(Game.status == GameStatus.ABORTED, _arena_result().in_(_NO_SHOW_RESULTS))
+
+
+def _effective_result() -> Any:
+    """The result the player sees: the arena's for a no-show, the game's own otherwise."""
+    return case((Game.status == GameStatus.ABORTED, _arena_result()), else_=Game.result)
+
+
+def _history_conditions(user_id: int) -> list[ColumnElement[bool]]:
+    """
+    The player's games in the profile's history and statistics: the archive (with a move record) and arena no-shows,
+    shown as a win or a loss by no-show, as the arena counted them (task 42.17).
+    """
+    side, *archive = _archive_conditions(user_id)
+    return [side, Game.is_simulation.is_(False), or_(and_(*archive), _is_no_show())]
 
 
 @router.get("/{username}/stats", response_model=None)
@@ -602,22 +634,24 @@ async def get_user_stats(username: str, db: AsyncSession = Depends(get_db),
                          viewer: User | None = Depends(optional_user)) -> JsonObject:
     """
     Totals over all of the player's games (the same ones as in the history): total, wins, draws, losses.
-    Computed with one DB query - the profile page used to count them over the last 30 games.
+    Computed with one DB query - the profile page used to count them over the last 30 games. An arena no-show counts
+    as the arena counted it (_effective_result, task 42.17).
     """
     user = await _resolve_user(db, username, viewer)
     if not user:
         raise ApiError(404, "user_not_found", username=username)
 
     is_white = Game.white_player_id == user.id
-    won = or_(and_(is_white, Game.result == GameResult.WHITE_WINS), and_(~is_white, Game.result == GameResult.BLACK_WINS))
-    lost = or_(and_(is_white, Game.result == GameResult.BLACK_WINS), and_(~is_white, Game.result == GameResult.WHITE_WINS))
+    result = _effective_result()
+    won = or_(and_(is_white, result == GameResult.WHITE_WINS), and_(~is_white, result == GameResult.BLACK_WINS))
+    lost = or_(and_(is_white, result == GameResult.BLACK_WINS), and_(~is_white, result == GameResult.WHITE_WINS))
     row = (await db.execute(
         select(
             func.count(Game.id),
             func.coalesce(func.sum(case((won, 1), else_=0)), 0),
-            func.coalesce(func.sum(case((Game.result == GameResult.DRAW, 1), else_=0)), 0),
+            func.coalesce(func.sum(case((result == GameResult.DRAW, 1), else_=0)), 0),
             func.coalesce(func.sum(case((lost, 1), else_=0)), 0),
-        ).where(*_archive_conditions(user.id))
+        ).where(*_history_conditions(user.id))
     )).one()
 
     return {
@@ -716,8 +750,9 @@ async def get_user_games(
 ) -> JsonObject:
     """
     The player's game history, paginated: finished games with a move record - with humans, with bots and archived, with
-    the opponents' names and the rating change. A child opponent the viewer may not see (task 44.5) comes as
-    username/rating null with <side>_hidden true, unless the viewer played that game.
+    the opponents' names and the rating change - and arena no-shows (no_show true, the result the arena counted; task
+    42.17). A child opponent the viewer may not see (task 44.5) comes as username/rating null with <side>_hidden true,
+    unless the viewer played that game.
     """
     user = await _resolve_user(db, username, viewer)
     if not user:
@@ -726,7 +761,7 @@ async def get_user_games(
     WhiteUser = aliased(User)
     BlackUser = aliased(User)
 
-    conditions = _archive_conditions(user.id)
+    conditions = _history_conditions(user.id)
 
     count_query = select(func.count(Game.id)).where(*conditions)
     total_count = (await db.execute(count_query)).scalar() or 0
@@ -756,7 +791,7 @@ async def get_user_games(
             Game.id,
             Game.status,
             Game.is_rated,
-            Game.result,
+            _effective_result(),
             Game.pgn_date,
             Game.site,
             Game.eco,
@@ -835,6 +870,8 @@ async def get_user_games(
             site = site or fallback_meta["site"]
             eco = eco or fallback_meta["eco"]
 
+        # An arena no-show (task 42.17): aborted in games, a win for the side that moved in the arena's count.
+        no_show = status_val == GameStatus.ABORTED
         # A workshop opponent is stored as a shared bot - in the archive we show the personality name.
         if personality_name:
             w_name = personality_name if w_name == CUSTOM_BOT_USERNAME else w_name
@@ -859,6 +896,7 @@ async def get_user_games(
             "blindfold": blindfold_level,
             "peeks": blindfold_peeks,
             "result": result_val or "*",
+            "no_show": no_show,
             "pgn_date": pgn_date,
             "site": site,
             "eco": eco,

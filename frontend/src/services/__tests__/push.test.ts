@@ -26,6 +26,7 @@ const PAYLOADS: Record<string, Record<string, unknown>> = {
     post_comment: {from: 'carl', post_id: 12},
     event_invite: {title: 'Club Friday', event_id: 7},
     event_cancelled: {title: 'Club Friday', event_id: 7},
+    event_removed: {title: 'Club Friday', event_id: 7, reason: 'no_show'},
 };
 
 type Handler = (event: unknown) => void;

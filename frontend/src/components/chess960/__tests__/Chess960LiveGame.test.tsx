@@ -1,10 +1,11 @@
 // A Fischer game with a person (21.3): moves over WebSocket, castling "king onto its own rook", a draw and the result.
 
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, cleanup as cleanupPage, fireEvent, render, screen} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Chess960LiveGame, displayFen, sansOf} from '../Chess960LiveGame';
 import {setToken} from '../../../services/authToken';
+import {setConfirmAsker} from '../../../services/confirm';
 
 const handlers = new Map<string, (data: any) => void>();
 vi.mock('../../../services/gameSocket', () => ({
@@ -73,6 +74,23 @@ describe('a 960 game with a person', () => {
         expect(screen.getByTestId('c960-live-moves')).toHaveTextContent('4. O-O');
     });
 
+    it('a move the server refuses is said on the page, and the next move clears it (task 45.19, E-15)', async () => {
+        renderPage();
+        fireEvent.click(cell('e1'));
+        fireEvent.click(cell('h1'));
+        await act(async () => handlers.get('error')!({
+            event: 'error', code: 'illegal_move', params: {move: 'e1h1'}, message: 'Illegal move', game_id: 42,
+        }));
+        expect(screen.getByTestId('c960-live-refused')).toHaveTextContent('Illegal move in this position: e1h1');
+        await act(async () => handlers.get('error')!({event: 'error', code: 'illegal_move', params: {}, game_id: 99}));
+        expect(screen.getByTestId('c960-live-refused')).toHaveTextContent('e1h1');   // another game's refusal: not ours
+        await act(async () => handlers.get('move_made')!({
+            game_id: 42, move: 'e1h1', state_version: 7, white_time_ms: 175000, black_time_ms: 180000,
+            fen: 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b ha - 7 4', pgn: `${PGN} 4. O-O`,
+        }));
+        expect(screen.queryByTestId('c960-live-refused')).toBeNull();
+    });
+
     it('a draw: the opponent\'s offer, accept; the game result', async () => {
         renderPage();
         await act(async () => handlers.get('draw_offered')!({game_id: 42}));
@@ -132,6 +150,47 @@ describe('a 960 game with a person', () => {
         fireEvent.click(screen.getByTestId('c960-live-premove-cancel'));
         await act(async () => handlers.get('move_made')!({game_id: 42, fen: AFTER_D3, pgn: PGN, state_version: 9, move: 'a2a3'}));
         expect(gameSocket.send).not.toHaveBeenCalledWith('make_move', expect.anything());
+    });
+
+    it('a pawn on the last rank asks which piece, as a move and as a premove (45.19, E-9)', async () => {
+        const PROMO = '4k3/P7/8/8/8/8/7p/4K3 w - - 0 40';
+        renderPage({...MATCH, fen: PROMO});
+        click('a7');
+        click('a8');
+        expect(gameSocket.send).not.toHaveBeenCalledWith('make_move', expect.anything());
+        fireEvent.click(screen.getByTestId('puzzle-promote-r'));
+        expect(gameSocket.send).toHaveBeenCalledWith('make_move', expect.objectContaining({move: 'a7a8r', is_premove: false}));
+
+        vi.mocked(gameSocket.send).mockClear();
+        cleanupPage();
+        renderPage({...MATCH, color: 'black', fen: PROMO});  // White to move: Black's promotion is a premove
+        click('h2');
+        click('h1');
+        fireEvent.click(screen.getByTestId('puzzle-promote-b'));
+        expect(screen.getByTestId('c960-live-premove')).toHaveTextContent('h2–h1');
+        await act(async () => handlers.get('move_made')!({game_id: 42, fen: '4k3/P7/8/8/8/8/7p/3K4 b - - 1 40', pgn: PGN,
+            state_version: 7, move: 'e1d1'}));
+        expect(gameSocket.send).toHaveBeenCalledWith('make_move', expect.objectContaining({move: 'h2h1b', is_premove: true}));
+    });
+
+    it('a resignation confirmed after the game ended sends nothing; while it runs, it resigns (39.74, audit 13.12)', async () => {
+        let answer: (yes: boolean) => void = () => undefined;
+        setConfirmAsker(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+        try {
+            renderPage();
+            await act(async () => fireEvent.click(screen.getByTestId('c960-live-resign')));
+            await act(async () => handlers.get('game_over')!({game_id: 42, result: '0-1', reason: 'timeout'}));
+            await act(async () => answer(true));
+            expect(gameSocket.send).not.toHaveBeenCalledWith('resign', expect.anything());
+
+            cleanupPage();
+            renderPage();
+            await act(async () => fireEvent.click(screen.getByTestId('c960-live-resign')));
+            await act(async () => answer(true));
+            expect(gameSocket.send).toHaveBeenCalledWith('resign', {game_id: 42});
+        } finally {
+            setConfirmAsker(null);
+        }
     });
 
     it('events of another game do not touch the board; without a game — a hint on how to start', async () => {

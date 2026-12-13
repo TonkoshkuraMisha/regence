@@ -13,7 +13,7 @@ export const EMBLEM_SRC = '/brand/emblem.svg';
 /** The emblem alone. Decoration: the link around it carries the name. */
 export function LogoEmblem({size = 50}: { size?: number }) {
     return (
-        <img src={EMBLEM_SRC} width={size} height={size} alt="" aria-hidden draggable={false}
+        <img loading="eager" src={EMBLEM_SRC} width={size} height={size} alt="" aria-hidden draggable={false}
              className="shrink-0 select-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]" data-testid="logo-emblem"/>
     );
 }

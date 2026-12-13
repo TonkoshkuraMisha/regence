@@ -13,7 +13,7 @@ import type {ModerationLogEntry} from '../../services/moderation';
 import {showFailure} from '../../services/failures';
 
 export function ModerationLog({reloadKey}: { reloadKey: number }) {
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [entries, setEntries] = useState<ModerationLogEntry[] | null>(null);
 
     useEffect(() => {
@@ -31,7 +31,7 @@ export function ModerationLog({reloadKey}: { reloadKey: number }) {
                 <div key={entry.id} className="flex flex-wrap gap-x-2 items-baseline" data-testid={`log-${entry.id}`}>
                     {entry.created_at && (
                         <span className="text-xs text-boxwood/60">
-                            {new Date(entry.created_at).toLocaleString(dateLocale.code, {dateStyle: 'short', timeStyle: 'short'})}
+                            {date(entry.created_at, 'short')}
                         </span>
                     )}
                     <span className="font-bold">{t(`moderation.actions.${entry.action}`)}</span>

@@ -22,13 +22,14 @@ import {
 import type {ControlCategory, Step, WizardState} from '../../services/eventWizard';
 import {useKidMode} from '../../services/kidMode';
 import {teamsApi} from '../../services/teams';
+import {showFailure} from '../../services/failures';
 
 const AUDIENCES: readonly EventAudience[] = ['open', 'club', 'team', 'invited', 'code'];
 
 const field = 'px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark text-boxwood-light';
 
 export function EventWizard() {
-    const {t, tp} = useI18n();
+    const {t, tp, date} = useI18n();
     const kid = useKidMode();
     const navigate = useNavigate();
     const [state, setState] = useState<WizardState>(() => initialState());
@@ -39,8 +40,10 @@ export function EventWizard() {
     const set = (patch: Partial<WizardState>) => setState((current) => ({...current, ...patch}));
 
     useEffect(() => {
-        clubsApi.mine().then((r) => setClubs(r.coached)).catch(() => setClubs([]));
-        teamsApi.mine().then((r) => setTeam(r.team ? {id: r.team.id, name: r.team.name} : null)).catch(() => setTeam(null));
+        // The clubs and the team the entry may be limited to: a failure is said (task 48.12), not shown as "none".
+        clubsApi.mine().then((r) => setClubs(r.coached)).catch(showFailure('common.noConnection'));
+        teamsApi.mine().then((r) => setTeam(r.team ? {id: r.team.id, name: r.team.name} : null))
+            .catch(showFailure('common.noConnection'));
     }, []);
 
     const index = STEPS.indexOf(step);
@@ -220,7 +223,7 @@ export function EventWizard() {
                         category: t(`events.categories.${category}`), players: state.maxPlayers,
                         audience: t(`events.audiences.${state.audience}`), length: estimatedMinutes(state),
                     })}</p>
-                    {startValid(state) && <p className="text-sm text-boxwood/80">{new Date(state.startsAtLocal).toLocaleString()}</p>}
+                    {startValid(state) && <p className="text-sm text-boxwood/80">{date(state.startsAtLocal, 'numericDateTime')}</p>}
                     {!startValid(state) && <p className="text-sm text-rose-300" data-testid="wizard-bad-start">{t('events.wizard.badStart')}</p>}
                     <button type="button" onClick={publish} disabled={!canPublish} data-testid="wizard-publish"
                             className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold disabled:opacity-50">{t('events.wizard.publish')}</button>

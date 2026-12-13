@@ -8,11 +8,12 @@
 // confirmed by the player, counted as a loss - task 41.41), listTournaments (for
 // ContinueTournaments). Rendered in Chessboard.tsx; the prize-winner celebration - TournamentCelebration.tsx.
 
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useNavigate} from 'react-router-dom';
 import {ListOrdered, Play, Trophy, X} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {I18n, UiMessage} from '../../i18n';
+import {useDialogFocus} from '../ui/useDialogFocus';
 import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {
@@ -25,6 +26,7 @@ import {eventTitle} from '../../services/timeMachine';
 import {tournamentRows, tournamentStats, tournamentSummary} from '../../services/tournamentResults';
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
 import {quietFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 // Server polling period (ms) while after the game we wait for the result to be recorded and the bots to finish the round.
 export const BAR_POLL_MS = 3000;
@@ -37,13 +39,16 @@ export function tournamentTitle(t: Pick<Tournament, 'event_key' | 'format' | 'si
 /** Table over the board: points and places (round robin, Swiss) or participants and eliminated (knockout bracket). */
 function StandingsOverlay({tournament, onClose}: { tournament: Tournament; onClose: () => void }) {
     const {t} = useI18n();
+    // A non-modal panel over the board (no aria-modal): focus goes in and back to the button, Tab may leave (task 48.8).
+    const panel = useRef<HTMLDivElement>(null);
+    useDialogFocus(panel, true, {trap: false});
     const name = (seat: number) => participantName(tournament.players.find((p) => p.seat === seat)!, t);
     const rows = tournament.standings.length > 0
         ? tournament.standings.map((s) => ({seat: s.seat, place: s.place, points: String(s.points)}))
         // Knockout bracket: no points table - participants and who was eliminated.
         : tournament.players.map((p) => ({seat: p.seat, place: p.place ?? p.seat, points: p.eliminated_round ? '×' : ''}));
     return (
-        <div role="dialog" aria-label={t('tournaments.crosstable')} data-testid="tournament-standings-overlay"
+        <div ref={panel} role="dialog" aria-label={t('tournaments.crosstable')} data-testid="tournament-standings-overlay"
              className="absolute inset-x-0 top-full mt-1 z-40 max-h-[60vh] overflow-y-auto rounded-md border border-amber-700/60 bg-[#1A120B] p-2 shadow-xl">
             <div className="flex items-center justify-between mb-1">
                 <strong className="text-amber-200 text-sm">{t('tournaments.crosstable')}</strong>
@@ -81,7 +86,13 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
     const [showTable, setShowTable] = useState(false);
     const [notice, setNotice] = useState<UiMessage | null>(null);
 
-    const load = useCallback(() => getTournament(tournamentId).then(setTournament).catch(quietFailure('tournament bar poll')), [tournamentId]);
+    // A failed poll counts (task 45.19, E-5): the next poll is planned when the state changes, and a failure changes
+    // nothing - without this counter one dropped request ended the waiting for good.
+    const [failedPolls, setFailedPolls] = useState(0);
+    const load = useCallback(() => getTournament(tournamentId).then(setTournament).catch((err) => {
+        quietFailure('tournament bar poll')(err);
+        setFailedPolls((n) => n + 1);
+    }), [tournamentId]);
     useEffect(() => {
         void load();
     }, [load, gameOver]);
@@ -96,7 +107,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
         if (!waiting) return;
         const timer = window.setTimeout(() => void load(), BAR_POLL_MS);
         return () => window.clearTimeout(timer);
-    }, [waiting, tournament, load]);
+    }, [waiting, tournament, failedPolls, load]);
 
     // The last game is played, the tournament is over - the results screen right at the board (once per tournament).
     const myPlace = tournament?.players.find((p) => p.seat === tournament.my_seat)?.place ?? null;
@@ -120,7 +131,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
         if (!next) return;
         try {
             const outcome = await playMyGame(tournament.id, next.id, tournamentGameHeldHere,
-                () => window.confirm(t('tournaments.abandonedConfirm')));
+                () => confirmAction(t('tournaments.abandonedConfirm')));
             if (outcome === 'cancelled') return;
             if (outcome === 'resume') {
                 navigate('/');

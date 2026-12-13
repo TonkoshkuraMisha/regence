@@ -9,11 +9,14 @@
 // (/champions, learn/LegendsPage.tsx).
 // Since 30.11 every group and every page has a colour glyph of our own set (ui/glyphs): the dropdown and the mobile panel
 // show glyph and label side by side, larger and bolder than before, so an entry is recognised at a glance.
+// A page of a feature the server has switched off (custom tournaments until CUSTOM_EVENTS_ENABLED) stays out of the
+// menu; the switch comes from GET /beta/config (services/beta.ts, useSiteConfig).
 import {useEffect, useRef, useState} from 'react';
 import {Link, useLocation} from 'react-router-dom';
 import {Menu, X} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {useMediaQuery} from '../chessboard/hooks/useMediaQuery';
+import {useSiteConfig} from '../../services/beta';
 import {Glyph} from '../ui';
 import {isGroupActive, NAV_GROUPS, visibleItems} from './navGroups';
 import type {NavGroup} from './navGroups';
@@ -48,7 +51,8 @@ export function MainNav({signedIn, kidMode}: Props) {
     const [open, setOpen] = useState<string | null>(null);
     const [mobileOpen, setMobileOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
-    const viewer = {signedIn, kidMode};
+    const {customEvents} = useSiteConfig();
+    const viewer = {signedIn, kidMode, features: {customEvents}};
 
     useEffect(() => {
         setOpen(null);

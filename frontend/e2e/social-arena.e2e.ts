@@ -6,7 +6,7 @@
 // without it (a local run against dev servers) the arena scenario is skipped.
 
 import {expect, test, type Browser, type Page} from '@playwright/test';
-import {API, loginPage, PASSWORD, uniqueName} from './helpers.ts';
+import {API, loginPage, PASSWORD, uniqueName, confirmInPage} from './helpers.ts';
 
 const ARENA_ID = process.env.E2E_ARENA_ID;
 
@@ -100,8 +100,8 @@ test.describe.serial('communication and the arena in two browsers', () => {
         await move(white.page, black.page, 'e2', 'e4');
         await move(black.page, white.page, 'e7', 'e5');
 
-        white.page.once('dialog', (dialog) => void dialog.accept());
         await white.page.getByRole('button', {name: 'Resign'}).click();
+        await confirmInPage(white.page);
 
         await black.page.goto(`/arenas/${ARENA_ID}`);
         const winnerRow = black.page.getByTestId('arena-standings').locator('tr', {hasText: black.name});

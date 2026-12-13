@@ -47,3 +47,81 @@ async def test_berserk_refused_outside_arena_games(db_session):
 
 async def test_last_opponent_without_games_is_none(db_session):
     assert await arena._last_opponent(db_session, 1, 1) is None
+
+
+# Task 42.17: berserk copies the halved clock into the games row - never over a fresher copy a move already wrote.
+async def _arena_game_with_copy(db_session, test_user_1, test_user_2, *, version: int, white_ms: int):
+    from datetime import UTC, datetime, timedelta
+
+    from src.models.arena import Arena, ArenaGame
+    from src.models.game import Game, GameStatus
+
+    now = datetime.now(UTC)
+    item = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=5),
+                 ends_at=now + timedelta(minutes=40))
+    game = Game(white_player_id=test_user_1.id, black_player_id=test_user_2.id, status=GameStatus.IN_PROGRESS,
+                base_time_ms=180_000, increment_ms=2_000, state_version=version, white_time_ms=white_ms)
+    db_session.add_all([item, game])
+    await db_session.flush()
+    db_session.add(ArenaGame(arena_id=item.id, game_id=game.id, white_id=test_user_1.id, black_id=test_user_2.id))
+    await db_session.commit()
+    return game.id
+
+
+def _berserk_applied(monkeypatch, white_ms: int):
+    from src.services.game_state import state_manager
+
+    async def applied(game_id, user_id):
+        return {"status": "ok", "color": "white", "state": {"state_version": 0, "white_time_ms": white_ms}}
+
+    monkeypatch.setattr(state_manager, "apply_berserk", applied)
+
+
+async def test_berserk_copies_the_halved_clock_before_the_first_move(db_session, test_user_1, test_user_2, monkeypatch):
+    from src.models.arena import ArenaGame
+    from src.models.game import Game
+
+    game_id = await _arena_game_with_copy(db_session, test_user_1, test_user_2, version=0, white_ms=180_000)
+    _berserk_applied(monkeypatch, 90_000)
+    assert (await arena.berserk(db_session, game_id, test_user_1.id))["color"] == "white"
+    db_session.expire_all()
+    assert (await db_session.get(Game, game_id)).white_time_ms == 90_000
+    assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
+
+
+async def test_berserk_never_overwrites_a_move_already_copied(db_session, test_user_1, test_user_2, monkeypatch):
+    from src.models.arena import ArenaGame
+    from src.models.game import Game
+
+    # Redis applied the berserk (version 0), then the first move landed and its copy reached the row first (version 1,
+    # the clock after the move). The berserk copy that commits later is the older state and must not replace it.
+    game_id = await _arena_game_with_copy(db_session, test_user_1, test_user_2, version=1, white_ms=88_500)
+    _berserk_applied(monkeypatch, 90_000)
+    await arena.berserk(db_session, game_id, test_user_1.id)
+    db_session.expire_all()
+    assert (await db_session.get(Game, game_id)).white_time_ms == 88_500
+    assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
+
+
+async def test_a_failed_berserk_clock_copy_is_queued_and_the_berserk_still_holds(
+        db_session, test_user_1, test_user_2, monkeypatch):
+    from src.models.arena import ArenaGame
+    from src.services.game_state import state_manager
+
+    game_id = await _arena_game_with_copy(db_session, test_user_1, test_user_2, version=0, white_ms=180_000)
+    _berserk_applied(monkeypatch, 90_000)
+    queued: list[int] = []
+
+    async def broken(db, gid, state):
+        raise RuntimeError("database hiccup")
+
+    async def pending(gid, now_ms=None):
+        queued.append(gid)
+
+    monkeypatch.setattr(state_manager, "copy_clock_to_db", broken)
+    monkeypatch.setattr(state_manager, "mark_db_sync_pending", pending)
+    # The player still gets the berserk (the caller broadcasts it), the mark stays, the copy waits for the catch-up.
+    assert (await arena.berserk(db_session, game_id, test_user_1.id))["color"] == "white"
+    db_session.expire_all()
+    assert (await db_session.get(ArenaGame, game_id)).white_berserk is True
+    assert queued == [game_id]

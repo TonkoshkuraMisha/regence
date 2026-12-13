@@ -28,6 +28,7 @@ const socket = vi.hoisted(() => {
         setBoard: vi.fn(),
         setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
+        hasUnansweredMove: vi.fn((_gameId: number) => false),
     };
 });
 
@@ -44,7 +45,7 @@ function makeOptions(over: Partial<UseGameSocketOptions> = {}) {
         currentUsernameRef: {current: 'me'}, inviteCode: undefined, navigate: fn(), effectiveWhiteBaseMinutes: 3,
         effectiveIncSeconds: 2, inviteColorPref: 'random', ratedChoice: true, setIsRatedGame: fn(), setHourglass: fn(),
         setGame: fn(), setHistory: fn(), setViewIndex: fn(), setGameId: fn(), setMyColor: fn(), setSpectatingGameId: fn(),
-        setActiveBot: fn(), setStateVersion: fn(), setWhitePlayer: fn(), setBlackPlayer: fn(), setRatingInfo: fn(),
+        setActiveBot: fn(), setWhitePlayer: fn(), setBlackPlayer: fn(), setRatingInfo: fn(),
         setGameOverResult: fn(), setDrawOfferStatus: fn(), setRematchStatus: fn(), isSearching: false,
         setIsSearching: fn(), setIsManualFlip: fn(), setSelectedSquare: fn(), setPendingPromotion: fn(), clearPremove: fn(),
         setWhiteTimeMs: fn(), setBlackTimeMs: fn(), setLobbyTab: fn(), setShowInvitePanel: fn(),
@@ -112,7 +113,7 @@ describe('useGameSocket: connection', () => {
         const {unmount} = mount();
         await flush();
         expect(socket.connect).toHaveBeenCalledWith('jwt');
-        expect(socket.handlers.size).toBe(18);   // chat_history joined in task 44.8, move_ack in task 51.3
+        expect(socket.handlers.size).toBe(19);   // chat_history joined in task 44.8, move_ack in task 51.3, clock_sync in 42.17
         unmount();
         expect(socket.handlers.size).toBe(0);
         setToken(null);
@@ -192,12 +193,31 @@ describe('useGameSocket: game events', () => {
         await emit('match_found', {...MATCH, state_version: 2});
         await emit('move_made', {game_id: 5, state_version: 3, san: 'e5', fen: AFTER_E4});
         opts.setGame.mockClear();
-        opts.setStateVersion.mockClear();
         await emit('match_found', {...MATCH, state_version: 2});        // the reconnect snapshot, late
         expect(opts.setGame).not.toHaveBeenCalled();
-        expect(opts.setStateVersion).not.toHaveBeenCalled();
+        expect(opts.stateVersionRef.current).toBe(3);
         await emit('match_found', {...MATCH, state_version: 4});        // a newer one is applied
-        expect(opts.setStateVersion).toHaveBeenCalledWith(4);
+        expect(opts.stateVersionRef.current).toBe(4);
+    });
+
+    it('a snapshot of the same version keeps an own move that waits for its answer on the board (task 39.67)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, state_version: 2});
+        opts.setGame.mockClear();
+        opts.setHistory.mockClear();
+        opts.setWhiteTimeMs.mockClear();
+        // The reconnect snapshot comes before the server reads the move resent with the reconnection: it does not have it.
+        socket.hasUnansweredMove.mockImplementation((gameId: number) => gameId === 5);
+        await emit('match_found', {...MATCH, state_version: 2, white_time_ms: 95000});
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setHistory).not.toHaveBeenCalled();
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(95000);          // the clocks are the server's all the same
+        await emit('match_found', {...MATCH, state_version: 3});          // the move went in: a newer snapshot applies
+        expect(opts.setGame).toHaveBeenCalledTimes(1);
+        socket.hasUnansweredMove.mockImplementation(() => false);
+        await emit('match_found', {...MATCH, state_version: 3});          // nothing waits: the same version applies
+        expect(opts.setGame).toHaveBeenCalledTimes(2);
     });
 
     it('match_found while spectating leaves the spectating', async () => {
@@ -214,7 +234,7 @@ describe('useGameSocket: game events', () => {
         await emit('move_made', {game_id: 99, fen: AFTER_E4});
         expect(opts.setGame).not.toHaveBeenCalled();
         await emit('move_made', {game_id: 5, state_version: 4, white_time_ms: 1, black_time_ms: 2, san: 'e4', fen: AFTER_E4});
-        expect(opts.setStateVersion).toHaveBeenCalledWith(4);
+        expect(opts.stateVersionRef.current).toBe(4);
         expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(1);
         expect(opts.playAudio).toHaveBeenCalledWith('move');
         await emit('move_made', {game_id: 5, pgn: '1. e4', game_over: true, result: '1-0'});
@@ -224,6 +244,24 @@ describe('useGameSocket: game events', () => {
         // A repeated result is not sounded a second time.
         await emit('game_over', {game_id: 5, result: '1-0', reason: 'checkmate', white_time_ms: 3, black_time_ms: 4});
         expect(opts.playOutcomeSound).toHaveBeenCalledTimes(1);
+    });
+
+    it('an arena no-show is said as a win or a loss by no-show, not as "aborted" (task 46.5)', async () => {
+        const {opts} = mount();
+        await flush();
+        opts.gameIdRef.current = 5;
+        opts.myColorRef.current = 'black';
+        await emit('game_over', {game_id: 5, result: '*', reason: 'aborted', no_show: 'white'});
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'status.noShowWin'}));
+        opts.setGameOverResult.mockClear();
+        opts.gameOverResultRef.current = null;
+        opts.gameIdRef.current = 6;
+        await emit('game_over', {game_id: 6, result: '*', reason: 'aborted', no_show: 'black'});
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'status.noShowLoss'}));
+        opts.gameIdRef.current = 7;
+        opts.gameOverResultRef.current = null;
+        await emit('game_over', {game_id: 7, result: '*', reason: 'aborted'});      // outside an arena: an abort
+        expect(opts.setDrawOfferStatus).toHaveBeenLastCalledWith(expect.objectContaining({key: 'status.aborted'}));
     });
 
     it('move_made: broken PGN and FEN do not break the board', async () => {
@@ -263,6 +301,23 @@ describe('useGameSocket: game events', () => {
         opts.setWhiteTimeMs.mockClear();
         opts.gameOverResultRef.current = '1-0';
         await emit('berserk', {white_time_ms: 7});
+        expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
+    });
+
+    it('clock_sync after an outage: the clocks of the shown position; another game or version, or a finished game — no (42.17)', async () => {
+        const {opts} = mount();
+        await flush();
+        opts.gameIdRef.current = 5;
+        opts.stateVersionRef.current = 3;
+        await emit('clock_sync', {game_id: 5, state_version: 3, white_time_ms: 41000, black_time_ms: 52000});
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(41000);
+        expect(opts.setBlackTimeMs).toHaveBeenCalledWith(52000);
+        opts.setWhiteTimeMs.mockClear();
+        await emit('clock_sync', {game_id: 6, state_version: 3, white_time_ms: 1, black_time_ms: 1});   // not this board
+        await emit('clock_sync', {game_id: 5, state_version: 2, white_time_ms: 1, black_time_ms: 1});   // an older position
+        await emit('clock_sync', {game_id: 5, state_version: 4, white_time_ms: 1, black_time_ms: 1});   // a move not shown yet
+        opts.gameOverResultRef.current = '1-0';
+        await emit('clock_sync', {game_id: 5, state_version: 3, white_time_ms: 1, black_time_ms: 1});   // the game is over
         expect(opts.setWhiteTimeMs).not.toHaveBeenCalled();
     });
 
@@ -457,7 +512,7 @@ describe('useGameSocket: game events', () => {
         await emit('error', {event: 'error', action: 'make_move', code: 'rate_limited', params: {}, message: 'Too many',
             game_id: 5, pgn: '1. e4', state_version: 9});
         expect(opts.playAudio).toHaveBeenCalledWith('illegal');
-        expect(opts.setStateVersion).toHaveBeenCalledWith(9);
+        expect(opts.stateVersionRef.current).toBe(9);
         expect(opts.clearPremove).toHaveBeenCalled();
         await emit('error', {event: 'error', game_id: 5, reason: 'illegal_move', message: 'illegal_move', fen: AFTER_E4,
             state_version: 9});
@@ -564,7 +619,7 @@ describe('useGameSocket: server polling', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(1600);
         });
-        expect(opts2.setStateVersion).toHaveBeenCalledWith(7);
+        expect(opts2.stateVersionRef.current).toBe(7);
     });
 
     it('the active game disappeared: after two polls the result is taken by summary; an unfinished one — waits', async () => {
@@ -888,7 +943,6 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         expect(playing.opts.playAudio).toHaveBeenCalledWith('illegal');
         for (const other of [botTab, watching]) {
             expect(other.opts.setGame).not.toHaveBeenCalled();
-            expect(other.opts.setStateVersion).not.toHaveBeenCalled();
             expect(other.opts.clearPremove).not.toHaveBeenCalled();
             expect(other.opts.playAudio).not.toHaveBeenCalledWith('illegal');
             expect(other.opts.stateVersionRef.current).toBe(0);
@@ -947,10 +1001,9 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         await flush();
         await emit('move_ack', ack(5, 3));
         expect(opts.stateVersionRef.current).toBe(2);
-        expect(opts.setStateVersion).not.toHaveBeenCalled();
         await emit('move_made', {game_id: 5, state_version: 3, fen: AFTER_E4, san: 'e4', white_time_ms: 111,
             black_time_ms: 222});
-        expect(opts.setStateVersion).toHaveBeenCalledWith(3);
+        expect(opts.stateVersionRef.current).toBe(3);
         expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(111);
         expect(opts.playAudio).toHaveBeenCalled();               // the move's sound
         await emit('move_ack', ack(5, 4));

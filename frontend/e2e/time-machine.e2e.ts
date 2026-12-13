@@ -5,7 +5,7 @@
 
 import {expect, test} from '@playwright/test';
 import type {APIRequestContext, Page} from '@playwright/test';
-import {API, loginNewPlayer, playFirstMove} from './helpers.ts';
+import {API, loginNewPlayer, playFirstMove, confirmInPage} from './helpers.ts';
 
 interface PlayerRow { seat: number; kind: string; bot_key: string | null; personality_name: string | null }
 interface GameRow { id: number; round: number; white_seat: number; black_seat: number; result: string | null; game_id: number | null }
@@ -24,8 +24,8 @@ async function withdrawActiveTournaments(request: APIRequestContext, token: stri
 }
 
 async function resign(page: Page) {
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', {name: /Resign/}).click();
+    await confirmInPage(page);
 }
 
 test('time machine: a game with a past master is recorded in the historical tournament', async ({page, request}) => {

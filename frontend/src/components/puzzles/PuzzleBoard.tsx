@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/components/puzzles/PuzzleBoard.tsx ---
 // Puzzle board (task 13.3): a move by dragging a piece (mouse, finger, pen) or by two clicks, a piece and then a square;
 // piece choice on promotion (puzzles sometimes have an underpromotion), last-move highlight and hints.
-// Pieces and colours come from the player's settings. With onSquare a click selects a square, not a move (defence exercises, task 13.6).
+// Pieces and colours come from the player's settings. With onSquare a click selects a square, not a move (defence exercises, task 13.6);
+// a page that assembles moves from those clicks asks the board for the promotion piece through promotionAsk (Chess960).
 //
 // Dragging: the piece "sticks" to the pointer, the move goes to the square under it on release. Released on the same square
 // (or just clicked), the piece stays selected and the move can be finished by clicking a square. The selection is tied to the position:
@@ -17,12 +18,14 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {Chess} from 'chess.js';
 import {useI18n} from '../../i18n';
+import type {MessageKey} from '../../i18n';
+import {useDialogFocus} from '../ui/useDialogFocus';
 import {resolveMoveSound, soundEngine} from '../../services/soundEngine';
 import {AnnotationsOverlay, useBoardAnnotations} from '../chessboard/annotations';
 import {useBoardKeyboard} from '../chessboard/hooks/useBoardKeyboard';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
-import {squareLabel} from '../../services/a11y/speech';
-import type {Translate} from '../../services/a11y/speech';
+import {squareLabel, pieceName} from '../../services/a11y/speech';
+import type {Translate, BoardPiece} from '../../services/a11y/speech';
 import {
     BOARD_THEMES, lastMoveColor, getHarmoniousPieceStyle, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey,
 } from '../../config/boardAppearance';
@@ -48,6 +51,13 @@ interface Props {
     onMove: (uci: string) => void;
     /** Square selection instead of a move (defence exercises 13.6: "show the threat"). */
     onSquare?: (square: string) => void;
+    /**
+     * A promotion the page assembled from clicks (onSquare - Chess960, whose rules the board does not know; task 45.19,
+     * E-9): the board asks which piece and sends the whole move through onMove; closed without a choice, it calls
+     * onPromotionCancel.
+     */
+    promotionAsk?: { from: string; to: string } | null;
+    onPromotionCancel?: () => void;
     /** Arrows over the board (school lessons, task 14.1). */
     arrows?: BoardArrow[];
     /** Highlighted squares. */
@@ -114,12 +124,22 @@ function squareAt(x: number, y: number): string | null {
 }
 
 export function PuzzleBoard({
-    fen, orientation, interactive, lastMove, hint, mark, onMove, onSquare, arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [],
-    sound = true,
+    fen, orientation, interactive, lastMove, hint, mark, onMove, onSquare, promotionAsk = null, onPromotionCancel,
+    arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [], sound = true,
 }: Props) {
     const {t} = useI18n();
     const [selection, setSelection] = useState<{ square: string; fen: string } | null>(null);
-    const [promotion, setPromotion] = useState<{ from: string; to: string } | null>(null);
+    // The choice belongs to the position it was opened on (task 45.19, E-6): a new puzzle closes it, so a click in an
+    // old chooser can never send the previous puzzle's move.
+    const [promotionState, setPromotion] = useState<{ from: string; to: string; fen: string } | null>(null);
+    const promotion = (promotionState && promotionState.fen === fen ? promotionState : null) ?? promotionAsk;
+    // The promotion choice is a dialog: focus on its pieces, Tab among them, back to the board after (task 48.8).
+    const promotionDialog = useRef<HTMLDivElement>(null);
+    const closePromotion = () => {
+        setPromotion(null);
+        if (promotionAsk) onPromotionCancel?.();
+    };
+    useDialogFocus(promotionDialog, promotion !== null);
     const [drag, setDrag] = useState<Drag | null>(null);
     // The position editor (16.4) also shows an unfinished setup (without kings), which chess.js takes without validation.
     const game = useMemo(() => {
@@ -173,12 +193,12 @@ export function PuzzleBoard({
         if (candidates.length === 0) return false;
         setSelection(null);
         if (candidates.some((m) => m.promotion)) {
-            setPromotion({from, to});
+            setPromotion({from, to, fen});
             return true;
         }
         onMove(`${from}${to}`);
         return true;
-    }, [game, onMove]);
+    }, [game, fen, onMove]);
 
     const click = (square: string) => {
         if (!interactive || promotion) return;
@@ -274,7 +294,7 @@ export function PuzzleBoard({
                                       className={`absolute pointer-events-none text-yellow-400 drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)] leading-none ${piece ? 'top-0.5 right-1 text-sm' : 'text-3xl'}`}>★</span>
                             )}
                             {ghost?.square === square && !piece && (
-                                <img src={getPieceSvgUrl(pieceSet, ghost.piece[0] as 'w' | 'b', ghost.piece[1].toLowerCase())}
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, ghost.piece[0] as 'w' | 'b', ghost.piece[1].toLowerCase())}
                                      alt="" aria-hidden="true" data-testid={`board-ghost-${square}`} draggable={false}
                                      className="absolute inset-0 w-full h-full object-contain opacity-40 pointer-events-none"/>
                             )}
@@ -288,7 +308,7 @@ export function PuzzleBoard({
                                      className="absolute w-1/4 h-1/4 rounded-full bg-black/25 pointer-events-none z-10"/>
                             )}
                             {piece && (
-                                <img src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={`${piece.color}${piece.type}`}
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                                      draggable={false}
                                      className={`w-full h-full object-contain pointer-events-none relative ${lifted ? 'opacity-30' : ''}`}
                                      style={getHarmoniousPieceStyle(pieceSet, themeKey, piece.color)}/>
@@ -324,7 +344,7 @@ export function PuzzleBoard({
                 </svg>
             )}
             {drag && dragged && (
-                <img src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true" draggable={false}
+                <img loading="eager" src={getPieceSvgUrl(pieceSet, dragged.color, dragged.type)} alt="" aria-hidden="true" draggable={false}
                      data-testid="puzzle-drag-piece"
                      className="fixed w-[12%] max-w-[90px] aspect-square object-contain pointer-events-none z-50 -translate-x-1/2 -translate-y-1/2"
                      style={{left: drag.x, top: drag.y, ...getHarmoniousPieceStyle(pieceSet, themeKey, dragged.color)}}/>
@@ -332,9 +352,20 @@ export function PuzzleBoard({
             <AnnotationsOverlay arrows={notes.arrows} squares={notes.squares} flipped={orientation === 'black'}
                                 idPrefix="puzzle-notes"/>
             {promotion && (
-                <div className="absolute inset-0 bg-black/60 flex items-center justify-center z-30" role="dialog"
-                     aria-label={t('puzzles.promotion')}>
-                    <div className="flex gap-2 bg-acacia-dark p-3 rounded-md border border-amber-600">
+                // The choice can be cancelled (task 45.19): Esc, a click beside the pieces or the cross take the move back,
+                // as on the main board's promotion dialog.
+                <div ref={promotionDialog} className="absolute inset-0 bg-black/60 flex items-center justify-center z-30" role="dialog"
+                     aria-label={t('puzzles.promotion')} data-testid="puzzle-promotion"
+                     onClick={(event) => {
+                         if (event.target === event.currentTarget) closePromotion();
+                     }}
+                     onKeyDown={(event) => {
+                         if (event.key === 'Escape') {
+                             event.stopPropagation();
+                             closePromotion();
+                         }
+                     }}>
+                    <div className="relative flex gap-2 bg-acacia-dark p-3 rounded-md border border-amber-600">
                         {PROMOTIONS.map((type) => (
                             <button key={type} type="button" data-testid={`puzzle-promote-${type}`}
                                     onClick={() => {
@@ -342,9 +373,16 @@ export function PuzzleBoard({
                                         setPromotion(null);
                                     }}
                                     className="w-14 h-14 bg-boxwood/80 rounded hover:bg-boxwood cursor-pointer">
-                                <img src={getPieceSvgUrl(pieceSet, game.turn(), type)} alt={type} className="w-full h-full"/>
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, game.turn(), type)}
+                                     alt={t(`a11y.piece.${game.turn()}${type}` as MessageKey)}
+                                     className="w-full h-full"/>
                             </button>
                         ))}
+                        <button type="button" onClick={() => closePromotion()} data-testid="puzzle-promote-cancel"
+                                aria-label={t('common.cancel')} title={t('common.cancelEsc')}
+                                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black/80 text-boxwood-light text-sm leading-none cursor-pointer">
+                            ×
+                        </button>
                     </div>
                 </div>
             )}

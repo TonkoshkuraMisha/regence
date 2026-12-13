@@ -7,6 +7,8 @@ topic progress is counted.
 
 import itertools
 import pathlib
+import random
+from collections import Counter
 
 import chess
 import chess.engine
@@ -14,8 +16,10 @@ import pytest
 from sqlalchemy import func, select
 
 from scripts.dev.build_defense_drills import make_score_after
+from src.core.config import settings
 from src.core.errors import DomainValueError
 from src.db import redis as redis_module
+from src.db import sampling
 from src.models.puzzle import DefenseDrill
 from src.services import defense_drills as drills
 from src.services.bots.base import resolve_stockfish_path
@@ -358,6 +362,29 @@ async def test_pick_falls_back_to_other_stage_and_reports_empty_base(db_session,
     first.stage = first.stage % 4 + 1
     await db_session.commit()
     assert (await drills.pick(db_session, test_user_1, "threat")).id == first.id
+
+
+async def test_a_stage_draws_its_drills_evenly_from_the_real_dataset(client, db_session, token_user_1, test_user_1,
+                                                                     monkeypatch):
+    """
+    Task 39.70 (cold audit 12.12): the dataset stores each kind and stage as one contiguous block of ids, and a pivot over
+    the whole table returned the last drill of the stage-1 block about seven times in eight. Through the real endpoint,
+    with the recent list emptied before every draw, the drills of the player's stage come evenly.
+    """
+    await drills.import_drills(db_session, ROWS)
+    stage_one = set((await db_session.execute(select(DefenseDrill.id).where(
+        DefenseDrill.kind == "blunder", DefenseDrill.stage == 1))).scalars())
+    assert len(stage_one) >= 50
+    monkeypatch.setattr(sampling, "_RNG", random.Random(3970))
+    draws = 3 * len(stage_one)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PUZZLES", 2 * draws)   # the draws are one test, not a flood
+    seen: Counter = Counter()
+    for _ in range(draws):
+        await redis_module.redis_client.delete(f"defense:recent:{test_user_1.id}")
+        seen[_next(client, token_user_1, "blunder")["id"]] += 1
+    assert set(seen) <= stage_one
+    assert len(seen) >= len(stage_one) * 3 // 4                 # most of the stage is met, not a handful
+    assert max(seen.values()) <= draws // 10, seen.most_common(3)  # no drill takes a tenth of the draws
 
 
 async def test_answer_and_threat_input_errors(client, db_session, token_user_1, test_user_1, seeded):

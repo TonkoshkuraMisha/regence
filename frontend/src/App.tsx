@@ -10,9 +10,6 @@ import {lazy, Suspense, useState, useRef, useEffect} from 'react';
 import type {ReactNode} from 'react';
 import {Routes, Route, useNavigate, Link, useLocation} from 'react-router-dom';
 import Chessboard from './components/Chessboard';
-import AuthModal from './components/AuthModal';
-import {GoogleSignupModal} from './components/auth/GoogleSignupModal';
-import {TermsUpdateModal} from './components/auth/TermsUpdateModal';
 import {ServerDrainBanner} from './components/ServerDrainBanner';
 import {MaintenanceBanner} from './components/MaintenanceBanner';
 import {OAUTH_ERROR_PARAM, OAUTH_SIGNUP_PARAM} from './services/oauth';
@@ -20,7 +17,6 @@ import {serverErrorMessage} from './services/apiErrors';
 import {SIGN_IN_REQUEST_EVENT} from './services/signInRequest';
 import {PageErrorBoundary} from './components/PageErrorBoundary';
 import {moderationApi} from './services/moderation';
-import {ReportProblem} from './components/beta/ReportProblem';
 import {useSiteConfig} from './services/beta';
 import {NotificationBell, PlayerSearch} from './components/social/SocialHeader';
 import {MainNav} from './components/nav/MainNav';
@@ -40,12 +36,39 @@ import {PlayerAvatar} from './components/PlayerAvatar';
 import {LogoEmblem, LogoWordmark} from './components/brand/Logo';
 import {loadUnlocks} from './config/unlocks';
 import LanguageSwitcher from './components/LanguageSwitcher';
-import {showFailure} from './services/failures';
+import {quietFailure, showFailure} from './services/failures';
 import {FailureToasts} from './components/ui/FailureToasts';
+import {ConfirmHost} from './components/ui/ConfirmHost';
+import {lazyWindow} from './components/ui/lazyWindow';
 import {dropPushSubscription} from './services/push';
+import {useDocumentTitle} from './components/nav/useDocumentTitle';
+import {everyWhileVisible} from './hooks/useTick';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
+// Windows that are not needed to show the first page (task 48.10): off the first load. The sign-in window is fetched as
+// soon as the browser is idle for a guest (preloadSignIn below), so it still opens at once. Each is a lazyWindow
+// (task 39.69): a chunk that fails to download becomes a message with "Try again", never a blank client.
+const loadAuthModal = () => import('./components/AuthModal');
+const AuthModal = lazyWindow(loadAuthModal, 'onClose');
+const GoogleSignupModal = lazyWindow(
+    () => import('./components/auth/GoogleSignupModal').then((m) => ({default: m.GoogleSignupModal})), 'onClose');
+const TermsUpdateModal = lazyWindow(
+    () => import('./components/auth/TermsUpdateModal').then((m) => ({default: m.TermsUpdateModal})));
+const ReportProblem = lazyWindow(
+    () => import('./components/beta/ReportProblem').then((m) => ({default: m.ReportProblem})), 'onClose');
+
+/** Runs work when the browser is idle (or after IDLE_FALLBACK_MS where requestIdleCallback is missing); returns a cancel. */
+const IDLE_FALLBACK_MS = 2000;
+function whenIdle(work: () => void): () => void {
+    if (typeof window.requestIdleCallback === 'function') {
+        const id = window.requestIdleCallback(work);
+        return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(work, IDLE_FALLBACK_MS);
+    return () => window.clearTimeout(id);
+}
+
 const Profile = lazy(() => import('./components/Profile'));
 const GameViewer = lazy(() => import('./components/GameViewer'));
 const SiteGameRoute = lazy(() => import('./components/SiteGameRoute').then((m) => ({default: m.SiteGameRoute})));
@@ -89,7 +112,7 @@ const HelpPage = lazy(() => import('./components/HelpPage').then((m) => ({defaul
 const TermsPage = lazy(() => import('./components/TermsPage').then((m) => ({default: m.TermsPage})));
 const ArenaPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenaPage})));
 const ArenasPage = lazy(() => import('./components/arena/ArenaPages').then((m) => ({default: m.ArenasPage})));
-// Custom tournaments (sprint 47): no menu link until stage 1 is switched on (CUSTOM_EVENTS_ENABLED); the routes answer.
+// Custom tournaments (sprint 47): the menu shows them only while the server has CUSTOM_EVENTS_ENABLED (GET /beta/config).
 const EventsPage = lazy(() => import('./components/events/EventPages').then((m) => ({default: m.EventsPage})));
 const EventPage = lazy(() => import('./components/events/EventPages').then((m) => ({default: m.EventPage})));
 const EventWizard = lazy(() => import('./components/events/EventWizard').then((m) => ({default: m.EventWizard})));
@@ -172,6 +195,12 @@ export default function App() {
     // a page refresh, they requested data before the token appeared and got 401: "Time Machine"
     // showed "Failed to load tournaments", the tournament page showed an error, the tournament list stayed empty.
     const [sessionChecked, setSessionChecked] = useState<boolean>(() => auth.getToken() !== null);
+    // A guest will likely sign in: the sign-in window is fetched while the browser is idle (task 48.10). A failed fetch is
+    // harmless here - opening the window loads it again - so it is only logged: as an unhandled rejection it would make
+    // installStaleBundleReload reload the guest's page in the middle of whatever they do (task 39.69).
+    useEffect(() => (token ? undefined : whenIdle(() => {
+        loadAuthModal().catch(quietFailure('sign-in window preload'));
+    })), [token]);
     const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
     const [profileRetry, setProfileRetry] = useState(0);
 
@@ -221,7 +250,10 @@ export default function App() {
             setShowModeration(false);
             return;
         }
-        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.moderator_needs_appointment || m.is_cheater)).catch(() => setShowModeration(false));
+        moderationApi.me().then((m) => setShowModeration(m.is_moderator || m.moderator_needs_two_factor || m.moderator_needs_appointment || m.is_cheater)).catch((err) => {
+            quietFailure('moderation menu')(err);   // the entry stays hidden; the failure is logged (task 48.12)
+            setShowModeration(false);
+        });
     }, [token, userProfile]);
 
     const [showAuthModal, setShowAuthModal] = useState(false);
@@ -236,6 +268,7 @@ export default function App() {
     const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const location = useLocation();
+    useDocumentTitle();   // the tab title follows the page and the language (task 48.11)
     // Invitation link (/?invite=CODE): the code is remembered, removed from the address, and a guest gets registration opened at once.
     const [inviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.trim() || undefined);
 
@@ -357,8 +390,7 @@ export default function App() {
         if (!isProfileOpen || !token) return;
         const measurePing = async () => setServerPing(await pingServer());
         measurePing();
-        const interval = setInterval(measurePing, 3000);
-        return () => clearInterval(interval);
+        return everyWhileVisible(measurePing, 3000);   // paused in a hidden tab (task 48.18)
     }, [isProfileOpen, token]);
 
     /** Closes the header menu (the profile menu or a guest's settings menu) and opens a page or the problem report. */
@@ -699,9 +731,11 @@ export default function App() {
                 </PageErrorBoundary>
             </main>
             <TranslationHelper/>
-            {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
             <FailureToasts/>
-
+            <ConfirmHost/>
+            {/* Each window loads on demand (task 48.10) under its own Suspense and error boundary (lazyWindow, task 39.69):
+                nothing else waits for it, and a failed load is a message with "Try again". */}
+            {showReport && <ReportProblem onClose={() => setShowReport(false)}/>}
             {showAuthModal && (
                 <AuthModal
                     onSuccess={(newToken) => {

@@ -59,6 +59,25 @@ async function openThemes() {
     return screen.findByTestId('training-panel');
 }
 
+describe('"Motifs" mode: a failed load (task 45.19, E-5)', () => {
+    it('says so with "Try again", and "Try again" loads the themes', async () => {
+        let down = true;
+        stub();
+        const ok = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).getMockImplementation()!;
+        vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => (down && String(input).includes('/training')
+            ? {ok: false, status: 503, json: async () => ({})} as Response
+            : ok(input))));
+        render(<MemoryRouter><PuzzlesPage/></MemoryRouter>);
+        await act(async () => {
+            fireEvent.click(await screen.findByTestId('puzzle-mode-themes'));
+        });
+        expect(await screen.findByTestId('training-failed')).toBeInTheDocument();
+        down = false;
+        await act(async () => fireEvent.click(screen.getByTestId('training-failed-retry')));
+        expect(await screen.findByTestId('training-section-A')).toBeInTheDocument();
+    });
+});
+
 describe('"Motifs" mode', () => {
     it('themes by section with progress; a theme without puzzles is dimmed', async () => {
         stub();
@@ -169,7 +188,7 @@ describe('DemoViewer', () => {
         expect(screen.getByTestId('demo-caption').textContent).toContain('The opponent\'s move');
         fireEvent.click(screen.getByTestId('demo-next'));
         expect(screen.getByTestId('demo-caption').textContent).toContain('The solution move');
-        expect(document.querySelector('[data-square="f7"] img')?.getAttribute('alt')).toBe('wn');
+        expect(document.querySelector('[data-square="f7"] img')?.getAttribute('alt')).toBe('white knight');
         expect((screen.getByTestId('demo-next') as HTMLButtonElement).disabled).toBe(true);
         fireEvent.click(screen.getByTestId('demo-prev'));
         expect(screen.getByTestId('demo-caption').textContent).toContain('move 1 of 2');

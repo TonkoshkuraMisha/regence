@@ -15,7 +15,7 @@ the start - this key signs the tokens of all players.
 
 import json
 from typing import Annotated, Any, Self
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # The application version: served by /health and /beta/config, and it is also the release tag in Sentry. SemVer; below 1.0
     # until the first release for players - the owner decides when 1.0 comes (owner decision 01.12.2026). The same number is
     # in pyproject.toml and frontend/package.json (tests/test_version.py).
-    VERSION: str = "0.13.0"
+    VERSION: str = "0.14.0"
     API_V1_STR: str = "/api/v1"
 
     # Conferences whose schedule creates arenas (task 33.4), comma-separated. While there are few players the list can be
@@ -387,10 +387,29 @@ class Settings(BaseSettings):
     def ws_allowed_origins(self) -> set[str]:
         """
         Browser origins allowed to open the game WebSocket (task 35.8, protection against cross-site WebSocket hijacking):
-        the site itself (PUBLIC_BASE_URL) and allowed_origins.
+        the site itself (PUBLIC_BASE_URL) and allowed_origins. In production a loopback PUBLIC_BASE_URL (the development
+        default left in place) is not trusted, like the loopback CORS origins (task 42.18).
         """
         site = self.PUBLIC_BASE_URL.rstrip("/")
+        if self.is_production and urlsplit(site).hostname in LOOPBACK_HOSTS:
+            return set(self.allowed_origins)
         return set(self.allowed_origins) | {site}
+
+    @property
+    def public_base_url_problem(self) -> str | None:
+        """
+        What is wrong with PUBLIC_BASE_URL in production, or None (task 42.18): "loopback" - the development default was
+        left in place (links in e-mails lead nowhere), "not_https" - the public site is served over TLS. The API logs it
+        as an error at startup and still starts: the address is not a secret, and a wrong one breaks links, not safety.
+        """
+        if not self.is_production:
+            return None
+        parts = urlsplit(self.PUBLIC_BASE_URL)
+        if parts.hostname in LOOPBACK_HOSTS:
+            return "loopback"
+        if parts.scheme.lower() != "https":
+            return "not_https"
+        return None
 
     @property
     def is_production(self) -> bool:
@@ -398,9 +417,12 @@ class Settings(BaseSettings):
 
     @property
     def async_database_url(self) -> str:
-        """The PostgreSQL address for the asyncpg driver, assembled from the POSTGRES_* settings."""
+        """
+        The PostgreSQL address for the asyncpg driver, assembled from the POSTGRES_* settings. The user and the password
+        are quoted: a password with "@", "/" or "#" would otherwise break the address at start (task 39.77).
+        """
         return (
-            f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+            f"postgresql+asyncpg://{quote(self.POSTGRES_USER, safe='')}:{quote(self.POSTGRES_PASSWORD, safe='')}"
             f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 

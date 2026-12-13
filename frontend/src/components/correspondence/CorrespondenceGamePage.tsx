@@ -10,7 +10,6 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {format, parseISO} from 'date-fns';
 import {Flag, Handshake, Mail} from 'lucide-react';
 import {hasMessage, renderUiMessage, useI18n} from '../../i18n';
 import type {MessageKey, UiMessage} from '../../i18n';
@@ -20,6 +19,8 @@ import type {CorrespondenceGame} from '../../services/correspondence';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {fenAfterUci, sanMoves} from '../puzzles/puzzleNotation';
 import {Button, Page, PageHeader} from '../ui';
+import {everyWhileVisible} from '../../hooks/useTick';
+import {confirmAction} from '../../services/confirm';
 
 /** How often the page asks for the opponent's move while waiting. */
 const POLL_MS = 15_000;
@@ -28,7 +29,7 @@ const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 export function CorrespondenceGamePage() {
     const {id} = useParams();
     const gameId = Number(id);
-    const {t, dateLocale} = useI18n();
+    const {t, date} = useI18n();
     const [game, setGame] = useState<CorrespondenceGame | null>(null);
     const [error, setError] = useState<UiMessage | null>(null);
     const [busy, setBusy] = useState(false);
@@ -50,8 +51,7 @@ export function CorrespondenceGamePage() {
     const waiting = Boolean(game && game.status === 'active' && !game.my_turn);
     useEffect(() => {
         if (!waiting) return;
-        const timer = setInterval(() => void load(), POLL_MS);
-        return () => clearInterval(timer);
+        return everyWhileVisible(() => void load(), POLL_MS);   // paused in a hidden tab (task 48.18)
     }, [waiting, load]);
 
     const act = async (action: () => Promise<CorrespondenceGame>) => {
@@ -116,7 +116,7 @@ export function CorrespondenceGamePage() {
                     </p>
                     {game.status === 'active' && game.turn_deadline && (
                         <p className="text-boxwood/80">
-                            {t('correspondence.deadline', {time: format(parseISO(game.turn_deadline), 'd MMM, HH:mm', {locale: dateLocale})})}
+                            {t('correspondence.deadline', {time: date(game.turn_deadline, 'dayTime')})}
                         </p>
                     )}
                     {offeredByMe && <p className="text-sky-300">{t('correspondence.drawOffered')}</p>}
@@ -141,7 +141,7 @@ export function CorrespondenceGamePage() {
                                 </Button>
                             )}
                             <Button size="sm" variant="danger" icon={<Flag size={14}/>} disabled={busy} data-testid="corr-resign"
-                                    onClick={() => void act(() => correspondenceApi.resign(game.id))}>
+                                    onClick={() => void confirmAction(t('controls.resignConfirm')).then((yes) => yes && act(() => correspondenceApi.resign(game.id)))}>
                                 {t('correspondence.resign')}
                             </Button>
                         </div>

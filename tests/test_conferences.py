@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from src.core.config import settings
 from src.core.errors import DomainError
-from src.models.arena import Arena, ArenaPlayer
+from src.models.arena import ARENA_FORMATS, Arena, ArenaPlayer
+from src.models.event import Event
 from src.models.user import User
 from src.services import arena, conferences
 from src.services.arena_schedule import CONFERENCE_ZONES
@@ -173,6 +174,38 @@ async def test_cup_sums_the_arenas_of_the_season(client, db_session):
     past = client.get(f"{API}?season=2026-10").json()
     assert past["season"] == "2026-10" and past["table"][0] == {"conference": "central", "score": 50, "arenas": 1}
     assert client.get(f"{API}?season=2026-13").status_code == 422
+
+
+async def test_the_cup_counts_the_site_tournaments_of_every_format_and_no_custom_one(client, db_session, monkeypatch):
+    """
+    Task 46.7 R-10 (consistency review of 09.12): one season rule, arena.season_arena, for the Cup and the player league.
+    The Cup takes the site's arenas, Swisses and conference matches; a custom tournament (sprint 47) - and a division of
+    one - adds nothing, as it adds nothing to the league: two friends would farm their country's Cup in it.
+    """
+    monkeypatch.setattr(conferences, "MIN_CONFERENCE_PLAYERS", 0)
+
+    def tournament(form: str, **extra) -> Arena:
+        return Arena(base_time_ms=180_000, increment_ms=2_000, format=form, starts_at=NOVEMBER,
+                     ends_at=NOVEMBER + timedelta(hours=1), **extra)
+
+    site = [tournament("arena"), tournament("swiss", rounds=5),
+            tournament("match", rounds=2, conference="central", opponent_conference="eastern")]
+    custom = tournament("swiss", rounds=5)
+    db_session.add_all([*site, custom])
+    await db_session.commit()
+    division = tournament("swiss", rounds=5, parent_id=custom.id)
+    db_session.add(division)
+    organiser = (await _players(db_session, 1, "UA", "org"))[0]
+    db_session.add(Event(arena_id=custom.id, organizer_id=organiser.id, title="Friends", max_players=2))
+    player = (await _players(db_session, 1, "UA", "cupper"))[0]
+    db_session.add_all([ArenaPlayer(arena_id=item.id, user_id=player.id, rating=1500, score=score, conference="central")
+                        for item, score in ((site[0], 1), (site[1], 2), (site[2], 4), (custom, 100), (division, 1000))])
+    await db_session.commit()
+
+    central = next(row for row in (await conferences.cup(db_session, None, NOVEMBER))["table"]
+                   if row["conference"] == "central")
+    assert central == {"conference": "central", "score": 1 + 2 + 4, "arenas": 3}
+    assert set(arena.CUP_FORMATS) == set(ARENA_FORMATS) and arena.LEAGUE_FORMATS == ("arena",)
 
 
 async def test_only_conferences_with_eight_players_show_in_the_cup(client, db_session):

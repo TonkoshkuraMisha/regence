@@ -137,13 +137,14 @@ describe('App: header menu at medium widths', () => {
 });
 
 describe('App: beta programme (task 24.4)', () => {
-    it('a guest opens "Report a problem" from the settings menu in the header', () => {
+    it('a guest opens "Report a problem" from the settings menu in the header', async () => {
         renderApp('/puzzles');
         fireEvent.click(screen.getByTestId('site-menu-open'));
         fireEvent.click(screen.getByTestId('report-problem-menu'));
-        expect(screen.getByTestId('report-problem')).toBeInTheDocument();
+        expect(await screen.findByTestId('report-problem')).toBeInTheDocument();   // a lazy window (task 48.10)
         expect(screen.getByTestId('report-problem-context')).toHaveTextContent('/puzzles');
-        fireEvent.click(screen.getByRole('button', {name: 'Close'}));
+        // The window's own close button: a failure toast of the page's data (FailureToasts) may carry another "Close".
+        fireEvent.click(screen.getByTestId('report-problem-close'));
         expect(screen.queryByTestId('report-problem')).not.toBeInTheDocument();
     });
 
@@ -152,7 +153,7 @@ describe('App: beta programme (task 24.4)', () => {
         renderApp();
         fireEvent.click(await within(screen.getByRole('banner')).findByText('alice'));
         fireEvent.click(screen.getByTestId('report-problem-menu'));
-        expect(screen.getByTestId('report-problem')).toBeInTheDocument();
+        expect(await screen.findByTestId('report-problem')).toBeInTheDocument();   // a lazy window (task 48.10)
         // The profile menu closed at the same time.
         expect(screen.queryByTestId('report-problem-menu')).not.toBeInTheDocument();
         setToken(null);

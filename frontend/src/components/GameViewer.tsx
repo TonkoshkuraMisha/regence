@@ -33,8 +33,8 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
-import {positionWords, squareLabel} from '../services/a11y/speech';
-import type {Translate} from '../services/a11y/speech';
+import {positionWords, squareLabel, pieceName} from '../services/a11y/speech';
+import type {Translate, BoardPiece} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
@@ -98,7 +98,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     /** The numeric id resolved from a public link (SiteGameRoute, task 35.14b); otherwise the route's own. */
     gameId?: string;
 }) {
-    const {t, dateLocale} = useI18n();
+    const {t, language} = useI18n();
     // Kid mode (task 23.1): no sharing to the feed.
     const kidMode = useKidMode();
     const {gameId: routeId} = useParams<{ gameId: string }>();
@@ -392,8 +392,11 @@ export default function GameViewer({library = false, imported = false, gameId: r
         if (!gameId || library || imported) return;
         guessApi.ofGame(Number(gameId))
             .then((r) => setGuessFirstId(r.positions[0]?.id ?? null))
-            .catch(() => setGuessFirstId(null));
-    }, [gameId]);
+            .catch((err) => {
+                quietFailure('guess the move offer')(err);
+                setGuessFirstId(null);
+            });
+    }, [gameId, library, imported]);
     // Moves of this game from which "Your mistakes" puzzles were made (task 13.5): only one's own, only with a token.
     const [personalPlies, setPersonalPlies] = useState<Set<number>>(new Set());
     useEffect(() => {
@@ -402,7 +405,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             ? importApi.game(gameId).then((body) => body.puzzle_plies)
             : puzzlesApi.personalPlies(Number(gameId)).then((body) => body.plies);
         plies.then((list) => setPersonalPlies(new Set(list))).catch(quietFailure('personal puzzle plies'));
-    }, [gameId]);
+    }, [gameId, library, imported]);
     const currentCoach = viewIndex >= 0 ? analysisReport?.moves[viewIndex]?.coach ?? null : null;
     const currentCoachText = coachText(currentCoach, t);
     const visibleCoachArrows = showCoachArrows ? coachArrows(currentCoach) : [];
@@ -414,12 +417,12 @@ export default function GameViewer({library = false, imported = false, gameId: r
         const styleProps = getHarmoniousPieceStyle(pieceSetKey, boardThemeKey, piece.color);
         return (
             <div className="relative w-full h-full pointer-events-none flex items-center justify-center">
-                <img
+                <img loading="eager"
                     src={getPieceSvgUrl(pieceSetKey, piece.color, piece.type)}
                     className="object-contain select-none"
                     style={styleProps}
                     draggable={false}
-                    alt={`${piece.color} ${piece.type}`}
+                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                 />
             </div>
         );
@@ -447,7 +450,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
     const bottomIconBg = isFlipped ? 'bg-acacia text-amber-200' : 'bg-boxwood text-acacia-dark';
 
     const displayDate = gameDisplayDate(gameDataFromState?.pgn_date || pgnHeaders.Date, gameDataFromState?.finished_at,
-        dateLocale) ?? t('viewer.archivedGame');
+        language) ?? t('viewer.archivedGame');
 
     const squareToSvgCoords = (sq: string): { x: number; y: number } | null => {
         if (!sq || sq.length < 2) return null;

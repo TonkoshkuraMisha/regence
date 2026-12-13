@@ -1,6 +1,7 @@
 // Custom tournament pages (task 47.5b): the list's tabs, the page's actions as the card allows them - entering with the
 // code of a code tournament, check-in, a requested bye, the organiser's code and cancel - and the arena page sending a
-// player of a custom tournament to the tournament's page instead of its own "Join".
+// player of a custom tournament to the tournament's page instead of its own "Join". Task 47.5: the organiser removes a
+// player with a reason after confirming, the log is shown to whoever the actions concern, a removed player is told.
 import {fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -12,20 +13,26 @@ const START = new Date(Date.now() + 2 * 3600_000).toISOString();
 const ARENA = {id: 40, schedule_key: null, format: 'swiss', rounds: 5, current_round: 0, base_time_ms: 180000, increment_ms: 2000,
     starts_at: START, ends_at: START, status: 'scheduled'};
 const ME = {joined: false, organizer: false, may_enter: true, needs_code: false, checked_in: false, withdrawn: false,
-    checkin_open: false, skip_round: null, requested_byes: 0};
+    checkin_open: false, skip_round: null, requested_byes: 0, removed: false};
 const CARD = {id: 7, title: 'Club Friday', description: '', audience: 'open', max_players: 16, players: 3, organizer_id: 1,
     organizer: 'coach', checkin_minutes: 0, late_rounds: 2, round_gap_s: 0, next_round_at: null, cancelled: false,
     arena: ARENA, me: ME};
 
 type Reply = {path: string; method: string; body: unknown};
 
-function serve(answer: (call: Reply) => unknown) {
+/** The organiser's list and log by default (task 47.5): none; a test passes its own. */
+const SIDE = {log: {entries: []}, players: {players: []}};
+
+function serve(answer: (call: Reply) => unknown, side: Partial<typeof SIDE> = {}) {
     const calls: Reply[] = [];
+    const lists = {...SIDE, ...side};
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
         const call = {path: String(url).replace(/^.*\/api\/v1/, ''), method: init.method ?? 'GET',
             body: init.body ? JSON.parse(String(init.body)) : undefined};
         calls.push(call);
-        return {ok: true, status: 200, json: async () => answer(call)} as Response;
+        const listed = call.method === 'GET' && /\/(log|players)$/.exec(call.path);
+        const body = listed ? lists[listed[1] as keyof typeof SIDE] : answer(call);
+        return {ok: true, status: 200, json: async () => body} as Response;
     }));
     return calls;
 }
@@ -91,6 +98,54 @@ describe('custom tournament pages', () => {
         fireEvent.click(screen.getByTestId('event-cancel'));
         expect(await screen.findByTestId('event-cancelled')).toBeInTheDocument();
         expect(calls.some((c) => c.path === '/events/7/cancel')).toBe(true);
+    });
+
+    it('the organiser removes a player with the chosen reason after confirming', async () => {
+        const organiser = {...ME, organizer: true, joined: true, may_enter: false};
+        const confirm = vi.fn(() => true);
+        vi.stubGlobal('confirm', confirm);
+        const calls = serve(() => ({...CARD, me: organiser}), {
+            players: {players: [{entry: 31, username: 'rook', withdrawn: false, checked_in: false},
+                {entry: 32, username: null, hidden: true, withdrawn: true, checked_in: false}]},
+            log: {entries: [{kind: 'created', at: START, username: null, reason: null}]},
+        });
+        at('/events/7');
+        expect(await screen.findByTestId('event-players')).toHaveTextContent('Hidden player');
+        expect(screen.queryByTestId('event-remove-32')).toBeNull();          // already out: nothing to remove
+        expect(screen.getByTestId('event-log')).toHaveTextContent('Tournament announced');
+        fireEvent.change(screen.getByTestId('event-reason-31'), {target: {value: 'conduct'}});
+        fireEvent.click(screen.getByTestId('event-remove-31'));
+        await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject(
+            {path: '/events/7/remove', body: {entry: 31, reason: 'conduct'}}));
+        expect(confirm).toHaveBeenCalledWith(expect.stringContaining('rook'));
+    });
+
+    it('nothing is removed when the organiser does not confirm', async () => {
+        vi.stubGlobal('confirm', vi.fn(() => false));
+        const calls = serve(() => ({...CARD, me: {...ME, organizer: true, joined: true, may_enter: false}}),
+            {players: {players: [{entry: 31, username: 'rook', withdrawn: false, checked_in: false}]}});
+        at('/events/7');
+        fireEvent.click(await screen.findByTestId('event-remove-31'));
+        await waitFor(() => expect(calls.filter((c) => c.path === '/events/7/players').length).toBeGreaterThan(0));
+        expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    });
+
+    it('a removed player is told why and sees no way back in', async () => {
+        const calls = serve(() => ({...CARD, me: {...ME, may_enter: false, removed: true}}), {
+            log: {entries: [{kind: 'removed', at: START, username: 'rook', reason: 'no_show'}]},
+        });
+        at('/events/7');
+        expect(await screen.findByTestId('event-removed')).toBeInTheDocument();
+        expect(await screen.findByTestId('event-log')).toHaveTextContent('rook removed: No-show');
+        expect(screen.queryByTestId('event-join')).toBeNull();
+        expect(calls.some((c) => c.path === '/events/7/players')).toBe(false);   // the list is the organiser's only
+    });
+
+    it('a stranger does not ask for the log', async () => {
+        const calls = serve(() => CARD);
+        at('/events/7');
+        await screen.findByTestId('event-join');
+        expect(calls.some((c) => c.path.endsWith('/log'))).toBe(false);
     });
 
     it('the arena page of a custom tournament sends the player to the tournament page', async () => {

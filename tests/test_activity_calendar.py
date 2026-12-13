@@ -12,6 +12,8 @@ from src.models.game import Game, GameStatus
 from src.models.product_event import ProductEvent
 from src.services import activity
 
+# The day the module was loaded, passed to activity.calendar as its "today": a run that crosses UTC midnight between
+# loading and the call used to compare against the next day (CI, 12.12.2026, a run started at 00:00:35 UTC).
 TODAY = datetime.now(UTC).date()
 
 
@@ -38,14 +40,14 @@ async def _seed(db, test_user_1, test_user_2) -> None:
 
 async def test_games_by_day_and_the_owner_sees_their_visits(db_session, test_user_1, test_user_2):
     await _seed(db_session, test_user_1, test_user_2)
-    own = await activity.calendar(db_session, test_user_1, include_visits=True)
+    own = await activity.calendar(db_session, test_user_1, include_visits=True, today=TODAY)
     assert own["from"] == (TODAY - timedelta(days=activity.ACTIVITY_DAYS - 1)).isoformat() and own["to"] == TODAY.isoformat()
     assert own["days"] == [
         {"day": (TODAY - timedelta(days=10)).isoformat(), "games": 1, "visited": True},
         {"day": (TODAY - timedelta(days=5)).isoformat(), "games": 0, "visited": True},
         {"day": TODAY.isoformat(), "games": 3, "visited": True},
     ]
-    public = await activity.calendar(db_session, test_user_1, include_visits=False)
+    public = await activity.calendar(db_session, test_user_1, include_visits=False, today=TODAY)
     assert [d["day"] for d in public["days"]] == [(TODAY - timedelta(days=10)).isoformat(), TODAY.isoformat()]
 
 
@@ -86,6 +88,6 @@ async def test_the_calendar_reports_today_and_the_streaks(db_session, test_user_
     await _seed(db_session, test_user_1, test_user_2)
     await _games(db_session, test_user_1, test_user_2, TODAY - timedelta(days=1), 2)
     await db_session.commit()
-    data = await activity.calendar(db_session, test_user_1, include_visits=False)
+    data = await activity.calendar(db_session, test_user_1, include_visits=False, today=TODAY)
     # Visits do not count: the run is made of game days only (today and yesterday).
     assert (data["today_games"], data["streak"], data["best_streak"]) == (3, 2, 2)

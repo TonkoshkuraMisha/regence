@@ -82,7 +82,10 @@ describe('a trainer game with a friend by a link', () => {
         await act(async () => vi.advanceTimersByTime(POLL_MS));
         expect(screen.getByTestId('mini-room-status')).toHaveTextContent('Your move');
 
+        const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);   // resigning asks first (task 46.4)
         await act(async () => fireEvent.click(screen.getByTestId('mini-room-resign')));
+        expect(ask).toHaveBeenCalledTimes(1);
+        ask.mockRestore();
         expect(screen.getByTestId('mini-room-status')).toHaveTextContent('Black wins! (resignation)');
         await act(async () => fireEvent.click(screen.getByTestId('mini-room-rematch')));
         await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/train/games/room/next0001'));

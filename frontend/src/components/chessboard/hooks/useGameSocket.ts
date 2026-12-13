@@ -10,9 +10,10 @@
 // and rating change), berserk, draw_offered / draw_declined, rematch_offered / rematch_declined, invite_created,
 // spectate_started, chat_message, opponent_disconnected / opponent_reconnected (task 41.4: when a claim opens), error (a
 // refusal with a code from src/core/errors.py, or a refused move with its position), move_ack (a resent move answered
-// with the current position). An error or move_ack reaches every tab of the player: one naming a game touches only the
+// with the current position), clock_sync (the clocks after the server compensated an outage, task 42.17). An error or move_ack reaches every tab of the player: one naming a game touches only the
 // tab with that game, and a position goes only onto that tab's own live game, never older than it shows (task 51.3,
-// isOwnGamePosition). Actions the hook sends:
+// isOwnGamePosition). A snapshot of the version shown does not take back one's own move that gameSocket still waits an
+// answer for and sends again on the new socket (task 39.67, gameSocket.hasUnansweredMove). Actions the hook sends:
 // join_queue, leave_queue, accept_challenge, create_invite, accept_invite, spectate_game, leave_spectate,
 // chat_message, offer_draw, accept_draw, decline_draw, claim_abandoned, accept_rematch, decline_rematch, berserk (a move, resignation, cancellation
 // and a rematch offer are sent by Chessboard itself). HTTP is a safety net in case an event is lost and the source of
@@ -37,12 +38,13 @@ import {SEARCH_ENDING_CODES} from '../types';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
-import {describeGameOver, hasStatusKey, messageParam, status} from '../status';
+import {describeGameOver, describeNoShow, hasStatusKey, messageParam, status} from '../status';
 import type {GameStatus} from '../status';
 import {serverErrorMessage} from '../../../services/apiErrors';
 import {displayFen} from '../../chess960/fen';
 import {getToken} from '../../../services/authToken';
 import {quietFailure, showFailure} from '../../../services/failures';
+import {useLater} from './useLater';
 
 // Draw statuses are shared objects: Chessboard uses the status key to decide whether to show the "Accept / Decline" buttons.
 const DRAW_OFFER_INCOMING = status('status.drawOffered');
@@ -85,7 +87,10 @@ function pageHidden(): boolean {
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
- * they subscribe once and must see the current game, not the one at subscription time.
+ * they subscribe once and must see the current game, not the one at subscription time. The handlers list every setter,
+ * callback and ref they use in their hook dependencies (exhaustive-deps is an error, task 44.10), so each of them must
+ * keep its identity across renders - a useState setter, a useCallback over stable values, a useRef object; a new one
+ * each render would drop and redo the subscriptions on every move (guarded by Chessboard.test.tsx, "live-game subscriptions").
  */
 export interface UseGameSocketOptions {
     /** id of one's own game against a human; null means no such game (free board, bot, spectating). */
@@ -124,7 +129,6 @@ export interface UseGameSocketOptions {
     setMyColor: (c: 'white' | 'black') => void;
     setSpectatingGameId: (id: number | null) => void;
     setActiveBot: (id: BotOpponentId | null) => void;
-    setStateVersion: (v: number) => void;
     setWhitePlayer: (p: GamePlayer) => void;
     setBlackPlayer: (p: GamePlayer) => void;
     setRatingInfo: (r: any) => void;
@@ -185,11 +189,6 @@ function berserkFrom(data: any): BerserkState {
     return {allowed: data.berserk_allowed === true, white: data.white_berserk === true, black: data.black_berserk === true};
 }
 
-/**
- * The claim panel data from a snapshot of one's own game (match_found over WebSocket or HTTP): opponent_gone_ms,
- * claim_after_ms, max_wait_ms (src/services/game_state.opponent_gone_fields); null when the snapshot has none - both
- * players are there.
- */
 /** A position as the server sends it in a refusal, a move_ack or a snapshot (only the fields read from it). */
 export interface ServerPosition {
     game_id?: number | string | null;
@@ -206,6 +205,11 @@ export interface OpponentGoneFields {
     max_wait_ms?: number | string | null;
 }
 
+/**
+ * The claim panel data from a snapshot of one's own game (match_found over WebSocket or HTTP): opponent_gone_ms,
+ * claim_after_ms, max_wait_ms (src/services/game_state.opponent_gone_fields); null when the snapshot has none - both
+ * players are there.
+ */
 export function opponentGoneFrom(data: OpponentGoneFields | null | undefined): OpponentGone | null {
     const goneMs = Number(data?.opponent_gone_ms);
     if (data?.game_id == null || data.opponent_gone_ms == null || !Number.isFinite(goneMs)) return null;
@@ -296,7 +300,7 @@ export function useGameSocket({
     effectiveWhiteBaseMinutes, effectiveIncSeconds, inviteColorPref, inviteOdds, inviteVariant = 'standard',
     ratedChoice, setIsRatedGame, setHourglass,
     setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId,
-    setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
+    setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
     setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
     setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
     setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
@@ -310,6 +314,9 @@ export function useGameSocket({
     const [createdInviteCode, setCreatedInviteCode] = useState<string | null>(null);
     const [inviteCopied, setInviteCopied] = useState(false);
     const [berserk, setBerserk] = useState<BerserkState>(NO_BERSERK);
+
+    // Self-clearing statuses: their timers die with the board (task 42.20).
+    const later = useLater();
 
     // WebSocket handlers outlive a single render, so current values are read from refs.
     const spectatingRef = useRef<number | null>(spectatingGameId);
@@ -408,6 +415,10 @@ export function useGameSocket({
         // #828): a game recovered from the database after a Redis loss may carry a lower version than the screen; its
         // moves then come back through the polls once the version passes the shown one.
         if (!isNewMatch && data.state_version !== undefined && ver < stateVersionRef.current) return;
+        // One's own move sent from this version and not answered yet (task 39.67): gameSocket sends it again on the new
+        // socket, so a snapshot of the same version - the reconnect's, read before the resent move - does not have it yet.
+        // The board keeps the move instead of taking it back and redoing it a moment later; the rest applies.
+        const keepBoard = !isNewMatch && ver === stateVersionRef.current && gameSocket.hasUnansweredMove(incomingGid);
 
         if (spectatingRef.current) {
             gameSocket.send('leave_spectate', {game_id: spectatingRef.current});
@@ -452,7 +463,6 @@ export function useGameSocket({
         if (gone || fromSocket || isNewMatch) setOpponentGone(gone);
         myColorRef.current = assignedColor;
         setMyColor(assignedColor);
-        setStateVersion(ver);
         stateVersionRef.current = ver;
 
         const initialWhiteTime = data.white_time_ms !== undefined ? Number(data.white_time_ms) : Number(data.base_time_ms || 180000);
@@ -468,7 +478,9 @@ export function useGameSocket({
         }
 
         const restoredGame = new Chess();
-        if (data.pgn) {
+        if (keepBoard) {
+            // the shown position stays: the move on it is on its way to the server
+        } else if (data.pgn) {
             try {
                 restoredGame.loadPgn(data.pgn);
             } catch {
@@ -478,9 +490,11 @@ export function useGameSocket({
             restoredGame.load(data.fen);
         }
 
-        setGame(restoredGame);
-        setHistory(restoredGame.history({verbose: true}));
-        setViewIndex(-1);
+        if (!keepBoard) {
+            setGame(restoredGame);
+            setHistory(restoredGame.history({verbose: true}));
+            setViewIndex(-1);
+        }
         moveStartTime.current = Date.now();
 
         // A draw offer made before a page reload or a connection drop is still in force.
@@ -494,13 +508,17 @@ export function useGameSocket({
             setDrawOfferStatus(hasIncomingDrawOffer ? DRAW_OFFER_INCOMING : startMessage);
             playAudio('start');
             // We remove only our own message: within 3 s another status could have taken its place.
-            setTimeout(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), 3000);
+            later(() => setDrawOfferStatus(prev => (prev === startMessage ? null : prev)), 3000);
         } else if (hasIncomingDrawOffer) {
             setDrawOfferStatus(DRAW_OFFER_INCOMING);
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
-    }, [playAudio, navigate]);
+    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, moveStartTime,
+        exitBotGame, clearPremove, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
+        setSpectatingGameId, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus,
+        setRematchStatus, setHourglass, setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare,
+        setPendingPromotion, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -509,7 +527,6 @@ export function useGameSocket({
             const ver = Number(data.state_version);
             // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
             if (ver <= stateVersionRef.current) return;
-            setStateVersion(ver);
             stateVersionRef.current = ver;
         }
         if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
@@ -545,7 +562,8 @@ export function useGameSocket({
         if (data.game_over) {
             concludeGame(data);
         }
-    }, [playAudio, concludeGame]);
+    }, [playAudio, concludeGame, myColorRef, stateVersionRef, moveStartTime, setGame, setHistory, setViewIndex,
+        setDrawOfferStatus, setWhiteTimeMs, setBlackTimeMs]);
 
     // Connecting to the WebSocket and subscribing to server events; when the board unmounts the subscriptions are removed, but
     // the connection itself stays (there is one per tab and notifications need it too).
@@ -582,7 +600,9 @@ export function useGameSocket({
             concludeGame(data);
             if (data.white_time_ms !== undefined) setWhiteTimeMs(data.white_time_ms);
             if (data.black_time_ms !== undefined) setBlackTimeMs(data.black_time_ms);
-            const summary = describeGameOver(data.result, data.reason);
+            // An arena no-show is a win for the other side (task 46.5): said as such, not as "aborted".
+            const summary = describeNoShow(data.no_show, isOwnGameEvent(data) ? myColorRef.current : null)
+                ?? describeGameOver(data.result, data.reason);
             if (summary) setDrawOfferStatus(summary);
         };
 
@@ -592,6 +612,17 @@ export function useGameSocket({
             if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
             if (data.black_time_ms !== undefined) setBlackTimeMs(Number(data.black_time_ms));
             setBerserk(berserkFrom(data));
+        };
+
+        // The clocks after the server compensated an outage (task 42.17): this screen kept counting down while the server
+        // could not. Only for the position shown (the same state_version) - a newer move brings its own clocks. An own
+        // move still on its way keeps the old version, so the sync applies: its clocks are right for the position the
+        // server has, and the move's snapshot replaces them a moment later.
+        const handleClockSync = (data: {game_id?: number; state_version?: number; white_time_ms?: number; black_time_ms?: number}) => {
+            if (!isCurrentGameEvent(data) || gameOverResultRef.current) return;
+            if (Number(data.state_version) !== stateVersionRef.current) return;
+            setWhiteTimeMs(Number(data.white_time_ms));
+            setBlackTimeMs(Number(data.black_time_ms));
         };
 
         const handleDrawOffered = (data: any) => {
@@ -604,7 +635,7 @@ export function useGameSocket({
             if (!isOwnGameEvent(data) || gameOverResultRef.current) return;
             setDrawOfferStatus(DRAW_DECLINED);
             playAudio('decline');
-            setTimeout(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), 3000);
+            later(() => setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawDeclined') ? null : prev)), 3000);
         };
 
         const handleRematchOffered = (data: any) => {
@@ -638,7 +669,7 @@ export function useGameSocket({
                 }
                 setInviteCopied(true);
                 playAudio('offer');
-                setTimeout(() => setInviteCopied(false), 3000);
+                later(() => setInviteCopied(false), 3000);
             }
         };
 
@@ -661,7 +692,6 @@ export function useGameSocket({
             setSpectatingGameId(Number(data.game_id));
             // The watched game's own version: move events older than it are ignored (applyMoveMadeSnapshot).
             const watchedVersion = Number(data.state_version ?? 0);
-            setStateVersion(watchedVersion);
             stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
@@ -724,7 +754,6 @@ export function useGameSocket({
             }
             if (data.state_version != null) {
                 const ver = Number(data.state_version);
-                setStateVersion(ver);
                 stateVersionRef.current = ver;
             }
         };
@@ -811,6 +840,7 @@ export function useGameSocket({
         gameSocket.on('opponent_reconnected', handleOpponentReconnected);
         gameSocket.on('error', handleServerError);
         gameSocket.on('move_ack', handleMoveAck);
+        gameSocket.on('clock_sync', handleClockSync);
 
         return () => {
             gameSocket.off('connected', handleConnected);
@@ -831,9 +861,14 @@ export function useGameSocket({
             gameSocket.off('opponent_reconnected', handleOpponentReconnected);
             gameSocket.off('error', handleServerError);
             gameSocket.off('move_ack', handleMoveAck);
+            gameSocket.off('clock_sync', handleClockSync);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
-        exitBotGame, playAudio]);
+        exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
+        clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
+        setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
+        setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare, setPendingPromotion, setWhiteTimeMs,
+        setBlackTimeMs]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
@@ -960,7 +995,8 @@ export function useGameSocket({
             document.removeEventListener('visibilitychange', onVisible);
             stopped.abort();
         };
-    }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);
+    }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, gameIdRef,
+        stateVersionRef, gameOverResultRef]);
 
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
     // it had no effect after this long (review 03.12.2026, independent review of C-15).
@@ -1060,7 +1096,7 @@ export function useGameSocket({
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
         setDrawOfferStatus, effectiveWhiteBaseMinutes,
         effectiveIncSeconds, setSpectatingGameId, setGame,
-        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp,
+        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
     ]);
 
 
@@ -1145,8 +1181,8 @@ export function useGameSocket({
             navigator.clipboard.writeText(url).catch(showFailure('common.copyFailed'));
         }
         setInviteCopied(true);
-        setTimeout(() => setInviteCopied(false), 2500);
-    }, [createdInviteCode]);
+        later(() => setInviteCopied(false), 2500);
+    }, [createdInviteCode, later]);
 
     const cancelPrivateInvite = useCallback((code?: string | null) => {
         const withdrawn = code ?? createdInviteCode;

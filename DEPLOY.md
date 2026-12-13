@@ -147,6 +147,12 @@ player sees "the server restarts soon", the running games finish - then the rest
     docker compose up -d
     docker compose exec api python scripts/deploy/drain.py stop
 
+- **The `backup` container keeps the old backup script after an update.** It runs `postgres:16-alpine` with
+  `scripts/backup/pg_backup.sh` mounted as a file, so `docker compose build` and `up -d` leave it as it is, and `git pull`
+  writes a new file the running container does not see (a file mount follows the old file). When the release changed the
+  script (`git diff --stat HEAD@{1} -- scripts/backup` after `git pull` lists it), first check that no snapshot or check
+  is running (`docker compose logs --tail 20 backup`), then `docker compose up -d --force-recreate backup`. It does not
+  touch the games. The 0.13.0 update needed it (task 51.9).
 - `wait` gives up after `DRAIN_MAX_S` seconds (exit code 1, the number of games still running is printed): restart
   anyway or wait more. A game caught by a restart is not lost - its state is in Redis, the clocks are compensated for
   the downtime (35.2), the players reconnect by themselves.

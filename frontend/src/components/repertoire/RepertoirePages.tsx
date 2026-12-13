@@ -19,6 +19,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {confirmAction} from '../../services/confirm';
 
 // Style of the editor panel's secondary button (extracted so as not to repeat a long class string).
 const BUTTON = 'px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40';
@@ -230,7 +231,7 @@ export function RepertoireEditorPage() {
         const saved = await repertoireApi.comment(rep.id, current.position, current.uci, comment);
         setRep({...rep, moves: rep.moves.map((m) => (m === current ? {...m, comment: saved.comment} : m))});
     });
-    const removeCurrent = () => current && window.confirm(t('repertoire.removeConfirm', {move: current.san})) && run(async () => {
+    const removeCurrent = async () => current && await confirmAction(t('repertoire.removeConfirm', {move: current.san})) && run(async () => {
         const result = await repertoireApi.removeMove(rep.id, current.position, current.uci);
         setRep(result);
         setLine((list) => list.slice(0, -1));
@@ -240,7 +241,7 @@ export function RepertoireEditorPage() {
         const saved = await repertoireApi.rename(rep.id, name);
         setRep({...rep, name: saved.name});
     });
-    const removeAll = () => window.confirm(t('repertoire.deleteConfirm')) && run(async () => {
+    const removeAll = async () => await confirmAction(t('repertoire.deleteConfirm')) && run(async () => {
         await repertoireApi.remove(rep.id);
         navigate('/repertoire');
     });

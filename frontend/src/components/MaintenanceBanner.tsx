@@ -9,12 +9,13 @@ import {Wrench} from 'lucide-react';
 import {useI18n} from '../i18n';
 import {siteStatusApi} from '../services/siteStatus';
 import {quietFailure} from '../services/failures';
+import {everyWhileVisible} from '../hooks/useTick';
 
 /** How often the page asks whether maintenance is announced, ms. */
 export const POLL_MS = 5 * 60_000;
 
 export function MaintenanceBanner() {
-    const {t, language} = useI18n();
+    const {t, date} = useI18n();
     const [at, setAt] = useState<Date | null>(null);
 
     useEffect(() => {
@@ -25,10 +26,10 @@ export function MaintenanceBanner() {
             })
             .catch(quietFailure('site status'));
         load();
-        const timer = window.setInterval(load, POLL_MS);
+        const stop = everyWhileVisible(load, POLL_MS);   // paused in a hidden tab (task 48.18)
         return () => {
             alive = false;
-            window.clearInterval(timer);
+            stop();
         };
     }, []);
 
@@ -40,7 +41,7 @@ export function MaintenanceBanner() {
     }, [at]);
 
     if (!at) return null;
-    const time = new Intl.DateTimeFormat(language, {weekday: 'short', hour: '2-digit', minute: '2-digit'}).format(at);
+    const time = date(at, 'weekdayTime');
     return (
         <div role="status" aria-live="polite" data-testid="maintenance-banner"
              className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-[calc(100vw-2rem)]">

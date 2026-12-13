@@ -6,8 +6,7 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import {MonitorSmartphone} from 'lucide-react';
-import {format} from 'date-fns';
-import {getDateLocale, renderUiMessage, useI18n} from '../../i18n';
+import {formatDate, getLanguage, renderUiMessage, useI18n} from '../../i18n';
 import type {MessageKey, UiMessage} from '../../i18n';
 import {accountApi} from '../../services/account';
 import type {SignedInDevice} from '../../services/account';
@@ -15,7 +14,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {showFailure} from '../../services/failures';
 
 /** Unix seconds -> a short local date and time. */
-const when = (seconds: number) => format(new Date(seconds * 1000), 'd MMM yyyy, HH:mm', {locale: getDateLocale()});
+const when = (seconds: number) => formatDate(getLanguage(), seconds * 1000, 'dateTime');
 
 export function DevicesSection({sectionClass, headingClass}: { sectionClass: string; headingClass: string }) {
     const {t} = useI18n();

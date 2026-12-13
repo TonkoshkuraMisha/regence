@@ -339,7 +339,7 @@ async def test_lifespan_starts_loop_and_closes_resources(monkeypatch):
             closed.append("redis")
 
     monkeypatch.setattr(main_module.state_manager, "check_timeouts_loop", fake_loop)
-    monkeypatch.setattr(main_module.state_manager, "heartbeat_loop", lambda: asyncio.sleep(3600))
+    monkeypatch.setattr(main_module.state_manager, "heartbeat_loop", lambda notifier=None: asyncio.sleep(3600))
     monkeypatch.setattr(main_module, "close_all_engine_pools", lambda: closed.append("engines"))
     monkeypatch.setattr(main_module.redis_module, "redis_client", FakeRedis())
     async with main_module.lifespan(main_module.app):

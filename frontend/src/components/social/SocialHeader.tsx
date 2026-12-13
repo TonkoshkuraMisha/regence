@@ -24,6 +24,7 @@ import type {AppNotification, Inbox, PlayerCard} from '../../services/social';
 import {PLAYER_SEARCH_MAX} from '../../config/textLimits';
 import {quietFailure} from '../../services/failures';
 import {isStale, useRequestEpoch} from '../../services/staleGuard';
+import {everyWhileVisible} from '../../hooks/useTick';
 
 // Notification polling period (ms) in case no socket event arrives.
 export const POLL_MS = 30_000;
@@ -150,14 +151,14 @@ export function NotificationBell() {
     useEffect(() => {
         alive.current = true;
         refresh();
-        const timer = window.setInterval(refresh, POLL_MS);
+        const stop = everyWhileVisible(refresh, POLL_MS);   // paused in a hidden tab; fresh on return (task 48.18)
         const onNotification = () => refresh();
         gameSocket.on('notification', onNotification);
         gameSocket.on('direct_message', onNotification);
         window.addEventListener('regence:dm-changed', onNotification);
         return () => {
             alive.current = false;
-            window.clearInterval(timer);
+            stop();
             gameSocket.off('notification', onNotification);
             gameSocket.off('direct_message', onNotification);
             window.removeEventListener('regence:dm-changed', onNotification);

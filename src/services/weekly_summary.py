@@ -8,16 +8,17 @@ The advice is the pure function advice_code: the server gives a code (weekly.adv
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
-from src.models.game import Game, GameStatus
+from src.models.game import Game
 from src.models.game_outcome import GameResult
 from src.models.puzzle import PuzzleAttempt
 from src.models.trainer import TrainerResult
 from src.models.user import User
 from src.services import workout
+from src.services.played_games import finished_games
 
 # Length of the results window in days.
 WEEK_DAYS = 7
@@ -49,8 +50,7 @@ async def build(db: AsyncSession, user: User, now: datetime | None = None) -> Js
 
     rows = (await db.execute(
         select(Game.white_player_id, Game.result, Game.white_rating_delta, Game.black_rating_delta, Game.finished_at)
-        .where(or_(Game.white_player_id == user.id, Game.black_player_id == user.id),
-               Game.status == GameStatus.COMPLETED, Game.is_simulation.is_(False), Game.finished_at >= since)
+        .where(*finished_games(user.id), Game.finished_at >= since)
     )).all()
     wins = draws = losses = 0
     rating_delta = 0
