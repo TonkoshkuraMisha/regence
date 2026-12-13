@@ -47,6 +47,12 @@ CLAIM_TIMEOUT = timedelta(minutes=15)
 # A bot game that was queued but not started is queued again no sooner than after REQUEUE_AFTER (task A.1):
 # the tournament page polls the server every 3 s, and without this the Celery queue would grow with every poll.
 REQUEUE_AFTER = timedelta(minutes=2)
+# How many bot games of one owner's tournaments may wait in the shared simulation queue or be played at once (task 45.17
+# B-8, owner decision of 13.12.2026). A player may run as many tournaments as they like, but the simulation worker plays
+# one game at a time for everyone: without a share, twenty tournaments of one player put hundreds of games ahead of every
+# other player's. With it the queue holds at most this many games per owner, a finished game hands its place to the
+# owner's next one, and the owners take turns. Two keep the worker busy for a lone owner (one plays, one waits).
+SIM_IN_FLIGHT_PER_OWNER = 2
 # Allowed number of participants of an ordinary player tournament by format (for historical ones - rules.OPEN_*).
 SIZES: dict[str, tuple[int, ...]] = {
     "round_robin": rules.ROUND_ROBIN_SIZES, "knockout": rules.KNOCKOUT_SIZES, "swiss": rules.SWISS_SIZES,
@@ -473,8 +479,12 @@ def opponent_matches(opponent: TournamentPlayer, bot_id: str, personality_name: 
 
 
 async def simulatable_games(db: AsyncSession, tournament: Tournament) -> list[TournamentGame]:
-    """Games of the current round without a result where both are bots: they are played by the server (task 15.2)."""
-    if tournament.status != "active":
+    """
+    Games of the current round without a result where both are bots: they are played by the server (task 15.2). None in a
+    tournament the player left (task 45.17 B-8, owner decision of 13.12.2026): it is in no list, history or career, so
+    playing its bot games out would only hold the shared simulation queue.
+    """
+    if tournament.status != "active" or tournament.withdrawn_at is not None:
         return []
     humans = {p.seat for p in await players_of(db, tournament.id) if p.kind == "user"}
     return [
@@ -492,21 +502,38 @@ def _aware(moment: datetime | None) -> datetime | None:
 
 async def mark_for_queue(db: AsyncSession, tournament: Tournament) -> list[int]:
     """
-    Bot games that are due to be queued: not started (or abandoned by a crashed worker) and not queued
-    recently. Marks them with queued_at and returns the ids - the caller publishes them.
+    Bot games of the tournament owner's tournaments that are due in the shared simulation queue; marks them with
+    queued_at, commits and returns their ids - the caller publishes them. The owner holds at most SIM_IN_FLIGHT_PER_OWNER
+    games there (task 45.17 B-8): a game queued and not yet finished keeps its place, and is published again if its task
+    was lost (queued REQUEUE_AFTER ago and still not started, task A.1) or its worker crashed (started CLAIM_TIMEOUT ago);
+    the free places go to the owner's games never queued, oldest tournament first. Called with the tournament whose page
+    was polled or whose game just ended, it may queue a game of another tournament of the same owner.
+    The owner's users row is locked while the share is counted, so a page poll and a worker's finished game count one
+    after another instead of both filling the same free place.
     """
     now = datetime.now(UTC)
+    owner_id = tournament.owner_id
+    await db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    owned = (await db.execute(
+        select(Tournament).where(Tournament.owner_id == owner_id, Tournament.status == "active",
+                                 Tournament.withdrawn_at.is_(None)).order_by(Tournament.id)
+    )).scalars().all()
+    games = [game for owned_one in owned for game in await simulatable_games(db, owned_one)]
+    in_flight = [g for g in games if g.queued_at is not None or g.started_at is not None]
     ids = []
-    for game in await simulatable_games(db, tournament):
+    for game in in_flight:
         started, queued = _aware(game.started_at), _aware(game.queued_at)
         if started is not None and started > now - CLAIM_TIMEOUT:
-            continue
-        if queued is not None and queued > now - REQUEUE_AFTER and started is None:
-            continue
+            continue                                   # being played
+        if started is None and queued is not None and queued > now - REQUEUE_AFTER:
+            continue                                   # waiting in the queue
         game.queued_at = now
         ids.append(game.id)
-    if ids:
-        await db.commit()
+    free = max(SIM_IN_FLIGHT_PER_OWNER - len(in_flight), 0)
+    for game in [g for g in games if g.queued_at is None and g.started_at is None][:free]:
+        game.queued_at = now
+        ids.append(game.id)
+    await db.commit()                                  # also ends the owner's row lock
     return ids
 
 
@@ -603,7 +630,10 @@ async def abort_unstarted_game(db: AsyncSession, user: User, tournament_game_id:
 
 
 async def withdraw(db: AsyncSession, user: User, tournament: Tournament) -> None:
-    """The player resigns from the tournament: their unplayed games are losses, bot games finish by themselves (task A.3)."""
+    """
+    The player resigns from the tournament: their unplayed games are losses (task A.3). The bot games left are not played
+    any more (task 45.17 B-8, owner decision of 13.12.2026; simulatable_games): the tournament stays as it was left.
+    """
     from src.services import ladder
 
     if tournament.status != "active" or tournament.withdrawn_at is not None:

@@ -196,3 +196,52 @@ def test_the_forfeit_result_of_broken_seats():
     assert sim.forfeit_result(white_ok=True, black_ok=False) == "1-0"
     assert sim.forfeit_result(white_ok=False, black_ok=True) == "0-1"
     assert sim.forfeit_result(white_ok=False, black_ok=False) == "1/2-1/2"
+
+
+# --- task 45.17 B-8, owner decision of 13.12.2026: as many tournaments as one likes, but a fair share of the queue --------
+
+def _knockout(client, token):
+    """A knockout of 8: in the first round the player has one game and three bot games are played by the server."""
+    bots = ["morphy", "philidor", "staunton", "anderssen", "paulsen", "zukertort"]
+    participants = [{"kind": "bot", "id": b} for b in bots] + [{"kind": "archetype", "id": "combinator"}]
+    return client.post(API, headers=auth(token), json={"format": "knockout", "size": 8, "participants": participants}).json()
+
+
+@pytest.mark.asyncio
+async def test_one_players_tournaments_hold_only_their_share_of_the_shared_queue(
+        client, db_session, token_user_1, token_user_2, published_simulations,
+):
+    # Three tournaments of one player have nine bot games ready; the shared queue gets only the player's share.
+    for _ in range(3):
+        _knockout(client, token_user_1)
+    first = list(published_simulations)
+    assert len(first) == service.SIM_IN_FLIGHT_PER_OWNER
+    # Polling the pages does not add more while the share is taken.
+    for tournament_id in (await db_session.execute(select(Tournament.id))).scalars().all():
+        client.get(f"{API}/{tournament_id}", headers=auth(token_user_1))
+    assert len(set(published_simulations)) == service.SIM_IN_FLIGHT_PER_OWNER
+    # Another player's tournament is not stuck behind them: its games go into the queue at once.
+    published_simulations.clear()
+    _knockout(client, token_user_2)
+    assert len(published_simulations) == service.SIM_IN_FLIGHT_PER_OWNER
+    # A finished game of the first player frees one place - and their next game takes it.
+    follow = await sim.simulate(db_session, first[0], play=fools_mate)
+    assert len(follow) == 1 and follow[0] not in first
+
+
+@pytest.mark.asyncio
+async def test_a_tournament_the_player_left_queues_and_plays_no_more_bot_games(
+        client, db_session, token_user_1, published_simulations,
+):
+    t = _knockout(client, token_user_1)
+    queued = list(published_simulations)
+    assert client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 200
+    tournament = await db_session.get(Tournament, t["id"])
+    await db_session.refresh(tournament)
+    assert await service.simulatable_games(db_session, tournament) == []
+    published_simulations.clear()
+    client.get(f"{API}/{t['id']}", headers=auth(token_user_1))
+    assert published_simulations == []
+    # A game queued before the withdrawal is not played when the worker reaches it.
+    assert await sim.simulate(db_session, queued[0], play=fools_mate) == []
+    assert (await db_session.execute(select(func.count(Game.id)))).scalar_one() == 0

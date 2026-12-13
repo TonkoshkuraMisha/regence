@@ -248,6 +248,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   strength. A game you started and left is resumed in the same browser; elsewhere, starting it again counts it as a loss,
   and the site asks you first. If the server cannot save a finished game, the board says so instead of staying silent;
   a game that could not be sent for lack of connection is kept in the browser and sent when you next open the board.
+  You may run as many tournaments as you like; the server plays the bots' games of everyone's tournaments in turn, so
+  many tournaments at once advance a little slower. If you withdraw, your remaining games are losses and the bots' games
+  of that tournament are not played any more.
 - **Time machine** (`/time-machine`): 50 famous tournaments of the past with their real fields; **legends of the
   week** (one event a week for everyone) and the monthly **legends season**.
 - **Correspondence** (`/correspondence`): days per move, up to several games at once, challenge anyone by name or

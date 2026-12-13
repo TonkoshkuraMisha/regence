@@ -311,7 +311,9 @@ async def simulate(db: AsyncSession, tournament_game_id: int,
         return []
     tgame = await db.get(TournamentGame, tournament_game_id)
     tournament = await db.get(Tournament, tgame.tournament_id) if tgame else None
-    if tgame is None or tournament is None or tournament.status != "active":
+    # A tournament the player left plays no more bot games (task 45.17 B-8): a game queued before the withdrawal stays
+    # unplayed when the worker reaches it.
+    if tgame is None or tournament is None or tournament.status != "active" or tournament.withdrawn_at is not None:
         return []
     seats = {p.seat: p for p in await tournaments.players_of(db, tournament.id)}
     historic = tournament.event_key is not None
