@@ -480,7 +480,9 @@ For each section: what it does → files → where the data comes from → how i
   simul (2-30 boards, the host's colour), players join while it is open, the start creates one `correspondence_games`
   row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the
   correspondence game page. A board ends on the board, by resignation or by agreement (never on time); the simul is
-  finished when its last board ends, the host's score is the sum over the boards. One open or running simul per host;
+  finished when its last board ends, the host's score is the sum over the boards. The host may end a running simul:
+  every board still being played is drawn by adjudication (`POST /simuls/{id}/finish`, owner decision of 13.12.2026,
+  task 45.17 B-6), so a vanished player cannot hold the host's only simul for good. One open or running simul per host;
   a block between host and player closes joining. The archive copy of a board has Site "Regence Simul".
 
 ### 4.9. Puzzles and trainers

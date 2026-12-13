@@ -8,8 +8,10 @@ Flow. The host opens a simul (the host's colour on every board, the number of bo
 players join while it is open and may leave. The host starts it with at least one player: a board is created for each
 player and the players get a notification (simul_started). A board ends like any correspondence game - on the board, by
 resignation or a draw by agreement - with no loss on time; the simul is finished when its last board ends
-(correspondence._finish). The host page shows every board (the position, whose move, the result) and the host's score;
-a board opens on the correspondence game page.
+(correspondence._finish). A board has no deadline, so a player who vanished would keep the host's simul running for good
+(and the host could not open another): the host may end a running simul, and every board still being played is drawn
+(finish; owner decision of 13.12.2026, task 45.17 B-6). The host page shows every board (the position, whose move,
+the result) and the host's score; a board opens on the correspondence game page.
 
 Openness (CLAUDE.md, invariant 7): anyone signed in may host or join; only a block between the host and the player
 closes joining (challenge_closed). A host keeps one simul open or running at a time. Tables simuls and simul_entries
@@ -17,7 +19,9 @@ closes joining (challenge_closed). A host keeps one simul open or running at a t
 
 Concurrency (task 45.5): every change of one simul - join, leave, start, cancel - reads it with its row locked
 (_simul(lock=True), PostgreSQL FOR UPDATE), so a double click on Start, a join racing the start or two joins for the last
-place see each other's result; opening a simul locks the host's users row, so two at once open one.
+place see each other's result; opening a simul locks the host's users row, so two at once open one. Ending a running
+simul locks its boards first and the simul after them, the order of a player's move that ends a board, so an end racing
+a move waits for it instead of deadlocking, and a second end finds nothing left to end.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ from src.core.types import JsonObject
 from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
 from src.models.game_outcome import GameResult
 from src.models.user import User
-from src.services import contact_rules, correspondence_rules, notifications
+from src.services import contact_rules, correspondence, correspondence_rules, notifications
 
 # How many boards a host may play at once (chosen when the simul is opened).
 MIN_BOARDS = 2
@@ -217,3 +221,25 @@ async def cancel(db: AsyncSession, host: User, simul_id: int) -> None:
         await db.delete(entry)
     await db.delete(simul)
     await db.commit()
+
+
+async def finish(db: AsyncSession, host: User, simul_id: int) -> JsonObject:
+    """
+    The host ends a running simul: the boards still being played are drawn (correspondence.draw_simul_boards) and the
+    simul is finished, so the host may open the next one. Refusals: simul_not_found, simul_host_only, simul_not_running
+    (not started yet, or already finished - also the second of two ends at once).
+    """
+    simul = await _simul(db, simul_id)
+    if simul.host_id != host.id:
+        raise DomainError("simul_host_only")
+    if simul.status != "running":
+        raise DomainError("simul_not_running")
+    drawn, outbox = await correspondence.draw_simul_boards(db, simul.id)
+    simul = await _simul(db, simul_id, lock=True)
+    if drawn == 0 and simul.status != "running":
+        await db.rollback()
+        raise DomainError("simul_not_running")
+    simul.status, simul.finished_at = "finished", simul.finished_at or _now()
+    await db.commit()
+    await outbox.send()
+    return await view(db, simul, host)
