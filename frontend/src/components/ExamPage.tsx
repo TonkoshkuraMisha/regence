@@ -372,7 +372,7 @@ export function ExamPage() {
                         </p>
                         {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
                         <button type="button" onClick={() => void finish(played)} disabled={busy || waiting} data-testid="exam-skip"
-                                className="self-start px-3 py-1 rounded bg-black/30 border border-amber-900/50 text-xs disabled:opacity-50">{t('exam.skip')}</button>
+                                className={buttonClasses('secondary', 'sm', 'self-start')}>{t('exam.skip')}</button>
                     </div>
                 </div>
             )}

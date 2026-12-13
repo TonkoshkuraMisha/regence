@@ -95,7 +95,7 @@ export function StudyLobby() {
                         <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={12} data-testid="study-code"
                                className="bg-black/40 rounded px-2 py-1 w-36 font-mono"/>
                     </label>
-                    <button type="submit" className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60">{t('study.join')}</button>
+                    <button type="submit" className={buttonClasses('secondary', 'md')}>{t('study.join')}</button>
                 </form>
             </div>
             {materials.length > 0 && (
@@ -254,7 +254,7 @@ export function StudyRoomPage() {
                                         style={{background: {green: '#16a34a', red: '#dc2626', blue: '#2563eb', yellow: '#eab308'}[c]}}/>
                             ))}
                             <button type="button" onClick={() => void push({arrows: [], highlights: [], ghost: null})}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Eraser size={13}/> {t('study.clear')}
                             </button>
                         </div>
@@ -266,7 +266,7 @@ export function StudyRoomPage() {
                         }}>
                             <input value={fenInput} onChange={(e) => setFenInput(e.target.value)} placeholder="FEN" data-testid="study-fen"
                                    className="flex-1 bg-black/40 rounded px-2 py-1 font-mono text-xs"/>
-                            <button type="submit" className="px-2 py-1 rounded bg-black/40 border border-amber-800/60">{t('study.setPosition')}</button>
+                            <button type="submit" className={buttonClasses('secondary', 'sm')}>{t('study.setPosition')}</button>
                         </form>
                     )}
                 </div>
@@ -335,10 +335,10 @@ export function StudyRoomPage() {
                                    className="bg-black/40 rounded px-2 py-1" data-testid="lesson-note"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => setSteps((list) => [...list, lessonStep(board, note)])} data-testid="lesson-add"
-                                        className="px-2 py-1 rounded bg-black/40 border border-amber-800/60">{t('study.addStep')}</button>
+                                        className={buttonClasses('secondary', 'sm')}>{t('study.addStep')}</button>
                                 <button type="button" disabled={!lessonReady} data-testid="lesson-download"
                                         onClick={() => downloadText(`regence-lesson-${code}.json`, JSON.stringify(lesson(), null, 1))}
-                                        className="px-2 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 disabled:opacity-40">
+                                        className={buttonClasses('secondary', 'sm')}>
                                     <Download size={13}/> {t('study.download')}
                                 </button>
                                 <button type="button" disabled={!lessonReady} data-testid="lesson-save"
@@ -369,7 +369,7 @@ export function StudyRoomPage() {
                         }}>
                             <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} data-testid="chat-input"
                                    placeholder={t('study.chatPlaceholder')} className="flex-1 bg-black/40 rounded px-2 py-1"/>
-                            <button type="submit" aria-label={t('study.send')} className="px-2 py-1 rounded bg-black/40 border border-amber-800/60"><Send size={14}/></button>
+                            <button type="submit" aria-label={t('study.send')} className={buttonClasses('secondary', 'sm')}><Send size={14}/></button>
                         </form>
                     </section>}
                 </div>

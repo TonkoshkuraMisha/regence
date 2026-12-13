@@ -206,7 +206,7 @@ export function ModerationPage() {
                                 {ACTIONS[item.kind].map((action) => (
                                     <button key={action} type="button" onClick={() => void decide(item.id, action)}
                                             data-testid={`act-${item.id}-${action}`}
-                                            className="px-2 py-1 rounded bg-black/40 border border-amber-800/60 hover:border-amber-500">
+                                            className={buttonClasses('secondary', 'sm')}>
                                         {t(`moderation.actions.${action}`)}
                                     </button>
                                 ))}

@@ -236,7 +236,7 @@ export function Diploma({name, place, format, size, date}: DiplomaProps) {
                     {t('tournaments.diploma.save')}
                 </button>
                 <button type="button" onClick={print}
-                        className="px-3 py-1.5 rounded-md bg-black/40 border border-amber-700/50 hover:bg-black/60 cursor-pointer">
+                        className={buttonClasses('secondary', 'md')}>
                     {t('tournaments.diploma.print')}
                 </button>
             </div>

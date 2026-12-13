@@ -18,6 +18,7 @@ import {saveLessonProgress} from '../../services/lessonProgress';
 import {miniRoomsApi} from '../../services/miniGameRooms';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Game codes - the same as the server knows (src/services/mini_games.py); order is the order of the cards. */
 export const MINI_GAMES = ['pawn_war', 'king_pawns', 'queen_vs_pawns', 'rook_vs_pawns', 'capture_flag'] as const;
@@ -149,7 +150,7 @@ export function MiniGamePage() {
                         title={getToken() ? undefined : t('miniGames.room.loginToCreate')}
                         onClick={() => miniRoomsApi.create(id).then((r) => navigate(`/train/games/room/${r.code}`))
                             .catch((err) => setError(errorMessage(err, 'common.networkError')))}
-                        className="px-3 py-1.5 rounded border text-sm bg-black/35 border-amber-900/50 flex items-center gap-1 disabled:opacity-50">
+                        className={buttonClasses('secondary', 'md')}>
                     <Link2 size={14}/> {t('miniGames.room.online')}
                 </button>
             </div>

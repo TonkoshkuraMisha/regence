@@ -555,7 +555,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         type="button"
                         disabled={isMuted}
                         onClick={() => soundEngine.play('capture')}
-                        className="px-3 py-2 rounded-md border border-amber-900/60 bg-black/35 text-sm text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className={buttonClasses('secondary', 'md')}
                     >
                         {t('settings.soundTest')}
                     </button>
@@ -674,7 +674,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                 </button>
                                 {email && (
                                     <button type="button" onClick={removeEmail} disabled={!emailPassword} data-testid="settings-email-remove"
-                                            className="px-4 py-2 rounded-md bg-black/40 border border-amber-900/50 text-sm font-bold cursor-pointer disabled:opacity-40">
+                                            className={buttonClasses('secondary', 'lg')}>
                                         {t('settings.emailRemove')}
                                     </button>
                                 )}
@@ -708,7 +708,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                         })
                                         .catch((err) => setDataError(errorMessage(err, 'settings.exportFailed')));
                                 }}
-                                className="mt-2 px-4 py-2 rounded-md bg-black/40 border border-amber-800 hover:border-amber-500 text-sm font-bold transition cursor-pointer flex items-center gap-1.5">
+                                className={buttonClasses('secondary', 'lg', 'mt-2')}>
                             <Download size={15}/> {t('settings.exportGames')}
                         </button>
                         <form onSubmit={(e) => void deleteAccount(e)} className="mt-5 flex flex-col gap-2 max-w-sm">

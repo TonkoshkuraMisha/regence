@@ -282,7 +282,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         <div className="flex flex-wrap gap-2">
                             {finishActions}
                             <button type="button" onClick={restart}
-                                    className="px-4 py-2 rounded-md bg-black/40 border border-amber-700/50 hover:bg-black/60 cursor-pointer">
+                                    className={buttonClasses('secondary', 'lg')}>
                                 {t('learn.review')}
                             </button>
                         </div>
@@ -341,13 +341,13 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                 <div className="flex flex-wrap gap-2 mt-auto pt-2">
                     {phase === 'steps' && index > 0 && (
                         <button type="button" onClick={() => setIndex(index - 1)}
-                                className="px-3 py-1.5 rounded-md bg-black/40 border border-amber-800/50 hover:bg-black/60 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('learn.back')}
                         </button>
                     )}
                     {step.type === 'demo' && (
                         <button type="button" onClick={() => setDemoRun((n) => n + 1)} disabled={!demoDone}
-                                className="px-3 py-1.5 rounded-md bg-black/40 border border-amber-800/50 hover:bg-black/60 disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('learn.replay')}
                         </button>
                     )}

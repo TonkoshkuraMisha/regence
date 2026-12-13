@@ -230,11 +230,11 @@ export function ImportPage() {
                 {list && list.total > IMPORT_PAGE && (
                     <div className="flex gap-2 text-sm">
                         <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - IMPORT_PAGE))}
-                                className="px-3 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('gameImport.prev')}
                         </button>
                         <button type="button" disabled={offset + IMPORT_PAGE >= list.total} onClick={() => setOffset(offset + IMPORT_PAGE)}
-                                className="px-3 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('secondary', 'md')}>
                             {t('gameImport.next')}
                         </button>
                     </div>

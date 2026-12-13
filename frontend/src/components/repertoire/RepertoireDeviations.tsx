@@ -69,7 +69,7 @@ export function DeviationItem({deviation: d}: { deviation: Deviation }) {
                           className={buttonClasses('primary', 'sm')}>{t('repertoire.deviations.addAnswer')}</Link>
                 )}
                 {d.kind !== 'followed' && (
-                    <Link to={editorLink()} className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 text-xs">
+                    <Link to={editorLink()} className={buttonClasses('secondary', 'sm')}>
                         {t('repertoire.deviations.open')}
                     </Link>
                 )}

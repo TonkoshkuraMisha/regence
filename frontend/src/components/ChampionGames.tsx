@@ -20,6 +20,7 @@ import {guessApi} from '../services/guess';
 import {renderUiMessage, useI18n} from '../i18n';
 import type {UiMessage} from '../i18n';
 import {quietFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
 
 /**
  * Whether the champion plays this side: the surname matches one of the words of the name, case-insensitive
@@ -245,7 +246,7 @@ export default function ChampionGames() {
                                                 <Link to={`/guess/${guessStarts[String(game.game_id)]}?whole=1`}
                                                       onClick={(e) => e.stopPropagation()}
                                                       data-testid={`champion-guess-${game.game_id}`}
-                                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 mr-2 bg-black/30 hover:bg-amber-900/60 text-amber-400 rounded transition border border-amber-900/40 text-xs font-bold"
+                                                      className={buttonClasses('secondary', 'sm', 'mr-2')}
                                                       title={t('guess.openFromGame')} aria-label={t('guess.openFromGame')}>
                                                     <Crown size={14}/>
                                                 </Link>

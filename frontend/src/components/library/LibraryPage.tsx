@@ -216,9 +216,9 @@ export function LibraryPage() {
                             {page.total > LIBRARY_PAGE && (
                                 <div className="flex gap-2 text-sm">
                                     <button type="button" disabled={offset === 0} onClick={() => setOffset((o) => Math.max(0, o - LIBRARY_PAGE))}
-                                            className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40">{t('library.prev')}</button>
+                                            className={buttonClasses('secondary', 'sm')}>{t('library.prev')}</button>
                                     <button type="button" disabled={offset + LIBRARY_PAGE >= page.total} onClick={() => setOffset((o) => o + LIBRARY_PAGE)}
-                                            data-testid="library-next" className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 disabled:opacity-40">{t('library.next')}</button>
+                                            data-testid="library-next" className={buttonClasses('secondary', 'sm')}>{t('library.next')}</button>
                                 </div>
                             )}
                         </>
