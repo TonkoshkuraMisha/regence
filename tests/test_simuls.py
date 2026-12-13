@@ -97,3 +97,53 @@ async def test_simul_refusals(client, token_user_1, token_user_2, db_session):
 
     assert client.delete(f"{API}/{simul['id']}", headers=_auth(token_user_1)).status_code == 204
     assert client.get(f"{API}/{simul['id']}", headers=_auth(token_user_1)).status_code == 404
+
+
+async def test_the_host_ends_a_running_simul_and_the_unfinished_boards_are_drawn(client, token_user_1, token_user_2,
+                                                                                 db_session):
+    # Owner decision of 13.12.2026 (task 45.17, B-6): a vanished player must not keep the host's simul running forever.
+    third = await _third(db_session)
+    simul = client.post(API, json={"boards": 2, "color": "white"}, headers=_auth(token_user_1)).json()
+    client.post(f"{API}/{simul['id']}/join", headers=_auth(token_user_2))
+    client.post(f"{API}/{simul['id']}/join", headers=_auth(third))
+    started = client.post(f"{API}/{simul['id']}/start", headers=_auth(token_user_1)).json()
+    resigned = client.get(f"{API}/{simul['id']}", headers=_auth(token_user_2)).json()["my_game_id"]
+    silent = next(b["game_id"] for b in started["boards"] if b["game_id"] != resigned)
+    client.post(f"{CORR}/games/{resigned}/resign", headers=_auth(token_user_2))
+
+    ended = client.post(f"{API}/{simul['id']}/finish", headers=_auth(token_user_1))
+    assert ended.status_code == 200
+    body = ended.json()
+    assert body["status"] == "finished" and body["finished_boards"] == 2 and body["score"] == 1.5
+    boards = {b["game_id"]: b for b in body["boards"]}
+    assert boards[resigned]["result"] == "1-0" and boards[silent]["result"] == "1/2-1/2"
+    board = await db_session.get(CorrespondenceGame, silent)
+    await db_session.refresh(board)
+    assert board.termination == "adjudication" and board.game_id is not None  # archived like any finished board
+    assert (await db_session.get(Simul, simul["id"])).finished_at is not None
+    told = (await db_session.execute(select(Notification.user_id).where(Notification.kind == "correspondence_over")))
+    assert (await _user_id(db_session, "player3")) in told.scalars().all()
+
+    late = client.post(f"{CORR}/games/{silent}/move", json={"move": "e2e4", "ply": 0}, headers=_auth(token_user_1))
+    assert late.json()["detail"]["code"] == "game_not_in_progress"
+    # The host is free to open the next simul.
+    assert client.post(API, json={"boards": 2}, headers=_auth(token_user_1)).status_code == 200
+
+
+async def test_only_the_host_ends_a_simul_and_only_a_running_one(client, token_user_1, token_user_2):
+    def code(response):
+        return response.json()["detail"]["code"]
+
+    simul = client.post(API, json={"boards": 2}, headers=_auth(token_user_1)).json()
+    assert code(client.post(f"{API}/{simul['id']}/finish", headers=_auth(token_user_1))) == "simul_not_running"
+    client.post(f"{API}/{simul['id']}/join", headers=_auth(token_user_2))
+    client.post(f"{API}/{simul['id']}/start", headers=_auth(token_user_1))
+    refused = client.post(f"{API}/{simul['id']}/finish", headers=_auth(token_user_2))
+    assert refused.status_code == 403 and code(refused) == "simul_host_only"
+    assert client.post(f"{API}/{simul['id']}/finish", headers=_auth(token_user_1)).status_code == 200
+    assert code(client.post(f"{API}/{simul['id']}/finish", headers=_auth(token_user_1))) == "simul_not_running"
+    assert client.post(f"{API}/999999/finish", headers=_auth(token_user_1)).status_code == 404
+
+
+async def _user_id(db_session, username: str) -> int:
+    return int(await db_session.scalar(select(User.id).where(User.username == username)))

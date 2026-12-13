@@ -377,7 +377,10 @@ For each section: what it does → files → where the data comes from → how i
   opponent shifts nobody's progress (below a passed one it is "skipped"). The fairness of a game is checked by the
   server: a hint request, a takeback or a substituted opponent — and the game does not count.
 - **Tournaments** (`tournaments.py`, rules — `tournament_rules.py`): round-robin (Berger tables) and knockout. Games of
-  bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). The result
+  bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). A player
+  may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
+  a time; a finished game hands its place to the owner's next, so owners take turns (`tournaments.mark_for_queue`, task
+  45.17 B-8, owner decision of 13.12.2026). A tournament the player left plays no more bot games. The result
   of the player's game comes only from the saved played game — it cannot be submitted by hand.
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
@@ -480,7 +483,9 @@ For each section: what it does → files → where the data comes from → how i
   simul (2-30 boards, the host's colour), players join while it is open, the start creates one `correspondence_games`
   row per player with `simul_id` and no deadline (`days_per_move` NULL), and the boards are played on the
   correspondence game page. A board ends on the board, by resignation or by agreement (never on time); the simul is
-  finished when its last board ends, the host's score is the sum over the boards. One open or running simul per host;
+  finished when its last board ends, the host's score is the sum over the boards. The host may end a running simul:
+  every board still being played is drawn by adjudication (`POST /simuls/{id}/finish`, owner decision of 13.12.2026,
+  task 45.17 B-6), so a vanished player cannot hold the host's only simul for good. One open or running simul per host;
   a block between host and player closes joining. The archive copy of a board has Site "Regence Simul".
 
 ### 4.9. Puzzles and trainers

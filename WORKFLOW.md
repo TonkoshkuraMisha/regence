@@ -128,22 +128,38 @@ deploy - `CLAUDE.md`, section 5): the pull request body carries
 - the independent review's findings and the answer to each.
 A risk-area pull request without these is not merged.
 
-When the task is verified and the local checks pass:
+When the task is verified and the local checks pass (the task's targeted tests, ruff, mypy, `npm run lint`,
+`npm run build`, the guard files - CI will not run on this pull request):
 
     git push -u origin feat/task-name
     gh pr create --base dev --title "feat(scope): what was done (task number)" --body "..."
-    gh pr checks <number> --watch
 
-The PR triggers the `Regence CI` pipeline of three checks: server (linter, types, tests, migrations), client
-(linter, tests, build) and a build of the production images with browser scenarios (Playwright). The ruleset "protect
-dev and master" (owner decision 01.12.2026, re-enabled 08.12.2026) requires all three on a branch that is up to date
-with `dev`, and forbids direct pushes, force-pushes and deleting either branch - for everyone, the owner included. If
-`dev` moved since the last run, update the branch (`gh pr update-branch <number>`) and wait for the new run. The nightly
-job "Branch protection" fails if the ruleset disappears. Merge only when the checks are green:
+**CI runs on merge trains, not on every task (owner decision of 13.12.2026).** Actions minutes go only where a merge is
+decided: a task's own pull request into `dev` runs no CI, and it is never merged by itself. Tasks land in **merge
+trains**: a branch `merge-train-N` made from `dev` with the pull requests of the batch merged into it, and its own pull
+request into `dev`. A task that has to land alone goes in a train of one.
 
-    gh pr merge <number> --merge
+    git checkout -B merge-train-N origin/dev
+    git merge --no-ff origin/<task branch> -m "Merge #<number> into merge-train-N"    # for each pull request
+    git push -u origin merge-train-N
+    gh pr create --base dev --head merge-train-N --title "merge train N: #a, #b" --body "..."
+    gh pr checks <train number> --watch
 
-After the merge, CI runs once more, now on `dev` — wait for it as well: `gh run list --branch dev --limit 1`.
+The train's pull request triggers the `Regence CI` pipeline of three checks: server (linter, types, tests, migrations),
+client (linter, tests, build) and a build of the production images with browser scenarios (Playwright). The ruleset
+"protect dev and master" (owner decision 01.12.2026, re-enabled 08.12.2026) requires them and the security checks on a
+branch that is up to date with `dev`, and forbids direct pushes, force-pushes and deleting either branch - for everyone,
+the owner included. On a task's own pull request every job is skipped, and GitHub shows it **blocked**: the CodeQL matrix
+job, skipped before its matrix expands, never reports the two required contexts "Static analysis (CodeQL) (python)" and
+"(javascript-typescript)", so the ruleset itself refuses to merge it untested (the other skipped jobs would count as
+passed). Do not bypass that - put the task in a train. If `dev` moved since the train's run, check
+that the merge changes nothing (`git merge-tree --write-tree origin/dev origin/merge-train-N` equals the train's tree)
+or rebuild the train. Merge only when the checks are green:
+
+    gh pr merge <train number> --merge
+
+The task pull requests in the train show as merged by themselves. A push to `dev` runs no CI: the train's run already
+checked that very tree. A run on any single branch can be started by hand: `gh workflow run ci.yml --ref <branch>`.
 If the task had its own worktree, remove it right after the merge (`git worktree remove ../regence-<name>`) and delete
 the local branch (`git branch -d <branch>`): finished worktrees must not pile up next to the project (34 of them were
 found on 03.12.2026). `scripts/dev/lost_work_report.sh` lists the ones that are safe to remove.
@@ -154,8 +170,8 @@ scripts/dev/local_ci.py` (add `--images` when the Dockerfiles, compose or nginx 
 jobs, but not Playwright, the full smoke test or the load test - merging on it let red E2E sit on `dev` for days in
 November 2026. If GitHub Actions is unavailable, wait for it.
 
-The `Security` workflow (`.github/workflows/security.yml`: gitleaks, pip-audit, npm audit, CodeQL; also weekly) runs on
-every pull request too. It is not a required check yet - a fresh advisory in a dependency must not block an unrelated fix
+The `Security` workflow (`.github/workflows/security.yml`: gitleaks, pip-audit, npm audit, CodeQL; also weekly) runs
+where CI runs - trains, the release, `master`. It is not a required check yet - a fresh advisory in a dependency must not block an unrelated fix
 - but a red security job is fixed in its own pull request soon after; Dependabot (`.github/dependabot.yml`) opens the
 update pull requests into `dev`.
 

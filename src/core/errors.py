@@ -311,6 +311,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "own_simul": "You host this simul",
     "simul_host_only": "Only the host can do that",
     "simul_empty": "Nobody has joined the simul yet",
+    "simul_not_running": "The simul is not being played: it has not started or has already ended",
     # --- statement of reasons and appeal (DSA) -------------------------------------------------------------
     "decision_appeal_invalid": "This decision cannot be appealed: it is not about you, or the time to appeal has passed",
     "appeal_same_moderator": "Another moderator must review an appeal against your own decision",

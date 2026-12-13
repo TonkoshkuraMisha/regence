@@ -2,11 +2,18 @@
 
 name: Regence CI
 
+# Where CI runs (owner decision of 13.12.2026: Actions minutes go only where a merge is decided):
+# - a merge train's pull request into dev (branch merge-train-N): the combined tree that is merged; a task's own pull
+#   request into dev runs nothing - it lands only through a train (WORKFLOW.md, step 5);
+# - the release pull request dev -> master and pushes to master;
+# - by hand on any branch (workflow_dispatch), when a single task needs a run of its own.
+# A push to dev runs nothing: the train's run already checked that very tree.
 on:
   push:
-    branches: [ "master", "dev" ]
+    branches: [ "master" ]
   pull_request:
     branches: [ "master", "dev" ]
+  workflow_dispatch:
 
 # A newer push to the same branch or pull request cancels the run still going for the older commit: only the newest
 # commit decides a merge, and the repository is private with a monthly budget of Actions minutes (03.12.2026).
@@ -22,6 +29,8 @@ permissions:
 jobs:
   backend-test:
     name: Backend Tests and Linters
+    # CI runs on merge trains, not on every task's pull request (owner decision of 13.12.2026, WORKFLOW.md step 5).
+    if: github.event_name != 'pull_request' || github.base_ref == 'master' || startsWith(github.head_ref, 'merge-train-')
     runs-on: ubuntu-latest
     # A hung step stops here, not after GitHub's 6 hours (task 39.77).
     timeout-minutes: 75
@@ -125,6 +134,8 @@ jobs:
 
   frontend-test:
     name: Frontend Lint, Test and Build
+    # CI runs on merge trains, not on every task's pull request (owner decision of 13.12.2026, WORKFLOW.md step 5).
+    if: github.event_name != 'pull_request' || github.base_ref == 'master' || startsWith(github.head_ref, 'merge-train-')
     runs-on: ubuntu-latest
     # A hung step stops here, not after GitHub's 6 hours (task 39.77).
     timeout-minutes: 30
@@ -161,6 +172,8 @@ jobs:
 
   production-stack:
     name: Production images smoke test
+    # CI runs on merge trains, not on every task's pull request (owner decision of 13.12.2026, WORKFLOW.md step 5).
+    if: github.event_name != 'pull_request' || github.base_ref == 'master' || startsWith(github.head_ref, 'merge-train-')
     runs-on: ubuntu-latest
     # A hung step stops here, not after GitHub's 6 hours (task 39.77).
     timeout-minutes: 60
