@@ -124,6 +124,7 @@ export const uk: Messages = {
     },
     nav: {
         menu: 'Меню',
+        back: {label: 'Назад', home: 'Головна'},
         openGroup: 'Відкрити меню «{group}»',
         groups: {play: 'Гра', puzzles: 'Задачі', learn: 'Школа', train: 'Тренажери', watch: 'Перегляд', community: 'Спільнота', tools: 'Інструменти'},
         items: {
@@ -3186,7 +3187,6 @@ export const uk: Messages = {
         disband: 'Розпустити клуб',
         disbandConfirm: 'Розпустити клуб? Його учнів і домашні завдання буде видалено.',
         leave: 'Вийти з клубу',
-        back: 'Усі клуби',
         loading: 'Завантаження клубу…',
     },
     presence: {
@@ -3255,6 +3255,8 @@ export const uk: Messages = {
         skipping: 'Ви пропускаєте тур {round}',
         unskip: 'Все ж зіграти',
         leave: 'Вийти з турніру',
+        leftNote: 'Ви вийшли з цього турніру; ваші результати лишаються в таблиці.',
+        backToEvent: 'Сторінка турніру',
         organizerTools: 'Для організатора',
         shareCode: 'Поділіться кодом входу:',
         cancel: 'Скасувати турнір',

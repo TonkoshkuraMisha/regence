@@ -9,7 +9,7 @@
 // lessonProblems - lesson format errors (empty - the lesson can be downloaded or saved).
 
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Link, useNavigate, useParams} from 'react-router-dom';
+import {useNavigate, useParams} from 'react-router-dom';
 import {Chess} from 'chess.js';
 import {Download, Eraser, Presentation, Send} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
@@ -221,7 +221,6 @@ export function StudyRoomPage() {
     return (
         <div className="w-full max-w-6xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="study-room">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <Link to="/study" className="text-sm text-amber-400 hover:underline">{t('study.title')}</Link>
                 <span className="text-sm" data-testid="study-header">
                     {t('study.roomLine', {code: room.code, host: playerLabel(room.host, t)})} · {t('study.present', {n: room.participants.length})}
                 </span>

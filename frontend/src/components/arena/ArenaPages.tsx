@@ -30,6 +30,8 @@ import {markCelebrated, shouldCelebrate, TournamentCelebration} from '../tournam
 import {ArenaPodium, ScoreLine} from './ArenaPodium';
 import {quietFailure, showFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {useBackOverride} from '../nav/BackBar';
+import {eventsApi} from '../../services/events';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -122,6 +124,9 @@ export function ArenaPage() {
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
     const celebrationKey = `arena-${id}`;
+    // An arena of a player tournament goes back to the tournament's page, where it is entered and left (owner report 13.12.2026).
+    const eventId = arena?.event_id ?? null;
+    useBackOverride(eventId ? {to: `/events/${eventId}`, label: 'events.backToEvent'} : null);
 
     const load = useCallback(() => {
         arenasApi.get(id).then((data) => {
@@ -203,7 +208,6 @@ export function ArenaPage() {
 
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arena-page">
-            <Link to="/arenas" className="text-sm text-amber-400 hover:underline">{t('arenas.title')}</Link>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h1 className="text-2xl font-bold text-amber-200">{arenaName(arena, t)}</h1>
                 <span className="font-mono text-amber-300" data-testid="arena-timing">{timing(arena, now, t)}</span>
@@ -233,7 +237,19 @@ export function ArenaPage() {
                             <button type="button" onClick={stop} className="text-sm text-amber-400 hover:underline">{t('arenas.stop')}</button>
                         </>
                     )}
-                    {arena.me?.joined && arena.status === 'scheduled' && <span className="text-sm">{t('arenas.joinedWait')}</span>}
+                    {arena.me?.joined && !arena.me.withdrawn && arena.status === 'scheduled' && <span className="text-sm">{t('arenas.joinedWait')}</span>}
+                    {arena.event_id && arena.me?.joined && !arena.me.withdrawn && (
+                        <button type="button" data-testid="arena-event-leave"
+                                onClick={() => eventsApi.leave(arena.event_id!).then(load)
+                                    .catch((err) => setError(errorMessage(err, 'common.networkError')))}
+                                className="text-sm text-boxwood/80 hover:text-amber-300 hover:underline">{t('events.leave')}</button>
+                    )}
+                    {arena.event_id && arena.me?.withdrawn && (
+                        <span className="text-sm text-boxwood/80" data-testid="arena-event-left">
+                            {t('events.leftNote')}{' '}
+                            <Link to={`/events/${arena.event_id}`} className="text-amber-400 hover:underline">{t('events.backToEvent')}</Link>
+                        </span>
+                    )}
                     {arena.status === 'scheduled' && !arena.me?.reminder && (
                         <button type="button" onClick={() => void remind(true)} data-testid="arena-remind"
                                 className="flex items-center gap-1.5 px-3 py-2 rounded border border-amber-600 text-sm text-amber-200 hover:border-amber-400">

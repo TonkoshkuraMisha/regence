@@ -804,7 +804,9 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `components/nav/MainNav.tsx` over the data of `components/nav/navGroups.ts`: seven dropdown groups by the player's goal
   (Play, Puzzles, School, Trainers, Watch, Community, Tools); "Chess legends" is a School page (`/champions`,
   `components/learn/LegendsPage.tsx`). Below `md` one "Menu" button opens a panel with all groups. A new page is an item
-  in `NAV_GROUPS` with its colour glyph; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
+  in `NAV_GROUPS` with its colour glyph; every page outside the menu gets a back link under the header
+  (`components/nav/BackBar.tsx` over the rules of `nav/backTrail.ts`: the nearest menu page above the address, a page may
+  name a closer one with `useBackOverride`), and `backTrail.test.tsx` fails on a route of `App.tsx` with no way back; pages for signed-in players and kid-mode exclusions are item flags; a group with one visible page is a
   plain link. The account menu holds the account and the site: profile, messages, moderation, settings, about, report a
   problem, log out; a guest has a settings menu with settings, about and report a problem.
 - `components/Chessboard.tsx` — the main board: a game with a human, with a bot and free analysis; the logic is moved
