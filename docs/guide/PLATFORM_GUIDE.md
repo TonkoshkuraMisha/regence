@@ -58,6 +58,8 @@ summary. During the beta, sign-up may need an invite code.
 
 - **The header menu** has seven groups: **Play, Puzzles, School, Trainers, Watch, Community, Tools.** Each opens a list
   of pages. On a phone the menu opens as a panel.
+- **The way back** (under the header, on the left): every page that is not itself in the menu shows "← <the page above
+  it>" - an event goes back to the list of player tournaments, its table to the event, a lesson to its course.
 - **Your avatar** (top right): Profile, Settings, Log out, Log out on all devices.
 - **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
 - **Report a problem** sends a description and the technical trail of the page to the team.

@@ -41,6 +41,7 @@ import {FailureToasts} from './components/ui/FailureToasts';
 import {ConfirmHost} from './components/ui/ConfirmHost';
 import {lazyWindow} from './components/ui/lazyWindow';
 import {dropPushSubscription} from './services/push';
+import {BackBar, BackProvider} from './components/nav/BackBar';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
 
@@ -454,6 +455,7 @@ export default function App() {
     // with labels needs up to 1335 px, a signed-in player with all labels up to 1465 px).
 
     return (
+        <BackProvider>
         <div
             className={`w-full flex flex-col text-paper font-sans select-none ${
                 isSingleScreenRoute ? 'min-h-dvh xl:h-dvh xl:overflow-hidden' : 'min-h-dvh'
@@ -615,6 +617,10 @@ export default function App() {
                 </div>
             </header>
 
+            {/* The way back from every page that is not a menu entry (owner rule 13.12.2026, nav/backTrail.ts); the board
+                screens keep their height for the board. */}
+            {!isSingleScreenRoute && <BackBar/>}
+
             <main
                 className={`flex-1 flex justify-center w-full ${
                     isSingleScreenRoute
@@ -772,5 +778,6 @@ export default function App() {
                                    onClose={() => setGoogleSignup(null)}/>
             )}
         </div>
+        </BackProvider>
     );
 }

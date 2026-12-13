@@ -227,7 +227,6 @@ export function EventPage() {
 
     return (
         <div className="w-full max-w-3xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="event-page">
-            <Link to="/events" className="text-sm text-amber-400 hover:underline">{t('events.title')}</Link>
             <h1 className="text-2xl font-bold text-amber-200" data-testid="event-title">{event.title}</h1>
             <p className="text-sm text-boxwood/80">{facts(event, i18n)}</p>
             <p className="text-sm text-boxwood/80 flex items-center gap-1.5">

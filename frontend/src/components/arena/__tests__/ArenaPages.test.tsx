@@ -380,3 +380,37 @@ describe('podium celebration', () => {
         expect(screen.getByText('Place 4 of 4')).toBeInTheDocument();
     });
 });
+
+describe('an arena of a player tournament (owner report 13.12.2026)', () => {
+    const EVENT_ARENA = {...RUNNING, status: 'scheduled', format: 'swiss', rounds: 5, current_round: 0, standings: [], event_id: 12};
+
+    it('a player who entered can leave it from the table page', async () => {
+        const calls: string[] = [];
+        let left = false;
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            calls.push(`${init?.method ?? 'GET'} ${String(url)}`);
+            if (String(url).endsWith('/events/12/leave')) {
+                left = true;
+                return {ok: true, status: 200, json: async () => ({})} as Response;
+            }
+            return {ok: true, status: 200, json: async () => ({
+                ...EVENT_ARENA, me: {joined: !left, waiting: false, current_game_id: null},
+            })} as Response;
+        }));
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-event-leave'));
+        await vi.waitFor(() => expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/events/12/leave'))).toBe(true));
+        await vi.waitFor(() => expect(screen.queryByTestId('arena-event-leave')).toBeNull());
+    });
+
+    it('one who left after the start sees so, with the way to the tournament page, and no "Leave" button', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...EVENT_ARENA, status: 'running', current_round: 2,
+            me: {joined: true, withdrawn: true, waiting: false, current_game_id: null},
+        })} as Response)));
+        routes('/arenas/3');
+        expect(await screen.findByTestId('arena-event-left')).toHaveTextContent('You have left this tournament');
+        expect(screen.queryByTestId('arena-event-leave')).toBeNull();
+        expect(screen.getByRole('link', {name: 'Tournament page'})).toHaveAttribute('href', '/events/12');
+    });
+});

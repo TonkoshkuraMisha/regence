@@ -105,9 +105,9 @@ async def current_arena(db: AsyncSession = Depends(get_db)) -> JsonObject:
 @router.get("/{arena_id}", response_model=None)
 async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(get_db)) -> JsonObject:
     """
-    Arena page: card, table, conference standings and - for a logged-in player - their state (participating or not, waiting for
-    a pairing, game in progress, reminder, prize place after the results). It also advances the Swiss: a round may have
-    finished.
+    Arena page: card, table, conference standings and - for a logged-in player - their state (participating or not, left
+    after the start, waiting for a pairing, game in progress, reminder, prize place after the results). It also advances
+    the Swiss: a round may have finished.
     """
     user_id = await optional_user_id(request, db)
     try:
@@ -119,7 +119,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
         await db.commit()
     me = None
     if user_id is not None:
-        joined = await service._player(db, arena.id, user_id) is not None
+        entry = await service._player(db, arena.id, user_id)
+        joined = entry is not None
         # The player may be in another division of this arena (33.2) - the client will go there.
         division_id = None
         if not joined:
@@ -128,6 +129,8 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
                     division_id = item.id
         me = {"username": getattr(await db.get(User, user_id), "username", None),  # the results find the player's row by name
               "joined": joined, "waiting": user_id in await service.waiting_ids(arena.id),
+              # Left the tournament after its start (the entry stays for the results): no new pairing, no "Leave" button.
+              "withdrawn": entry is not None and entry.withdrawn_at is not None,
               "current_game_id": await service.current_game(db, arena.id, user_id) if joined else None,
               "division_arena_id": division_id,
               "reminder": await service.has_reminder(db, arena.id, user_id),

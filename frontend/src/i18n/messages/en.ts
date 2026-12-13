@@ -124,6 +124,7 @@ export const en = {
     },
     nav: {
         menu: 'Menu',
+        back: {label: 'Back', home: 'Home'},
         openGroup: 'Open the menu "{group}"',
         groups: {play: 'Play', puzzles: 'Puzzles', learn: 'School', train: 'Trainers', watch: 'Watch', community: 'Community', tools: 'Tools'},
         items: {
@@ -3156,7 +3157,6 @@ export const en = {
         disband: 'Disband the club',
         disbandConfirm: 'Disband the club? Its students and homework will be removed.',
         leave: 'Leave the club',
-        back: 'All clubs',
         loading: 'Loading the club…',
     },
     presence: {
@@ -3225,6 +3225,8 @@ export const en = {
         skipping: 'You sit out round {round}',
         unskip: 'Play it after all',
         leave: 'Leave the tournament',
+        leftNote: 'You have left this tournament; your results so far stay in the table.',
+        backToEvent: 'Tournament page',
         organizerTools: 'For the organiser',
         shareCode: 'Share the entry code:',
         cancel: 'Cancel the tournament',
