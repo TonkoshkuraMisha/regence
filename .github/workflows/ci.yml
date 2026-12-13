@@ -14,10 +14,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# The jobs only read the repository (cold audit 13.12, task 39.77): the token next to npm ci and the Playwright download
+# gets no write rights.
+permissions:
+  contents: read
+
 jobs:
   backend-test:
     name: Backend Tests and Linters
     runs-on: ubuntu-latest
+    # A hung step stops here, not after GitHub's 6 hours (task 39.77).
+    timeout-minutes: 75
 
     services:
       redis:
@@ -119,6 +126,8 @@ jobs:
   frontend-test:
     name: Frontend Lint, Test and Build
     runs-on: ubuntu-latest
+    # A hung step stops here, not after GitHub's 6 hours (task 39.77).
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: frontend
@@ -153,6 +162,8 @@ jobs:
   production-stack:
     name: Production images smoke test
     runs-on: ubuntu-latest
+    # A hung step stops here, not after GitHub's 6 hours (task 39.77).
+    timeout-minutes: 60
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

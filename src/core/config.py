@@ -15,7 +15,7 @@ the start - this key signs the tokens of all players.
 
 import json
 from typing import Annotated, Any, Self
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -417,9 +417,12 @@ class Settings(BaseSettings):
 
     @property
     def async_database_url(self) -> str:
-        """The PostgreSQL address for the asyncpg driver, assembled from the POSTGRES_* settings."""
+        """
+        The PostgreSQL address for the asyncpg driver, assembled from the POSTGRES_* settings. The user and the password
+        are quoted: a password with "@", "/" or "#" would otherwise break the address at start (task 39.77).
+        """
         return (
-            f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+            f"postgresql+asyncpg://{quote(self.POSTGRES_USER, safe='')}:{quote(self.POSTGRES_PASSWORD, safe='')}"
             f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
 
