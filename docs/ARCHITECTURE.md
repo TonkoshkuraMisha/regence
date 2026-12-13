@@ -828,6 +828,8 @@ broadcast at once, and if the broker is unavailable the review can be computed l
   `WIDE_LAYOUT_QUERY` in `boardUtils.ts`), so there the board takes the full height. Every board (this page, the game
   viewer, `PuzzleBoard` on all other pages, the coordinate trainer) is also capped by the free window height measured on
   the real page (`chessboard/hooks/useBoardHeightFit.ts`): the board and the controls under it never need scrolling; the
+  side the player sets (slider, stretching by the corner, the saved side) is `chessboard/hooks/useBoardSize.ts`, and the
+  bot catalog with the bots' memory of the player is `chessboard/hooks/useBotDirectory.ts` (task 48.13); the
   layout e2e checks it (`board-cut`). Accessibility (26.3): squares are buttons with a
   label, moves from the keyboard (Tab to the board, arrows, Enter/Space), moves are announced in words in a live region
   and there is "Position in words" (`chessboard/BoardSpeech.tsx`, in the "..." position tools under the move list, next to
