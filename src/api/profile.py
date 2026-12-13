@@ -57,6 +57,7 @@ from src.services import account_state, activity, arena_awards, kid_mode, legal,
 from src.services.conferences import conference_of
 from src.services.ladder import current_rung as ladder_current_rung
 from src.services.ladder import rungs as ladder_rungs
+from src.services.played_games import finished_games
 from src.services.rating import (
     ESTIMATED_MOVES,
     PROVISIONAL_GAMES,
@@ -592,13 +593,8 @@ def _archive_conditions(user_id: int) -> list[ColumnElement[bool]]:
     The player's games with a move record: finished, with a PGN. The open API (public.py) lists exactly these; the
     profile's history and statistics add arena no-shows to them (_history_conditions).
     """
-    return [
-        or_(Game.white_player_id == user_id, Game.black_player_id == user_id),
-        Game.status == GameStatus.COMPLETED,
-        Game.pgn.is_not(None),
-        Game.pgn != "",
-        Game.is_simulation.is_(False),  # bot games in tournaments are not in the archive and statistics
-    ]
+    # The player's played games (played_games.finished_games) that have a move record to show.
+    return [*finished_games(user_id), Game.pgn.is_not(None), Game.pgn != ""]
 
 
 # The decisive results an arena gives a first-move no-show (arena.on_game_aborted): the side that moved wins.

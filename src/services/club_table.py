@@ -25,16 +25,17 @@ import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.errors import ApiError, DomainError
 from src.core.types import JsonObject
 from src.models.club import Club, ClubMember
-from src.models.game import Game, GameStatus
+from src.models.game import Game
 from src.models.game_outcome import GameResult
 from src.models.user import User
 from src.services import account_state, clubs, email_links
+from src.services.played_games import finished
 
 # The results window of the table, days (the same as the coach's progress table, clubs.ACTIVE_DAYS).
 TABLE_DAYS = clubs.ACTIVE_DAYS
@@ -203,7 +204,7 @@ async def table(db: AsyncSession, club_id: int, key: str | None, now: datetime |
         games = await db.execute(
             select(Game.white_player_id, Game.black_player_id, Game.result).where(
                 or_(Game.white_player_id.in_(ids), Game.black_player_id.in_(ids)),
-                and_(Game.status == GameStatus.COMPLETED, Game.finished_at >= since)))
+                finished(), Game.finished_at >= since))
         for white_id, black_id, result in games.tuples().all():
             for uid, as_white in ((white_id, True), (black_id, False)):
                 if uid in counts:
