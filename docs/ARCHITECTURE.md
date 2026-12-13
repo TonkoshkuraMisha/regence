@@ -611,6 +611,11 @@ For each section: what it does → files → where the data comes from → how i
   who overturns it (the ban is lifted, a hidden post returns, the decision stops counting) or keeps it (EU DSA arts. 17,
   20). The statement carries the moderator's note; setting or removing the fair-play mark sends `fair_play_flag` with
   the note; a player files at most 20 reports a day (`too_many_reports`, task 36.5).
+- **Tournament chat** (`arena_chat.py`, routes `GET`/`POST /arenas/{id}/chat`, client `arena/ArenaChat.tsx`): one
+  conversation per arena (divisions share the root's), a Redis stream `arena_chat:{root}` of the last 100 lines for two
+  days after the last one; the stream entry id is the line id and the poll cursor, so a late line is never skipped.
+  Participants write (rate-limited, civility filter, chat ban); a child gets no chat; a block hides the other side's
+  lines; a report on a line is checked against the stream (`moderation.report`, context `arena:<id>`).
 - **Joint review** (`study_room.py`): a room in Redis, the host controls the board. **Teams and the league**
   (`league.py`): a season is a calendar month, points are for games between players of different teams.
 - **Sign-in with Google** (task 23.4; `google_oauth.py`, routes `src/api/oauth.py`, table `oauth_identities`; client

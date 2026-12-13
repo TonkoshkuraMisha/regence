@@ -68,10 +68,14 @@ export function TextReportButton({subject}: { subject: string }) {
     return <ReportFlag send={(reason) => moderationApi.reportText(subject, reason)}/>;
 }
 
-/** A report on a study room message: the server checks the words against the room's chat (task 46.2). */
-export function MessageReportButton({target, text, studyCode}: { target: string; text: string; studyCode: string }) {
+/**
+ * A report on a chat line - a study room's (studyCode, task 46.2) or a tournament's (arenaId, 13.12.2026): the server
+ * checks the words against that chat's copy.
+ */
+export function MessageReportButton({target, text, studyCode, arenaId}:
+                                    { target: string; text: string; studyCode?: string; arenaId?: number }) {
     return <ReportFlag send={(reason) => moderationApi.report(
-        {target, kind: 'message', reason, message_text: text, study_code: studyCode})}/>;
+        {target, kind: 'message', reason, message_text: text, study_code: studyCode, arena_id: arenaId})}/>;
 }
 
 /** The flag both reports share: the reasons open on a click, one more click sends. */
