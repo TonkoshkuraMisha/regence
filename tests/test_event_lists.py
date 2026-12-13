@@ -143,3 +143,9 @@ async def test_a_waiting_child_sees_no_club_tournament_and_a_started_one_cannot_
 def test_the_arena_page_names_its_custom_tournament(client, token_user_1):
     event = _announce(client, token_user_1)
     assert client.get(f"/api/v1/arenas/{event['arena']['id']}").json()["event_id"] == event["id"]
+
+
+def test_the_site_config_tells_the_menu_whether_tournaments_by_players_are_on(client, monkeypatch):
+    assert client.get("/api/v1/beta/config").json()["custom_events"] is True       # the autouse fixture switches it on
+    monkeypatch.setattr(settings, "CUSTOM_EVENTS_ENABLED", False)
+    assert client.get("/api/v1/beta/config").json()["custom_events"] is False

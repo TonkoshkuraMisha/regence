@@ -28,6 +28,7 @@ const socket = vi.hoisted(() => {
         setBoard: vi.fn(),
         setLiveGame: vi.fn(),
         isOnline: vi.fn(() => true),
+        hasUnansweredMove: vi.fn((_gameId: number) => false),
     };
 });
 
@@ -198,6 +199,26 @@ describe('useGameSocket: game events', () => {
         expect(opts.setStateVersion).not.toHaveBeenCalled();
         await emit('match_found', {...MATCH, state_version: 4});        // a newer one is applied
         expect(opts.setStateVersion).toHaveBeenCalledWith(4);
+    });
+
+    it('a snapshot of the same version keeps an own move that waits for its answer on the board (task 39.67)', async () => {
+        const {opts} = mount();
+        await flush();
+        await emit('match_found', {...MATCH, state_version: 2});
+        opts.setGame.mockClear();
+        opts.setHistory.mockClear();
+        opts.setWhiteTimeMs.mockClear();
+        // The reconnect snapshot comes before the server reads the move resent with the reconnection: it does not have it.
+        socket.hasUnansweredMove.mockImplementation((gameId: number) => gameId === 5);
+        await emit('match_found', {...MATCH, state_version: 2, white_time_ms: 95000});
+        expect(opts.setGame).not.toHaveBeenCalled();
+        expect(opts.setHistory).not.toHaveBeenCalled();
+        expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(95000);          // the clocks are the server's all the same
+        await emit('match_found', {...MATCH, state_version: 3});          // the move went in: a newer snapshot applies
+        expect(opts.setGame).toHaveBeenCalledTimes(1);
+        socket.hasUnansweredMove.mockImplementation(() => false);
+        await emit('match_found', {...MATCH, state_version: 3});          // nothing waits: the same version applies
+        expect(opts.setGame).toHaveBeenCalledTimes(2);
     });
 
     it('match_found while spectating leaves the spectating', async () => {

@@ -26,6 +26,20 @@ export interface NavItem {
     signedIn?: boolean;
     /** Hidden in kid mode (feed and messages, src/services/kid_mode.py). */
     noKid?: boolean;
+    /** Shown only while the server has the feature switched on (GET /beta/config; custom tournaments, sprint 47). */
+    feature?: keyof NavFeatures;
+}
+
+/** Features the server may have switched off: their pages stay out of the menu until then. */
+export interface NavFeatures {
+    customEvents: boolean;
+}
+
+/** Who looks at the menu: signed in or not, kid mode, the server's switched-on features. */
+export interface NavViewer {
+    signedIn: boolean;
+    kidMode: boolean;
+    features?: Partial<NavFeatures>;
 }
 
 /** A header group: its button, its glyph and its pages in display order. */
@@ -43,11 +57,13 @@ export interface NavGroup {
 export const NAV_GROUPS: NavGroup[] = [
     {
         id: 'play', label: 'nav.groups.play', glyph: 'knight',
-        prefixes: ['/', '/tournaments', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960', '/correspondence', '/simuls'],
+        prefixes: ['/', '/tournaments', '/events', '/arenas', '/conferences', '/time-machine', '/masters', '/play/960', '/correspondence',
+            '/simuls'],
         items: [
             {to: '/', label: 'nav.items.newGame', glyph: 'newGame'},
             {to: '/tournaments', label: 'nav.items.tournaments', glyph: 'trophy'},
             {to: '/arenas', label: 'nav.items.arenas', glyph: 'arena'},
+            {to: '/events', label: 'nav.items.events', glyph: 'calendar', feature: 'customEvents'},
             {to: '/time-machine', label: 'nav.items.timeMachine', glyph: 'hourglass'},
             {to: '/masters', label: 'nav.items.masters', glyph: 'portrait'},
             {to: '/play/960', label: 'nav.items.chess960', glyph: 'shuffle'},
@@ -126,9 +142,13 @@ export const NAV_GROUPS: NavGroup[] = [
     },
 ];
 
-/** The items a viewer sees: pages for signed-in players are hidden from a guest, feed and messages from kid mode. */
-export function visibleItems(group: NavGroup, viewer: { signedIn: boolean; kidMode: boolean }): NavItem[] {
-    return group.items.filter((item) => (!item.signedIn || viewer.signedIn) && (!item.noKid || !viewer.kidMode));
+/**
+ * The items a viewer sees: pages for signed-in players are hidden from a guest, feed and messages from kid mode, and a
+ * page whose feature the server has not switched on from everyone.
+ */
+export function visibleItems(group: NavGroup, viewer: NavViewer): NavItem[] {
+    return group.items.filter((item) => (!item.signedIn || viewer.signedIn) && (!item.noKid || !viewer.kidMode)
+        && (!item.feature || viewer.features?.[item.feature] === true));
 }
 
 /** Whether a group holds the current page: "/" matches only the home page, other prefixes match their sub-pages too. */

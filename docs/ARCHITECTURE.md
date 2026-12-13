@@ -69,7 +69,9 @@ before the response is sent to the network (`ActionContext.release_db`). Every s
 a page where a game is played says so with the `board` action (`gameSocket.setBoard`), and leaving the player's last board
 on any worker - not closing the last tab - is the disconnect the opponent and the lobby hear (task 45.13,
 `connection_manager.set_board`, Redis `presence:board:{uid}`, after a `BOARD_GRACE_S` grace); `WS_MAX_SOCKETS_*` bound all
-sockets and a board is never refused.
+sockets and a board is never refused. A `make_move` is kept by the client until the server answers it (its `move_made`
+or `move_ack` by `command_id`, a refusal naming the game, a newer position, `game_over`) and goes out again on every new
+socket - the server applies a `command_id` once - so a move written into a half-open socket is not lost (task 39.67).
 
 ## 3. Where the data lives
 
@@ -84,7 +86,7 @@ sockets and a board is never refused.
 | Bots | `bot_personalities`, `bot_opening_stats`, `bot_ratings`, `bot_rivals`, `bot_rival_stats`, `bot_tunings`, `bot_tuning_log`, `ladder_beaten` | `personality.py`, `bot_memory.py`, `ladder.py` |
 | Tournaments with bots | `tournaments`, `tournament_players`, `tournament_games` | `tournament.py` |
 | Arenas between humans | `arenas`, `arena_players`, `arena_games`, `arena_reminders`, `arena_awards` | `arena.py` |
-| Custom tournaments (sprint 47) | `events`, `event_invites` | `events.py` |
+| Custom tournaments (sprint 47) | `events`, `event_invites`, `event_actions` | `events.py` |
 | Correspondence games and simuls | `correspondence_challenges`, `correspondence_games`, `simuls`, `simul_entries` | `correspondence.py` |
 | Teams | `teams`, `team_members` | `team.py` |
 | Coaching clubs | `clubs`, `club_members`, `club_assignments` | `club.py` |
@@ -742,14 +744,26 @@ For each section: what it does → files → where the data comes from → how i
   free text - no description, the name is the server's ("♞ 3+2", never the nickname); a masked organiser's id is
   hidden too. A cancel re-reads the tournament under the arena lock, and arena.join refuses a finished (cancelled) one
   under its root lock.
+- **The organiser's log and removing a player** (task 47.5c; section 15.7): `event_actions` records announced,
+  cancelled and removed (with a reason code from `REMOVE_REASONS`, never free text) in the transaction of the action.
+  `POST /events/{id}/remove` takes the entry id from `GET /events/{id}/players` (the organiser's list; an entry id,
+  never an account id, so a hidden child's id does not leak) - before the start the seat is freed, after it the player
+  is withdrawn and keeps every result; the player is told (`event_removed`, push too) and entry refuses them
+  (`event_removed`), asked under the arena row lock that removal holds. `GET /events/{id}/log` is for the organiser,
+  whoever entered and a removed player (`event_log_closed` otherwise); hidden children's names are masked.
 - **Client** (task 47.5b): `/events` (tabs open / for me / mine), `/events/new` - the wizard (presets, five steps: the
   event, who plays, the format, the time control, the review in plain words; a child gets no text fields), `/events/:id`
-  - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code and cancel). The games and
-  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). No menu link
-  until the flag is on. `frontend/src/components/events/`, `services/events.ts`, `services/eventWizard.ts`.
-- **Files.** `src/models/event.py` (`events`, `event_invites`), `src/services/event_rules.py`, `src/services/events.py`,
+  - the page (entering with a code, check-in, a requested bye, leaving; the organiser's code, cancel, the list of
+  players with removal and the log, task 47.5c). The games and
+  the table are the arena page, which sends a player of a custom tournament to its page (`event_id`). The menu item
+  ("Play" group) appears only while the flag is on: `GET /beta/config` carries `custom_events`, and `navGroups`
+  hides an item whose `feature` the server has not switched on (task 47.5d). `frontend/src/components/events/`,
+  `services/events.ts`, `services/eventWizard.ts`.
+- **Files.** `src/models/event.py` (`events`, `event_invites`, `event_actions`), `src/services/event_rules.py`,
+  `src/services/events.py`,
   `src/api/events.py`.
-- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `integration/test_event_races`.
+- **Tests.** `events`, `event_entry`, `event_rounds`, `event_lists`, `event_organiser_log`,
+  `integration/test_event_races`, `integration/test_event_remove_race`.
 
 ## 5. Background and scheduled tasks
 

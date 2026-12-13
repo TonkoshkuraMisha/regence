@@ -19,6 +19,8 @@ export interface SiteConfig {
     googleSignIn: boolean;
     /** The Turnstile site key of the sign-up's bot check (task 41.2); null - the check is off. */
     turnstileSiteKey: string | null;
+    /** Custom tournaments are switched on (CUSTOM_EVENTS_ENABLED, sprint 47): the menu shows /events. */
+    customEvents: boolean;
 }
 
 /** Invite state computed by the server: active, revoked, expired, usage count exhausted. */
@@ -103,7 +105,8 @@ export const betaApi = {
 
 // --- site settings: one request per tab ---------------------------------------------------------------------
 
-const DEFAULT_CONFIG: SiteConfig = {inviteOnly: false, communityUrl: null, version: null, googleSignIn: false, turnstileSiteKey: null};
+const DEFAULT_CONFIG: SiteConfig = {inviteOnly: false, communityUrl: null, version: null, googleSignIn: false, turnstileSiteKey: null,
+    customEvents: false};
 let config: SiteConfig = DEFAULT_CONFIG;
 let pending: Promise<SiteConfig> | null = null;
 const listeners = new Set<() => void>();
@@ -117,6 +120,7 @@ function parseConfig(raw: unknown): SiteConfig {
         version: typeof data.version === 'string' ? data.version : null,
         googleSignIn: data.google_sign_in === true,
         turnstileSiteKey: typeof data.turnstile_site_key === 'string' && data.turnstile_site_key ? data.turnstile_site_key : null,
+        customEvents: data.custom_events === true,
     };
 }
 
