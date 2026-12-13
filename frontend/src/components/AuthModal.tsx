@@ -7,11 +7,13 @@
 // codes and are shown as text from the serverErrors catalog. After sign-in the access token is kept only in page memory
 // (services/authToken.ts). The age and consent fields are shared with the Google sign-up (auth/ConsentFields.tsx); where
 // the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
+// Sign-in and registration are two tabs at the top (owner report 13.12.2026); switching keeps the typed name and password,
+// and a sign-in refused as a wrong name or password offers registration with them.
 
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {TurnstileWidget} from './auth/TurnstileWidget';
 import {LogIn, UserPlus, X} from 'lucide-react';
-import {accountApi, isDeletionPending, needsTwoStepCode} from '../services/account';
+import {accountApi, isDeletionPending, isWrongCredentials, needsTwoStepCode} from '../services/account';
 import {errorMessage, serverErrorMessage} from '../services/apiErrors';
 import {offerGuestPersonalityTransfer} from '../services/personalities';
 import {EXPERIENCES, PROVISIONAL_GAMES, STRENGTH_BANDS} from '../services/onboarding';
@@ -26,6 +28,10 @@ import {googleStartUrl} from '../services/oauth';
 import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
 import type {ConsentState} from './auth/ConsentFields';
 import {quietFailure} from '../services/failures';
+import {SegmentedControl} from './ui/SegmentedControl';
+
+/** The two tabs at the top of the window. */
+type AuthTab = 'login' | 'register';
 
 /** Message under the heading: an error (a server response by code or its own) or registration success. */
 type Feedback = { tone: 'error' | 'success'; message: UiMessage };
@@ -98,6 +104,9 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     const [needsOtp, setNeedsOtp] = useState(false);
     const [feedback, setFeedback] = useState<Feedback | null>(notice ? {tone: 'error', message: notice} : null);
     const [loading, setLoading] = useState(false);
+    // A sign-in was refused as a wrong name or password: most often a newcomer who has no account yet (owner report
+    // 13.12.2026), so the refusal offers registration with what was typed.
+    const [offerRegister, setOfferRegister] = useState(false);
 
     useEffect(() => {
         if (!onClose) return;
@@ -150,6 +159,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
         e.preventDefault();
         setFeedback(null);
         setCanRestore(false);
+        setOfferRegister(false);
         setLoading(true);
 
         try {
@@ -176,10 +186,23 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
             const message = errorMessage(err, 'common.noConnection');
             setCanRestore(isLogin && isDeletionPending(message));
             if (isLogin && needsTwoStepCode(message)) setNeedsOtp(true);
+            setOfferRegister(isLogin && isWrongCredentials(message));
             setFeedback({tone: 'error', message});
         } finally {
             setLoading(false);
         }
+    };
+
+    /** Switch between sign-in and registration (the tabs, the link below and the hint after a failed sign-in). The typed name
+     *  and password stay: a newcomer who first tried to sign in goes on to registration without typing them again. */
+    const switchMode = (toLogin: boolean) => {
+        setIsLogin(toLogin);
+        setNeedsOtp(false);
+        setOtp('');
+        setForgot(false);
+        setFeedback(null);
+        setCanRestore(false);
+        setOfferRegister(false);
     };
 
     /** Restore an account waiting for deletion (task 23.1) with the name and password already typed, then sign in. */
@@ -222,22 +245,31 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     </button>
                 )}
 
-                <div className="flex justify-center mb-2">
-                    <div
-                        className="w-10 h-10 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-2xl shadow-inner border border-amber-600/40">
+                {/* The mark sits beside the title, not above it: with the tabs below, the registration window must still fit a
+                    1280x600 screen without a scroll (e2e/dialogs-fit.e2e.ts). */}
+                <div className="flex items-center justify-center gap-3 mb-3">
+                    <div aria-hidden="true"
+                         className="w-9 h-9 shrink-0 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-xl shadow-inner border border-amber-600/40">
                         ♞
                     </div>
+                    <h2 id="auth-modal-title" className="text-2xl font-bold text-amber-200">
+                        {welcome ? t('auth.welcomeTitle', {name: username})
+                            : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
+                    </h2>
                 </div>
-
-                <h2 id="auth-modal-title" className="text-2xl font-bold text-center text-amber-200 mb-1">
-                    {welcome ? t('auth.welcomeTitle', {name: username})
-                        : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
-                </h2>
-                {!welcome && (
-                    <p className="text-xs text-center text-boxwood/70 mb-4">
-                        {t(forgot ? 'auth.forgotNote' : isLogin ? 'auth.loginSubtitle' : 'auth.registerSubtitle')}
-                    </p>
+                {!welcome && !forgot && (
+                    // Sign-in and registration are two tabs at the top (owner report 13.12.2026): a newcomer used to type a
+                    // name and password into the sign-in form, hit the attempt limit and only then find the link below.
+                    <div className="mb-3">
+                        <SegmentedControl<AuthTab> stretch label={t('auth.tabsLabel')} testIdPrefix="auth-tab"
+                                                  value={isLogin ? 'login' : 'register'}
+                                                  onChange={(tab) => switchMode(tab === 'login')}
+                                                  options={[{id: 'login', label: t('auth.tabLogin')},
+                                                            {id: 'register', label: t('auth.tabRegister')}]}/>
+                    </div>
                 )}
+                {/* Sign-in and registration need no subtitle beside their tabs; the password reset still explains itself. */}
+                {forgot && !welcome && <p className="text-xs text-center text-boxwood/70 mb-4">{t('auth.forgotNote')}</p>}
 
                 {feedback && (
                     <div
@@ -248,6 +280,12 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             <button type="button" onClick={() => void restoreAccount()} disabled={loading} data-testid="auth-restore"
                                     className="block mx-auto mt-2 px-3 py-1 rounded bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-50">
                                 {t('auth.restoreAccount')}
+                            </button>
+                        )}
+                        {offerRegister && !inviteOnly && (
+                            <button type="button" onClick={() => switchMode(false)} data-testid="auth-offer-register"
+                                    className="block mx-auto mt-2 px-3 py-1 rounded bg-amber-700 text-white font-bold hover:bg-amber-600">
+                                {t('auth.registerWithThese')}
                             </button>
                         )}
                     </div>
@@ -424,14 +462,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     )}
                     <button
                         type="button"
-                        onClick={() => {
-                            setIsLogin(!isLogin);
-                            setNeedsOtp(false);
-                            setOtp('');
-                            setForgot(false);
-                            setFeedback(null);
-                            setCanRestore(false);
-                        }}
+                        onClick={() => switchMode(!isLogin)}
                         className="text-amber-400 hover:underline"
                     >
                         {t(isLogin ? 'auth.toRegister' : 'auth.toLogin')}

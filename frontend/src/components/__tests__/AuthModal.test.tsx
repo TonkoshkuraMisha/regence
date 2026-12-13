@@ -303,6 +303,46 @@ describe('AuthModal: registration', () => {
     });
 });
 
+describe('AuthModal: a newcomer finds registration (owner report 13.12.2026)', () => {
+    it('sign-in and registration are tabs at the top; switching keeps the typed name and password', () => {
+        render(<AuthModal onSuccess={vi.fn()}/>);
+        fireEvent.change(screen.getByPlaceholderText('e.g. string1'), {target: {value: 'newbie'}});
+        fireEvent.change(screen.getByPlaceholderText('••••••••'), {target: {value: 'secret-pass'}});
+
+        fireEvent.click(screen.getByRole('tab', {name: 'Sign up'}));
+
+        expect(screen.getByRole('dialog', {name: 'Create an account'})).toBeInTheDocument();
+        expect(screen.getByRole('tab', {name: 'Sign up'})).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByPlaceholderText('e.g. string1')).toHaveValue('newbie');
+        expect(screen.getByPlaceholderText('••••••••')).toHaveValue('secret-pass');
+
+        fireEvent.click(screen.getByRole('tab', {name: 'Log in'}));
+        expect(screen.getByRole('dialog', {name: 'Log in to regence'})).toBeInTheDocument();
+        expect(screen.getByPlaceholderText('e.g. string1')).toHaveValue('newbie');
+    });
+
+    it('a sign-in refused as a wrong name or password offers registration with what was typed', async () => {
+        stubFetch(response(401, {detail: {code: 'login_failed', params: {}, message: 'Incorrect username or password'}}));
+        render(<AuthModal onSuccess={vi.fn()}/>);
+        fillAndSubmit('newbie', 'secret-pass', /^Log in$/);
+
+        fireEvent.click(await screen.findByTestId('auth-offer-register'));
+
+        expect(screen.getByRole('dialog', {name: 'Create an account'})).toBeInTheDocument();
+        expect(screen.getByPlaceholderText('e.g. string1')).toHaveValue('newbie');
+        expect(screen.getByPlaceholderText('••••••••')).toHaveValue('secret-pass');
+        expect(screen.queryByTestId('auth-offer-register')).toBeNull();
+    });
+
+    it('the attempt limit is not a wrong password: no registration offer', async () => {
+        stubFetch(response(429, {detail: {code: 'too_many_login_attempts', params: {retry_after: 60}, message: '…'}}));
+        render(<AuthModal onSuccess={vi.fn()}/>);
+        fillAndSubmit('alice', 'secret-pass', /^Log in$/);
+        expect(await screen.findByText('Too many login attempts — please try again in 60 s')).toBeInTheDocument();
+        expect(screen.queryByTestId('auth-offer-register')).toBeNull();
+    });
+});
+
 describe('AuthModal: closing', () => {
     it('closes by Esc, the cross and a click on the backdrop, but not by a click inside the window', () => {
         const onClose = vi.fn();
