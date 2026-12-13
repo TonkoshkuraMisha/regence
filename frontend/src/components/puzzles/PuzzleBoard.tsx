@@ -1,7 +1,8 @@
 // --- FILE: frontend/src/components/puzzles/PuzzleBoard.tsx ---
 // Puzzle board (task 13.3): a move by dragging a piece (mouse, finger, pen) or by two clicks, a piece and then a square;
 // piece choice on promotion (puzzles sometimes have an underpromotion), last-move highlight and hints.
-// Pieces and colours come from the player's settings. With onSquare a click selects a square, not a move (defence exercises, task 13.6).
+// Pieces and colours come from the player's settings. With onSquare a click selects a square, not a move (defence exercises, task 13.6);
+// a page that assembles moves from those clicks asks the board for the promotion piece through promotionAsk (Chess960).
 //
 // Dragging: the piece "sticks" to the pointer, the move goes to the square under it on release. Released on the same square
 // (or just clicked), the piece stays selected and the move can be finished by clicking a square. The selection is tied to the position:
@@ -50,6 +51,13 @@ interface Props {
     onMove: (uci: string) => void;
     /** Square selection instead of a move (defence exercises 13.6: "show the threat"). */
     onSquare?: (square: string) => void;
+    /**
+     * A promotion the page assembled from clicks (onSquare - Chess960, whose rules the board does not know; task 45.19,
+     * E-9): the board asks which piece and sends the whole move through onMove; closed without a choice, it calls
+     * onPromotionCancel.
+     */
+    promotionAsk?: { from: string; to: string } | null;
+    onPromotionCancel?: () => void;
     /** Arrows over the board (school lessons, task 14.1). */
     arrows?: BoardArrow[];
     /** Highlighted squares. */
@@ -116,17 +124,21 @@ function squareAt(x: number, y: number): string | null {
 }
 
 export function PuzzleBoard({
-    fen, orientation, interactive, lastMove, hint, mark, onMove, onSquare, arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [],
-    sound = true,
+    fen, orientation, interactive, lastMove, hint, mark, onMove, onSquare, promotionAsk = null, onPromotionCancel,
+    arrows = [], highlights = [], darkHighlights = [], ghost = null, stars = [], sound = true,
 }: Props) {
     const {t} = useI18n();
     const [selection, setSelection] = useState<{ square: string; fen: string } | null>(null);
     // The choice belongs to the position it was opened on (task 45.19, E-6): a new puzzle closes it, so a click in an
     // old chooser can never send the previous puzzle's move.
     const [promotionState, setPromotion] = useState<{ from: string; to: string; fen: string } | null>(null);
-    const promotion = promotionState && promotionState.fen === fen ? promotionState : null;
+    const promotion = (promotionState && promotionState.fen === fen ? promotionState : null) ?? promotionAsk;
     // The promotion choice is a dialog: focus on its pieces, Tab among them, back to the board after (task 48.8).
     const promotionDialog = useRef<HTMLDivElement>(null);
+    const closePromotion = () => {
+        setPromotion(null);
+        if (promotionAsk) onPromotionCancel?.();
+    };
     useDialogFocus(promotionDialog, promotion !== null);
     const [drag, setDrag] = useState<Drag | null>(null);
     // The position editor (16.4) also shows an unfinished setup (without kings), which chess.js takes without validation.
@@ -345,12 +357,12 @@ export function PuzzleBoard({
                 <div ref={promotionDialog} className="absolute inset-0 bg-black/60 flex items-center justify-center z-30" role="dialog"
                      aria-label={t('puzzles.promotion')} data-testid="puzzle-promotion"
                      onClick={(event) => {
-                         if (event.target === event.currentTarget) setPromotion(null);
+                         if (event.target === event.currentTarget) closePromotion();
                      }}
                      onKeyDown={(event) => {
                          if (event.key === 'Escape') {
                              event.stopPropagation();
-                             setPromotion(null);
+                             closePromotion();
                          }
                      }}>
                     <div className="relative flex gap-2 bg-acacia-dark p-3 rounded-md border border-amber-600">
@@ -366,7 +378,7 @@ export function PuzzleBoard({
                                      className="w-full h-full"/>
                             </button>
                         ))}
-                        <button type="button" onClick={() => setPromotion(null)} data-testid="puzzle-promote-cancel"
+                        <button type="button" onClick={() => closePromotion()} data-testid="puzzle-promote-cancel"
                                 aria-label={t('common.cancel')} title={t('common.cancelEsc')}
                                 className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-black/80 text-boxwood-light text-sm leading-none cursor-pointer">
                             ×

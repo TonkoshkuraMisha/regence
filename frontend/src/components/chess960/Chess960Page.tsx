@@ -45,7 +45,10 @@ export function piecesOf(fen: string): Map<string, string> {
     return pieces;
 }
 
-/** Move by two clicks: king onto own rook is castling (UCI 960), pawn onto the last rank is a queen. */
+/**
+ * Move by two clicks: king onto own rook is castling (UCI 960); a pawn onto the last rank gets a queen here, and the pages
+ * ask which piece before sending it (promotionOf, PuzzleBoard promotionAsk; task 45.19, E-9).
+ */
 export function clickMove(fen: string, from: string, to: string): string | null {
     const pieces = piecesOf(fen);
     const mover = pieces.get(from);
@@ -56,6 +59,11 @@ export function clickMove(fen: string, from: string, to: string): string | null 
     if (own && !(mover.toLowerCase() === 'k' && target!.toLowerCase() === 'r')) return null;
     const promotion = mover.toLowerCase() === 'p' && (to[1] === '8' || to[1] === '1') ? 'q' : '';
     return `${from}${to}${promotion}`;
+}
+
+/** The squares of a promotion move (UCI with a piece letter), to ask which piece; null for any other move. */
+export function promotionOf(move: string): { from: string; to: string } | null {
+    return move.length === 5 ? {from: move.slice(0, 2), to: move.slice(2, 4)} : null;
 }
 
 /** Outcome of a click on a square in two-click moves: the new selected square and the ready UCI move (null means no move yet). */
@@ -91,6 +99,8 @@ export function Chess960Page() {
     const [numberText, setNumberText] = useState('');
     const [state, setState] = useState<State960 | null>(null);
     const [from, setFrom] = useState<string | null>(null);
+    // A promotion waiting for the piece choice (task 45.19, E-9).
+    const [promotionAsk, setPromotionAsk] = useState<{ from: string; to: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<UiMessage | null>(null);
 
@@ -108,6 +118,7 @@ export function Chess960Page() {
 
     const start = useCallback((mySide: 'white' | 'black', lvl: number, wanted: string) => {
         setFrom(null);
+        setPromotionAsk(null);
         setSide(mySide);
         const number = wanted.trim() === '' ? '' : `?number=${Number(wanted)}`;
         void run(async () => {
@@ -124,8 +135,15 @@ export function Chess960Page() {
         if (!state || !myTurn) return;
         const step = clickStep(state.fen, side, from, square);
         setFrom(step.from);
-        const move = step.move;
-        if (move) void run(() => call('/move', {number: state.number, moves: state.moves, move, level}));
+        if (!step.move) return;
+        const promotion = promotionOf(step.move);
+        if (promotion) setPromotionAsk(promotion);
+        else play(step.move);
+    };
+
+    const play = (move: string) => {
+        setPromotionAsk(null);
+        if (state && myTurn) void run(() => call('/move', {number: state.number, moves: state.moves, move, level}));
     };
 
     const last = state && state.moves.length ? state.moves[state.moves.length - 1] : null;
@@ -173,7 +191,8 @@ export function Chess960Page() {
             <div className="flex flex-col lg:flex-row gap-5 items-start">
                 <div className="w-full max-w-[480px]">
                     {state && (
-                        <PuzzleBoard fen={state.fen} orientation={side} interactive onMove={() => undefined} onSquare={onSquare}
+                        <PuzzleBoard fen={state.fen} orientation={side} interactive onMove={play} onSquare={onSquare}
+                                     promotionAsk={promotionAsk} onPromotionCancel={() => setPromotionAsk(null)}
                                      highlights={from ? [from] : []}
                                      lastMove={last ? {from: last.slice(0, 2), to: last.slice(2, 4)} : null}/>
                     )}
