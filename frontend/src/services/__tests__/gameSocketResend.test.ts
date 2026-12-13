@@ -1,8 +1,9 @@
 // A move without an answer is never lost (task 39.67, cold audit 12.12): a make_move written to a socket that died
 // (closed, or half-open - still reading OPEN) goes out again, once, on the next socket; the server applies a command_id
 // once (websockets._make_move, move_ack). Answered moves - by move_made, move_ack or a refusal with their command_id
-// (a refusal of another tab's move is not this one's), a newer position, game_over - are not sent again; a move queued while offline goes out once; a
-// move waiting for its answer makes a silent socket count as dead sooner; logout forgets them; the list is bounded.
+// (a refusal of another tab's move is not this one's), a newer position, game_over - are not sent again; a move queued
+// while offline goes out once; a move waiting for its answer makes a silent socket count as dead sooner; logout forgets
+// them; the list is bounded; a jump of the system clock changes no silence (task 39.73).
 
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gameSocket, HALF_OPEN_MS, MAX_UNANSWERED_MOVES, MOVE_ANSWER_SILENCE_MS} from '../gameSocket';
@@ -188,6 +189,20 @@ describe('gameSocket: a move without an answer is sent again (task 39.67)', () =
         first.receive({event: 'ping', n: 'p'});
         await vi.advanceTimersByTimeAsync(MOVE_ANSWER_SILENCE_MS + 2_500);
         expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+
+    it('a jump of the system clock neither replaces a healthy socket nor hides a dead one (task 39.73)', async () => {
+        const first = await openSocket();
+        gameSocket.setLiveGame(true);
+        first.receive({event: 'ping', n: 'p'});
+        vi.setSystemTime(Date.now() + 3_600_000);                       // NTP or a manual change: an hour forward
+        await vi.advanceTimersByTimeAsync(2_500 + 5_000);               // a watchdog tick and a reconnect pause after it
+        expect(FakeWebSocket.instances).toHaveLength(1);                // the healthy socket was kept
+        first.receive({event: 'ping', n: 'p'});
+        vi.setSystemTime(Date.now() - 7_200_000);                       // and two hours back
+        await vi.advanceTimersByTimeAsync(HALF_OPEN_MS + 2_500);        // real silence: still found dead in time
+        await vi.advanceTimersByTimeAsync(5_000);                       // the reconnect pause
+        expect(FakeWebSocket.instances).toHaveLength(2);
     });
 
     it('logout forgets the waiting moves; the list keeps at most MAX_UNANSWERED_MOVES', async () => {

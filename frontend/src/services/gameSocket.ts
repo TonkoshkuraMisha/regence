@@ -26,6 +26,8 @@
 // that game, game_over) and goes out again on every new socket before anything queued since; the
 // server applies a command_id once (websockets._make_move). While a move waits for its answer and no frame came since,
 // the socket counts as dead after MOVE_ANSWER_SILENCE_MS instead of HALF_OPEN_MS.
+// Every age and silence here is measured with the monotonic performance.now() (task 39.73, class 7): with Date.now() a
+// jump of the system clock (NTP, a manual change) during a game replaced a healthy socket, or spotted a dead one late.
 
 import {WS_BASE_URL} from '../config/api';
 import {apiResponse} from './http';
@@ -52,6 +54,9 @@ const WATCHDOG_TICK_MS = 2_000;
 const MAX_SILENT_REPLACEMENTS = 2;
 /** The longest pause between reconnects, however many failed in a row. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
+/** Milliseconds on a monotonic clock: ages and silences, never the wall-clock time (task 39.73). */
+const monotonicNow = (): number => performance.now();
+
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
 const RATE_LIMITED_RECONNECT_DELAY_MS = 15000;
 /**
@@ -292,9 +297,9 @@ class GameWebSocketService {
             this.setState('online');
             // The role first, so a join_queue or a move queued while offline already comes from a board (task 45.13).
             if (this.boards > 0) socket.send(this.encode('board', {on: true}));
-            this.lastFrameAt = Date.now();
+            this.lastFrameAt = monotonicNow();
             this.resendUnanswered(socket);
-            const oldest = Date.now() - PENDING_MAX_AGE_MS;
+            const oldest = monotonicNow() - PENDING_MAX_AGE_MS;
             let stale = 0;
             while (this.pendingMessages.length > 0 && socket.readyState === WebSocket.OPEN) {
                 const msg = this.pendingMessages.shift();
@@ -306,13 +311,13 @@ class GameWebSocketService {
             for (const move of this.unanswered) {
                 if (move.socket !== null) continue;
                 move.socket = socket;                                          // the queued ones went out just now
-                move.sentAt = Date.now();
+                move.sentAt = monotonicNow();
             }
         };
 
         socket.onmessage = (event) => {
             if (this.ws !== socket) return;
-            this.lastFrameAt = Date.now();
+            this.lastFrameAt = monotonicNow();
             // The server spoke: the connection really works. Reset the backoff here, not on open - a server that
             // accepts and closes at once must still meet a growing pause (independent review of C-03).
             this.failures = 0;
@@ -370,7 +375,7 @@ class GameWebSocketService {
         if (on && !this.liveGame) this.silentReplacements = 0;      // a new live game: the watchdog may act again
         this.liveGame = on;
         if (on) {
-            this.lastFrameAt = Date.now();
+            this.lastFrameAt = monotonicNow();
             if (!this.watchdog) this.watchdog = setInterval(() => this.checkHalfOpen(), WATCHDOG_TICK_MS);
         } else if (this.watchdog) {
             clearInterval(this.watchdog);
@@ -383,8 +388,8 @@ class GameWebSocketService {
         if (!this.liveGame || !socket || socket.readyState !== WebSocket.OPEN) return;
         // A move waiting for its answer with no frame since it went out (task 39.67): dead sooner than plain silence.
         const waiting = this.unanswered.find((move) => move.socket === socket && move.sentAt >= this.lastFrameAt);
-        const moveSilent = waiting !== undefined && Date.now() - waiting.sentAt > MOVE_ANSWER_SILENCE_MS;
-        if (!moveSilent && Date.now() - this.lastFrameAt <= HALF_OPEN_MS) return;
+        const moveSilent = waiting !== undefined && monotonicNow() - waiting.sentAt > MOVE_ANSWER_SILENCE_MS;
+        if (!moveSilent && monotonicNow() - this.lastFrameAt <= HALF_OPEN_MS) return;
         if (this.silentReplacements >= MAX_SILENT_REPLACEMENTS) return;      // the server is not pinging this game
         this.silentReplacements += 1;
         addBreadcrumb('socket', moveSilent ? 'half-open: a move unanswered, replaced' : 'half-open: replaced');
@@ -479,7 +484,7 @@ class GameWebSocketService {
         if (typeof commandId !== 'string' || !commandId) return;
         this.unanswered.push({
             commandId, gameId: Number(payload.game_id), sentVersion: Number(payload.state_version ?? 0), text,
-            at: Date.now(), sentAt: Date.now(), socket,
+            at: monotonicNow(), sentAt: monotonicNow(), socket,
         });
         if (this.unanswered.length > MAX_UNANSWERED_MOVES) this.unanswered.shift();
     }
@@ -511,14 +516,14 @@ class GameWebSocketService {
 
     /** Sends again, on a new socket, the moves that went out on an earlier one and got no answer (task 39.67). */
     private resendUnanswered(socket: WebSocket) {
-        const oldest = Date.now() - UNANSWERED_MOVE_MAX_AGE_MS;
+        const oldest = monotonicNow() - UNANSWERED_MOVE_MAX_AGE_MS;
         this.unanswered = this.unanswered.filter((move) => move.at >= oldest);
         let resent = 0;
         for (const move of this.unanswered) {
             if (move.socket === null || move.socket === socket) continue;      // queued: the flush sends it
             socket.send(move.text);
             move.socket = socket;
-            move.sentAt = Date.now();
+            move.sentAt = monotonicNow();
             resent += 1;
         }
         if (resent) addBreadcrumb('socket', `resent ${resent} unanswered move(s)`);
@@ -559,7 +564,7 @@ class GameWebSocketService {
         const fallbackToken = this.currentToken || getToken();
         if (fallbackToken) {
             const droppable = DROPPABLE_WHILE_WAITING.has(action);
-            this.pendingMessages.push({text: serialized, at: Date.now(), droppable});
+            this.pendingMessages.push({text: serialized, at: monotonicNow(), droppable});
             if (droppable && this.pendingMessages.filter((m) => m.droppable).length > MAX_PENDING_MESSAGES) {
                 this.pendingMessages.splice(this.pendingMessages.findIndex((m) => m.droppable), 1);
                 console.warn('Dropped the oldest chat line waiting for the connection: too many are waiting');
