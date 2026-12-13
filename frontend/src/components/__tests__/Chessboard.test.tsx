@@ -21,6 +21,7 @@ import {playMove} from '../../test/boardMoves';
 import {SAVE_RETRY_DELAYS_MS} from '../chessboard/hooks/useBotGame';
 import {loadPendingSaves} from '../../services/pendingBotSave';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
+import {gameSocket} from '../../services/gameSocket';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -191,6 +192,27 @@ describe('move', () => {
         clickSquare('e4');
 
         expect(screen.getByText('e4')).toBeInTheDocument();
+    });
+});
+
+describe('live-game subscriptions (task 44.10)', () => {
+    // useGameSocket's handlers list every setter and callback of the board in their dependencies: had one of them a new
+    // identity each render, every move would drop the subscriptions and subscribe again, and an event arriving between
+    // the two would be lost.
+    it('moves and renders of the board keep the WebSocket subscriptions; nothing is resubscribed', async () => {
+        const subscriptions = () => vi.mocked(gameSocket.on).mock.calls.filter(([event]) => event === 'move_made').length;
+        const removals = () => vi.mocked(gameSocket.off).mock.calls.filter(([event]) => event === 'move_made').length;
+        await startBotGame('white');
+        const subscribed = subscriptions();
+        const removed = removals();
+        expect(subscribed).toBeGreaterThan(0);
+        await makeFirstMove('white');
+        await waitFor(() => expect(screen.getByText('e5')).toBeInTheDocument());
+        await act(async () => {
+            clickSquare('g1');
+        });
+        expect(subscriptions()).toBe(subscribed);
+        expect(removals()).toBe(removed);
     });
 });
 

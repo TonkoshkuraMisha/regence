@@ -87,7 +87,10 @@ function pageHidden(): boolean {
 
 /**
  * What the hook receives from Chessboard: state values, their setters and ref copies. Refs are needed by WebSocket handlers:
- * they subscribe once and must see the current game, not the one at subscription time.
+ * they subscribe once and must see the current game, not the one at subscription time. The handlers list every setter,
+ * callback and ref they use in their hook dependencies (exhaustive-deps is an error, task 44.10), so each of them must
+ * keep its identity across renders - a useState setter, a useCallback over stable values, a useRef object; a new one
+ * each render would drop and redo the subscriptions on every move (guarded by Chessboard.test.tsx, "live-game subscriptions").
  */
 export interface UseGameSocketOptions {
     /** id of one's own game against a human; null means no such game (free board, bot, spectating). */
@@ -126,7 +129,6 @@ export interface UseGameSocketOptions {
     setMyColor: (c: 'white' | 'black') => void;
     setSpectatingGameId: (id: number | null) => void;
     setActiveBot: (id: BotOpponentId | null) => void;
-    setStateVersion: (v: number) => void;
     setWhitePlayer: (p: GamePlayer) => void;
     setBlackPlayer: (p: GamePlayer) => void;
     setRatingInfo: (r: any) => void;
@@ -298,7 +300,7 @@ export function useGameSocket({
     effectiveWhiteBaseMinutes, effectiveIncSeconds, inviteColorPref, inviteOdds, inviteVariant = 'standard',
     ratedChoice, setIsRatedGame, setHourglass,
     setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId,
-    setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
+    setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
     setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
     setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
     setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
@@ -461,7 +463,6 @@ export function useGameSocket({
         if (gone || fromSocket || isNewMatch) setOpponentGone(gone);
         myColorRef.current = assignedColor;
         setMyColor(assignedColor);
-        setStateVersion(ver);
         stateVersionRef.current = ver;
 
         const initialWhiteTime = data.white_time_ms !== undefined ? Number(data.white_time_ms) : Number(data.base_time_ms || 180000);
@@ -513,7 +514,11 @@ export function useGameSocket({
         } else {
             setDrawOfferStatus(prev => (hasStatusKey(prev, 'status.drawOffered') ? null : prev));
         }
-    }, [playAudio, navigate, later]);
+    }, [playAudio, navigate, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, moveStartTime,
+        exitBotGame, clearPremove, resetLowTimeWarning, setGame, setHistory, setViewIndex, setGameId, setMyColor,
+        setSpectatingGameId, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus,
+        setRematchStatus, setHourglass, setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare,
+        setPendingPromotion, setShowInvitePanel, setWhiteTimeMs, setBlackTimeMs]);
 
     // Snapshot after a move (one's own or the opponent's): the state version, both sides' clocks and the position all come from the server.
     // One's own move is already shown on the board in advance; this snapshot confirms it and sets exact clocks.
@@ -522,7 +527,6 @@ export function useGameSocket({
             const ver = Number(data.state_version);
             // A late or repeated event (a resend, a second channel) must not take the board back or replay a sound.
             if (ver <= stateVersionRef.current) return;
-            setStateVersion(ver);
             stateVersionRef.current = ver;
         }
         if (data.white_time_ms !== undefined) setWhiteTimeMs(Number(data.white_time_ms));
@@ -558,7 +562,8 @@ export function useGameSocket({
         if (data.game_over) {
             concludeGame(data);
         }
-    }, [playAudio, concludeGame]);
+    }, [playAudio, concludeGame, myColorRef, stateVersionRef, moveStartTime, setGame, setHistory, setViewIndex,
+        setDrawOfferStatus, setWhiteTimeMs, setBlackTimeMs]);
 
     // Connecting to the WebSocket and subscribing to server events; when the board unmounts the subscriptions are removed, but
     // the connection itself stays (there is one per tab and notifications need it too).
@@ -687,7 +692,6 @@ export function useGameSocket({
             setSpectatingGameId(Number(data.game_id));
             // The watched game's own version: move events older than it are ignored (applyMoveMadeSnapshot).
             const watchedVersion = Number(data.state_version ?? 0);
-            setStateVersion(watchedVersion);
             stateVersionRef.current = watchedVersion;
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
@@ -750,7 +754,6 @@ export function useGameSocket({
             }
             if (data.state_version != null) {
                 const ver = Number(data.state_version);
-                setStateVersion(ver);
                 stateVersionRef.current = ver;
             }
         };
@@ -861,7 +864,11 @@ export function useGameSocket({
             gameSocket.off('clock_sync', handleClockSync);
         };
     }, [applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeGame, isCurrentGameEvent, isOwnGameEvent,
-        exitBotGame, playAudio, later]);
+        exitBotGame, playAudio, later, gameIdRef, myColorRef, stateVersionRef, gameOverResultRef, currentUsernameRef,
+        clearPremove, setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setWhitePlayer,
+        setBlackPlayer, setRatingInfo, setGameOverResult, setDrawOfferStatus, setRematchStatus, setHourglass,
+        setIsRatedGame, setIsManualFlip, setIsSearching, setSelectedSquare, setPendingPromotion, setWhiteTimeMs,
+        setBlackTimeMs]);
 
     // The page was opened by an invitation link /challenge/{code}: we accept the invitation (accept_invite) and remove
     // the code from the address. The action is sent 450 ms after the page opens; leaving the page earlier cancels it.
@@ -988,7 +995,8 @@ export function useGameSocket({
             document.removeEventListener('visibilitychange', onVisible);
             stopped.abort();
         };
-    }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame]);
+    }, [activeBot, spectatingGameId, applyMatchFoundSnapshot, applyMoveMadeSnapshot, concludeMissedGame, gameIdRef,
+        stateVersionRef, gameOverResultRef]);
 
     // A socket can look open while the network is gone; an action sent through it is then repeated over HTTP once if
     // it had no effect after this long (review 03.12.2026, independent review of C-15).
@@ -1088,7 +1096,7 @@ export function useGameSocket({
         setGameOverResult, setRatingInfo, setIsSearching, setLobbyTab,
         setDrawOfferStatus, effectiveWhiteBaseMinutes,
         effectiveIncSeconds, setSpectatingGameId, setGame,
-        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp,
+        setHistory, setViewIndex, ratedChoice, fallbackLater, joinOverHttp, gameOverResultRef,
     ]);
 
 
