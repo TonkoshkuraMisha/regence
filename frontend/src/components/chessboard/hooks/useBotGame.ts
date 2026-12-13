@@ -218,6 +218,8 @@ export interface UseBotGameResult {
     resumeBotGame: (snapshot: BotGameSnapshot) => boolean;
     /** Flags of the game in progress for a snapshot: ladder, tournament game number, workshop opponent. */
     botGameInfo: () => { ladder: boolean; tournamentGameId: number | null; custom: CustomOpponent | null };
+    /** Which bot game this is: changes whenever a bot game is entered or left (task 39.68). */
+    botGameGeneration: () => number;
 }
 
 /**
@@ -755,10 +757,14 @@ export function useBotGame({
     }, [activeBot, gameOverResult, game, setDrawOfferStatus, setGameOverResult, updateSessionStats, playOutcomeSound,
         saveBotGameToDatabase, botNameParam, myColorRef]);
 
+    // Which bot game this is: changes whenever a bot game is entered or left (saveGenerationRef). A handler that waits on the
+    // player compares it before and after, so two games against the same bot are told apart (task 39.68).
+    const botGameGeneration = useCallback(() => saveGenerationRef.current, []);
+
     return {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
         startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
-        resumeBotGame, botGameInfo,
+        resumeBotGame, botGameInfo, botGameGeneration,
     };
 }

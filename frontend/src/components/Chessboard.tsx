@@ -425,7 +425,7 @@ export default function Chessboard() {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
         startHistoricalBotGame, startCustomBotGame, botProfileFor, botNameParam, saveBotGameToDatabase, exitBotGame,
         isLadderGame, ladderOutcome, customArchetypeId, isTournamentGame, savedTournamentId, offerDrawToBot,
-        resumeBotGame, botGameInfo,
+        resumeBotGame, botGameInfo, botGameGeneration,
     } = useBotGame({
         game, myColor, gameOverResult, whiteTimeMs, blackTimeMs, isSearching, setIsSearching,
         activeBot, setActiveBot,
@@ -959,9 +959,11 @@ export default function Chessboard() {
     const handleResign = async () => {
         const asked = liveGameRef.current;
         if ((!asked.gameId && !asked.activeBot) || asked.gameOverResult) return;
+        const askedBotGame = botGameGeneration();
         if (!(await confirmAction(t('controls.resignConfirm')))) return;
         const now = liveGameRef.current;
-        if (now.gameOverResult || gameOverResultRef.current || now.gameId !== asked.gameId || now.activeBot !== asked.activeBot) {
+        if (now.gameOverResult || now.gameId !== asked.gameId || now.activeBot !== asked.activeBot
+            || botGameGeneration() !== askedBotGame) {
             return;
         }
         setPendingPromotion(null);
