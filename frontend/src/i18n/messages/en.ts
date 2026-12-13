@@ -4638,6 +4638,7 @@ export const en = {
         timeControl: 'Time control',
         create: 'Create tournament',
         myTournaments: 'My tournaments',
+        guest: 'Sign in to play a tournament against the masters of the past: your games, places and career are kept in your profile.',
         none: 'No tournaments yet.',
         statuses: {active: 'In progress', finished: 'Finished'},
         placeOf: 'Place {place} of {size}',

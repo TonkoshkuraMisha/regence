@@ -41,6 +41,7 @@ import {tournamentRows, tournamentStats, tournamentSummary} from '../../services
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
 import {tournamentTitle} from './TournamentGameBar';
 import {Career} from './Career';
+import {GuestNotice} from '../GuestNotice';
 import {getToken} from '../../services/authToken';
 import {accountApi} from '../../services/account';
 import {quietFailure, showFailure} from '../../services/failures';
@@ -193,11 +194,12 @@ export function TournamentsPage() {
     const {t} = useI18n();
     const {customEvents} = useLoadedSiteConfig();
     const [items, setItems] = useState<TournamentSummary[]>([]);
+    const signedIn = Boolean(getToken());
     // A signed-out visitor has no tournaments of their own: asking would only bring back a refusal shown as an error.
     useEffect(() => {
-        if (!getToken()) return;
+        if (!signedIn) return;
         listTournaments().then(setItems).catch(showFailure('common.networkError'));
-    }, []);
+    }, [signedIn]);
     return (
         <Page testId="tournaments-page">
             <PageHeader title={t('tournaments.title')} icon={<Trophy size={24}/>} description={t('tournaments.intro')}/>
@@ -217,7 +219,10 @@ export function TournamentsPage() {
                           </>}/>
                 )}
             </CardGrid>
-            <Section title={t('tournaments.myTournaments')} testId="my-tournaments">
+            {/* A visitor has no tournaments, career or saved results of their own: one note with sign-in instead of an empty
+                "my tournaments", the career and a creation form the server would refuse (visual pass, step 9). */}
+            {!signedIn && <GuestNotice text="tournaments.guest"/>}
+            {signedIn && <Section title={t('tournaments.myTournaments')} testId="my-tournaments">
                 {items.length === 0 ? (
                     <EmptyState icon={<Trophy size={28}/>} title={t('tournaments.none')}/>
                 ) : (
@@ -237,10 +242,10 @@ export function TournamentsPage() {
                         ))}
                     </ul>
                 )}
-            </Section>
+            </Section>}
             <LegendsAnnouncement/>
-            <Career/>
-            <CreateTournament/>
+            {signedIn && <Career/>}
+            {signedIn && <CreateTournament/>}
         </Page>
     );
 }
