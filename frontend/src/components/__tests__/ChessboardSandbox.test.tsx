@@ -80,40 +80,40 @@ describe('paging through moves on the free board', () => {
         await renderBoard();
         await playMove('e2', 'e4');
         await playMove('e7', 'e5');
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
 
         await key('ArrowLeft');
         expect(pieceAt('e5')).toBeNull();
-        expect(pieceAt('e4')).toBe('wp');
+        expect(pieceAt('e4')).toBe('white pawn');
         await key('ArrowLeft');
         expect(pieceAt('e4')).toBeNull();
         await key('ArrowLeft');  // already at the start — nothing changes
-        expect(pieceAt('e2')).toBe('wp');
+        expect(pieceAt('e2')).toBe('white pawn');
 
         await key('ArrowRight');
-        expect(pieceAt('e4')).toBe('wp');
+        expect(pieceAt('e4')).toBe('white pawn');
         await key('ArrowRight');
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
         await key('ArrowRight');  // already the live position
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
 
         await key('ArrowUp');
         expect(pieceAt('e4')).toBeNull();
         await key('ArrowUp');  // a repeat — no changes
         await key('ArrowDown');
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
         await key('ArrowDown');
 
         fireEvent.click(screen.getByTitle(/To the start of the game/));
         expect(pieceAt('e4')).toBeNull();
         fireEvent.click(screen.getByTitle(/Move forward/));
-        expect(pieceAt('e4')).toBe('wp');
+        expect(pieceAt('e4')).toBe('white pawn');
         fireEvent.click(screen.getByTitle(/Move forward/));
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
         fireEvent.click(screen.getByTitle(/Move back/));
         expect(pieceAt('e5')).toBeNull();
         fireEvent.click(screen.getByTitle(/To the last move/));
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
         expect(vi.mocked(soundEngine.play)).toHaveBeenCalled();
     });
 
@@ -124,7 +124,7 @@ describe('paging through moves on the free board', () => {
         await act(async () => {
             fireEvent.keyDown(input, {key: 'ArrowLeft'});
         });
-        expect(pieceAt('e4')).toBe('wp');
+        expect(pieceAt('e4')).toBe('white pawn');
 
         await act(async () => {
             fireEvent.click(boardCell('e7'));
@@ -150,14 +150,14 @@ describe('pawn promotion', () => {
         await act(async () => {
             fireEvent.click(screen.getByTitle('Rook'));
         });
-        expect(pieceAt('a8')).toBe('wr');
+        expect(pieceAt('a8')).toBe('white rook');
     });
 
     it('cancelling with the cross, Esc and a click on the background close the window without a move', async () => {
         await openPromotion();
         fireEvent.click(screen.getByRole('button', {name: /Cancel/}));
         expect(screen.queryByText(/Pawn promotion/)).toBeNull();
-        expect(pieceAt('a7')).toBe('wp');
+        expect(pieceAt('a7')).toBe('white pawn');
 
         await playMove('a7', 'a8');
         await key('Escape');
@@ -168,7 +168,7 @@ describe('pawn promotion', () => {
             fireEvent.click(boardCell('b3'));  // a click on a square with the window open closes it
         });
         expect(screen.queryByText(/Pawn promotion/)).toBeNull();
-        expect(pieceAt('a7')).toBe('wp');
+        expect(pieceAt('a7')).toBe('white pawn');
     });
 });
 
@@ -192,7 +192,7 @@ describe('dragging a piece', () => {
         await act(async () => {
             fireEvent.pointerUp(window, {clientX: 80, clientY: 90});
         });
-        expect(pieceAt('e4')).toBe('wp');
+        expect(pieceAt('e4')).toBe('white pawn');
         expect(screen.queryByTestId('drag-ghost')).toBeNull();
     });
 
@@ -210,7 +210,7 @@ describe('dragging a piece', () => {
         await act(async () => {
             fireEvent.pointerUp(window, {clientX: 350, clientY: 450});
         });
-        expect(pieceAt('d4')).toBe('wp');
+        expect(pieceAt('d4')).toBe('white pawn');
     });
 
     it('a drop beside the board makes no move and removes the ghost', async () => {
@@ -220,7 +220,7 @@ describe('dragging a piece', () => {
         await act(async () => {
             fireEvent.pointerUp(window, {clientX: -500, clientY: -500});
         });
-        expect(pieceAt('e2')).toBe('wp');
+        expect(pieceAt('e2')).toBe('white pawn');
         expect(screen.queryByTestId('drag-ghost')).toBeNull();
     });
 
@@ -294,7 +294,7 @@ describe('board size and appearance', () => {
 
     it('a position from the navigation state (a puzzle review) is put on the board', async () => {
         await renderBoard([{pathname: '/', state: {analyzeFen: PROMO_FEN}}]);
-        expect(pieceAt('a7')).toBe('wp');
+        expect(pieceAt('a7')).toBe('white pawn');
         expect(pieceAt('e2')).toBeNull();
     });
 

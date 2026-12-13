@@ -96,13 +96,13 @@ describe('the daily puzzle by dragging', () => {
         });
         await openMode('daily');
         await wait(600);
-        expect(pieceAt('e2')).toBe('br');  // the opponent's move is played
+        expect(pieceAt('e2')).toBe('black rook');  // the opponent's move is played
         expect(screen.getByTestId('puzzle-status').textContent).toContain('Your move');
 
         await drag('d2', 'd8');
-        expect(pieceAt('d8')).toBe('wr');  // the move is at once on the board
+        expect(pieceAt('d8')).toBe('white rook');  // the move is at once on the board
         await wait(500);
-        expect(pieceAt('e8')).toBe('br');  // the opponent's reply
+        expect(pieceAt('e8')).toBe('black rook');  // the opponent's reply
         await drag('d8', 'e8');
 
         expect(moves(calls)).toEqual(['d2d8', 'd8e8']);
@@ -115,7 +115,7 @@ describe('the daily puzzle by dragging', () => {
         await openMode('daily');
         await drag('d2', 'd8');  // before the opponent's move
         expect(moves(calls)).toEqual([]);
-        expect(pieceAt('d2')).toBe('wr');
+        expect(pieceAt('d2')).toBe('white rook');
     });
 });
 
@@ -130,7 +130,7 @@ describe('the rated puzzle', () => {
         expect(await screen.findByTestId('puzzle-mark-wrong')).toBeTruthy();
         expect(screen.getByTestId('puzzle-outcome')).toHaveTextContent('Not this time');
         await wait(3000);
-        expect(pieceAt('e8')).toBe('wr');  // the solution is played out on the board
+        expect(pieceAt('e8')).toBe('white rook');  // the solution is played out on the board
         expect(pieceAt('d5')).toBeNull();
     });
 
@@ -156,7 +156,7 @@ describe('the rated puzzle', () => {
             fireEvent.click(screen.getByTestId('puzzle-promote-r'));
         });
         expect(moves(calls)).toEqual(['a7a8r']);
-        expect(pieceAt('a8')).toBe('wr');
+        expect(pieceAt('a8')).toBe('white rook');
     });
 
     it('after the result the board accepts no moves', async () => {

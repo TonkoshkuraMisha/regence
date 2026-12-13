@@ -106,7 +106,7 @@ describe('PuzzlesPage', () => {
             await vi.advanceTimersByTimeAsync(600);
         });
         expect(screen.queryByTestId('puzzle-mode-cards')).toBeNull();
-        expect(square('e2').querySelector('img')?.getAttribute('alt')).toBe('br');
+        expect(square('e2').querySelector('img')?.getAttribute('alt')).toBe('black rook');
     });
 
     it('the opponent\'s move, a server check of every move, the answer and the result', async () => {
@@ -119,14 +119,14 @@ describe('PuzzlesPage', () => {
         });
         await start();
         expect(screen.getByTestId('puzzle-profile').textContent).toContain('1500');
-        expect(square('e2').querySelector('img')?.getAttribute('alt')).toBe('br');
+        expect(square('e2').querySelector('img')?.getAttribute('alt')).toBe('black rook');
         expect(screen.getByTestId('puzzle-status').textContent).toContain('White');
 
         await play('d2', 'd8');
         await act(async () => {
             await vi.advanceTimersByTimeAsync(500);
         });
-        expect(square('e8').querySelector('img')?.getAttribute('alt')).toBe('br');
+        expect(square('e8').querySelector('img')?.getAttribute('alt')).toBe('black rook');
         await play('d8', 'e8');
 
         expect(await screen.findByTestId('puzzle-outcome')).toHaveTextContent('Solved! Rating +12');
@@ -145,12 +145,12 @@ describe('PuzzlesPage', () => {
         expect(screen.queryByTestId('explorer-controls')).toBeNull();
         // The puzzle is finished — a move for Black (covering with the rook) is made right on the board and starts the review.
         await play('e2', 'e8');
-        expect(square('e8').querySelector('img')?.getAttribute('alt')).toBe('br');
+        expect(square('e8').querySelector('img')?.getAttribute('alt')).toBe('black rook');
         expect(screen.getByTestId('explorer-back')).not.toBeDisabled();
         await act(async () => {
             fireEvent.click(screen.getByTestId('explorer-reset'));
         });
-        expect(square('e2').querySelector('img')?.getAttribute('alt')).toBe('br');
+        expect(square('e2').querySelector('img')?.getAttribute('alt')).toBe('black rook');
     });
 
     it('a wrong move: a mark, the result, the solution is shown on the board', async () => {
@@ -166,7 +166,7 @@ describe('PuzzlesPage', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(3000);
         });
-        expect(square('e8').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(square('e8').querySelector('img')?.getAttribute('alt')).toBe('white rook');
     });
 
     it('the hint highlights a piece, then a move; "Review with the mentor" passes the position on', async () => {

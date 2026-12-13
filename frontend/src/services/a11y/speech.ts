@@ -33,11 +33,15 @@ export interface VerboseMove {
 const ORDER: PieceType[] = ['k', 'q', 'r', 'b', 'n', 'p'];
 const FILES = 'abcdefgh';
 
+/** A piece in words: «white knight» - the alt text of a piece's picture on every board (task 45.19, E-13) and squareLabel. */
+export function pieceName(piece: BoardPiece, t: Translate): string {
+    return t(`a11y.piece.${piece.color}${piece.type}`);
+}
+
 /** Square for a screen reader: «e4, white knight», «e4, empty»; hidden — do not name the piece (blindfold play). */
 export function squareLabel(square: string, piece: BoardPiece | null, t: Translate, hidden = false): string {
     if (hidden) return square;
-    return piece ? t('a11y.square', {square, piece: t(`a11y.piece.${piece.color}${piece.type}`)})
-        : t('a11y.emptySquare', {square});
+    return piece ? t('a11y.square', {square, piece: pieceName(piece, t)}) : t('a11y.emptySquare', {square});
 }
 
 /** Move in words: «White: knight takes f3, check», «Black: kingside castling», «White: pawn e8, promotion to queen, mate». */

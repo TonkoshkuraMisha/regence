@@ -23,8 +23,8 @@ import {resolveMoveSound, soundEngine} from '../../services/soundEngine';
 import {AnnotationsOverlay, useBoardAnnotations} from '../chessboard/annotations';
 import {useBoardKeyboard} from '../chessboard/hooks/useBoardKeyboard';
 import {BOARD_MIN_SIDE_PX, useBoardHeightFit} from '../chessboard/hooks/useBoardHeightFit';
-import {squareLabel} from '../../services/a11y/speech';
-import type {Translate} from '../../services/a11y/speech';
+import {squareLabel, pieceName} from '../../services/a11y/speech';
+import type {Translate, BoardPiece} from '../../services/a11y/speech';
 import {
     BOARD_THEMES, lastMoveColor, getHarmoniousPieceStyle, getPieceSvgUrl, getSavedBoardThemeKey, getSavedPieceSetKey,
 } from '../../config/boardAppearance';
@@ -296,7 +296,7 @@ export function PuzzleBoard({
                                      className="absolute w-1/4 h-1/4 rounded-full bg-black/25 pointer-events-none z-10"/>
                             )}
                             {piece && (
-                                <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={`${piece.color}${piece.type}`}
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={pieceName(piece as BoardPiece, t as Translate)}
                                      draggable={false}
                                      className={`w-full h-full object-contain pointer-events-none relative ${lifted ? 'opacity-30' : ''}`}
                                      style={getHarmoniousPieceStyle(pieceSet, themeKey, piece.color)}/>

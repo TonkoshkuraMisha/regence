@@ -31,7 +31,7 @@ async function newPlayer(browser: Browser, username: string): Promise<Page> {
 }
 
 const square = (page: Page, id: string) => page.locator(`[data-square="${id}"]`);
-// The piece is <img alt="wp"> with pointer-events: none: we drag by the square, and check presence by the img.
+// The piece is <img alt="white pawn"> with pointer-events: none: we drag by the square, and check presence by the img.
 const pieceOn = (page: Page, id: string) => square(page, id).locator('img[alt]');
 
 async function move(mover: Page, opponent: Page, from: string, to: string) {
