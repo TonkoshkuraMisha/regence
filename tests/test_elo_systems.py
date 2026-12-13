@@ -6,7 +6,6 @@ one module, and the update the rating modules build on them - so a change to one
 import pytest
 
 from src.models.user import User
-
 from src.services import elo, ladder, puzzles
 from src.services.ladder import Rung
 from src.services.rating import PROVISIONAL_GAMES, RATING_FLOOR, FideEloSystem
