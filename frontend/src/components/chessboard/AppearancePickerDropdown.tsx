@@ -58,7 +58,7 @@ export function AppearancePickerDropdown({
 
             {isOpen && (
                 <div
-                    className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-[#261C14] border-2 border-amber-600/80 rounded-lg shadow-2xl z-50 p-3.5 flex flex-col gap-3 text-boxwood-light">
+                    className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-acacia border-2 border-amber-600/80 rounded-lg shadow-2xl z-50 p-3.5 flex flex-col gap-3 text-boxwood-light">
                     <div className="flex justify-between items-center border-b border-amber-900/50 pb-2">
                         <span className="font-bold text-amber-200 text-sm flex items-center gap-1.5">
                             <Palette size={15} className="text-amber-400"/> {t('board.appearanceTitle')}

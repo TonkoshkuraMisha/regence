@@ -78,7 +78,7 @@ export function ActivityCalendar({username, compact = false}: { username: string
     };
 
     return (
-        <section className={`bg-[#1A120B] border border-amber-900/60 rounded min-w-0 ${compact ? 'px-2.5 py-2 min-h-[190px] shrink-0' : 'px-3 py-2.5 min-h-[170px]'}`}
+        <section className={`bg-room-dark border border-amber-900/60 rounded min-w-0 ${compact ? 'px-2.5 py-2 min-h-[190px] shrink-0' : 'px-3 py-2.5 min-h-[170px]'}`}
                  aria-label={t('profile.activity.label')} data-testid="activity-calendar">
             {grid && (
                 <>

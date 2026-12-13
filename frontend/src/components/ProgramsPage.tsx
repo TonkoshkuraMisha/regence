@@ -97,7 +97,7 @@ export function ProgramsPage() {
             <div className="grid sm:grid-cols-2 gap-3">
                 {PROGRAMS.map((program) => (
                     <Link key={program.id} to={`/programs/${program.id}`} data-testid={`program-${program.id}`}
-                          className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                         <span className="font-bold text-amber-200">{t(`programs.items.${program.id}.name`)}</span>
                         <span className="text-xs text-amber-300">{t('programs.range', {from: program.range[0], to: program.range[1]})}</span>
                         <span className="text-sm text-boxwood/85">{t(`programs.items.${program.id}.intro`)}</span>

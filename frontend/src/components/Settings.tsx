@@ -362,7 +362,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
             <section className={sectionClass}>
                 <h2 className={headingClass}><Palette size={18} className="text-amber-400"/> {t('settings.boardAndPieces')}</h2>
 
-                <div className="text-xs uppercase tracking-wider text-boxwood/65 font-bold mb-1.5">{t('settings.board')}</div>
+                <div className="text-xs text-boxwood/65 font-bold mb-1.5">{t('settings.board')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
                     {Object.values(BOARD_THEMES).map((theme) => {
                         const lock = lockOf('board', theme.id);
@@ -390,7 +390,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     })}
                 </div>
 
-                <div className="text-xs uppercase tracking-wider text-boxwood/65 font-bold mb-1.5">{t('settings.pieces')}</div>
+                <div className="text-xs text-boxwood/65 font-bold mb-1.5">{t('settings.pieces')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {Object.values(PIECE_SETS).map((set) => {
                         const lock = lockOf('pieces', set.id);
@@ -419,7 +419,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 </div>
 
                 <label className="flex flex-wrap items-center gap-2 text-sm mt-4">
-                    <span className="text-xs uppercase tracking-wider text-boxwood/65 font-bold">{t('settings.analysisTheme')}</span>
+                    <span className="text-xs text-boxwood/65 font-bold">{t('settings.analysisTheme')}</span>
                     <select value={analysisPreset} onChange={(e) => chooseAnalysisPreset(e.target.value)} data-testid="analysis-theme"
                             className="bg-black/40 border border-amber-900/60 rounded px-2 py-1 text-boxwood-light">
                         <option value="same">{t('settings.analysisSame')}</option>
@@ -432,7 +432,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                     </select>
                 </label>
 
-                <div className="text-xs uppercase tracking-wider text-boxwood/65 font-bold mb-1.5 mt-4">{t('settings.pageBackground')}</div>
+                <div className="text-xs text-boxwood/65 font-bold mb-1.5 mt-4">{t('settings.pageBackground')}</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2" data-testid="page-patterns">
                     {PAGE_PATTERNS.map((pattern) => (
                         <button
@@ -472,7 +472,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         ['captured', ['value', 'kind', 'order']],
                     ] as const).map(([key, values]) => (
                         <div key={key} className="flex flex-col gap-1">
-                            <span className="text-xs uppercase tracking-wider text-boxwood/65 font-bold">{t(`settings.boardPrefs.${key}.label`)}</span>
+                            <span className="text-xs text-boxwood/65 font-bold">{t(`settings.boardPrefs.${key}.label`)}</span>
                             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t(`settings.boardPrefs.${key}.label`)}>
                                 {values.map((value) => (
                                     <button key={value} type="button" role="radio" aria-checked={boardPrefs[key] === value}

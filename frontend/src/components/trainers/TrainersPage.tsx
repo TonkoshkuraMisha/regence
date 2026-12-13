@@ -84,7 +84,7 @@ export function TrainersPage() {
             <div className="grid sm:grid-cols-2 gap-3">
                 {TRAINER_IDS.map((id) => (
                     <Link key={id} to={`/train/${id}`} data-testid={`trainer-${id}`}
-                          className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                         <span className="font-bold text-amber-200">{t(`trainers.${id}.title`)}</span>
                         <span className="text-sm text-boxwood/80">{t(`trainers.${id}.rules`)}</span>
                         {records[id] && (

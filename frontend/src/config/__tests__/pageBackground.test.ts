@@ -14,7 +14,7 @@ describe('page background', () => {
     it('by default — no pattern, the colour of the club room', () => {
         expect(getSavedPagePattern()).toBe('none');
         expect(getSavedPagePalette()).toBe('room');
-        expect(pageBackgroundStyle('none', 'room')).toEqual({backgroundColor: '#2C221C', backgroundImage: 'none'});
+        expect(pageBackgroundStyle('none', 'room')).toEqual({backgroundColor: '#1A1612', backgroundImage: 'none'});
     });
 
     it('the choice is applied and remembered; junk in storage is ignored', () => {

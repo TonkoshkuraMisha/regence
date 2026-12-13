@@ -93,7 +93,7 @@ export function EndgamesPage() {
                     <div className="grid sm:grid-cols-2 gap-2">
                         {EXERCISES.filter((e) => e.goal === goal).map((e) => (
                             <Link key={e.id} to={`/learn/endgames/${e.id}`} data-testid={`endgame-${e.id}`}
-                                  className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border-2 border-acacia-dark hover:border-amber-500">
+                                  className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
                                 <span>{t(`endgames.items.${e.id}` as MessageKey)}</span>
                                 {done.has(progressId(e.id)) && <Check size={16} className="text-emerald-400"/>}
                             </Link>

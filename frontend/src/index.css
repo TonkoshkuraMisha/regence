@@ -3,24 +3,43 @@
 @import "tailwindcss";
 
 @theme {
-    /* Light interface elements (Indian boxwood) */
-    --color-boxwood-light: #F5DEB3;
-    --color-boxwood: #E6C998;
-    --color-boxwood-dark: #D0A972;
+    /* Site palette (owner, 13.12.2026: "more professional"). The wood stays on the board - the one memorable thing - and the
+       room around it is quiet: surfaces are a warm charcoal instead of saturated brown, text is a warm ivory instead of
+       wheat yellow, and the one accent is brass (the amber scale below). The token names stay, so every page follows. */
 
-    /* Dark interface elements (Acacia) */
-    --color-acacia-light: #7A4B31;
-    --color-acacia: #5C3A21;
-    --color-acacia-dark: #3D2314;
+    /* Text (Indian boxwood): primary, secondary, muted. */
+    --color-boxwood-light: #EDE4D3;
+    --color-boxwood: #D2C4AC;
+    --color-boxwood-dark: #AE9F86;
+
+    /* Surfaces (Acacia): raised (hover, borders), panel, inset (fields, wells). */
+    --color-acacia-light: #3A3027;
+    --color-acacia: #241D17;
+    --color-acacia-dark: #15110D;
 
     /* Chessboard squares */
     --color-board-light: #DFC8A2;
     --color-board-dark: #966C46;
 
     /* Background and interface elements (Table/Room) */
-    --color-room-light: #4A3B32;
-    --color-room: #2C221C;
-    --color-room-dark: #1A120B;
+    --color-room-light: #2E2720;
+    --color-room: #1A1612;
+    --color-room-dark: #110E0B;
+
+    /* The accent: brass instead of Tailwind's orange-leaning amber. Every amber-* class on the site takes these values,
+       so headings (200-300) read as soft brass, links and active tabs (400-500) as brass, and filled buttons (600-700) as
+       deep brass with ivory text. */
+    --color-amber-50: #FBF7EC;
+    --color-amber-100: #F4EAD0;
+    --color-amber-200: #E9D6A8;
+    --color-amber-300: #DDBF7E;
+    --color-amber-400: #D0A85A;
+    --color-amber-500: #C0923F;
+    --color-amber-600: #A47A33;
+    --color-amber-700: #86622A;
+    --color-amber-800: #6A4D24;
+    --color-amber-900: #4F3A1E;
+    --color-amber-950: #2B1F11;
 
     --color-paper: #FDFBF7;
 
@@ -29,7 +48,11 @@
        weights below (450) really exist; system fonts stay as the fallback. */
     --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     --font-serif: "Inter Variable", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+    /* Figures (clocks, ratings, points, counters) were set in a monospace that Windows draws as Consolas, next to Inter
+       in the same row. They are Inter with tabular figures now (the rule under @layer base), so columns of numbers line
+       up and every number on a page is one typeface. Code-like strings (FEN, PGN, invite codes) use font-code. */
+    --font-mono: "Inter Variable", "Inter", system-ui, sans-serif;
+    --font-code: "JetBrains Mono", "Fira Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
 
     /* Text scale. The root stays 15 px (all spacing is in rem and the board layout is measured against it), so only the text
        steps grow: 12 / 14 / 16 / 18 / 20 / 24 px instead of 11.25 / 13.1 / 15 / 16.9 / 18.75 / 22.5 px. */
@@ -76,7 +99,41 @@ body {
    1. all browsers: dark colour scheme plus themed option colours (honoured by Chrome, Edge and Firefox on Windows/Linux);
    2. browsers with customisable selects (appearance: base-select, Chromium 135+): the whole picker - panel, border, rows,
       highlight - is drawn from the palette tokens above; others keep layer 1. */
+/* A data table (standings, league tables, cross-tables): opt in with class="data-table". Header in the muted text colour
+   with a rule under it, rows separated by a faint line and lit on hover, cells padded so figures do not touch. It lives
+   in the components layer, so a utility on a cell (text-right, a width) still wins. */
+@layer components {
+    .data-table {
+        width: 100%;
+        font-variant-numeric: tabular-nums;
+    }
+    .data-table th {
+        padding: 0.375rem 0.625rem;
+        font-size: var(--text-xs);
+        font-weight: 600;
+        color: var(--color-boxwood-dark);
+        white-space: nowrap;
+        border-bottom: 1px solid var(--color-acacia-light);
+    }
+    .data-table td {
+        padding: 0.5rem 0.625rem;
+        vertical-align: middle;
+        border-bottom: 1px solid color-mix(in oklab, var(--color-acacia-light) 55%, transparent);
+    }
+    .data-table tbody tr:last-child td {
+        border-bottom: 0;
+    }
+    .data-table tbody tr:hover td {
+        background-color: color-mix(in oklab, var(--color-acacia-light) 35%, transparent);
+    }
+}
+
 @layer base {
+    /* Tabular figures wherever numbers are set as data (font-mono) and in every table. */
+    .font-mono, table {
+        font-variant-numeric: tabular-nums;
+    }
+
     select {
         color-scheme: dark;
     }

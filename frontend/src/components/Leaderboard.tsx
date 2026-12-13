@@ -89,7 +89,7 @@ export default function Leaderboard() {
                         <Trophy size={30}/>
                     </div>
                     <div>
-                        <div className="text-amber-500 text-xs font-bold uppercase tracking-widest mb-1">
+                        <div className="text-amber-500 text-xs font-bold mb-1">
                             {t('leaderboard.badge')}
                         </div>
                         <h1 className="text-2xl sm:text-3xl font-bold text-amber-200">
@@ -143,7 +143,7 @@ export default function Leaderboard() {
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm font-sans whitespace-nowrap">
                             <thead
-                                className="bg-[#1A120B] text-boxwood/60 uppercase text-xs tracking-wider border-b border-amber-900/50">
+                                className="bg-room-dark text-boxwood/60 text-xs border-b border-amber-900/50">
                             <tr>
                                 <th className="px-5 py-4 font-medium w-20">{t('leaderboard.place')}</th>
                                 <th className="px-5 py-4 font-medium">{t('leaderboard.player')}</th>

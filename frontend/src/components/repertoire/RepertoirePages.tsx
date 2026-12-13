@@ -96,7 +96,7 @@ export function RepertoireListPage() {
                     <div className="grid sm:grid-cols-2 gap-2">
                         {list.map((r) => (
                             <Link key={r.id} to={`/repertoire/${r.id}`} data-testid={`repertoire-${r.id}`}
-                                  className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col">
+                                  className="bg-acacia p-3 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col">
                                 <span className="font-bold text-amber-200 break-words">
                                     {r.name || (r.starter ? t(`repertoire.starters.${r.starter}.name`) : t('repertoire.untitled'))}
                                 </span>
@@ -126,7 +126,7 @@ export function RepertoireListPage() {
                 <p className="text-sm text-boxwood/80">{t('repertoire.startersHint')}</p>
                 <div className="grid sm:grid-cols-2 gap-3">
                     {starters.map((s) => (
-                        <div key={s.id} className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-1.5" data-testid={`starter-${s.id}`}>
+                        <div key={s.id} className="bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-1.5" data-testid={`starter-${s.id}`}>
                             <span className="font-bold text-amber-200">{t(`repertoire.starters.${s.id}.name`)}</span>
                             <span className="text-xs text-amber-300">
                                 {t(`repertoire.colors.${s.color}`)} · {t(`repertoire.levels.${s.level}`)}{s.style ? ` · ${t(`repertoire.styles.${s.style}`)}` : ''} · {tp('repertoire.linesCount', s.lines.length)}

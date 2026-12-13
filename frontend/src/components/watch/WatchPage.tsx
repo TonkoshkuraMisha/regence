@@ -267,7 +267,7 @@ export function WatchPage() {
                     </button>
                 ))}
             </div>
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
                 {tab === 'live' && <Live/>}
                 {tab === 'archive' && <Archive/>}
                 {tab === 'collections' && <Collections/>}

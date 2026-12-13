@@ -257,10 +257,10 @@ export function ArenaPage() {
             {!arena.match && arena.status === 'finished' && arena.summary && arena.standings.some((s) => s.games > 0) && (
                 <ArenaPodium standings={arena.standings} summary={arena.summary}/>
             )}
-            {!arena.match && <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+            {!arena.match && <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                 <h2 className="font-bold text-amber-200 mb-2 flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</h2>
                 {arena.standings.length === 0 ? <p className="text-sm text-boxwood/70">{t('arenas.empty')}</p> : (
-                    <table className="w-full text-sm" data-testid="arena-standings">
+                    <table className="data-table w-full text-sm" data-testid="arena-standings">
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('arenas.player')}</th><th className="text-right">{t('arenas.score')}</th>
@@ -273,8 +273,8 @@ export function ArenaPage() {
                             {arena.standings.map((s) => (
                                 <tr key={`${s.place}-${s.username ?? ''}`}>
                                     <td>{s.place}</td>
-                                    <td className="flex items-center gap-1">
-                                        {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-14"/>}
+                                    <td><div className="flex items-center gap-2">
+                                        {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
                                         {playerLabel(s.username, t)}{s.bot && <> <BotMark size={14} label={t('common.botMark')}/></>} <span className="text-xs text-boxwood/60">{s.rating}</span>
                                         {conferenceKey(s.conference) && (
                                             <span className="text-xs text-amber-300/80" data-testid={`arena-conf-${s.username}`}
@@ -283,7 +283,7 @@ export function ArenaPage() {
                                             </span>
                                         )}
                                         {s.fire && <Flame size={14} className="text-orange-400" aria-label={t('arenas.fire')}/>}
-                                    </td>
+                                    </div></td>
                                     <td className="text-right font-bold">{s.score}</td>
                                     <td className="text-right font-mono text-boxwood/80">{s.games}</td>
                                     <td className="text-right font-mono text-boxwood/70" data-testid={`arena-perf-${s.username}`}>
@@ -297,12 +297,12 @@ export function ArenaPage() {
                 )}
             </section>}
             {!arena.match && (arena.conferences ?? []).length > 0 && (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">
                         <span>{t('arenas.conferenceStandings')}</span>
                         <Link to="/conferences" className="text-sm font-normal text-amber-400 hover:underline">{t('conferences.title')}</Link>
                     </h2>
-                    <table className="w-full text-sm" data-testid="arena-conferences">
+                    <table className="data-table w-full text-sm" data-testid="arena-conferences">
                         <thead>
                             <tr className="text-boxwood/70 text-left">
                                 <th>#</th><th>{t('conferences.conference')}</th>

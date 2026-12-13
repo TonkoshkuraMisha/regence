@@ -116,7 +116,7 @@ function CreateTournament() {
     );
 
     return (
-        <section className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-3" data-testid="create-tournament">
+        <section className="bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-3" data-testid="create-tournament">
             <h2 className="text-lg font-bold text-amber-200">{t('tournaments.newTournament')}</h2>
             <div className="flex flex-wrap gap-4">
                 <label className="flex flex-col text-sm gap-1">
@@ -388,7 +388,7 @@ export function TournamentView() {
 
             {notice && <p role="status" className="text-sm text-amber-200" data-testid="tournament-notice">{renderUiMessage(notice, t)}</p>}
             {tournament.status === 'active' && (
-                <div className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-wrap items-center gap-3">
+                <div className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-wrap items-center gap-3">
                     {pending ? (
                         <>
                             <span>{t('tournaments.waitingForYou')}</span>
@@ -410,7 +410,7 @@ export function TournamentView() {
                 const opponentSeat = lastMine.white_seat === tournament.my_seat ? lastMine.black_seat : lastMine.white_seat;
                 const page = opponentPage(tournament.players.find((p) => p.seat === opponentSeat)!);
                 return (
-                    <div className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-wrap items-center gap-3 text-sm"
+                    <div className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-wrap items-center gap-3 text-sm"
                          data-testid="my-last-game">
                         <span>{t('tournaments.myLastGame', {
                             round: lastMine.round, opponent: name(opponentSeat), result: resultFor(lastMine, tournament.my_seat!),
@@ -433,9 +433,9 @@ export function TournamentView() {
             )}
 
             {tournament.format === 'round_robin' ? (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.crosstable')}</h2>
-                    <table className="w-full text-sm" data-testid="crosstable">
+                    <table className="data-table w-full text-sm" data-testid="crosstable">
                         <thead>
                             <tr className="text-boxwood/70">
                                 <th className="text-left px-1">#</th>
@@ -470,9 +470,9 @@ export function TournamentView() {
                     </table>
                 </section>
             ) : tournament.format === 'swiss' ? (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.crosstable')}</h2>
-                    <table className="w-full text-sm" data-testid="swiss-table">
+                    <table className="data-table w-full text-sm" data-testid="swiss-table">
                         <thead>
                             <tr className="text-boxwood/70">
                                 <th className="text-left px-1">#</th>
@@ -496,7 +496,7 @@ export function TournamentView() {
                     </table>
                 </section>
             ) : (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto" data-testid="bracket">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" data-testid="bracket">
                     <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.bracket')}</h2>
                     <div className="flex gap-4">
                         {rounds.map((round) => {
@@ -530,7 +530,7 @@ export function TournamentView() {
                 </section>
             )}
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
                 <h2 className="font-bold text-amber-200 mb-2">{t('tournaments.schedule')}</h2>
                 {rounds.map((round) => (
                     <details key={round} className="mb-2" data-testid={`round-${round}`}
