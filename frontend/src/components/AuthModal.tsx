@@ -8,7 +8,7 @@
 // (services/authToken.ts). The age and consent fields are shared with the Google sign-up (auth/ConsentFields.tsx); where
 // the Google sign-in is set up (task 23.4), "Continue with Google" leads to the server's start (services/oauth.ts).
 
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {TurnstileWidget} from './auth/TurnstileWidget';
 import {LogIn, UserPlus, X} from 'lucide-react';
 import {accountApi, isDeletionPending, needsTwoStepCode} from '../services/account';
@@ -85,7 +85,8 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     const [strength, setStrength] = useState<StrengthBand | ''>('');
     // After registration the player is already signed in: a welcome window, closing the window is also sign-in.
     const [welcome, setWelcome] = useState<{ token: string; rating: number } | null>(null);
-    const onClose = welcome ? () => onSuccess(welcome.token) : onCloseProp;
+    // One identity per welcome and props, so the Esc listener below is not re-registered on every render (task 44.10).
+    const onClose = useMemo(() => (welcome ? () => onSuccess(welcome.token) : onCloseProp), [welcome, onSuccess, onCloseProp]);
     // "Forgot password?" (task 17.5): an email with a link to the linked e-mail.
     const [forgot, setForgot] = useState(false);
     const [email, setEmail] = useState('');

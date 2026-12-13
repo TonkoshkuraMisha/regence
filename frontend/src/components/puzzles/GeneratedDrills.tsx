@@ -87,7 +87,9 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
     const explorer = usePositionExplorer();
     const exploring = explorer.active && !replay;
 
-    const present = (view: DrillView) => {
+    // Stable (only state setters and the explorer's stable stop), so load can name it as a dependency (task 44.10).
+    const stopExploring = explorer.stop;
+    const present = useCallback((view: DrillView) => {
         setDrill(view);
         setFen(view.fen);
         setLine([]);
@@ -97,9 +99,9 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
         setSolution(null);
         setSolutionLine([]);
         setReplay(null);
-        explorer.stop();
+        stopExploring();
         setPhase('solving');
-    };
+    }, [stopExploring]);
 
     const load = useCallback(async (inRun = false) => {
         // A new exercise: answers still in flight for the previous one are dropped, its timers stop (task 45.10).
@@ -121,7 +123,7 @@ export function GeneratedDrills({header, initialKind = 'capture', onAnalyze}: Pr
             setError(errorMessage(err, 'common.networkError'));
             setPhase('idle');
         }
-    }, [kind, piece, level, epoch]);
+    }, [kind, piece, level, epoch, present]);
 
     const finishRun = useCallback(async () => {
         try {

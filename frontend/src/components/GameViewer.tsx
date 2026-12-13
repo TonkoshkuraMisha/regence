@@ -396,7 +396,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                 quietFailure('guess the move offer')(err);
                 setGuessFirstId(null);
             });
-    }, [gameId]);
+    }, [gameId, library, imported]);
     // Moves of this game from which "Your mistakes" puzzles were made (task 13.5): only one's own, only with a token.
     const [personalPlies, setPersonalPlies] = useState<Set<number>>(new Set());
     useEffect(() => {
@@ -405,7 +405,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             ? importApi.game(gameId).then((body) => body.puzzle_plies)
             : puzzlesApi.personalPlies(Number(gameId)).then((body) => body.plies);
         plies.then((list) => setPersonalPlies(new Set(list))).catch(quietFailure('personal puzzle plies'));
-    }, [gameId]);
+    }, [gameId, library, imported]);
     const currentCoach = viewIndex >= 0 ? analysisReport?.moves[viewIndex]?.coach ?? null : null;
     const currentCoachText = coachText(currentCoach, t);
     const visibleCoachArrows = showCoachArrows ? coachArrows(currentCoach) : [];
