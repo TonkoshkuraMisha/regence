@@ -158,6 +158,10 @@ async def test_a_player_who_left_is_not_paired_and_may_come_back(client, db_sess
     row = await _start(db_session, event)
     left = client.post(f"{API}/{event['id']}/leave", headers=auth(tokens[3]))
     assert left.json()["me"]["withdrawn"] is True and left.json()["players"] == 4     # the results stay
+    # The arena page says so too: it shows no "Leave" button to one who has left (owner report 13.12.2026).
+    page_me = client.get(f"/api/v1/arenas/{row.id}", headers=auth(tokens[3])).json()["me"]
+    assert (page_me["joined"], page_me["withdrawn"]) == (True, True)
+    assert client.get(f"/api/v1/arenas/{row.id}", headers=auth(tokens[0])).json()["me"]["withdrawn"] is False
     for game in (await db_session.execute(select(ArenaGame).where(ArenaGame.arena_id == row.id))).scalars():
         game.result = "1/2-1/2"
     await db_session.commit()
@@ -172,6 +176,7 @@ async def test_a_player_who_left_is_not_paired_and_may_come_back(client, db_sess
     assert client.get(f"{API}/{event['id']}", headers=auth(tokens[3])).json()["me"]["may_enter"] is True
     back = client.post(f"{API}/{event['id']}/join", headers=auth(tokens[3]))
     assert back.status_code == 200 and back.json()["me"]["withdrawn"] is False
+    assert client.get(f"/api/v1/arenas/{row.id}", headers=auth(tokens[3])).json()["me"]["withdrawn"] is False
 
 
 async def test_an_arena_lobby_refuses_a_player_who_left(db_session, field):
