@@ -447,20 +447,23 @@ export default function Profile() {
                                 let resultColor = 'text-gray-400';
                                 let resultText = t('common.draw');
 
-                                if (game.result === '1-0') {
-                                    resultColor = isWhite ? 'text-emerald-400' : 'text-red-400';
-                                    resultText = t(isWhite ? 'common.win' : 'common.loss');
-                                } else if (game.result === '0-1') {
-                                    resultColor = isWhite ? 'text-red-400' : 'text-emerald-400';
-                                    resultText = t(isWhite ? 'common.loss' : 'common.win');
+                                if (game.result === '1-0' || game.result === '0-1') {
+                                    const won = (game.result === '1-0') === isWhite;
+                                    resultColor = won ? 'text-emerald-400' : 'text-red-400';
+                                    // An arena no-show (task 42.17): the arena's count, said as a win or a loss by no-show.
+                                    resultText = game.no_show
+                                        ? t(won ? 'profile.noShowWin' : 'profile.noShowLoss')
+                                        : t(won ? 'common.win' : 'common.loss');
                                 }
 
                                 return (
                                     <tr
                                         key={game.game_id}
-                                        onClick={() => navigate(`/game/${game.game_id}`, {state: {game}})}
-                                        className="hover:bg-black/30 transition group cursor-pointer"
-                                        title={t('profile.openGameHint')}
+                                        data-testid={game.no_show ? 'history-no-show' : undefined}
+                                        // A no-show has no moves to view: the row does not open the game viewer.
+                                        onClick={game.no_show ? undefined : () => navigate(`/game/${game.game_id}`, {state: {game}})}
+                                        className={game.no_show ? 'transition group' : 'hover:bg-black/30 transition group cursor-pointer'}
+                                        title={t(game.no_show ? 'profile.noShowHint' : 'profile.openGameHint')}
                                     >
                                         <td className="px-4 py-4">
                                             <div className="flex items-center gap-2">
@@ -514,7 +517,8 @@ export default function Profile() {
                                             {gameDisplayDate(game.pgn_date, game.finished_at, language) ?? '—'}
                                         </td>
                                         <td className="px-4 py-4 text-right">
-                                            <a
+                                            {/* A no-show has no move record to download (task 42.17). */}
+                                            {!game.no_show && <a
                                                 href={`${API_BASE_URL}/api/v1/profile/games/${game.game_id}/pgn`}
                                                 download
                                                 onClick={(e) => e.stopPropagation()}
@@ -523,7 +527,7 @@ export default function Profile() {
                                                 aria-label={t('common.downloadPgn')}
                                             >
                                                 <Download size={14}/>
-                                            </a>
+                                            </a>}
                                         </td>
                                     </tr>
                                 );

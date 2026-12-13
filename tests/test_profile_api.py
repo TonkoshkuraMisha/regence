@@ -1,12 +1,14 @@
 """
 Profile REST API: player search by name, leaderboard, game history with pagination and
-sorting, PGN, active and live games, HTTP duplicates of lobby actions.
+sorting, PGN, active and live games, HTTP duplicates of lobby actions; an arena no-show in the history and the
+statistics as the arena counted it (task 42.17).
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from src.models.arena import Arena, ArenaGame
 from src.models.game import Game, GameStatus
 from src.models.user import User
 from src.services.game_state import state_manager
@@ -421,3 +423,46 @@ async def test_equal_ratings_are_ordered_by_games_then_by_the_earlier_account(cl
     ranks = [(row["rank"], row["username"]) for row in client.get(f"{API}/leaderboard?category=blitz").json()
              if row["username"] in ("Early", "Busy", "Late")]
     assert ranks == [(1, "Busy"), (2, "Early"), (3, "Late")]
+
+
+# --- An arena no-show in the history and the statistics (task 42.17) --------------------------------------------
+
+async def _no_show(db, white: User, black: User, arena_result: str | None) -> Game:
+    """A first-move no-show of an arena: games keeps ABORTED and "*", the arena row holds what the arena counted."""
+    start = datetime(2026, 11, 1, 18, tzinfo=UTC)
+    arena = Arena(base_time_ms=180_000, increment_ms=0, starts_at=start, ends_at=start + timedelta(hours=1))
+    game = _game(white, black, status=GameStatus.ABORTED, result="*", pgn=None)
+    db.add_all([arena, game])
+    await db.flush()
+    db.add(ArenaGame(arena_id=arena.id, game_id=game.id, white_id=white.id, black_id=black.id, result=arena_result,
+                     white_points=2 if arena_result == "1-0" else 0, black_points=2 if arena_result == "0-1" else 0))
+    await db.commit()
+    return game
+
+
+async def test_an_arena_no_show_is_a_win_or_a_loss_in_the_history_and_the_statistics(client, db_session):
+    alice, bob = await _add(db_session, _user("alice"), _user("bob"))
+    await _add(db_session, _game(alice, bob, result="1/2-1/2", pgn_date="2026.10.01"))
+    no_show = await _no_show(db_session, alice, bob, "1-0")      # Black did not move: White wins by no-show
+    await _no_show(db_session, alice, bob, "*")                  # an abort with no known side: not a result
+    await _add(db_session, _game(alice, bob, status=GameStatus.ABORTED, result=None, pgn=None))   # no arena
+
+    history = client.get(f"{API}/alice/games").json()
+    assert history["total"] == 2
+    row = next(item for item in history["items"] if item["game_id"] == no_show.id)
+    assert (row["result"], row["no_show"], row["status"]) == ("1-0", True, "ABORTED")
+    assert all(item["no_show"] is False for item in history["items"] if item["game_id"] != no_show.id)
+
+    alice_stats = client.get(f"{API}/alice/stats").json()
+    assert (alice_stats["total"], alice_stats["wins"], alice_stats["draws"], alice_stats["losses"]) == (2, 1, 1, 0)
+    bob_stats = client.get(f"{API}/bob/stats").json()
+    assert (bob_stats["total"], bob_stats["wins"], bob_stats["losses"]) == (2, 0, 1)
+
+
+async def test_the_open_api_still_lists_only_games_with_a_move_record(client, db_session):
+    alice, bob = await _add(db_session, _user("alice"), _user("bob"))
+    await _add(db_session, _game(alice, bob))
+    await _no_show(db_session, alice, bob, "1-0")
+
+    assert client.get("/api/v1/public/players/alice").json()["games"] == 1
+    assert client.get("/api/v1/public/players/alice/games").json()["total"] == 1
