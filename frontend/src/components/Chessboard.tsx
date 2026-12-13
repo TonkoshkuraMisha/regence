@@ -946,23 +946,35 @@ export default function Chessboard() {
         }
     };
 
+    // The game as the last render saw it, for a handler that waits on the player (task 39.68): after an await the
+    // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
+    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render, like navigationRef.
+    const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
+    liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
+
     // Resignation (after confirmation): in a game against a human the server announces the result (resign -> game_over), in a game against a
-    // bot the result is set at once and the game is saved with the reason "resignation".
+    // bot the result is set at once and the game is saved with the reason "resignation". The answer acts on the game as it is
+    // when the player answers, and only if it is still the same game and still in progress (task 39.68): otherwise "Yes"
+    // changes nothing - the real result stays on the screen, in the session score and in the archive.
     const handleResign = async () => {
-        if ((!gameId && !activeBot) || gameOverResult) return;
-        if (await confirmAction(t('controls.resignConfirm'))) {
-            setPendingPromotion(null);
-            setPremove(null);
-            if (gameId) {
-                gameSocket.send('resign', {game_id: gameId});
-            } else if (activeBot) {
-                const res = myColor === 'white' ? '0-1' : '1-0';
-                setGameOverResult(res);
-                setDrawOfferStatus(status('status.resigned', {bot: botNameParam(activeBot), result: res}));
-                updateSessionStats(res);
-                playOutcomeSound(res, myColor);
-                saveBotGameToDatabase(activeBot, myColor, res, game, 'resignation');
-            }
+        const asked = liveGameRef.current;
+        if ((!asked.gameId && !asked.activeBot) || asked.gameOverResult) return;
+        if (!(await confirmAction(t('controls.resignConfirm')))) return;
+        const now = liveGameRef.current;
+        if (now.gameOverResult || gameOverResultRef.current || now.gameId !== asked.gameId || now.activeBot !== asked.activeBot) {
+            return;
+        }
+        setPendingPromotion(null);
+        setPremove(null);
+        if (now.gameId) {
+            gameSocket.send('resign', {game_id: now.gameId});
+        } else if (now.activeBot) {
+            const res = now.myColor === 'white' ? '0-1' : '1-0';
+            setGameOverResult(res);
+            setDrawOfferStatus(status('status.resigned', {bot: botNameParam(now.activeBot), result: res}));
+            updateSessionStats(res);
+            playOutcomeSound(res, now.myColor);
+            saveBotGameToDatabase(now.activeBot, now.myColor, res, now.game, 'resignation');
         }
     };
 
