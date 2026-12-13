@@ -118,9 +118,9 @@ import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs'
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
 import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
 import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
-import {squareLabel} from '../services/a11y/speech';
+import {squareLabel, pieceName} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
-import type {Translate} from '../services/a11y/speech';
+import type {Translate, BoardPiece} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
@@ -895,14 +895,23 @@ export default function Chessboard() {
         handleResetSandbox();
     };
 
+    // The game as the last render saw it, for a handler that waits on the player (tasks 39.68, 39.74): after an await the
+    // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
+    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render, like navigationRef.
+    const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
+    liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
+
     // Cancelling a game: against a human before the second ply, the server decides (abort_game -> game_over with the result
     // '*'); a casual bot game before the player's first move (task 44.7) ends here with no result - nothing is saved, the
-    // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set).
+    // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set). A ladder or tournament
+    // game waits for the server first; its answer then changes only the same game still in progress (task 39.74).
     const handleAbortGame = () => {
         if (activeBot && !gameId) {
             if (!canAbortBotGame || abortingRef.current) return;
             abortingRef.current = true;
             setAborting(true);
+            const asked = liveGameRef.current;
+            const askedBotGame = botGameGeneration();
             void (async () => {
                 try {
                     // A ladder or tournament game is cancelled on the server too: its session goes, the game stays unplayed.
@@ -917,6 +926,9 @@ export default function Chessboard() {
                     abortingRef.current = false;
                     setAborting(false);
                 }
+                // The server's answer may come after the game ended or another began (task 39.74): the real result stays.
+                const now = liveGameRef.current;
+                if (now.gameOverResult || now.activeBot !== asked.activeBot || botGameGeneration() !== askedBotGame) return;
                 setPendingPromotion(null);
                 setPremove(null);
                 setGameOverResult('*');
@@ -945,12 +957,6 @@ export default function Chessboard() {
             else startHistoricalBotGame(activeBot, nextColor, startFen);
         }
     };
-
-    // The game as the last render saw it, for a handler that waits on the player (task 39.68): after an await the
-    // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
-    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render, like navigationRef.
-    const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
-    liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
 
     // Resignation (after confirmation): in a game against a human the server announces the result (resign -> game_over), in a game against a
     // bot the result is set at once and the game is saved with the reason "resignation". The answer acts on the game as it is
@@ -1736,7 +1742,7 @@ export default function Chessboard() {
                     className="object-contain select-none transition-transform duration-75"
                     style={styleProps}
                     draggable={false}
-                    alt={`${piece.color}${piece.type}`}
+                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                 />
             </div>
         );

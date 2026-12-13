@@ -79,7 +79,7 @@ describe('network failures on the puzzle page', () => {
         await play('d2', 'd8');
         await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
         // The move is rolled back: the rook is on d2 again, solving can go on.
-        expect(square('d2').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(square('d2').querySelector('img')?.getAttribute('alt')).toBe('white rook');
     });
 
     it('a refused hint and solution display — an error message', async () => {

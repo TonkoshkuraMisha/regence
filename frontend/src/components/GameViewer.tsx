@@ -33,8 +33,8 @@ import {useBoardHeightFit} from './chessboard/hooks/useBoardHeightFit';
 import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {errorMessage} from '../services/apiErrors';
 import {analysisApi} from '../services/analysis';
-import {positionWords, squareLabel} from '../services/a11y/speech';
-import type {Translate} from '../services/a11y/speech';
+import {positionWords, squareLabel, pieceName} from '../services/a11y/speech';
+import type {Translate, BoardPiece} from '../services/a11y/speech';
 import type {GameSource} from '../services/analysis';
 import {soundEngine, resolveMoveSound} from '../services/soundEngine';
 import {customStartFen, pairHalfMoves} from './chessboard/boardUtils';
@@ -422,7 +422,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                     className="object-contain select-none"
                     style={styleProps}
                     draggable={false}
-                    alt={`${piece.color} ${piece.type}`}
+                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                 />
             </div>
         );

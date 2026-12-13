@@ -188,7 +188,7 @@ describe('DemoViewer', () => {
         expect(screen.getByTestId('demo-caption').textContent).toContain('The opponent\'s move');
         fireEvent.click(screen.getByTestId('demo-next'));
         expect(screen.getByTestId('demo-caption').textContent).toContain('The solution move');
-        expect(document.querySelector('[data-square="f7"] img')?.getAttribute('alt')).toBe('wn');
+        expect(document.querySelector('[data-square="f7"] img')?.getAttribute('alt')).toBe('white knight');
         expect((screen.getByTestId('demo-next') as HTMLButtonElement).disabled).toBe(true);
         fireEvent.click(screen.getByTestId('demo-prev'));
         expect(screen.getByTestId('demo-caption').textContent).toContain('move 1 of 2');

@@ -102,7 +102,7 @@ describe('"What is threatened?"', () => {
         await act(async () => {
             fireEvent.click(square('a6'));
         });
-        expect(square('a6').querySelector('img')?.getAttribute('alt')).toBe('bp');
+        expect(square('a6').querySelector('img')?.getAttribute('alt')).toBe('black pawn');
         expect(screen.getByTestId('explorer-controls')).toBeTruthy();
     });
 
@@ -160,10 +160,10 @@ describe('"Don\'t blunder"', () => {
         expect(screen.getByTestId('replay-step').textContent).toBe('Move 0 of 2');
         expect(square('f3').querySelector('img')).not.toBeNull();
         fireEvent.click(screen.getByTestId('replay-forward'));
-        expect(square('e5').querySelector('img')?.getAttribute('alt')).toBe('wn');
+        expect(square('e5').querySelector('img')?.getAttribute('alt')).toBe('white knight');
         fireEvent.click(screen.getByTestId('replay-forward'));
         expect(screen.getByTestId('replay-step').textContent).toBe('Move 2 of 2');
-        expect(square('e5').querySelector('img')?.getAttribute('alt')).toBe('bn');
+        expect(square('e5').querySelector('img')?.getAttribute('alt')).toBe('black knight');
         expect(square('c6').querySelector('img')).toBeNull();
         // The right move is a separate line; a repeated click returns the exercise position.
         fireEvent.click(screen.getByTestId('replay-line-good'));

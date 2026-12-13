@@ -175,7 +175,8 @@ may play with the mentor (each of your moves is checked) - such a game does not 
 ### 5.4 Chess960
 
 **Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
-king, then the rook.
+king, then the rook. A pawn that reaches the last rank asks which piece it becomes. Games against the bot are unrated
+and are not saved to your history; the page says so.
 
 ---
 
@@ -232,7 +233,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   with the top three's numbers, the tournament summary (players, average rating, games, moves, white and black wins,
   draws, berserks) and, in the table, each player's points game by game. A blitz arena runs every hour. If nobody is
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
-  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places.
+  game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places. If a side does
+  not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
+  the profile (without moves to view) and in the profile's totals.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
   conferences play a match. A player marked for unfair play, or an account closed for deletion, adds nothing to a

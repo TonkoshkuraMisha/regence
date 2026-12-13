@@ -88,9 +88,9 @@ describe('My mistakes', () => {
         fireEvent.click(screen.getByTestId('replay-line-played'));
         expect(screen.getByTestId('replay-step').textContent).toBe('Move 0 of 1');
         fireEvent.click(screen.getByTestId('replay-forward'));
-        expect(square('f6').querySelector('img')?.getAttribute('alt')).toBe('bn');
+        expect(square('f6').querySelector('img')?.getAttribute('alt')).toBe('black knight');
         fireEvent.click(screen.getByTestId('replay-line-best'));
-        expect(square('g8').querySelector('img')?.getAttribute('alt')).toBe('bn');
+        expect(square('g8').querySelector('img')?.getAttribute('alt')).toBe('black knight');
         await act(async () => {
             fireEvent.click(screen.getByTestId('personal-open-game'));
         });
@@ -110,8 +110,8 @@ describe('My mistakes', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(2000);
         });
-        expect(square('g6').querySelector('img')?.getAttribute('alt')).toBe('bp');
-        expect(square('d8').querySelector('img')?.getAttribute('alt')).toBe('bq');
+        expect(square('g6').querySelector('img')?.getAttribute('alt')).toBe('black pawn');
+        expect(square('d8').querySelector('img')?.getAttribute('alt')).toBe('black queen');
     });
 
     it('mastered after two solutions in a row; empty — when the next one is', async () => {

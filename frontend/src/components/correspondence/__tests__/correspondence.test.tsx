@@ -151,8 +151,8 @@ describe('CorrespondenceGamePage', () => {
         await act(async () => {
             fireEvent.click(square('f3'));
         });
-        expect(within(square('f3')).getByAltText('wn')).toBeInTheDocument();
-        expect(within(square('g1')).queryByAltText('wn')).toBeNull();
+        expect(within(square('f3')).getByAltText('white knight')).toBeInTheDocument();
+        expect(within(square('g1')).queryByAltText('white knight')).toBeNull();
     });
 
     it('answers the opponent\'s draw offer and links to the archive at the end', async () => {

@@ -1,8 +1,8 @@
 // Fischer Random game against a human (task 21.3 / 21.1): /play/960/live. The 960 rules live only on the server
 // (python-chess in 960 mode, src/services/game_engine.py): the client chess library does not know 960 castling, so here
 // the board only draws the position and relays clicks, as in the game against a bot (Chess960Page). Castling is a click
-// on the king, then on one's own rook; a premove is placed the same way on the opponent's turn (it is sent as soon as it
-// is our turn; the server rejects an impossible one). State arrives over the shared WebSocket (services/gameSocket):
+// on the king, then on one's own rook; a pawn reaching the last rank asks which piece (task 45.19, E-9); a premove is
+// placed the same way on the opponent's turn (it is sent as soon as it is our turn; the server rejects an impossible one). State arrives over the shared WebSocket (services/gameSocket):
 // match_found (at start and on every reconnect), move_made, game_over, chat, draw and rematch offers (a rematch is the
 // same setup with colours swapped, websockets.create_rematch_game). The main board (useGameSocket.ts) itself redirects
 // here a game with variant chess960, passing the snapshot in location.state.match. These games are unrated.
@@ -20,7 +20,7 @@ import {gameSocket} from '../../services/gameSocket';
 import {fenPly} from '../../services/wsProtocol';
 import {describeGameOver} from '../chessboard/status';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
-import {clickStep} from './Chess960Page';
+import {clickStep, promotionOf} from './Chess960Page';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
 import {confirmAction} from '../../services/confirm';
@@ -123,6 +123,8 @@ export function Chess960LiveGame() {
     //     // Premove (as on the main board): a move chosen on the opponent's turn is sent to the server as soon as it is our turn.
     //     // Only the server knows the 960 rules: it rejects an impossible premove, the position does not change.
     const [premove, setPremove] = useState<string | null>(null);
+    // A promotion (a move or a premove) waiting for the piece choice (task 45.19, E-9).
+    const [promotionAsk, setPromotionAsk] = useState<{ from: string; to: string } | null>(null);
     const [drawOffer, setDrawOffer] = useState<'none' | 'incoming' | 'sent' | 'declined'>(
         initial && initial.draw_offer_from !== undefined && initial.draw_offer_from !== null
             && Number(initial.draw_offer_from) === Number(initial.opponent_id) ? 'incoming' : 'none');
@@ -153,6 +155,7 @@ export function Chess960LiveGame() {
             setGame(fromSnapshot(data));
             setResult(null);
             setFrom(null);
+            setPromotionAsk(null);
             updatedAt.current = Date.now();
             const incoming = data.draw_offer_from !== undefined && data.draw_offer_from !== null
                 && Number(data.draw_offer_from) === Number(data.opponent_id);
@@ -253,8 +256,17 @@ export function Chess960LiveGame() {
         const step = clickStep(game.fen, game.color, from, square);
         setFrom(step.from);
         if (!step.move) return;
-        if (myTurn) send(step.move);
-        else setPremove(step.move);
+        const promotion = promotionOf(step.move);
+        if (promotion) setPromotionAsk(promotion);
+        else play(step.move);
+    };
+
+    /** A finished move: sent on our turn, kept as the premove on the opponent's (the choice may outlast a turn change). */
+    const play = (move: string) => {
+        setPromotionAsk(null);
+        if (!game || result) return;
+        if (myTurn) send(move);
+        else setPremove(move);
     };
 
     const action = (name: string) => game && gameSocket.send(name, {game_id: game.gameId});
@@ -293,8 +305,9 @@ export function Chess960LiveGame() {
             <div className="flex flex-col lg:flex-row gap-5 items-start">
                 <div className="w-full max-w-[480px] flex flex-col gap-1.5">
                     {bar(opponent, !result && turn !== game.color, 'c960-live-opponent')}
-                    <PuzzleBoard fen={displayFen(game.fen)} orientation={game.color} interactive={!result} onMove={() => undefined}
-                                 onSquare={onSquare} highlights={from ? [from] : premove ? [premove.slice(0, 2), premove.slice(2, 4)] : []}
+                    <PuzzleBoard fen={displayFen(game.fen)} orientation={game.color} interactive={!result} onMove={play}
+                                 onSquare={onSquare} promotionAsk={result ? null : promotionAsk}
+                                 onPromotionCancel={() => setPromotionAsk(null)} highlights={from ? [from] : premove ? [premove.slice(0, 2), premove.slice(2, 4)] : []}
                                  lastMove={game.lastMove ? {from: game.lastMove.slice(0, 2), to: game.lastMove.slice(2, 4)} : null}/>
                     {bar(me, !result && turn === game.color, 'c960-live-me')}
                 </div>

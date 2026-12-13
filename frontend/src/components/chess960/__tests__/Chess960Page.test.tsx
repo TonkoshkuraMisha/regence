@@ -59,6 +59,26 @@ describe('Fischer random chess', () => {
         expect(bodies[1]).toEqual(['/move', {number: 0, moves: [], move: 'e2e4', level: 2}]);
         expect(screen.getByTestId('c960-moves')).toHaveTextContent('1. e4 e5');
         expect(screen.getByTestId('c960-status')).toHaveTextContent('Black wins: checkmate.');
+        expect(screen.getByTestId('c960-not-saved')).toHaveTextContent('This game is not saved');
+    });
+
+    it('a pawn on the last rank asks which piece; the choice goes to the server, a closed choice sends nothing (45.19, E-9)', async () => {
+        const PROMO = '4k3/P7/8/8/8/8/8/4K3 w - - 0 1';
+        const bodies = stub((path) => (path.startsWith('/new') ? state({fen: PROMO})
+            : state({fen: '1N2k3/8/8/8/8/8/8/4K3 b - - 0 1', moves: ['a7b8n'], sans: ['a8=N']})));
+        await act(async () => page());
+        click('a7');
+        click('a8');
+        expect(screen.getByTestId('puzzle-promotion')).toBeInTheDocument();
+        fireEvent.click(screen.getByTestId('puzzle-promote-cancel'));
+        expect(screen.queryByTestId('puzzle-promotion')).toBeNull();
+        expect(bodies).toHaveLength(1);
+
+        click('a7');
+        click('a8');
+        await act(async () => fireEvent.click(screen.getByTestId('puzzle-promote-n')));
+        expect(bodies[1]).toEqual(['/move', {number: 0, moves: [], move: 'a7a8n', level: 2}]);
+        expect(screen.queryByTestId('puzzle-promotion')).toBeNull();
     });
 
     it('as Black the bot moves first; the setup number and the level go to the server', async () => {
