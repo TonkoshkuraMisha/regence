@@ -65,6 +65,11 @@ export interface ProfileGame {
     blindfold?: number | null;
     peeks?: number | null;
     result: string;
+    /**
+     * An arena first-move no-show (task 42.17): aborted, with no moves, and counted by the arena as a win for the side
+     * that moved - result is that count.
+     */
+    no_show?: boolean;
     pgn_date: string | null;
     site: string | null;
     eco: string | null;

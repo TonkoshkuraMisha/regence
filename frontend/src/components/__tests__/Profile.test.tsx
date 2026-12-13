@@ -226,6 +226,24 @@ describe('Profile', () => {
         expect(await screen.findByText('Game 3 (1/2-1/2)')).toBeInTheDocument();
     });
 
+    it('an arena no-show is a win or a loss by no-show and opens nothing (task 42.17)', async () => {
+        const noShows = [
+            game(7, 'Alice', 'Bob', '1-0', {status: 'ABORTED', no_show: true}),
+            game(8, 'Carol', 'Alice', '1-0', {status: 'ABORTED', no_show: true}),
+        ];
+        stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: true, body: {items: [...noShows, GAMES[0]]}}});
+        renderProfile();
+
+        const rows = await screen.findAllByTestId('history-no-show');
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toHaveTextContent('Win by no-show');
+        expect(rows[1]).toHaveTextContent('Loss by no-show');
+        expect(screen.getAllByTitle('Click to view the game')).toHaveLength(1);
+        expect(screen.getAllByLabelText('Download PGN')).toHaveLength(1);
+        fireEvent.click(rows[0]);
+        expect(screen.queryByText(/^Game 7/)).toBeNull();
+    });
+
     it('the PGN is downloaded by an API link', async () => {
         stubFetch({profile: {ok: true, body: PROFILE}, games: {ok: true, body: {items: GAMES}}});
         renderProfile();
