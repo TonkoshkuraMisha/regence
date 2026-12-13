@@ -25,6 +25,8 @@ export const CHAT_POLL_MS = 4000;
 export const CHAT_SHOWN = 100;
 /** The longest line, characters (arena_chat.MAX_TEXT). */
 export const CHAT_MAX_TEXT = 300;
+/** How close to the end of the list counts as "reading the newest lines", px. */
+const SCROLL_SLACK_PX = 24;
 
 /** Lines so far plus the newly read ones: each id once, in order, the last CHAT_SHOWN. */
 export function mergeLines(shown: ArenaChatLine[], incoming: ArenaChatLine[]): ArenaChatLine[] {
@@ -42,6 +44,8 @@ export function ArenaChat({arenaId, live}: { arenaId: number; live: boolean }) {
     const lastIdRef = useRef<string | undefined>(undefined);
     const listRef = useRef<HTMLOListElement | null>(null);
 
+    // Only a poll moves the cursor: one's own line, answered by the POST, may be newer than lines of others not read yet,
+    // and a cursor moved past them would skip those for good (review of the chat PR).
     const take = useCallback((incoming: ArenaChatLine[]) => {
         if (incoming.length === 0) return;
         lastIdRef.current = incoming[incoming.length - 1].id;
@@ -62,10 +66,12 @@ export function ArenaChat({arenaId, live}: { arenaId: number; live: boolean }) {
         return live ? everyWhileVisible(poll, CHAT_POLL_MS) : undefined;
     }, [poll, live]);
 
-    // The newest line stays in view inside the list (the page itself does not move).
+    // The newest line stays in view inside the list (the page itself does not move) - unless the reader scrolled up to
+    // read earlier lines: then a new line does not pull them down.
+    const atBottomRef = useRef(true);
     useEffect(() => {
         const list = listRef.current;
-        if (list) list.scrollTop = list.scrollHeight;
+        if (list && atBottomRef.current) list.scrollTop = list.scrollHeight;
     }, [lines]);
 
     const send = (event: FormEvent) => {
@@ -75,7 +81,8 @@ export function ArenaChat({arenaId, live}: { arenaId: number; live: boolean }) {
         setError(null);
         arenasApi.say(arenaId, text).then((line) => {
             setText('');
-            take([line]);
+            setLines((shown) => mergeLines(shown, [line]));     // shown at once; the cursor stays for the poll
+            poll();
         }).catch((err) => setError(errorMessage(err, 'common.networkError')))
             .finally(() => setSending(false));
     };
@@ -89,7 +96,11 @@ export function ArenaChat({arenaId, live}: { arenaId: number; live: boolean }) {
             ) : (
                 <>
                     {lines.length === 0 ? <p className="text-sm text-boxwood/70" data-testid="arena-chat-empty">{t('arenas.chat.empty')}</p> : (
-                        <ol ref={listRef} className="max-h-64 overflow-y-auto flex flex-col gap-1 text-sm" data-testid="arena-chat-lines">
+                        <ol ref={listRef} className="max-h-64 overflow-y-auto flex flex-col gap-1 text-sm" data-testid="arena-chat-lines"
+                            onScroll={(e) => {
+                                const list = e.currentTarget;
+                                atBottomRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < SCROLL_SLACK_PX;
+                            }}>
                             {lines.map((line) => (
                                 <li key={line.id} className="group flex items-start gap-2" data-testid="arena-chat-line">
                                     <span className={`shrink-0 font-semibold ${line.mine ? 'text-amber-300' : 'text-boxwood-light'}`}>

@@ -78,7 +78,13 @@ async def lines(root_id: int, since: str | None = None) -> list[JsonObject]:
     except Exception:  # Redis down or timing out: the page shows no chat instead of failing
         logger.warning("Arena chat unavailable for arena %s", root_id, exc_info=True)
         return []
-    return [{"id": str(entry_id), **json.loads(fields["line"])} for entry_id, fields in entries]
+    found: list[JsonObject] = []
+    for entry_id, fields in entries:
+        try:
+            found.append({"id": str(entry_id), **json.loads(fields["line"])})
+        except (KeyError, TypeError, ValueError):  # a damaged entry is skipped: the rest of the chat still shows
+            logger.warning("Damaged arena chat entry %s in arena %s skipped", entry_id, root_id)
+    return found
 
 
 async def said(root_id: int, user_id: int, text: str) -> bool:

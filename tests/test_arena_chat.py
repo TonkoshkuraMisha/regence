@@ -157,3 +157,37 @@ async def test_a_bad_cursor_is_refused(client, db_session, token_user_1):
     item = await running(db_session)
     assert client.get(f"{API}/{item.id}/chat", params={"since": "1; DROP"}, headers=auth(token_user_1)).status_code == 422
     # The lifetime itself is checked on a real Redis (tests/integration/test_arena_chat_redis.py): the mock keeps no TTL.
+
+
+async def test_a_report_from_a_division_page_is_checked_against_the_tournament_chat(client, db_session, test_user_2,
+                                                                                    token_user_1, token_user_2,
+                                                                                    monkeypatch):
+    monkeypatch.setattr(arena, "DIVISION_SIZE", 1)
+    item = await running(db_session)
+    filler = User(username="filler9", hashed_password="x")
+    db_session.add(filler)
+    await db_session.commit()
+    await arena.join(db_session, item, filler)
+    second = client.post(f"{API}/{item.id}/join", headers=auth(token_user_2)).json()["arena_id"]
+    client.post(f"{API}/{second}/chat", json={"text": "rude words"}, headers=auth(token_user_2))
+
+    said = client.post("/api/v1/moderation/reports", headers=auth(token_user_1), json={
+        "target": "player2", "kind": "message", "reason": "abuse", "message_text": "rude words", "arena_id": second})
+    assert said.status_code == 201, said.text
+    report = await db_session.scalar(select(Report).where(Report.id == said.json()["id"]))
+    assert (report.message_verified, report.context) == (True, f"{moderation.ARENA_CHAT_CONTEXT}{item.id}")
+
+
+async def test_a_report_on_an_arena_that_does_not_exist_is_refused(client, token_user_1, token_user_2):
+    answer = client.post("/api/v1/moderation/reports", headers=auth(token_user_1), json={
+        "target": "player2", "kind": "message", "reason": "abuse", "message_text": "x", "arena_id": 999999})
+    assert answer.status_code >= 400 and answer.json()["detail"]["code"] == "report_invalid"
+
+
+async def test_a_damaged_entry_does_not_break_the_chat(db_session):
+    from src.db import redis as redis_module
+    await arena_chat.post(88, 1, "player1", "before")
+    await redis_module.redis_client.xadd("arena_chat:88", {"line": "not json"})
+    await arena_chat.post(88, 1, "player1", "after")
+    assert [line["text"] for line in await arena_chat.lines(88)] == ["before", "after"]
+

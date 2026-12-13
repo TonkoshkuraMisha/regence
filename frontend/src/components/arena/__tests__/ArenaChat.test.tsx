@@ -101,4 +101,16 @@ describe('the tournament chat', () => {
         });
         expect(calls.filter((c) => c.startsWith('GET'))).toHaveLength(1);
     });
+
+    it("one's own line does not move the cursor past lines of others not read yet (review of the chat PR)", async () => {
+        const calls = serve({lines: [[line('5-0', 'alice', 'first')], [line('6-0', 'bob', 'missed?'), line('9-0', 'me', 'mine', true)]],
+            canWrite: true});
+        render(<ArenaChat arenaId={7} live/>);
+        expect(await screen.findByText('first')).toBeInTheDocument();
+        fireEvent.change(screen.getByTestId('arena-chat-input'), {target: {value: 'mine'}});
+        fireEvent.click(screen.getByTestId('arena-chat-send'));
+        expect(await screen.findByText('missed?')).toBeInTheDocument();
+        expect(calls.filter((c) => c.startsWith('GET')).every((c) => !c.includes('since=9-0'))).toBe(true);
+        expect(screen.getAllByText('mine')).toHaveLength(1);                       // the echo and the poll, once
+    });
 });

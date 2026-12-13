@@ -56,6 +56,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.dialect import dialect_insert
+from src.models.arena import Arena
 from src.models.base import Base
 from src.models.club import Club, ClubAssignment, ClubMember
 from src.models.moderation import OPEN_CHEAT_REVIEW_WHERE, OWNER_ACTIONS, ModerationLogEntry, Report
@@ -150,8 +151,9 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
     game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
     A study room message (study_code, task 46.2) is checked the same way against the room's chat and the host's question
-    (study_room.said) and the room is kept in the request's context as "study:<code>". A tournament chat line (arena_id,
-    the root arena) is checked against the chat's copy (arena_chat.said) and kept as "arena:<id>".
+    (study_room.said) and the room is kept in the request's context as "study:<code>". A tournament chat line (arena_id -
+    the page's arena, a division too) is checked against its tournament's chat (the root's, arena_chat.said) and kept as
+    "arena:<root id>"; an arena that does not exist is report_invalid.
     """
     if kind not in ("player", "message") or reason not in REASONS:
         raise DomainError("report_invalid")
@@ -162,6 +164,12 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     if exists is not None:
         raise DomainError("report_duplicate")
     text = (message_text or "")[:300] or None
+    if arena_id is not None:
+        # One chat per tournament: a division's page reports into its root's chat.
+        row = await db.get(Arena, arena_id)
+        if row is None:
+            raise DomainError("report_invalid")
+        arena_id = row.parent_id or row.id
     verified = None
     if kind == "message" and text is not None:
         if study_code is not None:
