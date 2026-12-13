@@ -3345,6 +3345,8 @@ export const uk: Messages = {
         join: 'Приєднатися',
         joinedWait: 'Ви берете участь — чекаємо на початок.',
         leave: 'Покинути арену',
+        backToArena: 'Повернутися до турніру',
+        myPlace: 'Ваше місце: {place} з {total}, {score} оч.',
         leftNote: 'Ви покинули цю арену; ваші партії лишаються в таблиці.',
         comeBack: 'Повернутися',
         play: 'Грати',

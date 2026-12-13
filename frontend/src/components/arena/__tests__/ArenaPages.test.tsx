@@ -443,3 +443,66 @@ describe('leaving a site arena (owner report 13.12.2026)', () => {
         expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/arenas/3/join'))).toBe(true);
     });
 });
+
+describe('the standings are the main content (owner request 13.12.2026)', () => {
+    const STANDINGS = [
+        {place: 1, username: 'leader', rating: 1900, score: 9, games: 5, sheet: []},
+        {place: 2, username: 'me1', rating: 1500, score: 6, games: 4, sheet: []},
+        {place: 3, username: 'third', rating: 1400, score: 2, games: 3, sheet: []},
+    ];
+
+    function serve() {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => ({
+            ...RUNNING, standings: STANDINGS,
+            me: {username: 'me1', joined: true, withdrawn: false, waiting: false, current_game_id: null},
+        })}) as Response));
+    }
+
+    it('marks the player\'s row, names the place and puts the table above the rules', async () => {
+        serve();
+        routes('/arenas/3');
+        const mine = await screen.findByTestId('arena-my-row');
+        expect(mine).toHaveTextContent('me1');
+        expect(mine).toHaveAttribute('aria-current', 'true');
+        expect(screen.getByTestId('arena-my-place')).toHaveTextContent('Your place: 2 of 3, 6 pts');
+        const table = screen.getByTestId('arena-standings');
+        const rules = screen.getByTestId('arena-rules');
+        expect(table.compareDocumentPosition(rules) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('back from a game, the page scrolls to the player\'s row once', async () => {
+        serve();
+        const scroll = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = scroll;
+        try {
+            render(
+                <MemoryRouter initialEntries={[{pathname: '/arenas/3', state: {fromGame: true}}]}>
+                    <Routes><Route path="/arenas/:arenaId" element={<ArenaPage/>}/></Routes>
+                </MemoryRouter>,
+            );
+            await screen.findByTestId('arena-my-row');
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(6000);                     // a refresh re-renders the row
+            });
+            expect(scroll).toHaveBeenCalledTimes(1);
+            expect(scroll).toHaveBeenCalledWith({block: 'center'});
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
+
+    it('opened from the list, the page does not jump', async () => {
+        serve();
+        const scroll = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = scroll;
+        try {
+            routes('/arenas/3');
+            await screen.findByTestId('arena-my-row');
+            expect(scroll).not.toHaveBeenCalled();
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
+});

@@ -8,7 +8,9 @@
 // - snapshotPlayers: the white and black player bars, only for the sides the snapshot names;
 // - incomingDrawOffer: a draw offer made by the opponent before a reload or a drop is still in force;
 // - drawStatusAfterMove: a move answers a draw offer: the side it was made to declines it by moving, and the offerer's
-//   own move does not cancel it.
+//   own move does not cancel it;
+// - snapshotArena: the arena a game belongs to (match_found and the reconnect snapshot carry arena_id; the HTTP poll
+//   does not), so the end of the game can lead back to the tournament (owner request 13.12.2026).
 
 import {hasStatusKey} from './status';
 import type {GameStatus} from './status';
@@ -37,6 +39,7 @@ export interface SnapshotFields {
     black_bot?: boolean;
     draw_offer_from?: number | string | null;
     opponent_id?: number | string;
+    arena_id?: number | string | null;
 }
 
 /** Whether a move snapshot is applied and the state version to keep: a snapshot without a version always applies. */
@@ -80,4 +83,14 @@ export function drawStatusAfterMove(prev: GameStatus | null, moverIsMe: boolean)
     if (hasStatusKey(prev, 'status.drawOffered') && moverIsMe) return null;
     if (hasStatusKey(prev, 'status.drawOfferSent') && !moverIsMe) return null;
     return prev;
+}
+
+/**
+ * The arena of the game on the board: the snapshot's arena_id when it names one; otherwise a new game is no arena game,
+ * and a later snapshot of the same game without the field (the HTTP poll) keeps what is known.
+ */
+export function snapshotArena(data: SnapshotFields, shown: number | null, isNewMatch: boolean): number | null {
+    const named = data.arena_id == null ? NaN : Number(data.arena_id);
+    if (Number.isInteger(named) && named > 0) return named;
+    return isNewMatch ? null : shown;
 }
