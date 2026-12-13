@@ -272,8 +272,6 @@ export const uk: Messages = {
         backToLogin: 'Назад до входу',
         loginTitle: 'Вхід до regence',
         registerTitle: 'Реєстрація акаунта',
-        loginSubtitle: 'Введіть свої облікові дані, щоб грати',
-        registerSubtitle: 'Створіть новий акаунт, щоб почати',
         username: 'Ім’я користувача',
         usernamePlaceholder: 'наприклад, string1',
         password: 'Пароль',

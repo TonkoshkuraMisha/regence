@@ -272,8 +272,6 @@ export const en = {
         backToLogin: 'Back to login',
         loginTitle: 'Log in to regence',
         registerTitle: 'Create an account',
-        loginSubtitle: 'Enter your credentials to play',
-        registerSubtitle: 'Create a new account to get started',
         username: 'Username',
         usernamePlaceholder: 'e.g. string1',
         password: 'Password',

@@ -245,17 +245,18 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                     </button>
                 )}
 
-                <div className="flex justify-center mb-2">
-                    <div
-                        className="w-10 h-10 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-2xl shadow-inner border border-amber-600/40">
+                {/* The mark sits beside the title, not above it: with the tabs below, the registration window must still fit a
+                    1280x600 screen without a scroll (e2e/dialogs-fit.e2e.ts). */}
+                <div className="flex items-center justify-center gap-3 mb-3">
+                    <div aria-hidden="true"
+                         className="w-9 h-9 shrink-0 rounded bg-boxwood flex items-center justify-center text-acacia-dark font-bold text-xl shadow-inner border border-amber-600/40">
                         ♞
                     </div>
+                    <h2 id="auth-modal-title" className="text-2xl font-bold text-amber-200">
+                        {welcome ? t('auth.welcomeTitle', {name: username})
+                            : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
+                    </h2>
                 </div>
-
-                <h2 id="auth-modal-title" className="text-2xl font-bold text-center text-amber-200 mb-1">
-                    {welcome ? t('auth.welcomeTitle', {name: username})
-                        : t(forgot ? 'auth.forgotTitle' : isLogin ? 'auth.loginTitle' : 'auth.registerTitle')}
-                </h2>
                 {!welcome && !forgot && (
                     // Sign-in and registration are two tabs at the top (owner report 13.12.2026): a newcomer used to type a
                     // name and password into the sign-in form, hit the attempt limit and only then find the link below.
@@ -267,11 +268,8 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                                             {id: 'register', label: t('auth.tabRegister')}]}/>
                     </div>
                 )}
-                {!welcome && (
-                    <p className="text-xs text-center text-boxwood/70 mb-4">
-                        {t(forgot ? 'auth.forgotNote' : isLogin ? 'auth.loginSubtitle' : 'auth.registerSubtitle')}
-                    </p>
-                )}
+                {/* Sign-in and registration need no subtitle beside their tabs; the password reset still explains itself. */}
+                {forgot && !welcome && <p className="text-xs text-center text-boxwood/70 mb-4">{t('auth.forgotNote')}</p>}
 
                 {feedback && (
                     <div
