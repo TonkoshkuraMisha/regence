@@ -223,7 +223,8 @@ For each section: what it does → files → where the data comes from → how i
   `challenge_closed`); a waiting challenge's rating window widens with its wait (`matchmaking_rules.py`: +50 per 10 s,
   at most +500); colours come from `Matchmaker.rng` (a seeded source in tests).
 - **Files.** `src/api/websockets.py` (actions), `src/services/matchmaker.py` (lobby and game start),
-  `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py`,
+  `game_state.py` (position, clocks, finish), `game_engine.py` (rules: legality, result, flag), `rating.py` (K, provisional period and floor of the three ratings -
+  games, puzzles, ladder - are named systems of `elo.py`),
   `connection_manager.py`, `odds.py`, `chess960.py` (a bot game, the archive replay of finished 960 games and their engine analysis); client — `components/Chessboard.tsx` and the hooks in
   `components/chessboard/hooks/` (`useGameSocket.ts`, `useClock.ts`, `usePremoves.ts`).
 - **One game, several tabs or devices (task 41.8).** A player may hold up to `WS_MAX_SOCKETS_PER_USER` sockets;

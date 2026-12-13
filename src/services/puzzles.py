@@ -51,6 +51,7 @@ from src.db.sampling import pick_random
 from src.models.puzzle import Puzzle, PuzzleAttempt, PuzzleTheme, ThemeProgress
 from src.models.user import User
 from src.services import product_metrics, puzzle_leaders
+from src.services.elo import PUZZLES, expected_score
 from src.services.game_engine import legal_move
 from src.services.themes import GOAL_THEMES, PUZZLE_GOALS, SECTIONS, THEMES, THEMES_BY_CODE, puzzle_goal
 
@@ -58,8 +59,8 @@ SESSION_TTL_S = 2 * 60 * 60  # an active puzzle without moves lives 2 hours, the
 RECENT_EXCLUDED = 300  # how many of the last solved puzzles are not issued again
 # Rating window around the player's rating when choosing a puzzle: widens in steps, None - any puzzle.
 RATING_WINDOWS = (75, 150, 300, 600, None)
-PROVISIONAL_GAMES = 30  # for the first puzzles the rating is "provisional": K = 40 (same as rating.py for games)
-MIN_RATING = 400  # the solver's rating does not fall below this
+PROVISIONAL_GAMES = PUZZLES.provisional_games  # the first puzzles move the rating fast (elo.PUZZLES, task 46.7)
+MIN_RATING = PUZZLES.floor  # the solver's rating does not fall below this
 HINT_FACTORS = (1.0, 0.5, 0.0)  # gain multiplier for a solved puzzle with 0, 1 and 2 hints
 DAILY_RATING = (1300, 1900)  # "puzzle of the day": the puzzle rating within these limits...
 DAILY_POPULARITY = 95  # ...and popularity in the lichess database not lower than this
@@ -572,8 +573,8 @@ def rating_delta(user_rating: int, puzzle_rating: int, games: int, solved: bool,
     the first PROVISIONAL_GAMES puzzles, then 20. For a solved puzzle the gain is multiplied by HINT_FACTORS by the number
     of hints; the deduction for an unsolved one does not depend on hints.
     """
-    k = 40 if games < PROVISIONAL_GAMES else 20
-    expected = 1 / (1 + 10 ** ((puzzle_rating - user_rating) / 400))
+    k = PUZZLES.k_factor(user_rating, games)
+    expected = expected_score(user_rating, puzzle_rating)
     delta = k * ((1 if solved else 0) - expected)
     if solved:
         delta *= HINT_FACTORS[min(hints, len(HINT_FACTORS) - 1)]
@@ -623,7 +624,7 @@ async def _credit(db: AsyncSession, user: User, puzzle: Puzzle, session: PuzzleS
     before = user.puzzle_rating
     if session.run is None and session.course is None:
         delta = rating_delta(before, puzzle.rating, user.puzzle_games, solved, session.hints)
-        user.puzzle_rating = max(MIN_RATING, before + delta)
+        user.puzzle_rating = PUZZLES.bounded(before + delta)
         user.puzzle_games += 1
     db.add(PuzzleAttempt(user_id=user.id, puzzle_id=puzzle.id, solved=solved, hints_used=session.hints,
                          rating_before=before, rating_after=user.puzzle_rating))
