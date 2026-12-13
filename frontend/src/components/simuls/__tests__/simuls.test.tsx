@@ -8,6 +8,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {SimulsPage} from '../SimulsPage';
 import {SimulPage} from '../SimulPage';
 import {setToken} from '../../../services/authToken';
+import {setConfirmAsker} from '../../../services/confirm';
 import type {SimulView} from '../../../services/simuls';
 
 const OPEN: SimulView = {
@@ -39,6 +40,7 @@ function stub(respond: (url: string, method: string) => unknown) {
 
 beforeEach(() => setToken('jwt'));
 afterEach(() => {
+    setConfirmAsker(null);
     vi.unstubAllGlobals();
     localStorage.clear();
 });
@@ -94,5 +96,41 @@ describe('SimulPage', () => {
         expect(screen.getByTestId('simul-board-31')).toHaveAttribute('href', '/correspondence/31');
         expect(screen.getByTestId('simul-status')).toHaveTextContent('score 0.5 after 1 of 2 boards');
         expect(screen.getByTestId('simul-my-board')).toHaveAttribute('href', '/correspondence/32');
+    });
+
+    // Owner decision of 13.12.2026 (task 45.17, B-6): a vanished player must not keep the host's simul running.
+    it('the host ends a running simul after confirming; the boards still played are drawn by the server', async () => {
+        const asked: string[] = [];
+        let answer = false;
+        setConfirmAsker(async ({message}) => {
+            asked.push(message);
+            return answer;
+        });
+        const calls = stub((url, method) => (method === 'POST' && url.endsWith('/finish')
+            ? {...RUNNING, status: 'finished', finished_boards: 2, score: 1,
+                boards: RUNNING.boards.map((b) => ({...b, status: 'finished', result: '1/2-1/2'}))}
+            : RUNNING));
+        renderSimul();
+        const end = await screen.findByTestId('simul-finish');
+        await act(async () => {
+            fireEvent.click(end);
+        });
+        expect(asked).toHaveLength(1);
+        expect(calls.some((c) => c.url.endsWith('/finish'))).toBe(false);   // a refused confirmation ends nothing
+
+        answer = true;
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('simul-finish'));
+        });
+        expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/simuls/4/finish'))).toBe(true);
+        expect(screen.getByTestId('simul-status')).toHaveTextContent('Finished');
+        expect(screen.queryByTestId('simul-finish')).toBeNull();
+    });
+
+    it('only the host of a running simul is offered to end it', async () => {
+        stub(() => ({...RUNNING, is_host: false}));
+        renderSimul();
+        await screen.findByTestId('simul-board-31');
+        expect(screen.queryByTestId('simul-finish')).toBeNull();
     });
 });

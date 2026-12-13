@@ -29,7 +29,8 @@ uq_correspondence_challenges_pair keeps the last one in the database too.
 
 Simul boards (src/services/simuls.py) are rows of the same table with simul_id and no deadline (days_per_move NULL):
 moves, draws and resignation work the same way; they are not in the correspondence lists and limits, their archive
-copy has Site "Regence Simul", and the simul is finished when its last board ends.
+copy has Site "Regence Simul", and the simul is finished when its last board ends. A host who ends a running simul
+draws the boards still being played (draw_simul_boards, owner decision of 13.12.2026, task 45.17 B-6).
 """
 
 from __future__ import annotations
@@ -480,6 +481,25 @@ async def _finish(db: AsyncSession, game: CorrespondenceGame, result: str, termi
                          {"game_id": game.id, "result": result, "termination": termination})
     if game.simul_id is not None:
         await _close_simul_if_done(db, game.simul_id, game.id, now)
+
+
+async def draw_simul_boards(db: AsyncSession, simul_id: int) -> tuple[int, _Outbox]:
+    """
+    The host ends a running simul (owner decision of 13.12.2026, task 45.17 B-6): every board of it still being played
+    ends in a draw by adjudication - unrated and archived like any finished board, both players told. Without commit:
+    the caller commits, then sends the returned outbox. The boards are locked in id order before the caller locks the
+    simul - the order of a player's own move or resignation (board, then simul), so the two never wait on each other in
+    a circle; a board a player has just ended is no longer active when its lock is granted and is left as it ended.
+    Returns how many boards it drew and the outbox.
+    """
+    boards = (await db.execute(
+        select(CorrespondenceGame).where(CorrespondenceGame.simul_id == simul_id, CorrespondenceGame.status == "active")
+        .order_by(CorrespondenceGame.id).with_for_update(), execution_options={"populate_existing": True},
+    )).scalars().all()
+    outbox = _Outbox()
+    for game in boards:
+        await _finish(db, game, GameResult.DRAW, Termination.ADJUDICATION, outbox)
+    return len(boards), outbox
 
 
 async def _close_simul_if_done(db: AsyncSession, simul_id: int, finished_board: int, now: datetime) -> None:

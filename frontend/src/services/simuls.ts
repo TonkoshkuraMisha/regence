@@ -56,4 +56,6 @@ export const simulsApi = {
     leave: (id: number) => request<SimulView>(`/${id}/join`, {method: 'DELETE'}),
     start: (id: number) => request<SimulView>(`/${id}/start`, {method: 'POST'}),
     cancel: (id: number) => request<void>(`/${id}`, {method: 'DELETE'}),
+    /** The host ends a running simul; the server draws every board still being played (task 45.17 B-6). */
+    finish: (id: number) => request<SimulView>(`/${id}/finish`, {method: 'POST'}),
 };

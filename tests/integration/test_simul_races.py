@@ -4,7 +4,10 @@ join, leave, start, cancel - takes the simul's row lock, and opening one takes t
 - a double click on Start creates every board once (it used to create them twice and double the host's score);
 - a join racing the start either gets a board or is refused - never an entry without a board;
 - two joins for the last place: one gets it;
-- two "open a simul" at once: one simul, the other answer simul_limit.
+- two "open a simul" at once: one simul, the other answer simul_limit;
+- the host's end racing a player's resignation (task 45.17 B-6): both lock the board, then the simul, so neither waits
+  on the other in a circle - the board keeps whichever ending came first and the simul ends once;
+- a double click on "End the simul": one ends it, the other answers simul_not_running.
 SQLite does not enforce FOR UPDATE, so only these tests prove it. A gate holds each caller after its read until the other
 has read too (up to GATE_S): without the lock both act on the same stale read; with it the second never reaches the gate
 in time and then reads the first one's result.
@@ -19,7 +22,7 @@ from sqlalchemy import func, select
 from src.core.errors import DomainError
 from src.models.correspondence import CorrespondenceGame, Simul, SimulEntry
 from src.models.user import User
-from src.services import simuls
+from src.services import correspondence, simuls
 
 pytestmark = [
     pytest.mark.integration,
@@ -121,3 +124,41 @@ async def test_opening_two_simuls_at_once_opens_one(pg, monkeypatch):
                                     _call(pg, simuls.create, host, boards=4, host_color="black"))
     assert sorted(outcomes) == ["ok", "simul_limit"]
     assert await _count(pg, Simul.id) == 1
+
+
+async def _running(pg, host_id: int, players: list[int]) -> tuple[int, list[int]]:
+    """A started simul of the host against the players: its id and its boards' ids."""
+    simul_id = await _open(pg, host_id, len(players) + 1, players)
+    assert await _call(pg, simuls.start, host_id, simul_id) == "ok"
+    async with pg() as db:
+        boards = (await db.execute(select(CorrespondenceGame.id).where(CorrespondenceGame.simul_id == simul_id)
+                                   .order_by(CorrespondenceGame.id))).scalars().all()
+    return simul_id, list(boards)
+
+
+async def test_the_end_racing_a_resignation_neither_deadlocks_nor_ends_twice(pg):
+    host, a, b = await _users(pg, "simul_host", "simul_a", "simul_b")
+    simul_id, boards = await _running(pg, host, [a, b])
+    ended, resigned = await asyncio.gather(_call(pg, simuls.finish, host, simul_id),
+                                           _call(pg, correspondence.resign, a, boards[0]))
+    assert ended == "ok" and resigned in ("ok", "game_not_in_progress")
+    async with pg() as db:
+        rows = {g.id: g for g in (await db.execute(select(CorrespondenceGame)
+                                                    .where(CorrespondenceGame.simul_id == simul_id))).scalars()}
+        simul = await db.get(Simul, simul_id)
+    assert all(g.status == "finished" and g.game_id is not None for g in rows.values())
+    assert rows[boards[1]].result == "1/2-1/2" and rows[boards[1]].termination == "adjudication"
+    first = rows[boards[0]]
+    assert (first.result, first.termination) == (("1-0", "resignation") if resigned == "ok" else ("1/2-1/2", "adjudication"))
+    assert simul.status == "finished" and simul.finished_at is not None
+
+
+async def test_a_double_click_on_end_ends_the_simul_once(pg):
+    host, a = await _users(pg, "simul_host", "simul_a")
+    simul_id, _ = await _running(pg, host, [a])
+    outcomes = await asyncio.gather(_call(pg, simuls.finish, host, simul_id), _call(pg, simuls.finish, host, simul_id))
+    assert sorted(outcomes) == ["ok", "simul_not_running"]
+    async with pg() as db:
+        archived = await db.scalar(select(func.count(CorrespondenceGame.game_id))
+                                   .where(CorrespondenceGame.simul_id == simul_id))
+    assert archived == 1
