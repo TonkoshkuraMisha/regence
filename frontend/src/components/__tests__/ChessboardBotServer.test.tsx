@@ -3,7 +3,7 @@
 // a refusal and a failure to save the game, a refusal and a failure of a draw offer; the pure functions ladderOutcomeMessage and
 // botCommentMessage (a ladder result message by code, a bot remark by catalogue key). The server is a fetch stub
 // with response codes, the bot answers with prepared moves, time is fake timers. A resignation confirmed after the game
-// already ended changes nothing (task 39.68).
+// already ended changes nothing (task 39.68), and so does a draw the bot accepts after it (task 39.74).
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -165,6 +165,30 @@ describe('a resignation confirmed after the game ended (task 39.68)', {timeout: 
         const body = JSON.parse(String((saves[0][1] as RequestInit).body));
         expect(body).toMatchObject({result: '0-1', termination: 'resignation'});
         expect(body.moves_uci).toEqual(['e2e4', 'e7e5', 'g1f3', 'b8c6']);
+    });
+});
+
+describe('a draw the bot accepts after the game ended (task 39.74)', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
+    it('the bot mates while the offer is on its way: its "yes" changes nothing, the mate is saved once', async () => {
+        let answer: (r: Response) => void = () => undefined;
+        await startBotGame([{uci: 'e7e5', san: 'e5'}, {uci: 'd8h4', san: 'Qh4#'}],
+            {drawOffer: () => new Promise<Response>((resolve) => { answer = resolve; })});
+        await playMove('f2', 'f3');
+        await botReplies();
+        await act(async () => {
+            fireEvent.click(screen.getByTestId('bot-offer-draw'));   // the offer goes out; the game goes on meanwhile
+        });
+        await playMove('g2', 'g4');
+        await botReplies();                                    // Qh4# lands while the offer is on its way
+        expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/bots/draw-offer'))).toBe(true);
+        await act(async () => {
+            answer(json({accepted: true, comment: null}));
+            await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.queryByText(/accepted the draw/i)).toBeNull();
+        const saves = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/bots/save-game'));
+        expect(saves).toHaveLength(1);
+        expect(JSON.parse(String((saves[0][1] as RequestInit).body))).toMatchObject({result: '0-1', termination: null});
     });
 });
 
