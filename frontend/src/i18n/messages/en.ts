@@ -4588,6 +4588,7 @@ export const en = {
     tournaments: {
         title: 'Tournaments',
         intro: 'Play a tournament against historical masters and opponents from your workshop. Bot games are played by the server.',
+        eventsBrowse: 'See the tournaments',
         you: 'You',
         loadFailed: 'Could not load the tournament',
         createFailed: 'Could not create the tournament',

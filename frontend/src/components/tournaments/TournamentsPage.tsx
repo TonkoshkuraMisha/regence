@@ -2,16 +2,18 @@
 // Tournaments (task 15.3): /tournaments - own tournaments and creating a new one; /tournaments/:id - a tournament: table or bracket,
 // games by round, "Play my game", prize-winner diploma. Games between bots are played by the server - the page
 // refreshes the state while they are in progress.
-// List layout (owner plan 18.11, shared components): header, "Arenas" and "Time Machine" cards, "My
-// tournaments" with a place or status label, career and tournament creation.
+// List layout (owner plan 18.11, shared components): header, "Arenas" and "Time Machine" cards - and "Tournaments by
+// players" with the way to organise one while the server has them on (CUSTOM_EVENTS_ENABLED, owner 13.12: the option must
+// be where tournaments are) - "My tournaments" with a place or status label, career and tournament creation.
 // Data: services/tournaments.ts (listTournaments, createTournament, getTournament, playMyGame, withdrawTournament),
 // bot catalogue services/botCatalog.ts and player personalities services/personalities.ts; player name - GET /api/v1/profile/me.
 // Routes - App.tsx. Any player picks opponents for their own tournament - no strength thresholds.
 
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link, useNavigate, useParams} from 'react-router-dom';
-import {Hourglass, Swords, Trophy} from 'lucide-react';
-import {Badge, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
+import {CalendarDays, Hourglass, Swords, Trophy} from 'lucide-react';
+import {Badge, ButtonLink, Card, CardGrid, EmptyState, Page, PageHeader, Section} from '../ui';
+import {useLoadedSiteConfig} from '../../services/beta';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -188,6 +190,7 @@ function CreateTournament() {
 /** List page: links to arenas and "Time Machine", my tournaments, career and creation. */
 export function TournamentsPage() {
     const {t} = useI18n();
+    const {customEvents} = useLoadedSiteConfig();
     const [items, setItems] = useState<TournamentSummary[]>([]);
     useEffect(() => {
         listTournaments().then(setItems).catch(showFailure('common.networkError'));
@@ -195,11 +198,21 @@ export function TournamentsPage() {
     return (
         <Page testId="tournaments-page">
             <PageHeader title={t('tournaments.title')} icon={<Trophy size={24}/>} description={t('tournaments.intro')}/>
-            <CardGrid cols={2}>
+            <CardGrid cols={customEvents ? 3 : 2}>
                 <Card to="/arenas" testId="arenas-link" icon={<Swords size={20}/>}
                       title={t('arenas.title')} description={t('arenas.cta')}/>
                 <Card to="/time-machine" testId="time-machine-link" icon={<Hourglass size={20}/>}
                       title={t('timeMachine.title')} description={t('timeMachine.teaser')}/>
+                {customEvents && (
+                    <Card testId="events-card" icon={<CalendarDays size={20}/>} title={t('events.title')}
+                          description={t('events.intro')}
+                          footer={<>
+                              <ButtonLink to="/events/new" variant="primary" size="sm" data-testid="events-new-link">
+                                  {t('events.new')}
+                              </ButtonLink>
+                              <ButtonLink to="/events" size="sm" data-testid="events-link">{t('tournaments.eventsBrowse')}</ButtonLink>
+                          </>}/>
+                )}
             </CardGrid>
             <Section title={t('tournaments.myTournaments')} testId="my-tournaments">
                 {items.length === 0 ? (
