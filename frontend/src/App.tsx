@@ -44,6 +44,7 @@ import {dropPushSubscription} from './services/push';
 import {BackBar, BackProvider} from './components/nav/BackBar';
 import {useDocumentTitle} from './components/nav/useDocumentTitle';
 import {everyWhileVisible} from './hooks/useTick';
+import {NotFoundPage} from './components/NotFoundPage';
 
 // Pages are separate chunks (task 36.6, standard section 8: first load under ~3 s on a phone): a page is
 // downloaded when it is opened; the home board, the header and the menu stay in the first bundle.
@@ -731,6 +732,8 @@ export default function App() {
                             />
                         }
                     />
+                    {/* Any other address: say so and lead home instead of a blank page (visual pass, step 7). */}
+                    <Route path="*" element={<NotFoundPage/>}/>
                 </Routes>
                 </Suspense>
                 )}

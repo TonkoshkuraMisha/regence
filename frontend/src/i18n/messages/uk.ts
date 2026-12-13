@@ -5,6 +5,11 @@ import {plural} from '../core';
 import type {Messages} from './en';
 
 export const uk: Messages = {
+    notFoundPage: {
+        title: 'Такої сторінки немає',
+        text: 'Можливо, посилання застаріло або в адресі описка. Усе інше на сайті працює.',
+        home: 'На головну',
+    },
     common: {
         unknownPlayer: 'Невідомий гравець',
         hiddenPlayer: 'Прихований гравець',
