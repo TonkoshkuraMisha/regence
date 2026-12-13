@@ -3,10 +3,12 @@
 Draws the draft piece sets of task 36.13 from the owner's specifications (design/piece-sets/inbox/regence_*.md):
 D "Paris classic", E "Amber club", F "Noble minimalism" and the hybrid F+E "Regence Signature".
 
-Every set shares one geometry - the 45x45 grid, the symmetry axis x = 22.5, the base line y = 42 and the piece heights
-of the specifications - and differs by its pedestal, palette, stroke widths, gold belt, halo and the inner lines each
-side carries. A piece is a stack of closed shapes (plate, foot, collar ring, body, head) drawn bottom to top, so the
-outlines of the stacked shapes give the rings their edges; inner lines and the knight's eye are added on top.
+Every set shares one geometry - the 45x45 grid, the symmetry axis x = 22.5, the base line BASE_Y and the heights and
+widths of the square-cell targets (design/piece-sets/research/REPORT.md, the medians of 71 sets of other sites; the
+first drafts followed sketches of tall narrow cells and looked small on the square board) - and differs by its
+pedestal, palette, stroke widths, gold belt, halo and the inner lines each side carries. A piece is a stack of closed
+shapes (plate, foot, collar ring, body, head) drawn bottom to top, so the outlines of the stacked shapes give the rings
+their edges; inner lines and the knight's eye are added on top.
 
 Output: design/piece-sets/drafts/<set>/{w,b}{K,Q,R,B,N,P}.svg. Nothing here ships to players; the chosen set is copied
 to frontend/public/assets/pieces/ by hand after the owner picks it.
@@ -117,61 +119,71 @@ class SetStyle:
 GOLD = "#C69B4B"
 # Outline of a gold part: thin, so the belt stays a visible warm strip at 24 px yet keeps a dark edge on amber squares.
 GOLD_OUTLINE = 0.8
-# Share of the set's outline width that a crown ball gets (2.6-wide balls are mostly outline at full width).
+# Share of the set's outline width that a crown ball gets (small balls are mostly outline at full width).
 BALL_OUTLINE = 0.65
-F_HEIGHTS = {"K": 3.5, "Q": 5.5, "R": 10.5, "B": 7.5, "N": 8.5, "P": 15.0}
+
+# The square-cell geometry (owner, 04.12.2026): the targets of design/piece-sets/research/REPORT.md, taken from the
+# medians of 71 sets of other sites. The pieces are drawn for scalePercent 100: the margins live inside the 45 grid.
+# BASE_Y is the bottom of every plate (with the outline the ink ends at 41.2, a bottom margin of 0.085 of the cell);
+# TOPS holds the top of each piece's path (the outline adds half its width above).
+BASE_Y = 40.6
+PLATE_H = 2.0
+TOPS = {"K": 4.7, "Q": 5.6, "R": 8.3, "B": 5.6, "N": 6.05, "P": 9.65}
 
 SETS = (
     SetStyle(
-        key="d-paris-classic", title="D - Paris classic", pedestal="two_step", stroke=1.5, inner=1.2,
+        key="d-paris-classic", title="D - Paris classic", pedestal="two_step", stroke=1.2, inner=1.0,
         fill_w="#F7F3EA", fill_b="#231F1D", line_w="#1A1715", line_b="#141110", inner_b="#E8DEC8",
-        halo="#E8DEC8", heights={**F_HEIGHTS, "R": 10.0, "P": 14.5},
-        lines_w={"K": ("king_center", "foot_arc"), "Q": ("crown_base", "foot_arc"), "R": ("cornice", "foot_arc"),
-                 "B": ("slit", "foot_arc"), "N": ("mane", "jaw"), "P": ()},
+        halo="#E8DEC8", heights=TOPS,
+        lines_w={"K": ("king_center",), "Q": ("crown_base",), "R": ("cornice",),
+                 "B": ("slit",), "N": ("mane",), "P": ()},
         lines_b={"K": ("crown_base", "collar", "step"), "Q": ("crown_base", "collar", "step"),
-                 "R": ("cornice", "step", "plate"), "B": ("slit", "collar", "step"), "N": ("mane", "jaw", "step"),
+                 "R": ("cornice", "step"), "B": ("slit", "collar", "step"), "N": ("mane", "jaw", "step"),
                  "P": ("head_ring", "step")},
     ),
     SetStyle(
-        key="e-amber-club", title="E - Amber club", pedestal="gold_collar", stroke=1.6, inner=1.3,
+        key="e-amber-club", title="E - Amber club", pedestal="gold_collar", stroke=1.2, inner=1.0,
         fill_w="#F8F4EC", fill_b="#24201D", line_w="#1F1B18", line_b="#14110F", inner_b="#E6DCC8", gold=GOLD,
-        heights=F_HEIGHTS,
-        lines_w={"K": (), "Q": (), "R": ("cornice",), "B": ("slit",), "N": ("mane", "jaw"), "P": ()},
+        heights=TOPS,
+        lines_w={"K": (), "Q": (), "R": ("cornice",), "B": ("slit",), "N": ("mane",), "P": ()},
         lines_b={"K": ("crown_base",), "Q": ("crown_base",), "R": ("cornice",), "B": ("slit", "head_ring"),
                  "N": ("mane", "jaw"), "P": ("head_ring",)},
     ),
     SetStyle(
-        key="f-noble-minimal", title="F - Noble minimalism", pedestal="one_step", stroke=1.6, inner=1.4,
+        key="f-noble-minimal", title="F - Noble minimalism", pedestal="one_step", stroke=1.2, inner=1.0,
         fill_w="#F7F3EA", fill_b="#211E1C", line_w="#1A1715", line_b="#1A1715", inner_b="#EFE9DC",
-        heights=F_HEIGHTS,
+        heights=TOPS,
         lines_w={"K": ("king_center",), "Q": ("crown_base",), "R": ("cornice",), "B": ("slit",),
-                 "N": ("mane", "jaw"), "P": ()},
+                 "N": ("mane",), "P": ()},
         lines_b={"K": ("crown_base", "plate"), "Q": ("crown_base", "plate"), "R": ("cornice", "plate"),
                  "B": ("slit", "plate"), "N": ("mane", "jaw", "plate"), "P": ("plate",)},
     ),
     SetStyle(
-        key="fe-regence-signature", title="F+E - Regence Signature", pedestal="one_step", stroke=1.6, inner=1.4,
+        key="fe-regence-signature", title="F+E - Regence Signature", pedestal="one_step", stroke=1.2, inner=1.0,
         fill_w="#F7F3EA", fill_b="#211E1C", line_w="#1A1715", line_b="#1A1715", inner_b="#EFE9DC", gold=GOLD,
-        belt=(36.8, 38.6), heights=F_HEIGHTS,
+        belt=(35.4, 37.0), heights=TOPS,
         lines_w={"K": ("king_center",), "Q": ("crown_base",), "R": ("cornice",), "B": ("slit",),
-                 "N": ("mane", "jaw"), "P": ()},
+                 "N": ("mane",), "P": ()},
         lines_b={"K": ("crown_base",), "Q": ("crown_base",), "R": ("cornice",), "B": ("slit",),
                  "N": ("mane", "jaw"), "P": ()},
     ),
 )
 
-# The collar ring between the body and the foot (D, F, F+E; E has its own gold collar at 34.0-36.2 by its spec):
-# high enough that the foot reads as a rounded bulb, as in the sketches.
-RING_TOP, RING_BOTTOM = 31.4, 33.0
+# The collar ring between the body and the foot (D, F, F+E; E has its own gold collar, GOLD_RING): high enough that
+# the foot reads as a rounded bulb.
+RING_TOP, RING_BOTTOM = 31.0, 32.8
+GOLD_RING = (33.2, 35.4)
 
 # Pedestal proportions per piece: plate (base) width, foot top width, collar ring width, body width at the collar.
+# The plate is the widest part of every piece but the queen (her crown) and the knight (his head), so it sets the
+# piece's width target.
 PROPORTIONS = {
-    "K": (28.0, 13.0, 16.0, 12.4),
-    "Q": (27.0, 12.4, 15.4, 11.8),
-    "R": (25.0, 12.4, 15.4, 12.6),
-    "B": (24.0, 11.0, 14.0, 10.6),
-    "N": (25.0, 12.4, 15.4, 14.6),
-    "P": (21.0, 9.6, 12.6, 9.2),
+    "K": (33.8, 21.0, 24.4, 21.4),
+    "Q": (36.0, 20.6, 24.2, 21.0),
+    "R": (27.6, 18.0, 21.6, 18.4),
+    "B": (32.2, 16.6, 20.0, 16.4),
+    "N": (29.0, 16.0, 19.6, 18.0),
+    "P": (23.0, 13.6, 16.8, 13.6),
 }
 
 
@@ -185,89 +197,99 @@ class Drawing:
     eye: tuple[float, float] | None = None
 
 
+def circle(cx: float, cy: float, r: float) -> str:
+    """A circle as a path (two arcs)."""
+    return f"M{_n(cx - r)} {_n(cy)}a{_n(r)} {_n(r)} 0 1 0 {_n(r * 2)} 0a{_n(r)} {_n(r)} 0 1 0 {_n(-r * 2)} 0Z"
+
+
 def pedestal(style: SetStyle, piece: str, d: Drawing) -> float:
     """Adds the plate, the foot and the collar ring; returns the y where the body starts."""
     plate_w, foot_top, ring_w, _ = PROPORTIONS[piece]
+    plate_top = BASE_Y - PLATE_H
     if style.pedestal == "two_step":
-        d.shapes.append(("plate", centered_rrect(plate_w, 40.5, 42.0, 0.6)))
-        d.shapes.append(("step", centered_rrect(plate_w - 2.6, 38.9, 40.5, 0.6)))
-        d.shapes.append(("foot", bell(plate_w - 5.0, 38.9, foot_top, RING_BOTTOM)))
+        plate_top = BASE_Y - 1.4
+        step_top = plate_top - 1.5
+        d.shapes.append(("plate", centered_rrect(plate_w, plate_top, BASE_Y, 0.6)))
+        d.shapes.append(("step", centered_rrect(plate_w - 2.6, step_top, plate_top, 0.6)))
+        d.shapes.append(("foot", bell(plate_w - 5.0, step_top, foot_top, RING_BOTTOM)))
         ring_top, ring_bottom = RING_TOP, RING_BOTTOM
-        d.lines["step"] = hline(CX - plate_w / 2 + 1.6, CX + plate_w / 2 - 1.6, 40.5)
-        d.lines["plate"] = hline(CX - plate_w / 2 + 1.2, CX + plate_w / 2 - 1.2, 41.25)
-        d.lines["foot_arc"] = sag(foot_top / 2 + 1.6, 37.2, 0.4)
+        d.lines["step"] = hline(CX - plate_w / 2 + 1.6, CX + plate_w / 2 - 1.6, plate_top)
+        d.lines["plate"] = d.lines["step"]
+        d.lines["foot_arc"] = sag(foot_top / 2 + 1.6, step_top - 1.6, 0.4)
     else:
-        d.shapes.append(("plate", centered_rrect(plate_w, 40.0, 42.0, 0.7)))
+        d.shapes.append(("plate", centered_rrect(plate_w, plate_top, BASE_Y, 0.7)))
         if style.pedestal == "gold_collar":
-            # E: the collar ring itself is the gold belt (y 34.0-36.2; the pawn's is thinner).
-            ring_top, ring_bottom = (34.4, 36.2) if piece == "P" else (34.0, 36.2)
-            d.shapes.append(("foot", bell(plate_w - 3.0, 40.0, foot_top, ring_bottom)))
+            # E: the collar ring itself is the gold belt (the pawn's is thinner).
+            ring_top, ring_bottom = GOLD_RING
+            if piece == "P":
+                ring_top += 0.4
+            d.shapes.append(("foot", bell(plate_w - 3.4, plate_top, foot_top, ring_bottom)))
             d.gold_shapes.add("collar")
         else:
-            d.shapes.append(("foot", bell(plate_w - 3.0, 40.0, foot_top, RING_BOTTOM)))
+            d.shapes.append(("foot", bell(plate_w - 3.4, plate_top, foot_top, RING_BOTTOM)))
             ring_top, ring_bottom = RING_TOP, RING_BOTTOM
-        d.lines["plate"] = hline(CX - plate_w / 2 + 1.4, CX + plate_w / 2 - 1.4, 40.0)
+        d.lines["plate"] = hline(CX - plate_w / 2 + 1.4, CX + plate_w / 2 - 1.4, plate_top)
         d.lines["step"] = d.lines["plate"]
-        d.lines["foot_arc"] = sag(foot_top / 2 + 1.6, 37.6, 0.4)
+        d.lines["foot_arc"] = sag(foot_top / 2 + 1.6, plate_top - 1.6, 0.4)
     d.shapes.append(("collar", centered_rrect(ring_w, ring_top, ring_bottom)))
     d.lines["collar"] = hline(CX - ring_w / 2 + 1.0, CX + ring_w / 2 - 1.0, (ring_top + ring_bottom) / 2)
     return ring_top + 0.2
 
 
 def king(top: float, base: float, d: Drawing) -> None:
-    """Cross, cup crown flaring upwards, a ring under the crown and a tall body."""
-    cross_bottom = top + 5.0
-    crown_top, crown_bottom = cross_bottom, 15.4
-    d.shapes.append(("body", column(PROPORTIONS["K"][3], base, 8.2, 17.0)))
-    d.shapes.append(("ring", centered_rrect(13.6, crown_bottom, 17.2)))
+    """Cross, cup crown flaring upwards, a ring under the crown and a broad body."""
+    cross_bottom = top + 5.2
+    crown_top, crown_bottom = cross_bottom, cross_bottom + 6.6
+    ring_bottom = crown_bottom + 2.2
+    d.shapes.append(("body", column(PROPORTIONS["K"][3], base, 15.6, ring_bottom - 0.2)))
+    d.shapes.append(("ring", centered_rrect(22.0, crown_bottom, ring_bottom)))
     d.shapes.append(("crown", (
-        f"M{_n(CX - 5.0)} {_n(crown_bottom)}C{_n(CX - 6.2)} {_n(crown_bottom - 2.6)} {_n(CX - 8.0)} {_n(crown_top + 3.4)} "
-        f"{_n(CX - 7.8)} {_n(crown_top + 1.4)}Q{_n(CX - 7.6)} {_n(crown_top)} {_n(CX - 6.0)} {_n(crown_top)}"
-        f"H{_n(CX + 6.0)}Q{_n(CX + 7.6)} {_n(crown_top)} {_n(CX + 7.8)} {_n(crown_top + 1.4)}"
-        f"C{_n(CX + 8.0)} {_n(crown_top + 3.4)} {_n(CX + 6.2)} {_n(crown_bottom - 2.6)} {_n(CX + 5.0)} {_n(crown_bottom)}Z")))
-    arm_top, arm_bottom = top + 1.3, top + 3.3  # a 2.0-thick crossbar, kept at 24 px
-    stem, arm = 1.2, 3.6
+        f"M{_n(CX - 8.2)} {_n(crown_bottom)}C{_n(CX - 9.6)} {_n(crown_bottom - 2.8)} {_n(CX - 11.8)} {_n(crown_top + 3.6)} "
+        f"{_n(CX - 11.6)} {_n(crown_top + 1.5)}Q{_n(CX - 11.4)} {_n(crown_top)} {_n(CX - 9.6)} {_n(crown_top)}"
+        f"H{_n(CX + 9.6)}Q{_n(CX + 11.4)} {_n(crown_top)} {_n(CX + 11.6)} {_n(crown_top + 1.5)}"
+        f"C{_n(CX + 11.8)} {_n(crown_top + 3.6)} {_n(CX + 9.6)} {_n(crown_bottom - 2.8)} {_n(CX + 8.2)} {_n(crown_bottom)}Z")))
+    arm_top, arm_bottom = top + 1.4, top + 3.6  # a 2.2-thick crossbar, kept at 24 px
+    stem, arm = 1.4, 4.2
     d.shapes.append(("cross", (
         f"M{_n(CX - stem)} {_n(top)}H{_n(CX + stem)}V{_n(arm_top)}H{_n(CX + arm)}V{_n(arm_bottom)}H{_n(CX + stem)}"
         f"V{_n(cross_bottom)}H{_n(CX - stem)}V{_n(arm_bottom)}H{_n(CX - arm)}V{_n(arm_top)}H{_n(CX - stem)}Z")))
-    d.lines["king_center"] = f"M{_n(CX)} {_n(crown_top + 1.8)}V{_n(crown_bottom - 1.2)}"
-    d.lines["crown_base"] = sag(5.4, crown_bottom - 1.1, 0.35)
+    d.lines["king_center"] = f"M{_n(CX)} {_n(crown_top + 2.0)}V{_n(crown_bottom - 1.4)}"
+    d.lines["crown_base"] = sag(8.4, crown_bottom - 1.2, 0.35)
 
 
 def queen(top: float, base: float, d: Drawing) -> None:
-    """Five-pointed crown opening like a fan, balls on the points, a ring and a body."""
-    ball_r = 1.3
+    """Five-pointed crown opening like a fan, balls on the points, a ring and a broad body."""
+    ball_r = 1.6
     tip = top + ball_r * 2 - 0.2  # the middle point sits just inside its ball
-    crown_bottom = 16.4
-    d.shapes.append(("body", column(PROPORTIONS["Q"][3], base, 7.6, 18.0)))
-    d.shapes.append(("ring", centered_rrect(13.2, crown_bottom, 18.0)))
-    xs = (-8.4, -4.3, 0.0, 4.3, 8.4)
-    ys = (tip + 2.2, tip + 0.6, tip, tip + 0.6, tip + 2.2)
-    valleys = ((-6.1, 12.9), (-2.15, 12.2), (2.15, 12.2), (6.1, 12.9))
-    pts = [f"M{_n(CX - 5.2)} {_n(crown_bottom)}"]
+    crown_bottom = tip + 10.4
+    ring_bottom = crown_bottom + 2.0
+    d.shapes.append(("body", column(PROPORTIONS["Q"][3], base, 14.8, ring_bottom - 0.2)))
+    d.shapes.append(("ring", centered_rrect(21.4, crown_bottom, ring_bottom)))
+    xs = (-13.2, -6.8, 0.0, 6.8, 13.2)
+    ys = (tip + 2.6, tip + 0.7, tip, tip + 0.7, tip + 2.6)
+    valleys = ((-9.8, tip + 6.2), (-3.4, tip + 5.4), (3.4, tip + 5.4), (9.8, tip + 6.2))
+    pts = [f"M{_n(CX - 9.4)} {_n(crown_bottom)}"]
     for i, (x, y) in enumerate(zip(xs, ys, strict=True)):
         pts.append(f"L{_n(CX + x)} {_n(y)}")
         if i < len(valleys):
             vx, vy = valleys[i]
             pts.append(f"L{_n(CX + vx)} {_n(vy)}")
-    pts.append(f"L{_n(CX + 5.2)} {_n(crown_bottom)}Z")
+    pts.append(f"L{_n(CX + 9.4)} {_n(crown_bottom)}Z")
     d.shapes.append(("crown", "".join(pts)))
     for x, y in zip(xs, ys, strict=True):
-        cy = y - ball_r + 0.2
-        d.shapes.append(("ball", f"M{_n(CX + x - ball_r)} {_n(cy)}a{_n(ball_r)} {_n(ball_r)} 0 1 0 {_n(ball_r * 2)} 0"
-                                 f"a{_n(ball_r)} {_n(ball_r)} 0 1 0 {_n(-ball_r * 2)} 0Z"))
-    d.lines["crown_base"] = sag(4.9, crown_bottom - 1.2, 0.35)
+        d.shapes.append(("ball", circle(CX + x, y - ball_r + 0.2, ball_r)))
+    d.lines["crown_base"] = sag(7.6, crown_bottom - 1.3, 0.35)
 
 
 def rook(top: float, base: float, d: Drawing) -> None:
     """A tower: a wide top with three merlons, a sloped cornice and a straight massive body."""
-    half, gap, depth = 7.6, 2.5, 2.4
+    half, gap, depth = 10.2, 3.0, 2.8
     merlon = (half * 2 - gap * 2) / 3
-    block_bottom = top + 4.7
-    body_top = block_bottom + 2.3
-    d.shapes.append(("body", column(PROPORTIONS["R"][3], base, 10.4, body_top, waist=0.3)))
-    d.shapes.append(("cornice", f"M{_n(CX - half)} {_n(block_bottom)}H{_n(CX + half)}L{_n(CX + 5.2)} {_n(body_top)}"
-                                f"H{_n(CX - 5.2)}Z"))
+    block_bottom = top + 6.0
+    body_top = block_bottom + 2.4
+    d.shapes.append(("body", column(PROPORTIONS["R"][3], base, 15.8, body_top, waist=0.3)))
+    d.shapes.append(("cornice", f"M{_n(CX - half)} {_n(block_bottom)}H{_n(CX + half)}L{_n(CX + 7.9)} {_n(body_top)}"
+                                f"H{_n(CX - 7.9)}Z"))
     x1 = CX - half + merlon
     x2 = x1 + gap
     x3 = CX + half - merlon - gap
@@ -275,60 +297,70 @@ def rook(top: float, base: float, d: Drawing) -> None:
     d.shapes.append(("top", (
         f"M{_n(CX - half)} {_n(block_bottom)}V{_n(top)}H{_n(x1)}V{_n(top + depth)}H{_n(x2)}V{_n(top)}H{_n(x3)}"
         f"V{_n(top + depth)}H{_n(x4)}V{_n(top)}H{_n(CX + half)}V{_n(block_bottom)}Z")))
-    d.lines["cornice"] = hline(CX - half + 1.0, CX + half - 1.0, block_bottom - 1.0)
+    d.lines["cornice"] = hline(CX - half + 1.2, CX + half - 1.2, block_bottom - 1.1)
 
 
 def bishop(top: float, base: float, d: Drawing) -> None:
-    """A mitre with a small ball on top and a diagonal slit on the right, a narrow collar and a slim body."""
-    ball_r = 1.2
+    """A mitre with a small ball on top and a diagonal slit on the right, a narrow collar and a body."""
+    ball_r = 1.5
     mitre_top = top + ball_r * 2 + 0.2
-    mitre_bottom = 19.8
-    d.shapes.append(("body", column(PROPORTIONS["B"][3], base, 6.0, 21.4)))
-    d.shapes.append(("ring", centered_rrect(11.8, mitre_bottom, 21.5)))
+    mitre_bottom = mitre_top + 12.6
+    ring_bottom = mitre_bottom + 1.9
+    d.shapes.append(("body", column(PROPORTIONS["B"][3], base, 10.4, ring_bottom - 0.1)))
+    d.shapes.append(("ring", centered_rrect(17.6, mitre_bottom, ring_bottom)))
     d.shapes.append(("mitre", (
-        f"M{_n(CX - 3.6)} {_n(mitre_bottom)}C{_n(CX - 7.0)} {_n(mitre_bottom - 3.2)} {_n(CX - 6.0)} {_n(mitre_top + 3.4)} "
-        f"{_n(CX)} {_n(mitre_top)}C{_n(CX + 6.0)} {_n(mitre_top + 3.4)} {_n(CX + 7.0)} {_n(mitre_bottom - 3.2)} "
-        f"{_n(CX + 3.6)} {_n(mitre_bottom)}Z")))
-    cy = top + ball_r
-    d.shapes.append(("ball", f"M{_n(CX - ball_r)} {_n(cy)}a{_n(ball_r)} {_n(ball_r)} 0 1 0 {_n(ball_r * 2)} 0"
-                             f"a{_n(ball_r)} {_n(ball_r)} 0 1 0 {_n(-ball_r * 2)} 0Z"))
-    d.lines["head_ring"] = hline(CX - 3.8, CX + 3.8, mitre_bottom + 0.85)
-    d.lines["slit"] = f"M{_n(CX + 3.9)} {_n(mitre_top + 3.0)}L{_n(CX + 0.6)} {_n(mitre_top + 7.0)}"
+        f"M{_n(CX - 6.0)} {_n(mitre_bottom)}C{_n(CX - 10.8)} {_n(mitre_bottom - 3.6)} {_n(CX - 9.6)} {_n(mitre_top + 3.6)} "
+        f"{_n(CX)} {_n(mitre_top)}C{_n(CX + 9.6)} {_n(mitre_top + 3.6)} {_n(CX + 10.8)} {_n(mitre_bottom - 3.6)} "
+        f"{_n(CX + 6.0)} {_n(mitre_bottom)}Z")))
+    d.shapes.append(("ball", circle(CX, top + ball_r, ball_r)))
+    d.lines["head_ring"] = hline(CX - 5.0, CX + 5.0, mitre_bottom + 0.95)
+    d.lines["slit"] = f"M{_n(CX + 5.2)} {_n(mitre_top + 3.4)}L{_n(CX + 0.8)} {_n(mitre_top + 8.2)}"
+
+
+# The knight's profile is drawn on its own frame (x 9..34, ear tip at KNIGHT_TOP_REF, neck at KNIGHT_BASE_REF) and
+# fitted to the piece's top and base: wider by KNIGHT_WIDEN around KNIGHT_AXIS, so the head fills the square cell.
+KNIGHT_TOP_REF, KNIGHT_BASE_REF = 8.5, 31.6
+KNIGHT_AXIS, KNIGHT_WIDEN = 21.6, 1.24
 
 
 def knight(top: float, base: float, d: Drawing) -> None:
     """A clean profile facing left: pointed ear, smooth mane arc, soft muzzle, no nostril or mouth."""
-    t = top
+    t = KNIGHT_TOP_REF
+    span = (base - top) / (KNIGHT_BASE_REF - KNIGHT_TOP_REF)
+
+    def p(x: float, y: float) -> str:
+        return f"{_n(KNIGHT_AXIS + (x - KNIGHT_AXIS) * KNIGHT_WIDEN)} {_n(top + (y - KNIGHT_TOP_REF) * span)}"
+
     head = (
-        f"M15.4 {_n(base)}"
-        f"C14.8 30.2 20.4 27.4 19.6 23.0"                    # front of the neck: an S down to the collar
-        f"C17.4 23.2 13.8 24.0 11.6 23.3"                    # under the jaw towards the muzzle
-        f"C9.9 22.7 9.3 20.8 10.1 19.8"                      # soft rounded muzzle
-        f"C11.8 17.4 14.0 14.6 16.4 {_n(t + 4.2)}"           # the face up to the forehead
-        f"L18.0 {_n(t)}"                                     # the ear tip
-        f"L20.6 {_n(t + 2.6)}"                               # back of the ear
-        f"C26.4 {_n(t + 2.4)} 32.0 {_n(t + 6.4)} 32.8 {_n(t + 12.0)}"  # crest of the mane
-        f"C33.6 27.2 32.0 30.4 30.0 32.0"                    # the mane falling to the withers
-        f"L31.2 32.6"                                        # the small flick at its end
-        f"C30.4 33.2 29.8 33.6 29.6 {_n(base)}Z"
+        f"M{p(14.6, KNIGHT_BASE_REF)}"
+        f"C{p(14.0, 30.2)} {p(20.0, 27.4)} {p(19.4, 23.2)}"          # front of the neck: an S down to the collar
+        f"C{p(17.2, 23.6)} {p(13.4, 24.4)} {p(11.0, 23.6)}"          # under the jaw towards the muzzle
+        f"C{p(9.0, 22.9)} {p(8.4, 20.6)} {p(9.4, 19.4)}"             # soft rounded muzzle
+        f"C{p(11.4, 16.8)} {p(13.8, 14.2)} {p(16.2, t + 4.0)}"       # the face up to the forehead
+        f"L{p(17.8, t)}"                                              # the ear tip
+        f"L{p(20.6, t + 2.6)}"                                        # back of the ear
+        f"C{p(26.8, t + 2.2)} {p(33.0, t + 6.4)} {p(33.8, t + 12.2)}"  # crest of the mane
+        f"C{p(34.6, 27.4)} {p(33.0, 30.4)} {p(31.0, 32.0)}"          # the mane falling to the withers
+        f"L{p(32.2, 32.6)}"                                           # the small flick at its end
+        f"C{p(31.4, 33.2)} {p(30.8, 33.6)} {p(30.6, KNIGHT_BASE_REF)}Z"
     )
     d.shapes.append(("head", head))
-    d.lines["mane"] = (f"M21.6 {_n(t + 3.4)}C27.4 {_n(t + 4.4)} 30.6 {_n(t + 9.6)} 30.2 {_n(t + 15.6)}"
-                       f"C29.9 27.4 29.0 29.6 28.0 31.0")
-    d.lines["jaw"] = "M20.6 17.0C21.2 19.2 20.6 21.2 18.6 22.2"
-    d.eye = (16.6, t + 7.3)
+    d.lines["mane"] = (f"M{p(21.8, t + 3.4)}C{p(27.8, t + 4.4)} {p(31.4, t + 9.6)} {p(31.0, t + 15.8)}"
+                       f"C{p(30.7, 27.6)} {p(29.8, 29.8)} {p(28.8, 31.2)}")
+    d.lines["jaw"] = f"M{p(20.6, 17.0)}C{p(21.2, 19.2)} {p(20.6, 21.2)} {p(18.6, 22.4)}"
+    ex, ey = 16.4, t + 7.3
+    d.eye = (KNIGHT_AXIS + (ex - KNIGHT_AXIS) * KNIGHT_WIDEN, top + (ey - KNIGHT_TOP_REF) * span)
 
 
 def pawn(top: float, base: float, d: Drawing) -> None:
     """A round head, a neat collar and a cone body."""
-    r = 4.5
+    r = 5.9
     cy = top + r
-    ring_top = cy + r - 0.3
-    d.shapes.append(("body", column(PROPORTIONS["P"][3], base, 5.6, ring_top + 1.4, waist=0.9)))
-    d.shapes.append(("head_ring_shape", centered_rrect(12.4, ring_top, ring_top + 1.7)))
-    d.shapes.append(("head", f"M{_n(CX - r)} {_n(cy)}a{_n(r)} {_n(r)} 0 1 0 {_n(r * 2)} 0a{_n(r)} {_n(r)} 0 1 0 "
-                             f"{_n(-r * 2)} 0Z"))
-    d.lines["head_ring"] = hline(CX - 4.0, CX + 4.0, ring_top + 0.8)
+    ring_top = cy + r - 0.4
+    d.shapes.append(("body", column(PROPORTIONS["P"][3], base, 8.2, ring_top + 1.6, waist=0.9)))
+    d.shapes.append(("head_ring_shape", centered_rrect(15.8, ring_top, ring_top + 2.0)))
+    d.shapes.append(("head", circle(CX, cy, r)))
+    d.lines["head_ring"] = hline(CX - 5.0, CX + 5.0, ring_top + 1.0)
 
 
 BUILDERS = {"K": king, "Q": queen, "R": rook, "B": bishop, "N": knight, "P": pawn}
