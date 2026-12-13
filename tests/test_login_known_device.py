@@ -1,0 +1,94 @@
+"""
+The known device of the sign-in (owner decision of 13.12.2026, task 43.15 P2-22; src/services/known_device.py).
+
+A stranger who knows a player's name could lock their sign-in by typing wrong passwords for it: failed attempts are
+counted per account. A browser that has signed in to the account before carries a signed cookie, and its own attempts are
+counted apart from that shared counter - the stranger's guesses no longer lock the owner out on their own device, while
+every other browser still shares the one per-account limit, so guessing is limited exactly as before. A cookie of
+another account, a tampered or expired one counts as no cookie.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from src.core.config import settings
+from src.core.security import get_password_hash
+from src.models.user import User
+from src.services import known_device
+
+LOGIN = "/api/v1/auth/login"
+PASSWORD = "secret-test-123"
+LIMIT = 3
+
+
+@pytest.fixture
+async def owner(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT", LIMIT)
+    db_session.add(User(username="Owner", username_key="owner", hashed_password=get_password_hash(PASSWORD)))
+    await db_session.commit()
+
+
+def _login(client, password: str, username: str = "Owner"):
+    return client.post(LOGIN, data={"username": username, "password": password})
+
+
+def _lock_out_by_a_stranger(client) -> None:
+    """A stranger's browser (no device cookie) spends the account's failed attempts."""
+    saved = client.cookies.get(known_device.KNOWN_DEVICE_COOKIE)
+    client.cookies.delete(known_device.KNOWN_DEVICE_COOKIE)
+    for _ in range(LIMIT):
+        assert _login(client, "wrong").status_code == 401
+    locked = _login(client, PASSWORD)
+    assert locked.status_code == 429 and locked.json()["detail"]["code"] == "account_login_locked"
+    if saved is not None:
+        client.cookies.set(known_device.KNOWN_DEVICE_COOKIE, saved, path=known_device.cookie_path())
+
+
+async def test_a_successful_sign_in_marks_the_browser_as_known(client, owner):
+    response = _login(client, PASSWORD)
+    assert response.status_code == 200
+    header = response.headers["set-cookie"].lower()
+    assert known_device.KNOWN_DEVICE_COOKIE in header
+    assert "httponly" in header and "samesite=strict" in header and f"path={known_device.cookie_path()}" in header
+
+
+async def test_a_strangers_failed_guesses_do_not_lock_the_owner_out_on_a_known_device(client, owner):
+    assert _login(client, PASSWORD).status_code == 200          # the owner's browser is known from now on
+    _lock_out_by_a_stranger(client)
+    assert _login(client, PASSWORD).status_code == 200
+
+
+async def test_a_known_device_still_has_a_limit_of_its_own(client, owner):
+    assert _login(client, PASSWORD).status_code == 200
+    for _ in range(LIMIT):
+        assert _login(client, "wrong").status_code == 401
+    locked = _login(client, PASSWORD)
+    assert locked.status_code == 429 and locked.json()["detail"]["code"] == "account_login_locked"
+    # Its guesses were its own: a browser without the cookie is not locked by them.
+    client.cookies.delete(known_device.KNOWN_DEVICE_COOKIE)
+    assert _login(client, PASSWORD).status_code == 200
+
+
+async def test_a_cookie_of_another_account_a_tampered_or_an_expired_one_counts_as_none(client, owner):
+    now = datetime.now(UTC)
+    other = known_device.issue("someone-else", now)
+    tampered = known_device.issue("owner", now)[:-2] + "xx"
+    expired = known_device.issue("owner", now - timedelta(days=known_device.KNOWN_DEVICE_DAYS, minutes=1))
+    assert known_device.device_of(known_device.issue("owner", now), "owner", now) is not None
+    for token in (other, tampered, expired):
+        assert known_device.device_of(token, "owner", now) is None
+    # An access token is no device token either.
+    from src.core.security import create_access_token
+    assert known_device.device_of(create_access_token({"sub": "1", "ver": 0}), "owner", now) is None
+
+    client.cookies.set(known_device.KNOWN_DEVICE_COOKIE, expired, path=known_device.cookie_path())
+    _lock_out_by_a_stranger(client)
+    assert _login(client, PASSWORD).status_code == 429
+
+
+async def test_the_device_cookie_ends_after_its_lifetime(owner):
+    issued = datetime(2026, 12, 13, tzinfo=UTC)
+    token = known_device.issue("owner", issued)
+    assert known_device.device_of(token, "owner", issued + timedelta(days=known_device.KNOWN_DEVICE_DAYS - 1)) is not None
+    assert known_device.device_of(token, "owner", issued + timedelta(days=known_device.KNOWN_DEVICE_DAYS + 1)) is None

@@ -44,7 +44,7 @@ from src.db.session import end_reads, get_db
 from src.models.user import User
 from src.schemas.user import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, UserCreate, UserResponse, username_key
 from src.services import account as account_service
-from src.services import auth_sessions, ban_evasion, password_policy, registration, turnstile, two_factor
+from src.services import auth_sessions, ban_evasion, known_device, password_policy, registration, turnstile, two_factor
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"], dependencies=[Depends(section_limit("auth"))])
@@ -105,14 +105,20 @@ async def _authenticate(request: Request, form_data: OAuth2PasswordRequestForm, 
     second step, so its code is not spent and the "restore" that follows can use it (cold audit, task 39.18).
 
     Password guessing is limited twice: all attempts from one IP (brute force across many accounts)
-    and failed attempts per account (brute force of one password from many addresses).
+    and failed attempts per account (brute force of one password from many addresses). A browser known to the account
+    (src/services/known_device.py, task 43.15 P2-22) counts its failed attempts apart from the account's shared counter,
+    so a stranger's wrong passwords for the name do not lock the owner out on their own device.
     """
     await enforce_rate_limit(
         "login", f"ip:{client_ip(request)}",
         settings.RATE_LIMIT_LOGIN_PER_IP, settings.RATE_LIMIT_LOGIN_WINDOW_S,
         "too_many_login_attempts",
     )
-    account_key = f"account:{username_key(form_data.username)}"
+    key = username_key(form_data.username)
+    account_key = f"account:{key}"
+    device = known_device.device_of(known_device.read_cookie(request.cookies), key)
+    if device is not None:
+        account_key = f"{account_key}:device:{device}"
     # The attempt is counted before the slow checks and given back unless they fail (task 39.6): parallel guesses
     # from many addresses can no longer all pass "the limit is not reached yet".
     async with account_attempt_guard(account_key, "account_login_locked") as attempt:
@@ -151,9 +157,13 @@ async def _check_login(db: AsyncSession, form_data: OAuth2PasswordRequestForm, o
 
 
 async def _open_session(response: Response, user: User, request: Request) -> JsonObject:
-    """A short access token in the body and the long-login refresh cookie (src/services/auth_sessions.py)."""
+    """
+    A short access token in the body, the long-login refresh cookie (src/services/auth_sessions.py) and the known-device
+    cookie of the account (src/services/known_device.py). Called only after _authenticate proved the password.
+    """
     token = await auth_sessions.issue(user.id, user.token_version or 0, request.headers.get("user-agent"))
     auth_sessions.set_refresh_cookie(response, token)
+    known_device.set_cookie(response, username_key(user.username))   # the password was just proven here (P2-22)
     return {"access_token": create_user_token(user), "token_type": "bearer"}
 
 
