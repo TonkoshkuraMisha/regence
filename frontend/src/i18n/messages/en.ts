@@ -5,6 +5,11 @@
 import {plural} from '../core';
 
 export const en = {
+    notFoundPage: {
+        title: 'There is no such page',
+        text: 'The link may be old, or the address has a typo. Everything else on the site works.',
+        home: 'To the main page',
+    },
     common: {
         unknownPlayer: 'Unknown player',
         hiddenPlayer: 'Hidden player',
