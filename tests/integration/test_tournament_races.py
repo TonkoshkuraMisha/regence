@@ -6,7 +6,9 @@ checks live here). Each competing "handler" has its own session and connection, 
 - the last Swiss round ends on all boards at once — the next round opens exactly once;
 - several players open the Swiss page at once — again exactly one new round;
 - a tournament with bots (tournaments.record_result): one game recorded twice at once — the second is rejected;
-  the last games of a round (a player game and a bot game from the worker) recorded at once — the next round is open.
+  the last games of a round (a player game and a bot game from the worker) recorded at once — the next round is open;
+- one owner's share of the simulation queue (tournaments.mark_for_queue, task 45.17 B-8): a page poll and a worker's
+  finished game counting it at once never queue more than SIM_IN_FLIGHT_PER_OWNER games between them.
 Starting the round's games is patched out (no Redis or sockets): the advancement rule is tested, not game start.
 """
 
@@ -215,3 +217,26 @@ async def test_two_devices_starting_one_tournament_game_start_it_once(pg, real_r
 async def _is_players(db, game: TournamentGame, user_id: int) -> bool:
     seats = {p.seat: p.user_id for p in await tournaments.players_of(db, game.tournament_id)}
     return user_id in (seats.get(game.white_seat), seats.get(game.black_seat))
+
+
+async def test_two_callers_counting_one_owners_queue_share_at_once_never_exceed_it(pg):
+    async with pg() as db:
+        owner = User(username="share_owner", hashed_password="pw")
+        db.add(owner)
+        await db.commit()
+        bots = ["morphy", "philidor", "staunton", "anderssen", "paulsen", "zukertort"]
+        specs = [tournaments.ParticipantSpec("bot", key) for key in bots]
+        specs.append(tournaments.ParticipantSpec("archetype", "combinator"))
+        ids = []
+        for _ in range(2):  # two knockouts of 8: three bot games each in the first round
+            ids.append((await tournaments.create_tournament(db, owner, "knockout", 8, specs, 300_000, 0)).id)
+
+    async def mark(tournament_id: int) -> list[int]:
+        async with pg() as db:
+            return await tournaments.mark_for_queue(db, await db.get(Tournament, tournament_id))
+
+    first, second = await asyncio.gather(mark(ids[0]), mark(ids[1]))
+    assert len(set(first) | set(second)) == tournaments.SIM_IN_FLIGHT_PER_OWNER
+    async with pg() as db:
+        queued = await db.scalar(select(func.count(TournamentGame.id)).where(TournamentGame.queued_at.is_not(None)))
+    assert queued == tournaments.SIM_IN_FLIGHT_PER_OWNER

@@ -377,7 +377,10 @@ For each section: what it does → files → where the data comes from → how i
   opponent shifts nobody's progress (below a passed one it is "skipped"). The fairness of a game is checked by the
   server: a hint request, a takeback or a substituted opponent — and the game does not count.
 - **Tournaments** (`tournaments.py`, rules — `tournament_rules.py`): round-robin (Berger tables) and knockout. Games of
-  bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). The result
+  bots among themselves are played by a separate worker (`tournament_simulation.py`, the `simulation` queue). A player
+  may run any number of tournaments, but the queue holds at most `SIM_IN_FLIGHT_PER_OWNER` (2) bot games of one owner at
+  a time; a finished game hands its place to the owner's next, so owners take turns (`tournaments.mark_for_queue`, task
+  45.17 B-8, owner decision of 13.12.2026). A tournament the player left plays no more bot games. The result
   of the player's game comes only from the saved played game — it cannot be submitted by hand.
 - **Career** (`tournament_career.py`) — a ladder of ready-made tournaments of increasing strength. **"Time Machine"**
   (`time_machine.py`, 50 tournaments) — famous tournaments of the past with the full historical field plus the player;
