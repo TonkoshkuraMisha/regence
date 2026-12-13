@@ -39,7 +39,7 @@ export function MoveList({
         // translate="no": moves are notation, and a translated move list stops following the game (see PlayerInfoBar).
         <div
             translate="no"
-            className="flex-1 min-h-36 max-h-[50dvh] xl:max-h-none flex flex-col bg-[#1A120B]/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
+            className="flex-1 min-h-36 max-h-[50dvh] xl:max-h-none flex flex-col bg-room-dark/90 rounded-md border border-amber-900/50 overflow-hidden shadow-inner">
             <div
                 ref={scrollRef}
                 className="flex-1 min-h-0 overflow-y-auto divide-y divide-amber-900/15 font-mono text-sm [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-amber-900/50"

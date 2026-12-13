@@ -23,7 +23,7 @@ import {ReservedSlot} from '../ReservedSlot';
 export const MEMORY_ROUNDS = 3;
 /** Pause between shown game moves (ms). */
 const RECALL_STEP_MS = 900;
-/** Palette brushes: uppercase - white pieces, lowercase - black. */
+/** Palette brushes:  - white pieces, lowercase - black. */
 const PIECES = ['K', 'Q', 'R', 'B', 'N', 'P', 'k', 'q', 'r', 'b', 'n', 'p'] as const;
 /** Piece glyphs on the palette buttons. */
 const GLYPHS: Record<string, string> = {K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙', k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟'};

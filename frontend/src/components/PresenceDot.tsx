@@ -39,7 +39,7 @@ export function PresenceDot({username, shape = 'inline', className = ''}: {
     if (shape === 'badge') {
         return (
             <span role="img" aria-label={label} title={label} data-testid="presence-dot" data-status={status}
-                  className={`absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-full ring-2 ring-[#1A120B] box-border ${DOT[status]} ${className}`}/>
+                  className={`absolute -right-1 -bottom-1 w-3.5 h-3.5 rounded-full ring-2 ring-room-dark box-border ${DOT[status]} ${className}`}/>
         );
     }
 
@@ -51,7 +51,7 @@ export function PresenceDot({username, shape = 'inline', className = ''}: {
     }
 
     const dot = <span aria-hidden="true" className={`inline-block w-2.5 h-2.5 rounded-full box-border shrink-0 ${DOT[status]}`}/>;
-    const text = <span className={`text-[11px] font-semibold uppercase tracking-wider ${LABEL[status]}`}>{label}</span>;
+    const text = <span className={`text-[11px] leading-tight font-semibold whitespace-nowrap ${LABEL[status]}`}>{label}</span>;
     const layout = shape === 'stacked' ? 'flex-col gap-0.5' : 'flex-row gap-1.5';
     const body = <>{dot}{text}</>;
     const common = `inline-flex items-center ${layout} ${className}`;

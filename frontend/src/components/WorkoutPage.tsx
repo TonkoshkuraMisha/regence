@@ -58,7 +58,7 @@ export function WorkoutPage() {
                     <ol className="flex flex-col gap-2">
                         {plan.steps.map((step) => (
                             <li key={step.kind} data-testid={`workout-${step.kind}`}
-                                className="bg-acacia rounded-lg border-2 border-acacia-dark p-3 flex gap-3 items-start">
+                                className="bg-acacia rounded-lg border border-acacia-light/70 p-3 flex gap-3 items-start">
                                 {stepDone(step)
                                     ? <CheckCircle2 className="text-emerald-400 shrink-0" size={20}/>
                                     : <Circle className="text-amber-700 shrink-0" size={20}/>}

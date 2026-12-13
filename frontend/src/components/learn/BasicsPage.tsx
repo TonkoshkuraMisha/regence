@@ -93,7 +93,7 @@ export function BasicsPage() {
                     const stars = section.levels.reduce((sum, _, j) => sum + (ratings[`${section.id}:${j}`] ?? 0), 0);
                     return (
                         <Link key={section.id} to={`/learn/basics/${section.id}`} data-testid={`basics-section-${section.id}`}
-                              className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                              className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                             <span className="font-bold text-amber-200">{i + 1}. {t(`basics.sections.${section.id}.title`)}</span>
                             <span className="text-xs text-boxwood/75">
                                 {t('basics.sectionProgress', {done, total: section.levels.length})}

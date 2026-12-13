@@ -176,7 +176,7 @@ export function LibraryPage() {
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
 
             <div className="flex flex-col lg:flex-row gap-4 items-start">
-                <aside className="w-full lg:w-80 shrink-0 bg-acacia rounded-lg border-2 border-acacia-dark p-2" data-testid="library-tree">
+                <aside className="w-full lg:w-80 shrink-0 bg-acacia rounded-lg border border-acacia-light/70 p-2" data-testid="library-tree">
                     <h2 className="font-bold text-amber-200 px-1 pb-1">{t('library.collections')}</h2>
                     {collections.length === 0
                         ? <p className="text-sm text-boxwood/70 px-1">{t('library.empty')}</p>

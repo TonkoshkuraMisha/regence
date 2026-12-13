@@ -53,7 +53,7 @@ export function Career() {
         : t(s.invitational ? 'career.invitational' : 'career.stage', {n: s.number});
 
     return (
-        <section className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-3" data-testid="career">
+        <section className="bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-3" data-testid="career">
             <div>
                 <h2 className="text-lg font-bold text-amber-200">{t('career.title')}</h2>
                 <p className="text-sm text-boxwood/80">{t('career.intro')}</p>

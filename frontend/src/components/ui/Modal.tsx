@@ -47,7 +47,7 @@ export function Modal({open, onClose, title, icon, size = 'md', testId, children
                  if (event.target === event.currentTarget) onClose?.();
              }}>
             <div ref={dialog} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} data-testid={testId}
-                 className={`relative w-full ${SIZES[size]} bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-4 sm:p-5 shadow-heavy text-boxwood-light flex flex-col gap-3 max-h-[calc(100dvh-1.5rem)] overflow-y-auto`}>
+                 className={`relative w-full ${SIZES[size]} bg-acacia border-2 border-amber-900/80 rounded-lg p-4 sm:p-5 shadow-heavy text-boxwood-light flex flex-col gap-3 max-h-[calc(100dvh-1.5rem)] overflow-y-auto`}>
                 {onClose && (
                     <button type="button" onClick={onClose} title={t('common.closeEsc')} aria-label={t('common.close')}
                             data-testid={testId ? `${testId}-close` : undefined}

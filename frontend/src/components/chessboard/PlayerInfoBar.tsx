@@ -126,9 +126,9 @@ export function PlayerInfoBar({
                 without it: the avatar is as tall as the clock. */}
             {showGameInfo && (
                 <div data-testid="player-clock" data-low-time={low || undefined}
-                    className={`${compact ? 'px-2 text-base min-w-[84px]' : 'px-3 text-lg sm:text-xl min-w-[116px] sm:min-w-[124px]'} py-0.5 rounded-lg font-mono font-bold tracking-wider shrink-0 text-center flex items-center justify-center gap-1.5 ${low
+                    className={`${compact ? 'px-2 text-base min-w-[84px]' : 'px-3 text-lg sm:text-xl min-w-[116px] sm:min-w-[124px]'} py-0.5 rounded-lg font-mono font-bold shrink-0 text-center flex items-center justify-center gap-1.5 ${low
                         ? `bg-rose-950/90 text-rose-300 ring-2 ring-rose-500 ${running ? 'motion-safe:animate-pulse' : ''}`
-                        : 'bg-[#1A120B]/80 text-amber-400'}`}>
+                        : 'bg-room-dark/80 text-amber-400'}`}>
                     {/* Low time is not told by colour alone (WCAG 1.4.1): an alarm sign and its name for screen readers. */}
                     {low && <AlarmClock size={18} aria-label={t('board.lowTime')}/>}
                     {formatTime(timeMs)}

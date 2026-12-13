@@ -79,9 +79,9 @@ export function ConferencesPage() {
                 </p>
             )}
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark overflow-x-auto" hidden={data.table.length === 0}>
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto" hidden={data.table.length === 0}>
                 <h2 className="font-bold text-amber-200 mb-2">{t('conferences.cup', {season: data.season})}</h2>
-                <table className="w-full text-sm" data-testid="conference-cup">
+                <table className="data-table w-full text-sm" data-testid="conference-cup">
                     <thead>
                         <tr className="text-boxwood/70 text-left">
                             <th>#</th><th>{t('conferences.conference')}</th>
@@ -105,7 +105,7 @@ export function ConferencesPage() {
 
             <MatchList matches={data.matches ?? []}/>
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-col gap-2" data-testid="my-country">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-2" data-testid="my-country">
                 <h2 className="font-bold text-amber-200">{t('conferences.myCountry')}</h2>
                 {!loggedIn || !me ? <p className="text-sm">{t('conferences.loginToChoose')}</p> : (
                     <>

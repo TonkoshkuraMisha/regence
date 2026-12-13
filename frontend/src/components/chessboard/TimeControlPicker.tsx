@@ -36,7 +36,7 @@ export function TimeControlPicker({
                  data-testid="time-control-grid">
                 {TIME_CONTROLS.map((group) => (
                     <div key={group.category} className="grid grid-cols-[5.5rem_1fr] items-center gap-2">
-                        <span className="text-xs uppercase tracking-wider text-amber-400 font-bold">{group.title}</span>
+                        <span className="text-xs text-amber-400 font-bold">{group.title}</span>
                         <div className="flex flex-wrap gap-1.5">
                             {group.options.map((opt) => {
                                 const isSelected = selectedTimeControl.id === opt.id;
@@ -76,7 +76,7 @@ export function TimeControlPicker({
 
             {selectedTimeControl.isManual && (
                 <div className="p-2 rounded bg-black/40 border border-amber-700/40 flex flex-col gap-1.5 text-xs">
-                    <div className="text-[12px] uppercase tracking-wider text-amber-400 font-bold flex items-center gap-1.5">
+                    <div className="text-[12px] text-amber-400 font-bold flex items-center gap-1.5">
                         <Sliders size={12}/> {t('timeControl.manualTitle')}
                     </div>
                     <div className="grid grid-cols-2 gap-2">

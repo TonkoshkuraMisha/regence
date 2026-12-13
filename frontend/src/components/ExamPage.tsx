@@ -302,7 +302,7 @@ export function ExamPage() {
                         {summary.tests.map((test) => {
                             const result = summary.results[test];
                             return (
-                                <li key={test} className="bg-acacia rounded-lg border-2 border-acacia-dark p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
+                                <li key={test} className="bg-acacia rounded-lg border border-acacia-light/70 p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
                                     <span className="font-bold text-amber-200">{sectionLabel(t, test)}</span>
                                     <span className="text-xs text-boxwood/80">
                                         {result ? t('exam.lastResult', {correct: result.correct, total: result.total, level: t(`exam.levels.${result.level}`)})
@@ -323,7 +323,7 @@ export function ExamPage() {
                                 {summary.level_tests.map((test) => {
                                     const result = summary.results[test];
                                     return (
-                                        <li key={test} className="bg-acacia rounded-lg border-2 border-acacia-dark p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
+                                        <li key={test} className="bg-acacia rounded-lg border border-acacia-light/70 p-3 flex flex-col gap-1.5 text-sm" data-testid={`exam-test-${test}`}>
                                             <span className="font-bold text-amber-200">{sectionLabel(t, test)}</span>
                                             <span className="text-xs text-boxwood/80">
                                                 {result ? t('exam.lastResult', {correct: result.correct, total: result.total, level: t(`exam.levels.${result.level}`)})

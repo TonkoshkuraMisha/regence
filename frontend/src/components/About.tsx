@@ -126,7 +126,7 @@ export default function About() {
 
             <section className={sectionClass}>
                 <h2 className={headingClass}>{t('about.piecesTitle')}</h2>
-                <table className="w-full text-sm">
+                <table className="data-table w-full text-sm">
                     <thead>
                     <tr className="text-left text-boxwood/65 border-b border-amber-900/40">
                         <th className={cellClass}>{t('about.pieceSet')}</th>
@@ -154,7 +154,7 @@ export default function About() {
                 <p className="text-xs text-boxwood/65 mb-2">
                     {t('about.portraitsNote')}
                 </p>
-                <table className="w-full text-sm">
+                <table className="data-table w-full text-sm">
                     <thead>
                     <tr className="text-left text-boxwood/65 border-b border-amber-900/40">
                         <th className={cellClass}>{t('about.chessPlayer')}</th>

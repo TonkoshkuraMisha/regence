@@ -34,9 +34,9 @@ export function TournamentHistory({username}: { username: string }) {
 
     if (!items || items.length === 0) return null;
     return (
-        <section className="bg-[#1A120B] border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col gap-1.5"
+        <section className="bg-room-dark border border-amber-900/60 px-3 py-2.5 rounded shadow-inner flex flex-col gap-1.5"
                  data-testid="tournament-history">
-            <h3 className="text-boxwood/70 text-xs uppercase tracking-widest flex items-center gap-1">
+            <h3 className="text-boxwood/70 text-xs flex items-center gap-1">
                 <Trophy size={12}/> {t('tournaments.history')}
             </h3>
             <ul className="flex flex-col gap-1 text-sm">

@@ -495,7 +495,7 @@ export default function App() {
                             </button>
                             {isProfileOpen && (
                                 <div role="menu" aria-label={t('nav.settings')}
-                                     className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-1 z-50 text-sm font-medium">
+                                     className="absolute right-0 top-12 w-64 bg-acacia border-2 border-amber-900/80 rounded-lg shadow-2xl py-1 z-50 text-sm font-medium">
                                     {menuButton(<SettingsIcon size={16} className="text-amber-500"/>, t('nav.settings'), () => go('/settings'))}
                                     {menuButton(<Scale size={16} className="text-amber-500"/>, t('nav.about'), () => go('/about'))}
                                     {menuButton(<Bug size={16} className="text-amber-500"/>, t('nav.reportProblem'), openReport, 'report-problem-menu')}
@@ -525,7 +525,7 @@ export default function App() {
 
                             {isProfileOpen && (
                                 <div
-                                    className="absolute right-0 top-12 w-64 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl py-2 z-50 text-boxwood-light">
+                                    className="absolute right-0 top-12 w-64 bg-acacia border-2 border-amber-900/80 rounded-lg shadow-2xl py-2 z-50 text-boxwood-light">
                                     <div className="px-4 py-2.5 border-b border-amber-900/40 flex items-center gap-3">
                                         <PlayerAvatar username={username} avatar={userProfile.avatar}
                                                       className="w-10 h-10 rounded border border-amber-900/50 shadow"/>

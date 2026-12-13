@@ -329,7 +329,7 @@ export function MessagesPage() {
                 <h1 className="text-xl font-bold flex items-center gap-2"><MessageSquare size={20}/> {t('dm.title')}</h1>
                 <RulesLink/>
             </div>
-            <div className="grid md:grid-cols-[260px_1fr] gap-4 bg-[#1A120B]/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]">
+            <div className="grid md:grid-cols-[260px_1fr] gap-4 bg-room-dark/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]">
                 <aside className={username ? 'hidden md:block' : 'block'}>
                     <ConversationList items={items} active={username}/>
                     <DmSettingsPanel/>

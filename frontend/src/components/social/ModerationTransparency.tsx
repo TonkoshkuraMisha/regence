@@ -39,7 +39,7 @@ export function ModerationTransparency() {
     }, [days]);
 
     const table = (counts: Record<string, number>, label: (key: string) => string) => (
-        <table className="text-sm">
+        <table className="data-table text-sm">
             <tbody>
             {rows(counts).map(([key, count]) => (
                 <tr key={key}><td className={CELL}>{label(key)}</td><td className="py-1 text-right tabular-nums">{number(count)}</td></tr>

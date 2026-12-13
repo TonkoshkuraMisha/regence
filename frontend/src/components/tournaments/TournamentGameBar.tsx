@@ -49,7 +49,7 @@ function StandingsOverlay({tournament, onClose}: { tournament: Tournament; onClo
         : tournament.players.map((p) => ({seat: p.seat, place: p.place ?? p.seat, points: p.eliminated_round ? '×' : ''}));
     return (
         <div ref={panel} role="dialog" aria-label={t('tournaments.crosstable')} data-testid="tournament-standings-overlay"
-             className="absolute inset-x-0 top-full mt-1 z-40 max-h-[60vh] overflow-y-auto rounded-md border border-amber-700/60 bg-[#1A120B] p-2 shadow-xl">
+             className="absolute inset-x-0 top-full mt-1 z-40 max-h-[60vh] overflow-y-auto rounded-md border border-amber-700/60 bg-room-dark p-2 shadow-xl">
             <div className="flex items-center justify-between mb-1">
                 <strong className="text-amber-200 text-sm">{t('tournaments.crosstable')}</strong>
                 <button type="button" onClick={onClose} aria-label={t('tournaments.closeTable')} title={t('tournaments.closeTable')}

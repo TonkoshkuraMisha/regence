@@ -18,7 +18,7 @@ import type {Master, MasterColor, MasterGameStart, MasterOrder} from '../../serv
 import {eventTitle, guestAbout, guestName} from '../../services/timeMachine';
 
 // Shared look of a page section card.
-const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark';
+const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
 // List sort orders (MasterOrder values) and colour choice for the game; labels - masters.orders.* and masters.colors.*.
 const ORDERS: MasterOrder[] = ['strength', 'years', 'name'];
 const COLORS: MasterColor[] = ['white', 'black', 'random'];

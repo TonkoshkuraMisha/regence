@@ -261,7 +261,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
 
     if (phase === 'examIntro' || phase === 'done') {
         return (
-            <div className="max-w-xl mx-auto bg-acacia p-5 rounded-lg border-2 border-acacia-dark text-boxwood-light flex flex-col gap-3"
+            <div className="max-w-xl mx-auto bg-acacia p-5 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3"
                  data-testid={phase === 'done' ? 'lesson-done' : 'lesson-exam-intro'}>
                 <h1 className="text-xl font-bold text-amber-200">{title}</h1>
                 {phase === 'examIntro' ? (
@@ -315,7 +315,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                     onMove={onMove}
                 />
             </div>
-            <div className="flex-1 w-full bg-acacia p-4 rounded-lg border-2 border-acacia-dark text-boxwood-light flex flex-col gap-3">
+            <div className="flex-1 w-full bg-acacia p-4 rounded-lg border border-acacia-light/70 text-boxwood-light flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-2">
                     <h1 className="text-lg font-bold text-amber-200">{phase === 'exam' ? `${title} · ${t('learn.examTitle')}` : title}</h1>
                     <span className="text-xs font-mono text-boxwood/70" data-testid="lesson-counter">{counter}</span>

@@ -37,7 +37,7 @@ export function SkillMap({username}: { username: string }) {
     const examLevelKey = `exam.levels.${data.exam?.level ?? ''}`;
 
     return (
-        <section className="bg-acacia rounded-lg border-2 border-acacia-dark p-4 flex flex-col gap-3 text-sm" data-testid="skill-map">
+        <section className="bg-acacia rounded-lg border border-acacia-light/70 p-4 flex flex-col gap-3 text-sm" data-testid="skill-map">
             <header className="flex flex-wrap items-baseline gap-2">
                 <h2 className="text-lg font-bold text-amber-200 flex items-center gap-1.5"><Target size={18}/> {t('skills.title')}</h2>
                 <span className="text-xs text-boxwood/70">{t('skills.private')}</span>

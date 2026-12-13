@@ -58,10 +58,10 @@ export function PromotionDialog({
                 }}
                 data-testid="promotion-dialog"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute w-max max-w-full bg-[#1A120B] border-2 border-amber-500 rounded-lg p-3 shadow-2xl flex flex-col items-center gap-2.5"
+                className="absolute w-max max-w-full bg-room-dark border-2 border-amber-500 rounded-lg p-3 shadow-2xl flex flex-col items-center gap-2.5"
             >
                 <div className="flex items-center justify-between w-full gap-3 px-1">
-                    <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                    <span className="text-xs font-bold text-amber-300">
                         {t('board.promotionTitle', {square: pendingPromotion.to})}
                     </span>
                     <button

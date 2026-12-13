@@ -743,7 +743,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
             </div>
 
             <div
-                className="w-full xl:w-110 2xl:w-120 xl:h-full bg-acacia p-3.5 rounded-lg shadow-heavy border-2 border-acacia-dark flex flex-col gap-2.5 text-boxwood-light shrink-0 xl:overflow-hidden">
+                className="w-full xl:w-110 2xl:w-120 xl:h-full bg-acacia p-3.5 rounded-lg shadow-heavy border border-acacia-light/70 flex flex-col gap-2.5 text-boxwood-light shrink-0 xl:overflow-hidden">
 
                 <div className="flex items-center justify-between gap-2 border-b border-acacia-light pb-2.5 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -757,7 +757,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                         </button>
                         <div className="min-w-0">
                             <div
-                                className="text-xs tracking-wider uppercase text-boxwood/75 font-bold flex items-center gap-1.5">
+                                className="text-xs text-boxwood/75 font-bold flex items-center gap-1.5">
                                 <Sword size={13} className="text-amber-400"/> {t('viewer.studio')}
                             </div>
                             <div className="text-xs text-amber-300 mt-0.5 font-mono truncate">

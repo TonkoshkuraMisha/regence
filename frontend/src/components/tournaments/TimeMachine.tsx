@@ -23,7 +23,7 @@ import {LegendsSeason, LegendsWeek} from './LegendsWeek';
 import {showFailure} from '../../services/failures';
 
 // Shared look of a page section card.
-const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark';
+const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
 /**
  * Timeline periods - by eras of tournament life: the first tournaments, the classics of the end of the century, the years before the world war and
  * the interwar time. A period starts at the given year and lasts until the next one; the last - to the end of the timeline.

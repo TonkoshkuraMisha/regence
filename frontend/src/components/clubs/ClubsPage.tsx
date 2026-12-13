@@ -90,7 +90,7 @@ export function ClubsPage() {
                             <label className="flex flex-col gap-1">
                                 <span className="text-boxwood/80">{t('clubs.code')}</span>
                                 <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={20}
-                                       data-testid="club-code" className={`${FIELD} uppercase tracking-widest`}/>
+                                       data-testid="club-code" className={`${FIELD}  `}/>
                             </label>
                             <Button type="submit" data-testid="club-join">{t('clubs.join')}</Button>
                         </form>

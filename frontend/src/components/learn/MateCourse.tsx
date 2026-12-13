@@ -228,7 +228,7 @@ export function MateCoursePage() {
                                 <li key={c.code}>
                                     {c.available > 0 ? (
                                         <Link to={`/learn/mates/${c.code}`} data-testid={`mates-item-${c.code}`}
-                                              className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border-2 border-acacia-dark hover:border-amber-500">
+                                              className="flex items-center justify-between gap-2 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
                                             <span>{i + 1}. {themeText(c.code, 'name', t)}</span>
                                             {done && <Check size={16} className="text-emerald-400"/>}
                                         </Link>
