@@ -895,14 +895,23 @@ export default function Chessboard() {
         handleResetSandbox();
     };
 
+    // The game as the last render saw it, for a handler that waits on the player (tasks 39.68, 39.74): after an await the
+    // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
+    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render, like navigationRef.
+    const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
+    liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
+
     // Cancelling a game: against a human before the second ply, the server decides (abort_game -> game_over with the result
     // '*'); a casual bot game before the player's first move (task 44.7) ends here with no result - nothing is saved, the
-    // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set).
+    // bot stops, the snapshot goes (the live-game effect below clears it once gameOverResult is set). A ladder or tournament
+    // game waits for the server first; its answer then changes only the same game still in progress (task 39.74).
     const handleAbortGame = () => {
         if (activeBot && !gameId) {
             if (!canAbortBotGame || abortingRef.current) return;
             abortingRef.current = true;
             setAborting(true);
+            const asked = liveGameRef.current;
+            const askedBotGame = botGameGeneration();
             void (async () => {
                 try {
                     // A ladder or tournament game is cancelled on the server too: its session goes, the game stays unplayed.
@@ -917,6 +926,9 @@ export default function Chessboard() {
                     abortingRef.current = false;
                     setAborting(false);
                 }
+                // The server's answer may come after the game ended or another began (task 39.74): the real result stays.
+                const now = liveGameRef.current;
+                if (now.gameOverResult || now.activeBot !== asked.activeBot || botGameGeneration() !== askedBotGame) return;
                 setPendingPromotion(null);
                 setPremove(null);
                 setGameOverResult('*');
@@ -945,12 +957,6 @@ export default function Chessboard() {
             else startHistoricalBotGame(activeBot, nextColor, startFen);
         }
     };
-
-    // The game as the last render saw it, for a handler that waits on the player (task 39.68): after an await the
-    // handler's own closure holds the values from before the question, and the game may have ended meanwhile (a flag, the
-    // bot's mate, the server's game_over) or moved on (the bot's reply). Written on every render, like navigationRef.
-    const liveGameRef = useRef({gameId, activeBot, game, myColor, gameOverResult});
-    liveGameRef.current = {gameId, activeBot, game, myColor, gameOverResult};
 
     // Resignation (after confirmation): in a game against a human the server announces the result (resign -> game_over), in a game against a
     // bot the result is set at once and the game is saved with the reason "resignation". The answer acts on the game as it is
