@@ -62,7 +62,16 @@ from src.models.moderation import OPEN_CHEAT_REVIEW_WHERE, OWNER_ACTIONS, Modera
 from src.models.social import DirectMessage, Post, PostComment
 from src.models.team import Team
 from src.models.user import User
-from src.services import arena_awards, game_chat_log, notifications, rating_ledger, sponsors, study_room, two_factor
+from src.services import (
+    arena_awards,
+    arena_chat,
+    game_chat_log,
+    notifications,
+    rating_ledger,
+    sponsors,
+    study_room,
+    two_factor,
+)
 
 REASONS = ("cheating", "abuse", "spam", "other")  # reasons for a report that a player can choose
 ACTIONS = ("dismiss", "warn", "chat_ban", "mark_cheater", "clear_cheater", "accept", "hide", "release",
@@ -89,6 +98,7 @@ CHAT_BAN_HOURS = 24  # for how many hours a chat_ban decision disables communica
 FLAG_REVIEW_AFTER_DAYS = 60
 PERIODIC_CONTEXT = "periodic"
 STUDY_CONTEXT = "study:"  # the context of a report on a study room message: "study:<room code>" (task 46.2)
+ARENA_CHAT_CONTEXT = "arena:"  # a report on a tournament chat line: "arena:<root arena id>" (arena_chat, 13.12.2026)
 RESTORED_TRUST = 100  # trust after the flag is removed: not lower than the starting value of users.trust_factor
 # Decisions that need the moderator's reason in the audit log: the unfair-play flag closes arenas and leaderboards and
 # takes back the rating of the player's victims, so it is never set without a written "why" (task 35.5).
@@ -131,7 +141,8 @@ def ensure_may_write(user: User) -> None:
 
 
 async def report(db: AsyncSession, reporter: User, target: User, kind: str, reason: str, comment: str | None,
-                 message_text: str | None = None, game_id: int | None = None, study_code: str | None = None) -> Report:
+                 message_text: str | None = None, game_id: int | None = None, study_code: str | None = None,
+                 arena_id: int | None = None) -> Report:
     """
     A report against a player or a chat message. One cannot report oneself; from one player against another there is one open
     report (an open request of any kind counts, including a report on their text). The comment and the copy of the message
@@ -139,7 +150,8 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     (game_chat_log, task 39.14): message_verified is true only when the reported player wrote exactly this text in that
     game; a text the server never relayed is kept but marked unverified, so it cannot pass for the player's words.
     A study room message (study_code, task 46.2) is checked the same way against the room's chat and the host's question
-    (study_room.said) and the room is kept in the request's context as "study:<code>".
+    (study_room.said) and the room is kept in the request's context as "study:<code>". A tournament chat line (arena_id,
+    the root arena) is checked against the chat's copy (arena_chat.said) and kept as "arena:<id>".
     """
     if kind not in ("player", "message") or reason not in REASONS:
         raise DomainError("report_invalid")
@@ -154,12 +166,15 @@ async def report(db: AsyncSession, reporter: User, target: User, kind: str, reas
     if kind == "message" and text is not None:
         if study_code is not None:
             verified = await study_room.said(study_code, target.id, target.username, message_text or "")
+        elif arena_id is not None:
+            verified = await arena_chat.said(arena_id, target.id, message_text or "")
         else:
             verified = game_id is not None and await game_chat_log.said(game_id, target.id, message_text or "")
     item = Report(kind=kind, reporter_id=reporter.id, target_id=target.id, reason=reason,
                   comment=" ".join((comment or "").split())[:300] or None,
                   message_text=text, message_verified=verified, game_id=game_id,
-                  context=f"{STUDY_CONTEXT}{study_code}" if study_code else None)
+                  context=(f"{STUDY_CONTEXT}{study_code}" if study_code
+                           else f"{ARENA_CHAT_CONTEXT}{arena_id}" if arena_id is not None else None))
     db.add(item)
     await db.commit()
     await db.refresh(item)

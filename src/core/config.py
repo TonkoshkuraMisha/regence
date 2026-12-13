@@ -301,6 +301,8 @@ class Settings(BaseSettings):
     COMMUNITY_URL: str = ""
     # "Report a problem": reports per window from an address (or per player); invite code checks - from an address.
     RATE_LIMIT_FEEDBACK: int = 5
+    # The tournament chat (src/services/arena_chat.py): lines a player may write per RATE_LIMIT_WINDOW_S.
+    RATE_LIMIT_ARENA_CHAT: int = 12
     RATE_LIMIT_FEEDBACK_WINDOW_S: int = 3600
     RATE_LIMIT_INVITE_CHECK: int = 20
     # E-mails with links (e-mail confirmation, password reset): no more than N requests per address and per IP per window.

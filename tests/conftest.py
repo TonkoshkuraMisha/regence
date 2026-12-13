@@ -135,6 +135,9 @@ class MockPipeline:
     def rpush(self, name, *values):
         self.commands.append(("rpush", name, values))
 
+    def xadd(self, name, fields, maxlen=None, approximate=True):
+        self.commands.append(("xadd", name, fields, maxlen, approximate))
+
     def lpush(self, name, *values):
         self.commands.append(("lpush", name, values))
 
@@ -152,7 +155,10 @@ class MockPipeline:
                 self.commands = []
                 from redis.exceptions import WatchError
                 raise WatchError("Watched variable changed (MockAsyncRedis.conflict_next_watched)")
+        replies = []          # one per queued command: XADD's entry id, None for the rest (no caller reads them)
         for cmd in self.commands:
+            replies.append(await self.redis.xadd(cmd[1], cmd[2], maxlen=cmd[3], approximate=cmd[4])
+                           if cmd[0] == "xadd" else None)
             if cmd[0] == "hset":
                 mapping = dict(cmd[4] or {})
                 if cmd[2] is not None:
@@ -185,6 +191,7 @@ class MockPipeline:
             elif cmd[0] == "hdel":
                 await self.redis.hdel(cmd[1], *cmd[2])
         self.commands = []
+        return replies
 
     async def sismember(self, name, value):
         return str(value) in self.redis.sets.get(name, set())
@@ -233,6 +240,9 @@ class MockAsyncRedis:
         self.lists = {}
         self.kv = {}
         self.zsets = {}
+        # Streams (XADD/XRANGE - the tournament chat): name -> [(id, fields)], ids "ms-seq" growing as in Redis.
+        self.streams = {}
+        self._stream_last = (0, 0)
 
     def conflict_next_watched(self, times: int = 1) -> None:
         """The next `times` WATCH/MULTI transactions fail with WatchError, as if another client wrote a watched key."""
@@ -291,7 +301,7 @@ class MockAsyncRedis:
     async def delete(self, *names):
         count = 0
         for name in names:
-            for container in (self.store, self.sets, self.lists, self.kv, self.zsets):
+            for container in (self.store, self.sets, self.lists, self.kv, self.zsets, self.streams):
                 if name in container:
                     del container[name]
                     count += 1
@@ -344,7 +354,29 @@ class MockAsyncRedis:
         return name in self.kv
 
     async def expire(self, name, time):
-        return any(name in c for c in (self.store, self.sets, self.lists, self.kv, self.zsets))
+        return any(name in c for c in (self.store, self.sets, self.lists, self.kv, self.zsets, self.streams))
+
+    async def xadd(self, name, fields, maxlen=None, approximate=True):
+        import time as _time
+        ms = int(_time.time() * 1000)
+        last_ms, last_seq = self._stream_last
+        self._stream_last = (ms, 0) if ms > last_ms else (last_ms, last_seq + 1)
+        entry_id = f"{self._stream_last[0]}-{self._stream_last[1]}"
+        entries = self.streams.setdefault(name, [])
+        entries.append((entry_id, dict(fields)))
+        if maxlen is not None and len(entries) > maxlen:
+            del entries[:len(entries) - maxlen]
+        return entry_id
+
+    async def xrange(self, name, min="-", max="+", count=None):
+        def key(entry_id):
+            ms, seq = entry_id.split("-")
+            return int(ms), int(seq)
+        exclusive = min.startswith("(")
+        low = None if min == "-" else key(min.lstrip("("))
+        found = [(entry_id, fields) for entry_id, fields in self.streams.get(name, [])
+                 if low is None or key(entry_id) > low or (not exclusive and key(entry_id) == low)]
+        return found[:count] if count else found
 
     async def publish(self, channel, message):
         self.published = getattr(self, "published", [])
