@@ -1742,7 +1742,7 @@ export default function Chessboard() {
                     className="object-contain select-none transition-transform duration-75"
                     style={styleProps}
                     draggable={false}
-                    alt={pieceName(piece as BoardPiece, t as Translate)}
+                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                 />
             </div>
         );
