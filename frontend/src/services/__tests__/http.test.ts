@@ -126,6 +126,21 @@ describe('a refused token is refreshed once (task 43.10)', () => {
             ['/profile/me', 'Bearer old'], ['/auth/refresh', undefined], ['/profile/me', 'Bearer fresh']]);
     });
 
+    it('the coded refusal (not_authenticated, PR #976) is refreshed and repeated like the old bare one', async () => {
+        setToken('old');
+        const refused = {status: 401, body: {detail: {code: 'not_authenticated', params: {}, message: 'Could not validate credentials'}}};
+        const seen = serve([refused, {status: 200, body: {id: 3}}], {status: 200, body: {access_token: 'fresh'}});
+        expect(await apiRequest<{ id: number }>('/profile/me')).toEqual({id: 3});
+        expect(seen.map((s) => s.auth)).toEqual(['Bearer old', undefined, 'Bearer fresh']);
+    });
+
+    it('a visitor without a token gets the 401 back and nothing is refreshed (no loop)', async () => {
+        setToken(null);
+        const seen = serve([{status: 401, body: {detail: {code: 'not_authenticated', params: {}}}}], {status: 200, body: {access_token: 'x'}});
+        expect((await apiResponse('/tournaments')).status).toBe(401);
+        expect(seen.map((s) => s.url.split('/api/v1')[1])).toEqual(['/tournaments']);
+    });
+
     it('no session: the 401 comes back and the player is logged out', async () => {
         setToken('old');
         serve([{status: 401}], {status: 401});

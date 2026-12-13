@@ -181,3 +181,10 @@ def test_a_bad_token_and_no_token_are_refused_alike(client):
     bad = client.get(f"{settings.API_V1_STR}/profile/me", headers={"Authorization": "Bearer nonsense"})
     none = client.get(f"{settings.API_V1_STR}/profile/me")
     assert (bad.status_code, bad.json()["detail"]["code"]) == (none.status_code, none.json()["detail"]["code"])
+
+
+@pytest.mark.parametrize("header", ["Basic eDp5", "Bearer ", "Bearer"])
+def test_a_malformed_authorization_header_gets_the_coded_refusal(client, header):
+    """Not a bearer token at all (another scheme, an empty token): the scheme yields no token, the answer is the coded 401."""
+    answer = client.get(f"{settings.API_V1_STR}/profile/me", headers={"Authorization": header})
+    assert (answer.status_code, answer.json()["detail"]["code"]) == (401, "not_authenticated")
