@@ -14,6 +14,7 @@ import {errorMessage} from '../services/apiErrors';
 import {profileApi} from '../services/profile';
 import type {LeaderboardEntry, RatingCategory} from '../services/profile';
 import {buttonClasses} from './ui/Button';
+import {NAME_WRAP} from './PlayerNameLink';
 
 /** How many top players the table shows. */
 const LEADERBOARD_SIZE = 50;
@@ -179,7 +180,7 @@ export default function Leaderboard() {
                                                     "Open" button in every row (visual pass, step 10). */}
                                                 <Link to={`/profile/${encodeURIComponent(player.username)}`}
                                                       onClick={(e) => e.stopPropagation()}
-                                                      className="block truncate max-w-[9rem] sm:max-w-none font-bold text-base text-amber-200 group-hover:text-white hover:underline underline-offset-2 transition rounded focus-visible:outline-2 focus-visible:outline-amber-300">
+                                                      className={`block ${NAME_WRAP} whitespace-normal max-w-[9rem] sm:max-w-none font-bold text-base text-amber-200 group-hover:text-white hover:underline underline-offset-2 transition rounded focus-visible:outline-2 focus-visible:outline-amber-300`}>
                                                     {player.username}
                                                 </Link>
                                                 <PlayerMarks sponsor={player.sponsor} podium={player.podium}/>
