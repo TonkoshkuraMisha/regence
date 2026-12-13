@@ -141,6 +141,18 @@ describe('a signed-out visitor', () => {
         expect(asked.some((path) => path.endsWith('/tournaments') || path.endsWith('/tournaments/career'))).toBe(false);
         expect(screen.getByTestId('arenas-link')).toBeInTheDocument();
     });
+
+    it('sees one note with sign-in instead of "my tournaments", the career and the creation form (visual pass, step 9)', async () => {
+        setToken(null);
+        stub({'/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}), '/bots/personalities': () => []});
+        render(<MemoryRouter><TournamentsPage/></MemoryRouter>);
+        await act(async () => {});
+        expect(screen.getByTestId('guest-notice')).toHaveTextContent('Sign in to play a tournament');
+        expect(screen.queryByTestId('my-tournaments')).toBeNull();
+        expect(screen.queryByTestId('create-tournament')).toBeNull();
+        expect(screen.queryByTestId('career')).toBeNull();
+        expect(screen.getByTestId('time-machine-link')).toBeInTheDocument();
+    });
 });
 
 describe('creating a tournament', () => {

@@ -4677,6 +4677,7 @@ export const uk: Messages = {
         timeControl: 'Контроль часу',
         create: 'Створити турнір',
         myTournaments: 'Мої турніри',
+        guest: 'Увійдіть, щоб зіграти турнір із майстрами минулого: ваші партії, місця й кар\'єра зберігаються в профілі.',
         none: 'Турнірів ще немає.',
         statuses: {active: 'Триває', finished: 'Завершено'},
         placeOf: '{place} місце з {size}',
