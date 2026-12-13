@@ -85,7 +85,8 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
     const [strength, setStrength] = useState<StrengthBand | ''>('');
     // After registration the player is already signed in: a welcome window, closing the window is also sign-in.
     const [welcome, setWelcome] = useState<{ token: string; rating: number } | null>(null);
-    // One identity per welcome and props, so the Esc listener below is not re-registered on every render (task 44.10).
+    // One identity while welcome and the props stay the same (task 44.10): the modal's own updates (typing) no longer
+    // re-register the Esc listener below; a parent that passes new inline callbacks still renews it, harmlessly.
     const onClose = useMemo(() => (welcome ? () => onSuccess(welcome.token) : onCloseProp), [welcome, onSuccess, onCloseProp]);
     // "Forgot password?" (task 17.5): an email with a link to the linked e-mail.
     const [forgot, setForgot] = useState(false);
