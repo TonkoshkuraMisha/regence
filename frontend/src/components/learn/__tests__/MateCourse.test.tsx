@@ -117,7 +117,7 @@ describe('Mating patterns course', () => {
         expect(await screen.findByTestId('course-failed', {}, {timeout: 5000})).toBeInTheDocument();
         expect(screen.queryByTestId('explorer-controls')).toBeNull();
         await play('d2', 'd8');  // the solution move from the arrow — on the board
-        expect(cell('d8').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(cell('d8').querySelector('img')?.getAttribute('alt')).toBe('white rook');
         expect(screen.getByTestId('explorer-back')).not.toBeDisabled();
     }, SLOW_FLOW_TIMEOUT_MS);
 
@@ -155,7 +155,7 @@ describe('Mating patterns course', () => {
         expect(screen.getByTestId('replay-line-played')).toHaveTextContent(/Refutation of .*d5/);
         fireEvent.click(screen.getByTestId('replay-line-solution'));
         fireEvent.click(screen.getByTestId('replay-forward'));
-        expect(cell('d8').querySelector('img')?.getAttribute('alt')).toBe('wr');
+        expect(cell('d8').querySelector('img')?.getAttribute('alt')).toBe('white rook');
 
         fireEvent.click(screen.getByTestId('mates-exam-next'));
         await waitFor(() => expect(screen.getByTestId('mates-exam-status')).toHaveTextContent('Puzzle 2 of 2'));

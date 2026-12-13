@@ -54,7 +54,7 @@ describe('LessonPlayer', () => {
         move('d5e7');  // after the player's move it is Black's turn, but the board must not turn over
         expect(topLeftSquare()).toBe('a8');
         await tick(700);
-        expect(pieceOn('h8')).toBe('bk');
+        expect(pieceOn('h8')).toBe('black king');
         expect(topLeftSquare()).toBe('a8');
     });
 
@@ -69,9 +69,9 @@ describe('LessonPlayer', () => {
         next();
 
         // 2. Demonstration: the knight jumps to c7 and takes the rook.
-        expect(pieceOn('b5')).toBe('wn');
+        expect(pieceOn('b5')).toBe('white knight');
         await tick(8000);
-        expect(pieceOn('a8')).toBe('wn');
+        expect(pieceOn('a8')).toBe('white knight');
         expect(screen.getByRole('button', {name: 'Show again'})).toBeEnabled();
         next();
 
@@ -79,11 +79,11 @@ describe('LessonPlayer', () => {
         expect(screen.getByRole('button', {name: 'Next'})).toBeDisabled();
         move('d5f6');
         expect(screen.getByTestId('lesson-feedback')).toHaveTextContent('the g7 pawn simply takes the knight');
-        expect(pieceOn('d5')).toBe('wn');  // the wrong move is not applied
+        expect(pieceOn('d5')).toBe('white knight');  // the wrong move is not applied
         move('d5e7');
         expect(screen.getByTestId('lesson-feedback')).toHaveTextContent('Check and an attack on the queen');
         await tick(700);
-        expect(pieceOn('h8')).toBe('bk');
+        expect(pieceOn('h8')).toBe('black king');
         expect(screen.getByText('Now continue the line.')).toBeInTheDocument();
         move('e7c8');
         expect(screen.getByTestId('lesson-feedback')).toHaveTextContent('The queen is won.');

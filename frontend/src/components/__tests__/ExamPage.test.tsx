@@ -86,21 +86,21 @@ describe('diagnostic exam', () => {
         expect(screen.getByTestId('exam-progress')).toHaveTextContent('Position 1 of 2');
         expect(screen.getByTestId('exam-points')).toHaveTextContent('Points: 1');
         expect(screen.getByTestId('exam-flash')).toHaveTextContent('Correct! +1');
-        expect(pieceOn('e8')).toBe('wr');
+        expect(pieceOn('e8')).toBe('white rook');
         expect(screen.getByTestId('exam-skip')).toBeDisabled();
         await wait(EXAM_REPLY_MS);
-        expect(pieceOn('e8')).toBe('br');
+        expect(pieceOn('e8')).toBe('black rook');
         expect(screen.getByTestId('exam-progress')).toHaveTextContent('Position 1 of 2');
 
         // The mating move: the mate is visible on the board, and only after a pause — the next position.
         await play('e1', 'e8');
         expect(screen.getByTestId('exam-flash')).toHaveTextContent('Solved! +1');
         expect(screen.getByTestId('exam-points')).toHaveTextContent('Points: 2');
-        expect(pieceOn('e8')).toBe('wr');
+        expect(pieceOn('e8')).toBe('white rook');
         expect(screen.getByTestId('exam-progress')).toHaveTextContent('Position 1 of 2');
         await wait(EXAM_NEXT_MS);
         expect(screen.getByTestId('exam-progress')).toHaveTextContent('Position 2 of 2');
-        expect(pieceOn('d1')).toBe('wq');
+        expect(pieceOn('d1')).toBe('white queen');
 
         await act(async () => fireEvent.click(screen.getByTestId('exam-skip')));
         const moves = calls.filter(([u]) => u.endsWith('/F/move')).map(([, body]) => body);
@@ -139,7 +139,7 @@ describe('diagnostic exam', () => {
         }));
         await play('e2', 'e8');
         expect(screen.getByRole('alert')).toBeInTheDocument();
-        expect(pieceOn('e2')).toBe('wr');
+        expect(pieceOn('e2')).toBe('white rook');
         vi.stubGlobal('fetch', working);
         await play('e2', 'e8');
         expect(screen.getByTestId('exam-points')).toHaveTextContent('Points: 1');

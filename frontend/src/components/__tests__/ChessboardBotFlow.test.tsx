@@ -93,11 +93,11 @@ describe('the player delivers mate', () => {
         // The move list: a click on the first move shows the position after it, a repeated one on the same — changes nothing.
         fireEvent.click(screen.getByText('e4'));
         expect(pieceAt('d4')).toBeNull();
-        expect(pieceAt('e4')).toBe('wp');
+        expect(pieceAt('e4')).toBe('white pawn');
         fireEvent.click(screen.getByText('e4'));
         // A click on the last move returns to the live position.
         fireEvent.click(screen.getByText('Qh5#'));
-        expect(pieceAt('h5')).toBe('wq');
+        expect(pieceAt('h5')).toBe('white queen');
     });
 });
 
@@ -106,14 +106,14 @@ describe('taking back a move', () => {
         await startBotGame([{uci: 'e7e5', san: 'e5'}]);
         await playMove('e2', 'e4');
         await botReplies();
-        expect(pieceAt('e5')).toBe('bp');
+        expect(pieceAt('e5')).toBe('black pawn');
 
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Take back/}));
         });
         expect(pieceAt('e5')).toBeNull();
         expect(pieceAt('e4')).toBeNull();
-        expect(pieceAt('e2')).toBe('wp');
+        expect(pieceAt('e2')).toBe('white pawn');
     });
 });
 
@@ -135,7 +135,7 @@ describe('free board: taking back a move', () => {
         await act(async () => {
             fireEvent.click(screen.getByRole('button', {name: /Undo move/}));
         });
-        expect(pieceAt('e2')).toBe('wp');
+        expect(pieceAt('e2')).toBe('white pawn');
         expect(pieceAt('e4')).toBeNull();
     });
 });

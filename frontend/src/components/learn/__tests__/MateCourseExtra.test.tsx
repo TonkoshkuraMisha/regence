@@ -168,7 +168,7 @@ describe('mate course: final test', () => {
         fireEvent.click(screen.getByTestId('mates-exam-start'));
         await waitForRook();
         await play('d2', 'd8');
-        await waitFor(() => expect(cell('e8').querySelector('img')?.getAttribute('alt')).toBe('br'), {timeout: 5000});
+        await waitFor(() => expect(cell('e8').querySelector('img')?.getAttribute('alt')).toBe('black rook'), {timeout: 5000});
         await play('d8', 'e8');
         expect(await screen.findByTestId('mates-exam-result', {}, {timeout: 5000})).toHaveTextContent('1');
         expect(screen.getByTestId('mates-exam-start')).toBeInTheDocument();

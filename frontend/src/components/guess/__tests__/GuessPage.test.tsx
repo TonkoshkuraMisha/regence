@@ -156,7 +156,7 @@ describe('Guess the master\'s move', () => {
         expect(await screen.findByTestId('guess-score')).toHaveTextContent('0');
         expect(screen.queryByTestId('explorer-controls')).toBeNull();
         await play('f3', 'e5');  // the master's move played after the answer is analysis, not a second answer
-        expect(cell('e5').querySelector('img')?.getAttribute('alt')).toBe('wn');
+        expect(cell('e5').querySelector('img')?.getAttribute('alt')).toBe('white knight');
         expect(screen.getByTestId('explorer-back')).not.toBeDisabled();
         expect((fetchMock.mock.calls as unknown as [string, RequestInit][]).filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
     });

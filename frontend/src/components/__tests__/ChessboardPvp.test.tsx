@@ -233,6 +233,16 @@ describe('events of another game', () => {
     });
 });
 
+describe('the pieces on the board have names (task 45.19, E-13)', () => {
+    it('a piece\'s picture is named in words for a screen reader, not "wp"', async () => {
+        renderBoard({'/profile/games/my-active': () => ({...MATCH, active: true})});
+        await emitAct('match_found', MATCH);
+        expect(screen.getAllByAltText('white pawn')).toHaveLength(8);
+        expect(screen.getAllByAltText('black knight')).toHaveLength(2);
+        expect(screen.queryByAltText('wp')).toBeNull();
+    });
+});
+
 describe('draw offer', () => {
     it('is restored from the game snapshot and cleared by a reply move', async () => {
         const snapshot = {...MATCH, pgn: '1. e4 e5', state_version: 2, draw_offer_from: 2};

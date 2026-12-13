@@ -118,9 +118,9 @@ import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs'
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
 import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
 import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
-import {squareLabel} from '../services/a11y/speech';
+import {squareLabel, pieceName} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
-import type {Translate} from '../services/a11y/speech';
+import type {Translate, BoardPiece} from '../services/a11y/speech';
 import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
@@ -1722,7 +1722,7 @@ export default function Chessboard() {
                     className="object-contain select-none transition-transform duration-75"
                     style={styleProps}
                     draggable={false}
-                    alt={`${piece.color}${piece.type}`}
+                    alt={pieceName(piece as BoardPiece, t as Translate)}
                 />
             </div>
         );

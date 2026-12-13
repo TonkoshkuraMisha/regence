@@ -142,7 +142,7 @@ describe('GameViewer', () => {
                 </Routes>
             </MemoryRouter>,
         );
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
         const urls = fetchMock.mock.calls.map(([url]) => url.toString());
         expect(urls.some((u) => u.endsWith('/api/v1/library/games/7/pgn'))).toBe(true);
         expect(urls.some((u) => u.includes('/analysis/game/') || u.includes('/guess/game/') || u.includes('/profile/games/'))).toBe(false);
@@ -166,7 +166,7 @@ describe('GameViewer', () => {
                     </Routes>
                 </MemoryRouter>,
             );
-            await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+            await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
             expect(await screen.findByTestId('personal-badge-4')).toBeTruthy();
             const calls = fetchMock.mock.calls.map(([url, init]) => [url.toString(), init as RequestInit | undefined] as const);
             const pgnCall = calls.find(([url]) => url.endsWith('/api/v1/imports/games/7/pgn'));
@@ -185,7 +185,7 @@ describe('GameViewer', () => {
 
         expect((await screen.findAllByText('alice')).length).toBeGreaterThan(0);
         expect(screen.getAllByText('bob').length).toBeGreaterThan(0);
-        expect(pieceOn('h4')).toBe('b q');
+        expect(pieceOn('h4')).toBe('black queen');
         expect(pieceOn('d8')).toBeNull();
         // Accessibility (task 26.3): squares are labelled with words, the board with a description of the position.
         expect(document.querySelector('[data-square="h4"]')).toHaveAttribute('aria-label', 'h4, black queen');
@@ -197,38 +197,38 @@ describe('GameViewer', () => {
     it('navigation buttons: start, forward, back, end', async () => {
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
 
         fireEvent.click(screen.getByTitle('Start of the game'));
-        await expectPiece('d8', 'b q');
-        await expectPiece('f2', 'w p');
+        await expectPiece('d8', 'black queen');
+        await expectPiece('f2', 'white pawn');
 
         fireEvent.click(screen.getByTitle('Move forward'));
-        await expectPiece('f3', 'w p');
+        await expectPiece('f3', 'white pawn');
         await expectPiece('f2', null);
 
         fireEvent.click(screen.getByTitle('End of the game'));
-        await expectPiece('h4', 'b q');
+        await expectPiece('h4', 'black queen');
         fireEvent.click(screen.getByTitle('Move back'));
-        await expectPiece('d8', 'b q');
-        await expectPiece('g4', 'w p');
+        await expectPiece('d8', 'black queen');
+        await expectPiece('g4', 'white pawn');
     });
 
     it('keyboard arrows page through the moves', async () => {
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
 
         fireEvent.keyDown(window, {key: 'ArrowUp'});
-        await expectPiece('f2', 'w p');
+        await expectPiece('f2', 'white pawn');
         fireEvent.keyDown(window, {key: 'ArrowRight'});
-        await expectPiece('f3', 'w p');
+        await expectPiece('f3', 'white pawn');
         fireEvent.keyDown(window, {key: 'ArrowRight'});
-        await expectPiece('e5', 'b p');
+        await expectPiece('e5', 'black pawn');
         fireEvent.keyDown(window, {key: 'ArrowLeft'});
         await expectPiece('e5', null);
         fireEvent.keyDown(window, {key: 'ArrowDown'});
-        await expectPiece('h4', 'b q');
+        await expectPiece('h4', 'black queen');
     });
 
     it('paging with arrows does not move the page: only the move list window scrolls', async () => {
@@ -236,7 +236,7 @@ describe('GameViewer', () => {
         const intoView = vi.spyOn(Element.prototype, 'scrollIntoView');
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
 
         for (const key of ['ArrowUp', 'ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowLeft']) {
             // The key is handled: the browser does not scroll the page itself.
@@ -256,12 +256,12 @@ describe('GameViewer', () => {
         const addListener = vi.spyOn(window, 'addEventListener');
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
 
         fireEvent.keyDown(window, {key: 'ArrowUp'});
-        await expectPiece('f2', 'w p');
+        await expectPiece('f2', 'white pawn');
         fireEvent.keyDown(window, {key: 'ArrowRight'});
-        await expectPiece('f3', 'w p');
+        await expectPiece('f3', 'white pawn');
 
         const keydownRegistrations = addListener.mock.calls.filter(([type]) => type === 'keydown');
         // Two window listeners, each registered once: Escape and the shared move keys.
@@ -272,7 +272,7 @@ describe('GameViewer', () => {
     it('right-button marks — a shared layer: colour by modifier, paging does not clear them, Escape clears them', async () => {
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
         const cell = (square: string) => document.querySelector(`[data-square="${square}"]`) as HTMLElement;
         const rightDrag = (from: string, to: string, init: Record<string, unknown> = {}) => {
             document.elementsFromPoint = () => [cell(from)];
@@ -303,7 +303,7 @@ describe('GameViewer', () => {
     it('the opening explorer opens by a button and requests the moves up to the shown position', async () => {
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
         expect(screen.queryByTestId('opening-explorer')).toBeNull();
         fireEvent.click(screen.getByTestId('explorer-toggle'));
         expect(await screen.findByTestId('opening-explorer')).toBeInTheDocument();
@@ -314,14 +314,14 @@ describe('GameViewer', () => {
     it('without selected moments there is no "Guess the move" button', async () => {
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}, guess: {ok: true, body: {positions: []}}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
         expect(screen.queryByTestId('guess-from-game')).toBeNull();
     });
 
     it('flipping the board changes the order of the squares', async () => {
         stubApi({pgn: {ok: true, text: FOOLS_MATE_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('h4')).toBe('b q'));
+        await waitFor(() => expect(pieceOn('h4')).toBe('black queen'));
 
         const firstSquare = () => document.querySelector('[data-square]')?.getAttribute('data-square');
         expect(firstSquare()).toBe('a8');
@@ -538,8 +538,8 @@ describe('GameViewer: a game from an arbitrary position', () => {
         renderViewer();
 
         // The final position: the king on e7, the rook on d8 — not the ordinary setup with these moves.
-        await waitFor(() => expect(pieceOn('e7')).toBe('b k'));
-        expect(pieceOn('d8')).toBe('w r');
+        await waitFor(() => expect(pieceOn('e7')).toBe('black king'));
+        expect(pieceOn('d8')).toBe('white rook');
         expect(pieceOn('e2')).toBeNull();
         expect(screen.getByText('40.')).toBeInTheDocument();
         expect(screen.getByText('41.')).toBeInTheDocument();
@@ -547,31 +547,31 @@ describe('GameViewer: a game from an arbitrary position', () => {
 
         // To the start of the game — the position from the FEN on the board.
         fireEvent.keyDown(window, {key: 'ArrowUp'});
-        await waitFor(() => expect(pieceOn('g8')).toBe('b k'));
-        expect(pieceOn('d1')).toBe('w r');
+        await waitFor(() => expect(pieceOn('g8')).toBe('black king'));
+        expect(pieceOn('d1')).toBe('white rook');
     });
 
     it('step navigation goes from the position from the FEN, the first move is Black\'s', async () => {
         stubApi({pgn: {ok: true, text: FROM_POSITION_PGN}});
         renderViewer();
-        await waitFor(() => expect(pieceOn('e7')).toBe('b k'));
+        await waitFor(() => expect(pieceOn('e7')).toBe('black king'));
         fireEvent.keyDown(window, {key: 'ArrowUp'});
-        await waitFor(() => expect(pieceOn('g8')).toBe('b k'));
+        await waitFor(() => expect(pieceOn('g8')).toBe('black king'));
 
         // 40... Kf8 — Black moves, the White rook is still on d1.
         fireEvent.keyDown(window, {key: 'ArrowRight'});
-        await waitFor(() => expect(pieceOn('f8')).toBe('b k'));
+        await waitFor(() => expect(pieceOn('f8')).toBe('black king'));
         expect(pieceOn('g8')).toBeNull();
-        expect(pieceOn('d1')).toBe('w r');
+        expect(pieceOn('d1')).toBe('white rook');
 
         // 41. Rd8+
         fireEvent.keyDown(window, {key: 'ArrowRight'});
-        await waitFor(() => expect(pieceOn('d8')).toBe('w r'));
+        await waitFor(() => expect(pieceOn('d8')).toBe('white rook'));
 
         // Back — again the position after Black's move.
         fireEvent.keyDown(window, {key: 'ArrowLeft'});
-        await waitFor(() => expect(pieceOn('d1')).toBe('w r'));
-        expect(pieceOn('f8')).toBe('b k');
+        await waitFor(() => expect(pieceOn('d1')).toBe('white rook'));
+        expect(pieceOn('f8')).toBe('black king');
 
         // Black's move stands in the Black column: the first row of the journal is "40. … Kf8".
         const firstRow = screen.getByText('40.').parentElement as HTMLElement;
