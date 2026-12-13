@@ -693,7 +693,10 @@ For each section: what it does → files → where the data comes from → how i
   events.
 - **New releases** (`frontend/src/services/releaseCheck.ts`, `staleBundle.ts`): an open tab checks whether index.html names
   a newer entry script (tab shown again, every 10 min) and reloads quietly outside a live game; a lazily loaded part
-  removed by a release reloads the page once (task 41.31, 41.35).
+  removed by a release reloads the page once (task 41.31, 41.35). Windows loaded on demand (sign-in, Google sign-up, new
+  terms, problem report) are `components/ui/lazyWindow.tsx` under `WindowErrorBoundary`: a chunk that fails to download
+  is a message with "Try again" (a fresh import) and "Close", never a blank client (task 39.69); both boundaries handle a
+  caught error through `services/renderErrors.ts`.
 - **Page translators** (`frontend/src/services/translateGuard.ts`, installed in `main.tsx` before the first render): the
   browser's automatic translation replaces text nodes React still holds; the guard keeps `insertBefore` /
   `removeChild` from throwing on such nodes, so a translated page keeps working instead of going blank (task 41.22).
