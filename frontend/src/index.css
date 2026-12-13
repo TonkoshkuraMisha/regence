@@ -103,6 +103,33 @@ body {
    with a rule under it, rows separated by a faint line and lit on hover, cells padded so figures do not touch. It lives
    in the components layer, so a utility on a cell (text-right, a width) still wins. */
 @layer components {
+    /* One look for every text field, number, date and select (visual pass, step 2): before it, nine files kept their own
+       copy of the field classes, in four shades. Width and padding overrides stay utilities at the call site. */
+    .field {
+        border-radius: var(--radius-md);
+        border: 1px solid color-mix(in oklab, var(--color-acacia-light) 90%, var(--color-amber-700));
+        background-color: color-mix(in oklab, var(--color-room-dark) 80%, black);
+        color: var(--color-boxwood-light);
+        padding: 0.375rem 0.625rem;
+        font-size: var(--text-sm);
+        line-height: var(--text-sm--line-height);
+        transition: border-color 120ms;
+    }
+
+    .field:hover {
+        border-color: var(--color-amber-800);
+    }
+
+    .field:focus {
+        border-color: var(--color-amber-500);
+        outline: none;
+    }
+
+    .field:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
     .data-table {
         width: 100%;
         font-variant-numeric: tabular-nums;
@@ -132,6 +159,24 @@ body {
     /* Tabular figures wherever numbers are set as data (font-mono) and in every table. */
     .font-mono, table {
         font-variant-numeric: tabular-nums;
+    }
+
+    /* Native controls everywhere (visual pass, step 2): the whole page is dark, so date and time pickers, number spinners,
+       scrollbars and checkboxes are drawn for a dark page, and every checkbox, radio and range is brass - one rule
+       instead of accent-* and scheme-* on each field (EventWizard did it field by field, task 47.5). */
+    :root {
+        color-scheme: dark;
+        accent-color: var(--color-amber-600);
+    }
+
+    /* A field the keyboard reached is outlined in brass; a field with its own focus style (a utility) keeps it. */
+    :is(input, select, textarea):focus-visible {
+        outline: 2px solid var(--color-amber-400);
+        outline-offset: 1px;
+    }
+
+    ::placeholder {
+        color: color-mix(in oklab, var(--color-boxwood-dark) 75%, transparent);
     }
 
     select {

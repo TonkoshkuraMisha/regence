@@ -4,7 +4,8 @@
 
 import {describe, expect, it} from 'vitest';
 import {
-    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, incomingDrawOffer, snapshotClocks, snapshotPlayers, versionStep,
+    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers,
+    versionStep,
 } from '../gameSnapshot';
 import {status} from '../status';
 
@@ -66,5 +67,23 @@ describe('drawStatusAfterMove', () => {
         expect(drawStatusAfterMove(sent, true)).toBe(sent);
         expect(drawStatusAfterMove(other, true)).toBe(other);
         expect(drawStatusAfterMove(null, false)).toBeNull();
+    });
+});
+
+describe('snapshotArena', () => {
+    it('names the arena of a snapshot that carries one, as a number', () => {
+        expect(snapshotArena({arena_id: 12}, null, true)).toBe(12);
+        expect(snapshotArena({arena_id: '12'}, 4, false)).toBe(12);
+    });
+
+    it('a new game without arena_id is no arena game; the same game polled over HTTP keeps its arena', () => {
+        expect(snapshotArena({}, 12, true)).toBeNull();
+        expect(snapshotArena({}, 12, false)).toBe(12);
+        expect(snapshotArena({arena_id: null}, 12, false)).toBe(12);
+    });
+
+    it('a broken id is not an arena', () => {
+        expect(snapshotArena({arena_id: 'x'}, null, true)).toBeNull();
+        expect(snapshotArena({arena_id: 0}, null, true)).toBeNull();
     });
 });

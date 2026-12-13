@@ -35,7 +35,7 @@ school, watch games and browse the library. Nothing of a guest is saved: no rati
 
 ### Creating an account
 
-Open **Log in → Sign up**. You choose a username and a password and accept the terms, community rules and privacy
+Open **Log in** and choose the **Sign up** tab at the top (what you already typed stays). You choose a username and a password and accept the terms, community rules and privacy
 summary. During the beta, sign-up may need an invite code.
 
 - **Age.** Players aged 16 and older register themselves. A younger player is registered by a parent or guardian in
@@ -58,6 +58,8 @@ summary. During the beta, sign-up may need an invite code.
 
 - **The header menu** has seven groups: **Play, Puzzles, School, Trainers, Watch, Community, Tools.** Each opens a list
   of pages. On a phone the menu opens as a panel.
+- **The way back** (under the header, on the left): every page that is not itself in the menu shows "← <the page above
+  it>" - an event goes back to the list of player tournaments, its table to the event, a lesson to its course.
 - **Your avatar** (top right): Profile, Settings, Log out, Log out on all devices.
 - **Notifications** (the bell): challenges, correspondence moves, club homework, moderation decisions.
 - **Report a problem** sends a description and the technical trail of the page to the team.
@@ -235,7 +237,11 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
   game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places. If a side does
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
-  the profile (without moves to view) and in the profile's totals.
+  the profile (without moves to view) and in the profile's totals. **Leave the arena** works at any time before the end:
+  before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
+  returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
+  your row is marked and your place is named above it; after an arena game a big **Back to the tournament** button under
+  the result opens the table at your row.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum over the site's arenas, Swisses and conference matches (a custom tournament does not
   count, as it does not count for the season league); on Saturdays two

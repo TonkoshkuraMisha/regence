@@ -28,7 +28,7 @@ const AUDIENCES: readonly EventAudience[] = ['open', 'club', 'team', 'invited', 
 
 // Text, number and date fields; scheme-dark draws the browser's own parts (number spinners, the date picker icon) dark,
 // as the site's selects are (index.css).
-const field = 'px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark text-boxwood-light scheme-dark';
+const field = 'field';
 // Radio buttons in the site's amber, as the other native choices of the site (owner, 13.12: no browser-blue controls).
 const choice = 'accent-amber-600 scheme-dark cursor-pointer disabled:cursor-not-allowed';
 

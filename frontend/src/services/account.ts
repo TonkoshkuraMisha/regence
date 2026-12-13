@@ -169,6 +169,12 @@ export function needsTwoStepCode(ui: UiMessage): boolean {
     return 'key' in ui && (ui.key === 'serverErrors.two_factor_required' || ui.key === 'serverErrors.two_factor_invalid');
 }
 
+/** Whether a sign-in refusal is «wrong name or password» (the server's code, or a bare 401): the form then offers
+ *  registration, as a newcomer with no account yet gets exactly this refusal. */
+export function isWrongCredentials(ui: UiMessage): boolean {
+    return 'key' in ui && (ui.key === 'serverErrors.login_failed' || ui.key === 'auth.wrongCredentials');
+}
+
 /** Whether a refusal is «the account is waiting for deletion» (the login form then offers restore). */
 export function isDeletionPending(ui: UiMessage): boolean {
     return 'key' in ui && ui.key === 'serverErrors.account_deletion_pending';

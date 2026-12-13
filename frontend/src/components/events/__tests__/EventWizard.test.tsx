@@ -73,7 +73,9 @@ describe('the tournament wizard', () => {
         }
         expect(screen.getByTestId('audience-club').closest('label')).toHaveClass('opacity-50');
         expect(screen.getByTestId('audience-open').closest('label')).not.toHaveClass('opacity-50');
-        expect(screen.getByTestId('wizard-max')).toHaveClass('scheme-dark');
+        // A field wears the site's shared field style; the dark scheme of native controls is set once for the whole page
+        // (index.css, :root - visual pass step 2), checked in config/__tests__/formControls.test.ts.
+        expect(screen.getByTestId('wizard-max')).toHaveClass('field');
     });
 
     it('a child gets no text fields', () => {

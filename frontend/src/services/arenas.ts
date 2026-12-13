@@ -152,6 +152,8 @@ export interface ArenaDetail extends ArenaInfo {
     me: {
         username?: string;
         joined: boolean; waiting: boolean; current_game_id: number | null; division_arena_id?: number | null;
+        /** Left a player tournament after its start: the entry stays for the results, the arena pairs them no more. */
+        withdrawn?: boolean;
         reminder?: boolean; podium_place?: number | null;
     } | null;
 }
@@ -205,6 +207,8 @@ export const arenasApi = {
     leaveWaiting: (id: number, keepalive = false) =>
         call<{ waiting: boolean }>(`/${id}/leave-waiting`, {method: 'POST', ...(keepalive ? {keepalive: true} : {})}),
     /** «Remind»: a notification arrives shortly before the arena starts; forgetReminder — cancel. */
+    /** Leave the arena (owner report 13.12.2026): before the start the entry is gone, after it the results stay. */
+    leave: (id: number) => call<{ left: boolean }>(`/${id}/leave`, {method: 'POST'}),
     remind: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'POST'}),
     forgetReminder: (id: number) => call<{ reminder: boolean }>(`/${id}/remind`, {method: 'DELETE'}),
 };
