@@ -45,7 +45,7 @@ function makeOptions(over: Partial<UseGameSocketOptions> = {}) {
         currentUsernameRef: {current: 'me'}, inviteCode: undefined, navigate: fn(), effectiveWhiteBaseMinutes: 3,
         effectiveIncSeconds: 2, inviteColorPref: 'random', ratedChoice: true, setIsRatedGame: fn(), setHourglass: fn(),
         setGame: fn(), setHistory: fn(), setViewIndex: fn(), setGameId: fn(), setMyColor: fn(), setSpectatingGameId: fn(),
-        setActiveBot: fn(), setStateVersion: fn(), setWhitePlayer: fn(), setBlackPlayer: fn(), setRatingInfo: fn(),
+        setActiveBot: fn(), setWhitePlayer: fn(), setBlackPlayer: fn(), setRatingInfo: fn(),
         setGameOverResult: fn(), setDrawOfferStatus: fn(), setRematchStatus: fn(), isSearching: false,
         setIsSearching: fn(), setIsManualFlip: fn(), setSelectedSquare: fn(), setPendingPromotion: fn(), clearPremove: fn(),
         setWhiteTimeMs: fn(), setBlackTimeMs: fn(), setLobbyTab: fn(), setShowInvitePanel: fn(),
@@ -193,12 +193,11 @@ describe('useGameSocket: game events', () => {
         await emit('match_found', {...MATCH, state_version: 2});
         await emit('move_made', {game_id: 5, state_version: 3, san: 'e5', fen: AFTER_E4});
         opts.setGame.mockClear();
-        opts.setStateVersion.mockClear();
         await emit('match_found', {...MATCH, state_version: 2});        // the reconnect snapshot, late
         expect(opts.setGame).not.toHaveBeenCalled();
-        expect(opts.setStateVersion).not.toHaveBeenCalled();
+        expect(opts.stateVersionRef.current).toBe(3);
         await emit('match_found', {...MATCH, state_version: 4});        // a newer one is applied
-        expect(opts.setStateVersion).toHaveBeenCalledWith(4);
+        expect(opts.stateVersionRef.current).toBe(4);
     });
 
     it('a snapshot of the same version keeps an own move that waits for its answer on the board (task 39.67)', async () => {
@@ -235,7 +234,7 @@ describe('useGameSocket: game events', () => {
         await emit('move_made', {game_id: 99, fen: AFTER_E4});
         expect(opts.setGame).not.toHaveBeenCalled();
         await emit('move_made', {game_id: 5, state_version: 4, white_time_ms: 1, black_time_ms: 2, san: 'e4', fen: AFTER_E4});
-        expect(opts.setStateVersion).toHaveBeenCalledWith(4);
+        expect(opts.stateVersionRef.current).toBe(4);
         expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(1);
         expect(opts.playAudio).toHaveBeenCalledWith('move');
         await emit('move_made', {game_id: 5, pgn: '1. e4', game_over: true, result: '1-0'});
@@ -513,7 +512,7 @@ describe('useGameSocket: game events', () => {
         await emit('error', {event: 'error', action: 'make_move', code: 'rate_limited', params: {}, message: 'Too many',
             game_id: 5, pgn: '1. e4', state_version: 9});
         expect(opts.playAudio).toHaveBeenCalledWith('illegal');
-        expect(opts.setStateVersion).toHaveBeenCalledWith(9);
+        expect(opts.stateVersionRef.current).toBe(9);
         expect(opts.clearPremove).toHaveBeenCalled();
         await emit('error', {event: 'error', game_id: 5, reason: 'illegal_move', message: 'illegal_move', fen: AFTER_E4,
             state_version: 9});
@@ -620,7 +619,7 @@ describe('useGameSocket: server polling', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(1600);
         });
-        expect(opts2.setStateVersion).toHaveBeenCalledWith(7);
+        expect(opts2.stateVersionRef.current).toBe(7);
     });
 
     it('the active game disappeared: after two polls the result is taken by summary; an unfinished one — waits', async () => {
@@ -944,8 +943,7 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         expect(playing.opts.playAudio).toHaveBeenCalledWith('illegal');
         for (const other of [botTab, watching]) {
             expect(other.opts.setGame).not.toHaveBeenCalled();
-            expect(other.opts.setStateVersion).not.toHaveBeenCalled();
-            expect(other.opts.clearPremove).not.toHaveBeenCalled();
+                expect(other.opts.clearPremove).not.toHaveBeenCalled();
             expect(other.opts.playAudio).not.toHaveBeenCalledWith('illegal');
             expect(other.opts.stateVersionRef.current).toBe(0);
         }
@@ -1003,10 +1001,9 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         await flush();
         await emit('move_ack', ack(5, 3));
         expect(opts.stateVersionRef.current).toBe(2);
-        expect(opts.setStateVersion).not.toHaveBeenCalled();
         await emit('move_made', {game_id: 5, state_version: 3, fen: AFTER_E4, san: 'e4', white_time_ms: 111,
             black_time_ms: 222});
-        expect(opts.setStateVersion).toHaveBeenCalledWith(3);
+        expect(opts.stateVersionRef.current).toBe(3);
         expect(opts.setWhiteTimeMs).toHaveBeenCalledWith(111);
         expect(opts.playAudio).toHaveBeenCalled();               // the move's sound
         await emit('move_ack', ack(5, 4));
