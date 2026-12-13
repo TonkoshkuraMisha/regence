@@ -54,7 +54,10 @@ EXPOSE 8000
 #   half-open connection (a laptop lid closed, a dropped Wi-Fi) is noticed and the abandonment timer starts (task 35.8).
 # --timeout-graceful-shutdown: on SIGTERM open requests get 10 s to finish; then the sockets close with 1012 and the
 #   clients reconnect to the new process (task 35.10). The compose stop_grace_period is longer than this.
+# --timeout-keep-alive: an idle keep-alive connection from nginx stays open 75 s, longer than nginx keeps it
+#   (upstream keepalive_timeout 30s in frontend/nginx.conf). The side that closes an idle connection must be nginx:
+#   with uvicorn's default 5 s nginx reused connections uvicorn was closing, and a POST got a 502 (task 39.75).
 # The number of processes is set by WEB_CONCURRENCY (uvicorn reads it itself).
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", \
      "--proxy-headers", "--ws-max-size", "16384", "--ws-ping-interval", "15", "--ws-ping-timeout", "20", \
-     "--timeout-graceful-shutdown", "10"]
+     "--timeout-graceful-shutdown", "10", "--timeout-keep-alive", "75"]
