@@ -1405,7 +1405,6 @@ export const en = {
     },
     leaderboard: {
         loadFailed: 'Could not load the leaderboard',
-        badge: 'Fair Play rating standings',
         title: 'Regence leaderboard',
         subtitle: 'Top 50 players by Elo rating — {category}',
         toBoard: 'To the board',

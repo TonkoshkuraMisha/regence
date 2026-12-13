@@ -1409,7 +1409,6 @@ export const uk: Messages = {
     },
     leaderboard: {
         loadFailed: 'Не вдалося завантажити таблицю лідерів',
-        badge: 'Рейтинговий залік Fair Play',
         title: 'Таблиця лідерів Regence',
         subtitle: 'Топ-50 гравців за рейтингом Ело — {category}',
         toBoard: 'До дошки',

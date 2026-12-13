@@ -14,6 +14,7 @@ import {errorMessage} from '../services/apiErrors';
 import {profileApi} from '../services/profile';
 import type {LeaderboardEntry, RatingCategory} from '../services/profile';
 import {buttonClasses} from './ui/Button';
+import {PageHeader} from './ui/Page';
 
 /** How many top players the table shows. */
 const LEADERBOARD_SIZE = 50;
@@ -82,33 +83,16 @@ export default function Leaderboard() {
 
     return (
         <div className="w-full max-w-5xl flex flex-col gap-6 font-serif">
-            <div
-                className="bg-acacia-dark border border-amber-900/40 p-4 sm:p-6 rounded shadow-heavy flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
-                <div className="flex items-center gap-4 z-10">
-                    <div
-                        className="w-14 h-14 rounded-lg bg-black/40 border-2 border-amber-600/50 flex items-center justify-center text-amber-400 shadow-inner shrink-0">
-                        <Trophy size={30}/>
-                    </div>
-                    <div>
-                        <div className="text-amber-500 text-xs font-bold mb-1">
-                            {t('leaderboard.badge')}
-                        </div>
-                        <h1 className="text-2xl sm:text-3xl font-bold text-amber-200">
-                            {t('leaderboard.title')}
-                        </h1>
-                        <p className="text-xs sm:text-sm text-boxwood/75 mt-0.5">
-                            {t('leaderboard.subtitle', {category: t(`ratingCategoryInline.${category}`)})}
-                        </p>
-                    </div>
-                </div>
-
-                <button
-                    onClick={() => navigate('/')}
-                    className={buttonClasses('secondary', 'md', 'gap-2 z-10 shrink-0')}
-                >
-                    <ArrowLeft size={16}/> {t('leaderboard.toBoard')}
-                </button>
-            </div>
+            <PageHeader
+                icon={<Trophy size={24}/>}
+                title={t('leaderboard.title')}
+                description={t('leaderboard.subtitle', {category: t(`ratingCategoryInline.${category}`)})}
+                actions={(
+                    <button onClick={() => navigate('/')} className={buttonClasses('secondary', 'md', 'gap-2')}>
+                        <ArrowLeft size={16}/> {t('leaderboard.toBoard')}
+                    </button>
+                )}
+            />
 
             {error && (
                 <div className="bg-red-950/80 border border-red-800 p-5 rounded text-red-200 text-center">
