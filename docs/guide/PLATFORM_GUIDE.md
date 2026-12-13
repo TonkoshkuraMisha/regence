@@ -241,7 +241,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
   returns you while entry is open (a conference match board cannot be left). The table comes first on the arena page,
   your row is marked and your place is named above it; after an arena game a big **Back to the tournament** button under
-  the result opens the table at your row.
+  the result opens the table at your row. Under the table is the **tournament chat**: the participants write, anyone
+  signed in reads, and a line can be reported with its flag (it is off in kid mode).
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum over the site's arenas, Swisses and conference matches (a custom tournament does not
   count, as it does not count for the season league); on Saturdays two

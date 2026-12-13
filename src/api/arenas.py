@@ -13,20 +13,21 @@ Monthly arena league (GET /arenas/league) - src/services/arena_league.py.
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.conferences import SEASON
 from src.api.deps import get_current_user
 from src.api.fair_play import optional_user_id
-from src.api.rate_limit import section_limit
+from src.api.rate_limit import rate_limit, section_limit
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.db.session import get_db
 from src.models.arena import Arena
 from src.models.user import RatingCategory, User
 from src.services import arena as service
-from src.services import arena_awards, arena_league, conferences, kid_mode
+from src.services import arena_awards, arena_chat, arena_league, civility, conferences, contact_rules, kid_mode, moderation
 from src.services.matchmaker import MatchmakingError
 from src.services.switches import switch_guard
 
@@ -37,7 +38,11 @@ RECENT = timedelta(hours=6)
 # HTTP statuses for service refusal codes; all other refusals are 409 (conflict with the arena state).
 _CODES = {"arena_not_found": status.HTTP_404_NOT_FOUND, "arena_fair_play": status.HTTP_403_FORBIDDEN,
           "match_wrong_conference": status.HTTP_403_FORBIDDEN, "match_no_conference": status.HTTP_403_FORBIDDEN,
-          "event_entry_only": status.HTTP_403_FORBIDDEN}
+          "event_entry_only": status.HTTP_403_FORBIDDEN, "arena_chat_participants_only": status.HTTP_403_FORBIDDEN,
+          "arena_chat_kid_mode": status.HTTP_403_FORBIDDEN, "chat_banned": status.HTTP_403_FORBIDDEN,
+          "arena_chat_empty": status.HTTP_422_UNPROCESSABLE_CONTENT,
+          "arena_chat_flagged": status.HTTP_422_UNPROCESSABLE_CONTENT,
+          "arena_chat_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE}
 
 
 def _http(exc: DomainError) -> HTTPException:
@@ -232,3 +237,76 @@ async def leave_waiting(arena_id: int, user: User = Depends(get_current_user)) -
     """Stop waiting for a pairing: removes the player from the arena waiting list in Redis."""
     await service.leave_waiting(arena_id, user.id)
     return {"waiting": False}
+
+
+class ChatIn(BaseModel):
+    """A line for the tournament chat; the service collapses spaces and cuts it to arena_chat.MAX_TEXT."""
+    text: str = Field(..., max_length=1000)
+
+
+async def _chat_view(db: AsyncSession, user: User, root_id: int, since: str | None) -> list[JsonObject]:
+    """
+    The tournament chat as this player may see it: no lines from a player with a block between them (either way), the
+    name of a child the viewer may not see masked, the writer's id never sent (mine marks the viewer's own lines).
+    """
+    found = await arena_chat.lines(root_id, since)
+    hidden = await contact_rules.blocked_among(db, user.id, {int(line["from_id"]) for line in found} - {user.id})
+    shown = [{"id": line["id"], "from": line["from"], "text": line["text"], "at": line["at"],
+              "mine": line["from_id"] == user.id} for line in found if line["from_id"] not in hidden]
+    await kid_mode.mask_hidden_players(db, user.id, shown, name_keys=("from",))
+    return shown
+
+
+async def _may_write(db: AsyncSession, arena: Arena, user: User) -> None:
+    """Who writes in the tournament chat: a participant (any division; one who left too), not a child, not chat-banned."""
+    if kid_mode.is_kid(user):
+        raise DomainError("arena_chat_kid_mode")
+    if moderation.chat_banned(user):
+        raise DomainError("chat_banned")
+    if not await service.has_entry(db, arena, user.id):
+        raise DomainError("arena_chat_participants_only")
+
+
+@router.get("/{arena_id}/chat", response_model=None)
+async def get_chat(arena_id: int, since: str | None = Query(None, pattern=arena_chat.LINE_ID_PATTERN),
+                   db: AsyncSession = Depends(get_db),
+                   user: User = Depends(get_current_user)) -> JsonObject:
+    """
+    The tournament chat (owner request 13.12.2026): lines newer than `since`, oldest first, read by any signed-in player
+    on the arena page; can_write says whether this player may add one. A child gets no chat (kid_mode true): free text
+    from strangers is what kid mode keeps away.
+    """
+    try:
+        arena = await service.get(db, arena_id)
+        if kid_mode.is_kid(user):
+            return {"lines": [], "can_write": False, "kid_mode": True}
+        root_id = arena.parent_id or arena.id
+        try:
+            await _may_write(db, arena, user)
+            can_write = True
+        except DomainError:
+            can_write = False
+        return {"lines": await _chat_view(db, user, root_id, since), "can_write": can_write, "kid_mode": False}
+    except DomainError as exc:
+        raise _http(exc) from None
+
+
+@router.post("/{arena_id}/chat", response_model=None,
+             dependencies=[Depends(rate_limit("arena_chat", "RATE_LIMIT_ARENA_CHAT", code="rate_limited"))])
+async def post_chat(arena_id: int, payload: ChatIn, db: AsyncSession = Depends(get_db),
+                    user: User = Depends(get_current_user)) -> JsonObject:
+    """
+    A line in the tournament chat - the same rules as every other chat (task 39.15): a moderator's chat ban, no insult
+    (refused with arena_chat_flagged, so it can be rewritten), no child; only a participant writes. The answer is the
+    line as the others see it.
+    """
+    try:
+        arena = await service.get(db, arena_id)
+        await _may_write(db, arena, user)
+        if civility.offensive(payload.text):
+            raise DomainError("arena_chat_flagged")
+        line = await arena_chat.post(arena.parent_id or arena.id, user.id, user.username, payload.text)
+    except DomainError as exc:
+        raise _http(exc) from None
+    return {"id": line["id"], "from": line["from"], "text": line["text"], "at": line["at"], "mine": True}
+

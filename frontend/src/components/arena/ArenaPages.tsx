@@ -33,6 +33,7 @@ import {everyWhileVisible} from '../../hooks/useTick';
 import {useBackOverride} from '../nav/BackBar';
 import {eventsApi} from '../../services/events';
 import type {ArenaReturnState} from './ArenaReturnButton';
+import {ArenaChat} from './ArenaChat';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -347,6 +348,8 @@ export function ArenaPage() {
                     </table>
                 )}
             </section>}
+            {/* The participants' chat comes right after the standings (owner request 13.12.2026). */}
+            {getToken() && !arena.match && <ArenaChat arenaId={id} live={arena.status !== 'finished'}/>}
             <p className="text-sm text-boxwood/80" data-testid="arena-rules">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
             {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
             {!arena.match && (arena.conferences ?? []).length > 0 && (

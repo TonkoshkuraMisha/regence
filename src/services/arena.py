@@ -299,6 +299,13 @@ async def divisions(db: AsyncSession, arena: Arena) -> list[Arena]:
         (Arena.id == root_id) | (Arena.parent_id == root_id)).order_by(Arena.division))).scalars().all())
 
 
+async def has_entry(db: AsyncSession, arena: Arena, user_id: int) -> bool:
+    """Whether the player has an entry in any division of this arena (one who left after the start still has it)."""
+    family_ids = [a.id for a in await divisions(db, arena)]
+    return await db.scalar(select(ArenaPlayer.id).where(
+        ArenaPlayer.arena_id.in_(family_ids), ArenaPlayer.user_id == user_id).limit(1)) is not None
+
+
 async def _family_counts(db: AsyncSession, family_ids: list[int]) -> dict[int, int]:
     """The number of participants of each division of an arena family."""
     return dict((await db.execute(select(ArenaPlayer.arena_id, func.count()).where(
