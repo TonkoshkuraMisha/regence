@@ -55,12 +55,15 @@ export async function openNewGame(page: Page, who: 'human' | 'bot'): Promise<voi
 const PIECES: Record<string, string> = {wp: 'P', wn: 'N', wb: 'B', wr: 'R', wq: 'Q', wk: 'K', bp: 'p', bn: 'n', bb: 'b', br: 'r', bq: 'q', bk: 'k'};
 const START_PLACEMENT = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 
-/** The board's setup as a FEN placement, read from the alt of the piece images in the [data-square] cells. */
+/**
+ * The board's setup as a FEN placement, read from the data-piece code ("wp") of the piece images in the [data-square]
+ * cells - not from the alt, which is the piece's name in words for a screen reader (task 45.19, E-13).
+ */
 export async function boardPlacement(page: Page): Promise<string> {
     // A string, not a function: the TypeScript config for E2E does not know DOM types (the code runs in the browser).
     const pieces = await page.evaluate(`Array.from(document.querySelectorAll('[data-square]')).map((cell) => ({
         square: cell.getAttribute('data-square') ?? '',
-        piece: cell.querySelector('img')?.getAttribute('alt') ?? '',
+        piece: cell.querySelector('img[data-piece]')?.getAttribute('data-piece') ?? '',
     }))`) as { square: string; piece: string }[];
     const map = new Map(pieces.map((p) => [p.square, p.piece]));
     const rows: string[] = [];

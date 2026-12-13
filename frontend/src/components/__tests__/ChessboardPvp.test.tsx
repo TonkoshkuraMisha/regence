@@ -240,6 +240,8 @@ describe('the pieces on the board have names (task 45.19, E-13)', () => {
         expect(screen.getAllByAltText('white pawn')).toHaveLength(8);
         expect(screen.getAllByAltText('black knight')).toHaveLength(2);
         expect(screen.queryByAltText('wp')).toBeNull();
+        // The code stays on the image for machines (the end-to-end helper reads the position from it).
+        expect(document.querySelectorAll('img[data-piece="wp"]')).toHaveLength(8);
     });
 });
 

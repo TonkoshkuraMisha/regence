@@ -422,7 +422,7 @@ export default function GameViewer({library = false, imported = false, gameId: r
                     className="object-contain select-none"
                     style={styleProps}
                     draggable={false}
-                    alt={pieceName(piece as BoardPiece, t as Translate)}
+                    alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                 />
             </div>
         );

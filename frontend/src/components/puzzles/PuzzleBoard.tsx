@@ -296,7 +296,7 @@ export function PuzzleBoard({
                                      className="absolute w-1/4 h-1/4 rounded-full bg-black/25 pointer-events-none z-10"/>
                             )}
                             {piece && (
-                                <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={pieceName(piece as BoardPiece, t as Translate)}
+                                <img loading="eager" src={getPieceSvgUrl(pieceSet, piece.color, piece.type)} alt={pieceName(piece as BoardPiece, t as Translate)} data-piece={`${piece.color}${piece.type}`}
                                      draggable={false}
                                      className={`w-full h-full object-contain pointer-events-none relative ${lifted ? 'opacity-30' : ''}`}
                                      style={getHarmoniousPieceStyle(pieceSet, themeKey, piece.color)}/>
