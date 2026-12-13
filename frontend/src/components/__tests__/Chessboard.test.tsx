@@ -358,6 +358,8 @@ describe('rematch', () => {
         expect(screen.queryByText(/You resigned/)).not.toBeInTheDocument();
         // A fresh game before the player's first move offers "Abort game" where "Resign" stands (owner, 08.12, task 44.7).
         expect(screen.getByTestId('bot-abort')).toBeInTheDocument();
+        // So a game with no moves cannot be "resigned" - it would say "You resigned" with nothing recorded (task 46.5, K-8).
+        expect(screen.queryByRole('button', {name: /Resign/})).toBeNull();
     });
 });
 

@@ -59,6 +59,7 @@ describe('Fischer random chess', () => {
         expect(bodies[1]).toEqual(['/move', {number: 0, moves: [], move: 'e2e4', level: 2}]);
         expect(screen.getByTestId('c960-moves')).toHaveTextContent('1. e4 e5');
         expect(screen.getByTestId('c960-status')).toHaveTextContent('Black wins: checkmate.');
+        expect(screen.getByTestId('c960-not-saved')).toHaveTextContent('This game is not saved');
     });
 
     it('as Black the bot moves first; the setup number and the level go to the server', async () => {

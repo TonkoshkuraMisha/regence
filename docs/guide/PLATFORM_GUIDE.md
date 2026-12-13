@@ -175,7 +175,7 @@ may play with the mentor (each of your moves is checked) - such a game does not 
 ### 5.4 Chess960
 
 **Play → Chess960** (`/play/960`): against a bot, or a live game with a person by invitation. Castling: click the
-king, then the rook.
+king, then the rook. Games against the bot are unrated and are not saved to your history; the page says so.
 
 ---
 
