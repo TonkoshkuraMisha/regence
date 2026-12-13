@@ -92,16 +92,17 @@ function ArenaListRow({arena: a, now}: {arena: ArenaInfo; now: number}) {
     return (
         <li>
             <Link to={`/arenas/${a.id}`} data-testid={`arena-${a.id}`}
-                  className={`flex items-center gap-3 pl-2 pr-3 py-2 rounded-md border border-l-4 transition-colors ${live
+                  className={`grid grid-cols-[3.5rem_minmax(0,1fr)] sm:grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 pl-2 pr-3 py-2 rounded-md border border-l-4 transition-colors ${live
                       ? 'bg-amber-950/40 border-amber-800/70 border-l-amber-500' : 'bg-acacia border-acacia-light/70 border-l-acacia-light/70'}
                       hover:border-amber-500 focus-visible:outline-2 focus-visible:outline-amber-300`}>
-                <span className="w-14 shrink-0 text-center rounded bg-black/30 py-1 text-lg font-bold tabular-nums text-amber-200"
+                <span className="row-span-2 sm:row-span-1 self-center text-center rounded bg-black/30 py-1 text-lg font-bold tabular-nums text-amber-200"
                       aria-hidden>{controlLabel(a)}</span>
-                <span className="flex flex-col min-w-0 flex-1">
+                <span className="flex flex-col min-w-0">
                     <span className="font-bold truncate" data-testid={`arena-${a.id}-name`}>{arenaName(a, t, false)}</span>
                     {place && <span className="text-sm text-boxwood/75 truncate" data-testid={`arena-${a.id}-place`}>{place}</span>}
                 </span>
-                <span className="flex flex-col items-end shrink-0 text-sm">
+                {/* Phone: one line under the name (timing, then players); wider: a right-hand column. */}
+                <span className="flex flex-wrap items-center gap-x-3 sm:flex-col sm:items-end text-sm">
                     <span className={live ? 'text-amber-200' : 'text-boxwood/80'}>{timing(a, now, t)}</span>
                     <span className="flex items-center gap-1 text-boxwood/70" data-testid={`arena-${a.id}-players`}>
                         <Users size={14} aria-hidden/>{t('arenas.players', {n: a.players ?? 0})}
@@ -428,9 +429,9 @@ export function ArenaBanner() {
     if (!arena) return null;
     return (
         <Link to={`/arenas/${arena.id}`} data-testid="arena-banner"
-              className="flex items-center justify-between gap-2 px-1 pb-2 text-xs text-boxwood/75 hover:text-amber-200 transition">
-            <span className="flex items-center gap-1 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
-            <span className="shrink-0">{timing(arena, now, t)}</span>
+              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 pb-2 text-xs text-boxwood/75 hover:text-amber-200 transition">
+            <span className="flex items-center gap-1 min-w-32 font-semibold text-amber-200/90 truncate"><Swords size={13} className="shrink-0"/> {arenaName(arena, t, false)}</span>
+            <span className="ml-auto">{timing(arena, now, t)}</span>
         </Link>
     );
 }
