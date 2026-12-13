@@ -414,3 +414,32 @@ describe('an arena of a player tournament (owner report 13.12.2026)', () => {
         expect(screen.getByRole('link', {name: 'Tournament page'})).toHaveAttribute('href', '/events/12');
     });
 });
+
+describe('leaving a site arena (owner report 13.12.2026)', () => {
+    it('a participant leaves; one who left sees so and may come back', async () => {
+        const calls: string[] = [];
+        let state: 'in' | 'left' = 'in';
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            const method = init?.method ?? 'GET';
+            calls.push(`${method} ${String(url)}`);
+            if (method === 'POST' && String(url).endsWith('/arenas/3/leave')) state = 'left';
+            if (method === 'POST' && String(url).endsWith('/arenas/3/join')) {
+                state = 'in';
+                return {ok: true, status: 200, json: async () => ({joined: true, arena_id: 3})} as Response;
+            }
+            return {ok: true, status: 200, json: async () => ({
+                ...RUNNING, standings: [],
+                me: {joined: true, withdrawn: state === 'left', waiting: false, current_game_id: null},
+            })} as Response;
+        }));
+        routes('/arenas/3');
+        fireEvent.click(await screen.findByTestId('arena-leave'));
+        expect(await screen.findByTestId('arena-left')).toHaveTextContent('You have left this arena');
+        expect(screen.queryByTestId('arena-leave')).toBeNull();
+        expect(screen.queryByTestId('arena-play')).toBeNull();
+
+        fireEvent.click(screen.getByTestId('arena-come-back'));
+        expect(await screen.findByTestId('arena-leave')).toBeInTheDocument();
+        expect(calls.some((c) => c.startsWith('POST') && c.endsWith('/arenas/3/join'))).toBe(true);
+    });
+});
