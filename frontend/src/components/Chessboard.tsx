@@ -60,7 +60,7 @@ import type {MasterGameStart} from '../services/masters';
 import type {TimeControlOption, TimeControlGroup} from '../config/timeControls';
 import {
     FILES, RANKS, MIN_BOARD_SIZE, MAX_BOARD_SIZE, BOARD_FRAME_PX,
-    getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance, prevIndexHelper,
+    getMaxViewportBoardSize, getDefaultBoardSize, WIDE_LAYOUT_QUERY, calculateMaterialBalance, cloneChessInstance,
     customStartFen, pairHalfMoves, validateFen, STANDARD_START_FEN
 } from './chessboard/boardUtils';
 import type {PromotionPiece} from './chessboard/boardUtils';
@@ -86,6 +86,7 @@ import {useMoveNavigationKeys} from './chessboard/hooks/useMoveNavigationKeys';
 import {PromotionDialog} from './chessboard/PromotionDialog';
 import {MoveList} from './chessboard/MoveList';
 import {scrollMoveIntoList} from './chessboard/scrollMove';
+import {stepView} from './chessboard/viewNavigation';
 import {BoardNavigationControls} from './chessboard/BoardNavigationControls';
 import {GameChatPanel} from './chessboard/GameChatPanel';
 import {PlayerInfoBar} from './chessboard/PlayerInfoBar';
@@ -497,8 +498,7 @@ export default function Chessboard() {
         prev: () => {
             const {history, viewIndex} = navigationRef.current;
             if (history.length === 0) return;
-            const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
-            const nextIdx = current <= 0 ? -2 : current - 1;
+            const nextIdx = stepView('prev', viewIndex, history.length);
             if (nextIdx === viewIndex) return;
             setViewIndex(nextIdx);
             playAudio(nextIdx >= 0 && history[nextIdx] ? resolveMoveSound(history[nextIdx].san) : 'move');
@@ -506,9 +506,7 @@ export default function Chessboard() {
         next: () => {
             const {history, viewIndex} = navigationRef.current;
             if (history.length === 0 || viewIndex === -1) return;
-            const nextIdx = viewIndex === -2
-                ? (history.length > 1 ? 0 : -1)
-                : (viewIndex + 1 >= history.length - 1 ? -1 : viewIndex + 1);
+            const nextIdx = stepView('next', viewIndex, history.length);
             setViewIndex(nextIdx);
             const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
             if (targetMove) playAudio(resolveMoveSound(targetMove.san));
@@ -1611,8 +1609,7 @@ export default function Chessboard() {
 
     const handleNavigateBack = () => {
         if (history.length === 0) return;
-        const current = viewIndex === -1 ? history.length - 1 : prevIndexHelper(viewIndex, history.length);
-        const nextIdx = current <= 0 ? -2 : current - 1;
+        const nextIdx = stepView('prev', viewIndex, history.length);
         setViewIndex(nextIdx);
         if (nextIdx >= 0 && history[nextIdx]) {
             playAudio(resolveMoveSound(history[nextIdx].san));
@@ -1622,12 +1619,7 @@ export default function Chessboard() {
     };
 
     const handleNavigateForward = () => {
-        let nextIdx = -1;
-        if (viewIndex === -2 && history.length > 0) {
-            nextIdx = history.length === 1 ? -1 : 0;
-        } else if (viewIndex !== -1 && viewIndex < history.length - 2) {
-            nextIdx = viewIndex + 1;
-        }
+        const nextIdx = stepView('next', viewIndex, history.length);
         setViewIndex(nextIdx);
         const targetMove = nextIdx === -1 ? history[history.length - 1] : history[nextIdx];
         if (targetMove) {
