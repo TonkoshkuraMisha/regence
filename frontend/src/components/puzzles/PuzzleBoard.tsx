@@ -198,7 +198,7 @@ export function PuzzleBoard({
         }
         onMove(`${from}${to}`);
         return true;
-    }, [game, onMove]);
+    }, [game, fen, onMove]);
 
     const click = (square: string) => {
         if (!interactive || promotion) return;
