@@ -84,6 +84,15 @@ describe('Leaderboard', () => {
         expect(await screen.findByText('Profile: Alice B')).toBeInTheDocument();
     });
 
+    it('the name is the link to the profile, with no separate "Open" button (visual pass, step 10)', async () => {
+        stubLeaderboardFetch((category) => okJson(TOP_BY_CATEGORY[category] ?? []));
+        renderLeaderboard();
+        const name = await screen.findByRole('link', {name: 'Alice B'});
+        expect(name).toHaveAttribute('href', '/profile/Alice%20B');
+        expect(screen.queryByRole('link', {name: /^Open$/})).toBeNull();
+        expect(screen.queryByRole('columnheader', {name: 'Profile'})).toBeNull();
+    });
+
     it('the "To the board" button leads to the home page', async () => {
         stubLeaderboardFetch(() => okJson([]));
         renderLeaderboard();

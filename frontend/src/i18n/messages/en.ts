@@ -1413,9 +1413,7 @@ export const en = {
         place: 'Place',
         player: 'Player',
         elo: 'Elo rating',
-        profile: 'Profile',
         empty: 'The leaderboard is empty so far.',
-        open: 'Open',
     },
     profile: {
         loadFailed: 'Could not load the profile',
@@ -2157,7 +2155,7 @@ export const en = {
             rated: 'By rating',
             themes: 'Themes',
             personal: 'My mistakes',
-            daily: 'Of the day',
+            daily: 'Puzzle of the day',
             timed: 'Timed',
             defense: 'Defense',
             save: 'Save the game',

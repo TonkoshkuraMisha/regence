@@ -1417,9 +1417,7 @@ export const uk: Messages = {
         place: 'Місце',
         player: 'Гравець',
         elo: 'Рейтинг Ело',
-        profile: 'Профіль',
         empty: 'Таблиця лідерів поки порожня.',
-        open: 'Відкрити',
     },
     profile: {
         loadFailed: 'Не вдалося завантажити профіль',
@@ -2191,7 +2189,7 @@ export const uk: Messages = {
             rated: 'За рейтингом',
             themes: 'Прийоми',
             personal: 'Мої помилки',
-            daily: 'Дня',
+            daily: 'Задача дня',
             timed: 'На час',
             defense: 'Захист',
             save: 'Врятуйте партію',
