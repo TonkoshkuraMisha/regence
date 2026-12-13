@@ -5,6 +5,7 @@ import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Chess960LiveGame, displayFen, sansOf} from '../Chess960LiveGame';
 import {setToken} from '../../../services/authToken';
+import {setConfirmAsker} from '../../../services/confirm';
 
 const handlers = new Map<string, (data: any) => void>();
 vi.mock('../../../services/gameSocket', () => ({
@@ -170,6 +171,26 @@ describe('a 960 game with a person', () => {
         await act(async () => handlers.get('move_made')!({game_id: 42, fen: '4k3/P7/8/8/8/8/7p/3K4 b - - 1 40', pgn: PGN,
             state_version: 7, move: 'e1d1'}));
         expect(gameSocket.send).toHaveBeenCalledWith('make_move', expect.objectContaining({move: 'h2h1b', is_premove: true}));
+    });
+
+    it('a resignation confirmed after the game ended sends nothing; while it runs, it resigns (39.74, audit 13.12)', async () => {
+        let answer: (yes: boolean) => void = () => undefined;
+        setConfirmAsker(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+        try {
+            renderPage();
+            await act(async () => fireEvent.click(screen.getByTestId('c960-live-resign')));
+            await act(async () => handlers.get('game_over')!({game_id: 42, result: '0-1', reason: 'timeout'}));
+            await act(async () => answer(true));
+            expect(gameSocket.send).not.toHaveBeenCalledWith('resign', expect.anything());
+
+            cleanupPage();
+            renderPage();
+            await act(async () => fireEvent.click(screen.getByTestId('c960-live-resign')));
+            await act(async () => answer(true));
+            expect(gameSocket.send).toHaveBeenCalledWith('resign', {game_id: 42});
+        } finally {
+            setConfirmAsker(null);
+        }
     });
 
     it('events of another game do not touch the board; without a game — a hint on how to start', async () => {

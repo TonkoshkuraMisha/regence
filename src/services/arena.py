@@ -69,7 +69,7 @@ from src.core.types import JsonObject
 from src.db import redis as redis_module
 from src.db.dialect import dialect_insert
 from src.models import game_outcome
-from src.models.arena import Arena, ArenaGame, ArenaPlayer, ArenaReminder
+from src.models.arena import ARENA_FORMATS, Arena, ArenaGame, ArenaPlayer, ArenaReminder
 from src.models.event import Event
 from src.models.game_outcome import GameResult, Termination
 from src.models.user import User
@@ -141,6 +141,22 @@ def site_arena() -> ColumnElement[bool]:
     their own list and stay out of the site's arena lists, league and trophies.
     """
     return ~select(Event.id).where(Event.arena_id == func.coalesce(Arena.parent_id, Arena.id)).exists()
+
+
+# Which tournaments the monthly season tables count (task 46.7 R-10, consistency review of 09.12). One rule for both:
+# only the site's own tournaments (site_arena) - a custom tournament is its organiser's, and two friends would farm a
+# season table in one. The formats differ on purpose and are named here side by side:
+# - the player league (arena_league) sums one player's points, so it takes only arenas: a Swiss scores per game without
+#   streaks and a conference match in match units, and adding those to arena points would mix scales;
+# - the Conference Cup (conferences.cup) sums each conference's best players per tournament, and every conference has
+#   the same Swisses and matches open to it, so it takes every format.
+LEAGUE_FORMATS: tuple[str, ...] = ("arena",)
+CUP_FORMATS: tuple[str, ...] = ARENA_FORMATS
+
+
+def season_arena(formats: tuple[str, ...]) -> ColumnElement[bool]:
+    """The condition "this tournament counts for a season table of these formats" (the rule above)."""
+    return and_(Arena.format.in_(formats), site_arena())
 
 
 async def event_of(db: AsyncSession, arena: Arena) -> int | None:

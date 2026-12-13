@@ -172,7 +172,7 @@ export function usePremoves({
         setPremoves((queue) => (queue.length >= MAX_PREMOVES ? queue : [...queue, next]));
         playAudio('premove');
         clearSelection();
-    }, [premoveView, myColor, playAudio, clearSelection, openPromotionDialog]);
+    }, [premoveView, myColor, playAudio, clearSelection, openPromotionDialog, setPremoves]);
 
     // Execution: fires on every new position; waits until the turn passes to the player and the board shows the live position.
     useEffect(() => {

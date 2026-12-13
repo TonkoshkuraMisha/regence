@@ -139,6 +139,8 @@ export function Chess960LiveGame() {
     const updatedAt = useRef(Date.now());
     const gameRef = useRef(game);
     gameRef.current = game;
+    const resultRef = useRef(result);
+    resultRef.current = result;
 
     // A live Fischer game is a board (task 45.13): leaving this page is leaving the game for the opponent.
     useEffect(() => {
@@ -271,6 +273,18 @@ export function Chess960LiveGame() {
 
     const action = (name: string) => game && gameSocket.send(name, {game_id: game.gameId});
 
+    /**
+     * Resignation after the question (task 39.74, cold audit 13.12, the class of 39.68): the answer comes later, so it acts
+     * on the game as it is then - not if that game ended meanwhile or another one took the board.
+     */
+    const resign = async () => {
+        const asked = gameRef.current?.gameId;
+        if (!(await confirmAction(t('chess960.live.resignConfirm')))) return;
+        const now = gameRef.current;
+        if (!now || now.gameId !== asked || resultRef.current) return;
+        gameSocket.send('resign', {game_id: now.gameId});
+    };
+
     if (!game) {
         return (
             <div className="w-full max-w-3xl mx-auto p-3 flex flex-col gap-3 text-boxwood-light" data-testid="c960-live-empty">
@@ -356,7 +370,7 @@ export function Chess960LiveGame() {
                                         <Handshake size={14}/> {t('chess960.live.offerDraw')}
                                     </button>
                                     <button type="button" data-testid="c960-live-resign"
-                                            onClick={() => { void confirmAction(t('chess960.live.resignConfirm')).then((yes) => yes && action('resign')); }}
+                                            onClick={() => { void resign(); }}
                                             className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-rose-900/60 hover:border-rose-500">
                                         <Flag size={14}/> {t('chess960.live.resign')}
                                     </button>

@@ -211,8 +211,9 @@ export default function Chessboard() {
     const currentUsernameRef = useRef<string>('');
     const [currentUserRating, setCurrentUserRating] = useState<number>(1200);
     // Game state version on the server: it arrives with every snapshot and goes back with the move (make_move) so that the
-    // server does not accept a move made from a stale position.
-    const [stateVersion, setStateVersion] = useState(0);
+    // server does not accept a move made from a stale position. Only the ref is read (a move reads it at the moment it is
+    // sent); the state setter is still what useGameSocket is given - task 44.10, part 2 (the live-game hook) drops it.
+    const [, setStateVersion] = useState(0);
     const stateVersionRef = useRef<number>(0);
 
     // activeBot lives here (not inside useBotGame) because useClock uses it
@@ -347,6 +348,9 @@ export default function Chessboard() {
 
     // Playing with the coach (task 11.3): checking the player's moves and advice, in a bot game and on the free board.
     const coach = useCoachMode(currentUserRating);
+    // Called as a plain function (stable, a useCallback of useCoachMode) so a move's callback depends on it, not on the
+    // whole coach object that changes with every hint (task 44.10).
+    const coachOnPlayerMove = coach.onPlayerMove;
     // Board x-ray (task 12.1): the free board, a bot game with the coach on (except the ladder and
     // tournament), a spectator. Not for the player of a human game in progress (rule 2).
     const xray = useXraySettings();
@@ -416,10 +420,11 @@ export default function Chessboard() {
         });
     }, []);
 
-    // usePremoves owns setPremove, but is called later (it needs executeMove, and that needs
-    // values from useBotGame). Safe: the closure body reads setPremove lazily, after
-    // usePremoves has already run in this same render.
-    const clearPremove = useCallback(() => setPremove(null), []);
+    // usePremoves owns setPremove, but is called later (it needs executeMove, and that needs values from useBotGame), so
+    // clearPremove reaches it through a ref that is filled right after usePremoves runs in this same render (task 44.10:
+    // a dependency list cannot name a value declared further down).
+    const setPremoveRef = useRef<(value: null) => void>(() => undefined);
+    const clearPremove = useCallback(() => setPremoveRef.current(null), []);
 
     const {
         selectedBotId, setSelectedBotId, botComment, isBotThinking, savedBotGameId,
@@ -571,13 +576,13 @@ export default function Chessboard() {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key !== 'Escape') return;
             setPendingPromotion(null);
-            setPremove(null);
+            clearPremove();
             setSelectedSquare(null);
             setShowAppearanceDropdown(false);
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, []);
+    }, [clearPremove]);
 
     // Paging through the game from the keyboard: the shared keys (useMoveNavigationKeys - ← → ↑ ↓ Home End). The
     // handlers read the history through navigationRef. setViewIndex takes only a ready value, not an updater function:
@@ -751,7 +756,7 @@ export default function Chessboard() {
                 }
                 moveStartTime.current = Date.now();
                 if (!gameId && !isRatedBotGame && !nextGame.isGameOver()) {
-                    coach.onPlayerMove(game, game.fen(), uciMove, nextGame.fen());
+                    coachOnPlayerMove(game, game.fen(), uciMove, nextGame.fen());
                 }
 
                 if (gameId) {
@@ -789,7 +794,7 @@ export default function Chessboard() {
         }
         setDragState(null);
         return false;
-    }, [game, gameId, activeBot, spectatingGameId, myColor, stateVersion, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coach.onPlayerMove]);
+    }, [game, gameId, activeBot, spectatingGameId, myColor, viewIndex, gameOverResult, playAudio, playOutcomeSound, updateSessionStats, saveBotGameToDatabase, applyIncrement, effectiveIncSeconds, isRatedBotGame, botPaused, aborting, coachOnPlayerMove, botNameParam, guest]);
 
     const {premove, premoves, premoveView, setPremove, scheduleOrPromotePremove} = usePremoves({
         game,
@@ -808,6 +813,7 @@ export default function Chessboard() {
         // One queue per live game across the player's tabs (task 41.8); a bot game lives in one tab only.
         syncKey: gameId ? String(gameId) : null,
     });
+    setPremoveRef.current = setPremove;
 
     // Piece dragging: movement and release are caught on window. The square under the pointer is found by the data-square
     // attribute, and if another layer turned out to be under it, by the coordinates inside the board frame. On the opponent's turn

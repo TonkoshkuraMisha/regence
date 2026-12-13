@@ -8,9 +8,9 @@ Rules:
 * the season is a calendar month in UTC (league.season_bounds, as in the Conference Cup); an arena belongs to the season in
   which it
   started;
-* only arenas (format "arena") count towards the league: a Swiss has different points (per game, without "fire" streaks), and
-  adding them
-  to arena points would be unfair;
+* only the site's own arenas count towards the league (arena.season_arena with arena.LEAGUE_FORMATS - the one season rule
+  it shares with the Conference Cup, task 46.7 R-10): a Swiss has different points (per game, without "fire" streaks),
+  and adding them to arena points would be unfair; a custom tournament is its organiser's, not the site's season;
 * the category is classify_time_control of the arena's time control; league tabs are the categories in which the schedule
   (arena_schedule.DAY_PLAN and WEEK_PLAN) creates arenas at all, so a new scheduled arena gives its own league by itself;
 * the player's points are the sum of arena_players.score over arenas (each division is its own arena); the table lists
@@ -37,14 +37,13 @@ from src.services.arena_schedule import DAY_PLAN, WEEK_PLAN
 from src.services.league import season_bounds, within_season
 from src.services.rating import classify_time_control
 
-# Tournament format whose points count towards the league.
-LEAGUE_FORMAT = "arena"
 # How many table rows the server returns; the player's own row arrives separately, even if it is lower.
 TABLE_SIZE = 50
 
 # Categories in which the schedule creates arenas, in RatingCategory order (bullet, blitz, rapid, classical).
 _SCHEDULED = {classify_time_control(slot.base_time_ms, slot.increment_ms)
-              for slot in [s for _, s in DAY_PLAN] + [s for _, _, s in WEEK_PLAN] if slot.format == LEAGUE_FORMAT}
+              for slot in [s for _, s in DAY_PLAN] + [s for _, _, s in WEEK_PLAN]
+              if slot.format in arena_service.LEAGUE_FORMATS}
 LEAGUE_CATEGORIES: tuple[RatingCategory, ...] = tuple(c for c in get_args(RatingCategory) if c in _SCHEDULED)
 
 
@@ -73,9 +72,7 @@ async def league(db: AsyncSession, category: RatingCategory, season: str | None 
     """
     key, start, end = season_bounds(season, now)
     arenas = (await db.execute(select(Arena.id, Arena.base_time_ms, Arena.increment_ms).where(
-        Arena.format == LEAGUE_FORMAT, within_season(Arena.starts_at, start, end),
-        # A custom tournament (sprint 47) is not the site's season: two friends would farm league points in one.
-        arena_service.site_arena()))).all()
+        arena_service.season_arena(arena_service.LEAGUE_FORMATS), within_season(Arena.starts_at, start, end)))).all()
     ids = [arena_id for arena_id, base, inc in arenas if classify_time_control(base, inc) == category]
     entries: list[Entry] = []
     if ids:

@@ -157,7 +157,7 @@ export function useClock({isTicking, isParticipant, currentTurn, myColor, onLowT
         } else {
             setBlackTimeMs(prev => prev + incMs);
         }
-    }, []);
+    }, [setWhiteTimeMs, setBlackTimeMs]);
 
     return {whiteTimeMs, blackTimeMs, setWhiteTimeMs, setBlackTimeMs, resetLowTimeWarning, applyIncrement};
 }
