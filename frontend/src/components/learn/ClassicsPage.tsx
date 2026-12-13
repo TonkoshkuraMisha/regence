@@ -22,6 +22,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Coach arrow colour by its kind: best move, threat, idea. */
 const ARROW_COLORS: Record<string, BoardArrow['color']> = {best: 'green', threat: 'red', idea: 'blue'};
@@ -217,7 +218,7 @@ export function ClassicGamePage() {
                                         {t('classics.stopScore', {score: stop.score, san: positions[stop.ply + 1].san})}
                                     </p>
                                     <button type="button" onClick={continueGame} data-testid="classic-stop-continue"
-                                            className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold">
+                                            className={buttonClasses('primary', 'md', 'self-start')}>
                                         {t('classics.continue')}
                                     </button>
                                 </>

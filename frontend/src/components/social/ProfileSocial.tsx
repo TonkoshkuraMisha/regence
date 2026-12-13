@@ -16,6 +16,7 @@ import {ReportButton} from './ModerationPage';
 import {PresenceDot} from '../PresenceDot';
 import {useKidMode} from '../../services/kidMode';
 import {quietFailure, showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Action panel over another player's profile: "online" status, follow, challenge, message and report. */
 export function ProfileSocial({username, kidMode: theirKidMode = false}: { username: string; kidMode?: boolean }) {
@@ -47,7 +48,7 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
                 {t(relation.following ? 'social.unfollow' : 'social.follow')}
             </button>
             <button type="button" onClick={() => navigate('/', {state: {challenge: username}})} data-testid="profile-challenge"
-                    className="px-2.5 py-1 rounded bg-amber-700 text-white font-bold flex items-center gap-1">
+                    className={buttonClasses('primary', 'sm', 'flex gap-1')}>
                 <Swords size={14}/> {t('social.challenge')}
             </button>
             {!myKidMode && !theirKidMode && (

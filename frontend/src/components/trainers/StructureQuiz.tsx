@@ -13,6 +13,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {libraryApi} from '../../services/library';
 import type {StructureCode, StructureQuestion} from '../../services/library';
+import {buttonClasses} from '../ui/Button';
 
 /** Questions per attempt; goes to the server as count. */
 export const STRUCTURE_ROUNDS = 10;
@@ -98,7 +99,7 @@ export function StructureQuiz({seed, onFinish, variant = 'name'}: Props) {
             )}
             {picked && (
                 <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" onClick={next} data-testid="quiz-next" className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                    <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
                         {t(index + 1 >= questions.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
                     </button>
                     {quiz.game_id !== null && (

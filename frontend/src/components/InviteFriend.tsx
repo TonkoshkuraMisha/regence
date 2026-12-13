@@ -8,6 +8,7 @@ import {Copy, Check} from 'lucide-react';
 import {useI18n} from '../i18n';
 import {betaApi} from '../services/beta';
 import {quietFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
 
 export function InviteFriend() {
     const {t} = useI18n();
@@ -41,7 +42,7 @@ export function InviteFriend() {
                        onFocus={(e) => e.currentTarget.select()}
                        className="flex-1 min-w-0 bg-black/40 border border-amber-900/50 rounded px-2 py-1 text-sm font-mono"/>
                 <button type="button" onClick={() => void copy()} data-testid="invite-copy"
-                        className="px-3 py-1 rounded bg-amber-800 hover:bg-amber-700 text-white text-sm flex items-center gap-1.5">
+                        className={buttonClasses('primary', 'md', 'flex')}>
                     {copied ? <Check size={14}/> : <Copy size={14}/>}
                     {t(copied ? 'profile.invite.copied' : 'profile.invite.copy')}
                 </button>

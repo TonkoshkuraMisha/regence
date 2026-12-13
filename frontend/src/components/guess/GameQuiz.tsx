@@ -9,6 +9,7 @@ import type {MessageKey} from '../../i18n';
 import {guessApi} from '../../services/guess';
 import type {QuizQuestion, QuizResult} from '../../services/guess';
 import {quietFailure, showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Move code like "12w" means "Move 12, White"; the other option codes come from the guess.quiz.option.<code> catalog. */
 const MOVE_CODE = /^\d+[wb]$/;
@@ -62,7 +63,7 @@ export function GameQuiz({gameId}: { gameId: number }) {
             ) : (
                 <button type="button" disabled={!complete} data-testid="guess-quiz-check"
                         onClick={() => void guessApi.checkQuiz(gameId, picked).then(setResult).catch(showFailure())}
-                        className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold disabled:opacity-40">
+                        className={buttonClasses('primary', 'md', 'self-start')}>
                     {t('guess.quiz.check')}
                 </button>
             )}

@@ -27,6 +27,7 @@ import {FEED_COMMENT_MAX, FEED_POST_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
+import {buttonClasses} from '../ui/Button';
 
 
 /** New post field with an attachment; on a filter refusal it shows FlaggedNotice and lets one send it for review. */
@@ -76,7 +77,7 @@ export function Composer({initial, onPosted}: { initial: AttachmentDraft | null;
                     <Paperclip size={15}/> {t('dm.attach')}
                 </button>
                 <button type="submit" disabled={sending} data-testid="feed-publish"
-                        className="px-3 py-1 rounded bg-amber-700 text-white font-bold text-sm flex items-center gap-1 disabled:opacity-50">
+                        className={buttonClasses('primary', 'md', 'flex gap-1')}>
                     <Send size={14}/> {t('feed.publish')}
                 </button>
             </div>
@@ -288,7 +289,7 @@ export function PostPage() {
                             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={FEED_COMMENT_MAX}
                                       placeholder={t('feed.commentPlaceholder')} data-testid="comment-input"
                                       className="flex-1 min-w-0 bg-black/40 rounded px-2 py-1 text-sm resize-none"/>
-                            <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white text-sm" data-testid="comment-send">
+                            <button type="submit" className={buttonClasses('primary', 'md')} data-testid="comment-send">
                                 {t('feed.comment')}
                             </button>
                         </form>

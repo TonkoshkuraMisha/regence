@@ -5,6 +5,7 @@
 import {Smartphone} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {promptInstall, useInstallState} from '../../services/pwa';
+import {buttonClasses} from '../ui/Button';
 
 /** Settings section; the section and heading classes are passed by Settings.tsx so that the styling matches the neighbouring sections. */
 export function InstallAppSection({sectionClass, headingClass}: { sectionClass: string; headingClass: string }) {
@@ -16,7 +17,7 @@ export function InstallAppSection({sectionClass, headingClass}: { sectionClass: 
             <p className="text-sm mb-3">{t('settings.app.intro')}</p>
             {state === 'available' && (
                 <button type="button" onClick={() => void promptInstall()} data-testid="settings-app-install"
-                        className="px-4 py-2 rounded bg-amber-700 hover:bg-amber-600 text-white font-bold cursor-pointer">
+                        className={buttonClasses('primary', 'lg')}>
                     {t('settings.app.install')}
                 </button>
             )}

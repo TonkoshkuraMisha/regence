@@ -28,6 +28,7 @@ import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplorer';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** single: individual positions; series: a series of moves of one game. */
 type Mode = 'single' | 'series';
@@ -287,7 +288,7 @@ export function GuessPage() {
                                 <div className="flex flex-wrap gap-2 mt-1">
                                     {!gameDone && (
                                         <button type="button" onClick={goNext} data-testid="guess-next"
-                                                className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold hover:bg-amber-600 flex items-center gap-1.5">
+                                                className={buttonClasses('primary', 'md', 'flex')}>
                                             {t(whole ? 'guess.nextMoment' : answer.next_id ? 'guess.continueSeries' : 'guess.next')} <ArrowRight size={15}/>
                                         </button>
                                     )}

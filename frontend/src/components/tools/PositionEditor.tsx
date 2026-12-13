@@ -11,6 +11,7 @@ import {useI18n} from '../../i18n';
 import {validateFen} from '../chessboard/boardUtils';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {STANDARD_FEN} from '../../services/pgnExport';
+import {buttonClasses} from '../ui/Button';
 
 // Palette: white pieces (uppercase) and black pieces (lowercase) in FEN notation; brush 'x' is the eraser.
 const PIECES = ['K', 'Q', 'R', 'B', 'N', 'P', 'k', 'q', 'r', 'b', 'n', 'p'] as const;
@@ -163,7 +164,7 @@ export function PositionEditor({initialFen, onUse}: Props) {
                     : <p className="text-emerald-300" data-testid="editor-ok">{t('tools.editor.valid')}</p>}
                 <button type="button" disabled={Boolean(problem) || validateFen(fen) !== null} onClick={() => onUse(fen)}
                         data-testid="editor-use"
-                        className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold disabled:opacity-40">
+                        className={buttonClasses('primary', 'lg', 'self-start')}>
                     {t('tools.editor.use')}
                 </button>
             </div>

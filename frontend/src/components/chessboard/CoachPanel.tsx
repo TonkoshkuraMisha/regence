@@ -11,6 +11,7 @@ import {renderUiMessage, useI18n} from '../../i18n';
 import {coachText} from '../../services/coach';
 import {COACH_LEVELS} from './hooks/useCoachMode';
 import type {CoachLevel, UseCoachModeResult} from './hooks/useCoachMode';
+import {buttonClasses} from '../ui/Button';
 
 interface Props {
     coach: UseCoachModeResult;
@@ -79,7 +80,7 @@ export function CoachPanel({
                         <button type="button" onClick={onAdvice}
                                 disabled={!canAdvise || coach.adviceLoading || coach.hintFinal}
                                 data-testid="coach-advice"
-                                className="px-2 py-1 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed">
+                                className={buttonClasses('primary', 'sm')}>
                             {coach.adviceLoading
                                 ? t('coachMode.thinking')
                                 : t(HINT_BUTTON_KEYS[Math.min(coach.hintStep, HINT_BUTTON_KEYS.length - 1)])}
@@ -121,7 +122,7 @@ export function CoachPanel({
                             {t('coachMode.why')}
                         </button>
                         <button type="button" onClick={onTakeBack} data-testid="coach-takeback"
-                                className="px-2 py-0.5 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer">
+                                className={buttonClasses('primary', 'sm')}>
                             {t('coachMode.takeBack')}
                         </button>
                         <button type="button" onClick={coach.keepMove} data-testid="coach-keep"

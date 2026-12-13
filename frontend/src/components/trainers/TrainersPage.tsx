@@ -26,6 +26,7 @@ import {PLACEMENT_PUZZLES, TOUR_SIZES} from '../../trainers/boardPuzzles';
 import {COORD_TRAINERS, levelToOptions, optionsToLevel} from '../../trainers/coordinates';
 import type {CoordTrainer} from '../../trainers/coordinates';
 import {quietFailure, showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Number of levels in the picker (1-10); placement, knight-tour and coordinates trainers have their own list. */
 const LEVELS = 10;
@@ -182,7 +183,7 @@ export function TrainerPage() {
                     </label>
                     )}
                     <button type="button" onClick={start} data-testid="trainer-start"
-                            className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                            className={buttonClasses('primary', 'lg')}>
                         {t(outcome ? 'trainers.again' : 'trainers.start')}
                     </button>
                 </div>

@@ -27,6 +27,7 @@ import {tournamentRows, tournamentStats, tournamentSummary} from '../../services
 import {markCelebrated, shouldCelebrate, TournamentCelebration} from './TournamentCelebration';
 import {quietFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
 
 // Server polling period (ms) while after the game we wait for the result to be recorded and the bots to finish the round.
 export const BAR_POLL_MS = 3000;
@@ -171,7 +172,7 @@ export function TournamentGameBar({tournamentId, tournamentGameId, gameOver}: {
                 <div className="flex flex-wrap items-center gap-2" data-testid="tournament-bar-after">
                     {nextReady && (
                         <button type="button" onClick={() => void playNext()} data-testid="tournament-next-game"
-                                className="flex items-center gap-1 px-3 py-1.5 rounded bg-amber-700 text-white font-bold hover:bg-amber-600">
+                                className={buttonClasses('primary', 'md', 'flex gap-1')}>
                             <Play size={13}/> {t('tournaments.nextGame')}
                         </button>
                     )}

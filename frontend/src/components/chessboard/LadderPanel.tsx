@@ -16,6 +16,7 @@ import {renderUiMessage} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {ladderOpponentName} from '../../config/players';
 import {getToken} from '../../services/authToken';
+import {buttonClasses} from '../ui/Button';
 
 export interface LadderPanelProps {
     /** A game (against a human or a bot) is already in progress: a new one cannot be started. */
@@ -100,7 +101,7 @@ export function LadderPanel({playDisabled, onStart, lastOutcome}: LadderPanelPro
                                 {(['white', 'random', 'black'] as const).map((color) => (
                                     <button key={color} type="button" disabled={playDisabled || starting}
                                             onClick={() => start(color)}
-                                            className="py-1.5 font-bold rounded-md bg-amber-700 text-white hover:bg-amber-600 disabled:opacity-40 cursor-pointer">
+                                            className={buttonClasses('primary', 'md')}>
                                         {t(color === 'white' ? 'common.playAsWhite' : color === 'black' ? 'common.playAsBlack' : 'common.playRandom')}
                                     </button>
                                 ))}

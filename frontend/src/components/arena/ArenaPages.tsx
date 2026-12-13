@@ -34,6 +34,7 @@ import {useBackOverride} from '../nav/BackBar';
 import {eventsApi} from '../../services/events';
 import type {ArenaReturnState} from './ArenaReturnButton';
 import {ArenaChat} from './ArenaChat';
+import {buttonClasses} from '../ui/Button';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -231,24 +232,24 @@ export function ArenaPage() {
                 <div className="flex flex-wrap items-center gap-3">
                     {!arena.me?.joined && arena.event_id && (
                         <Link to={`/events/${arena.event_id}`} data-testid="arena-event-link"
-                              className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('events.enterHere')}</Link>
+                              className={buttonClasses('primary', 'lg')}>{t('events.enterHere')}</Link>
                     )}
                     {!arena.me?.joined && !arena.event_id && (arena.format !== 'match' || arena.match?.entry_open) && (
                         <button type="button" onClick={() => void join()} data-testid="arena-join"
-                                className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.join')}</button>
+                                className={buttonClasses('primary', 'lg')}>{t('arenas.join')}</button>
                     )}
                     {arena.me?.withdrawn && !arena.event_id && (
                         <>
                             <span className="text-sm text-boxwood/80" data-testid="arena-left">{t('arenas.leftNote')}</span>
                             {arena.status !== 'closing' && <button type="button" onClick={() => void join()} data-testid="arena-come-back"
-                                    className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.comeBack')}</button>}
+                                    className={buttonClasses('primary', 'lg')}>{t('arenas.comeBack')}</button>}
                         </>
                     )}
                     {arena.me?.joined && !arena.me.withdrawn && arena.status === 'running' && byTime && !searching && (
                         <button type="button" onClick={() => {
                             setError(null);
                             setSearching(true);
-                        }} data-testid="arena-play" className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.play')}</button>
+                        }} data-testid="arena-play" className={buttonClasses('primary', 'lg')}>{t('arenas.play')}</button>
                     )}
                     {searching && (
                         <>

@@ -54,6 +54,7 @@ import {saveProfileSettings, setTranslationHelper} from '../services/profileSett
 import {clearToken, setToken} from '../services/authToken';
 import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
+import {buttonClasses} from './ui/Button';
 
 
 /** token and username are empty for a guest: then only local appearance is available. */
@@ -668,7 +669,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                                    data-testid="settings-email-password"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="submit" disabled={!emailInput.trim() || !emailPassword} data-testid="settings-email-send"
-                                        className="px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer disabled:opacity-40">
+                                        className={buttonClasses('primary', 'md')}>
                                     {t('settings.emailSend')}
                                 </button>
                                 {email && (
@@ -695,7 +696,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                         <h2 className={headingClass}><Download size={18} className="text-amber-400"/> {t('settings.myData')}</h2>
                         <p className="text-sm text-boxwood/80 mb-3 max-w-xl">{t('settings.myDataNote')}</p>
                         <button type="button" onClick={() => void downloadMyData()} data-testid="settings-export"
-                                className="px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold transition cursor-pointer flex items-center gap-1.5">
+                                className={buttonClasses('primary', 'md', 'flex')}>
                             <Download size={15}/> {t('settings.exportData')}
                         </button>
                         <button type="button" data-testid="settings-export-games"

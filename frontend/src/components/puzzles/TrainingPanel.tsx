@@ -18,6 +18,7 @@ import {themeText} from '../../services/themes';
 import type {ThemeSection} from '../../services/themes';
 import {PuzzleBoard} from './PuzzleBoard';
 import {LoadFailed} from '../ui/LoadFailed';
+import {buttonClasses} from '../ui/Button';
 
 /** Panel parameters: starting a training, a jump to the generator and the progress refresh key. */
 interface Props {
@@ -67,7 +68,7 @@ export function DemoViewer({examples}: { examples: DemoExample[] }) {
                 </button>
                 <button type="button" disabled={ply >= example.moves.length} onClick={() => setPly(ply + 1)}
                         data-testid="demo-next"
-                        className="px-2 py-0.5 rounded bg-amber-800 text-white font-bold disabled:opacity-40 cursor-pointer">
+                        className={buttonClasses('primary', 'sm')}>
                     {t('puzzles.training.demoNext')}
                 </button>
                 {examples.length > 1 && (
@@ -182,7 +183,7 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
                             )}
                             <button type="button" onClick={() => onTrain({theme: current.code, blind, goal: goal || undefined})}
                                     data-testid="theme-train"
-                                    className="flex items-center gap-1 px-2 py-1 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold cursor-pointer">
+                                    className={buttonClasses('primary', 'sm', 'flex gap-1')}>
                                 <Dumbbell size={14}/> {t('puzzles.training.train')}
                             </button>
                             {onDrill && THEME_DRILLS[current.code] && (

@@ -16,6 +16,7 @@ import {getToken} from '../../services/authToken';
 import {getMasterConfig, getMasters, matchesQuery, sortMasters} from '../../services/masters';
 import type {Master, MasterColor, MasterGameStart, MasterOrder} from '../../services/masters';
 import {eventTitle, guestAbout, guestName} from '../../services/timeMachine';
+import {buttonClasses} from '../ui/Button';
 
 // Shared look of a page section card.
 const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
@@ -50,7 +51,7 @@ function MasterCard({master, busy, onPlay}: { master: Master; busy: boolean; onP
                 {COLORS.map((color) => (
                     <button key={color} type="button" disabled={busy} onClick={() => onPlay(master, color)}
                             data-testid={`play-${master.id}-${color}`}
-                            className="px-3 py-1.5 rounded-md bg-amber-700 text-white text-sm font-bold hover:bg-amber-600 disabled:opacity-50 cursor-pointer">
+                            className={buttonClasses('primary', 'md')}>
                         {t(`masters.colors.${color}`)}
                     </button>
                 ))}

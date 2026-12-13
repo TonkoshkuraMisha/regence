@@ -13,6 +13,7 @@ import {ExplorerControls, usePositionExplorer} from '../puzzles/usePositionExplo
 import {sanMoves, solutionSan} from '../puzzles/puzzleNotation';
 import {planAttempt} from '../../trainers/positionPlans';
 import type {PlanOption} from '../../trainers/positionPlans';
+import {buttonClasses} from '../ui/Button';
 
 /** Points for a right answer (as in the other quiz trainers). */
 const POINTS = 10;
@@ -104,7 +105,7 @@ export function PositionPlanQuiz({seed, onFinish}: Props) {
                     <div className="flex flex-wrap items-center gap-3">
                         <button type="button" onClick={gameStep} data-testid="plan-game-step"
                                 className="px-3 py-1 rounded border border-amber-700 text-amber-200">{t('trainers.positionPlan.gameStep')}</button>
-                        <button type="button" onClick={next} data-testid="quiz-next" className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                        <button type="button" onClick={next} data-testid="quiz-next" className={buttonClasses('primary', 'lg')}>
                             {t(index + 1 >= questions.length ? 'trainers.memory.finish' : 'trainers.memory.next')}
                         </button>
                     </div>

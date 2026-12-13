@@ -21,6 +21,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {OpeningExplorer} from '../OpeningExplorer';
 import {AddToRepertoire} from '../repertoire/AddToRepertoire';
 import {PositionEditor} from './PositionEditor';
+import {buttonClasses} from '../ui/Button';
 
 // Page tabs: board with a line, position editor, import.
 type Tab = 'board' | 'editor' | 'import';
@@ -133,7 +134,7 @@ export function ToolsPage() {
                               className="bg-black/40 rounded p-2 font-mono text-xs"/>
                     {importError && <p role="alert" className="text-sm text-rose-300">{t('tools.importFailed')}</p>}
                     <button type="button" onClick={doImport} data-testid="tools-import"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('tools.import')}</button>
+                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('tools.import')}</button>
                 </div>
             )}
 
@@ -160,7 +161,7 @@ export function ToolsPage() {
                                 <Download size={14}/> {t('tools.exportPgn')}
                             </button>
                             <button type="button" onClick={() => navigate('/', {state: {analyzeFen: position.fen}})} data-testid="tools-analyze"
-                                    className="px-2 py-1 rounded bg-amber-700 text-white font-bold">
+                                    className={buttonClasses('primary', 'sm')}>
                                 {t('tools.analyzeOnBoard')}
                             </button>
                         </div>
@@ -174,7 +175,7 @@ export function ToolsPage() {
                                 </select>
                             </label>
                             <button type="button" onClick={() => void searchMate()} disabled={searching} data-testid="tools-mate-search"
-                                    className="px-2 py-1 rounded bg-amber-700 text-white font-bold flex items-center gap-1 disabled:opacity-50">
+                                    className={buttonClasses('primary', 'sm', 'flex gap-1')}>
                                 <Search size={14}/> {t('tools.search')}
                             </button>
                             {mate && (

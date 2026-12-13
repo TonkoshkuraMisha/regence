@@ -12,6 +12,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {childrenOf, GAME_THEMES, LIBRARY_PAGE, libraryApi, STRUCTURES, totalGames} from '../../services/library';
 import type {LibraryCollection, LibraryPage as Page, LibrarySearch} from '../../services/library';
+import {buttonClasses} from '../ui/Button';
 
 // What is shown on the right: games of a collection or search results.
 type View = { kind: 'collection'; id: number; name: string } | { kind: 'search'; search: LibrarySearch };
@@ -169,7 +170,7 @@ export function LibraryPage() {
                            onChange={(e) => setDraft((d) => ({...d, beautiful: e.target.checked || undefined}))}/>
                     {t('library.beautiful')}
                 </label>
-                <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold" data-testid="library-search-submit">
+                <button type="submit" className={buttonClasses('primary', 'md')} data-testid="library-search-submit">
                     {t('watch.search')}
                 </button>
             </form>

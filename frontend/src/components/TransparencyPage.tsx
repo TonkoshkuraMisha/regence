@@ -20,6 +20,7 @@ import {downloadMyGamesPgn, runUrl, transparencyApi} from '../services/transpare
 import type {CalibrationMeta, CalibrationRun, PublicApiInfo, TuningLog} from '../services/transparency';
 import {showFailure} from '../services/failures';
 import {API_BASE_URL} from '../config/api';
+import {buttonClasses} from './ui/Button';
 
 /** Strength table row: a catalog bot and a name catalog key (for archetypes the key with the archetype: prefix). */
 interface Row extends BotStrength {
@@ -264,7 +265,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 <p className="text-sm">{t('transparency.exportNote')}</p>
                 {logged ? (
                     <button type="button" onClick={() => void exportGames()} disabled={busy} data-testid="transparency-export"
-                            className="self-start px-4 py-2 rounded-md bg-amber-800 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-50 cursor-pointer flex items-center gap-1.5">
+                            className={buttonClasses('primary', 'md', 'self-start flex')}>
                         <Download size={15}/> {t('settings.exportGames')}
                     </button>
                 ) : (

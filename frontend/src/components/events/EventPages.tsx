@@ -20,6 +20,7 @@ import {confirmAction} from '../../services/confirm';
 import {showFailure} from '../../services/failures';
 import {playerLabel} from '../PlayerNameLink';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {buttonClasses} from '../ui/Button';
 
 const SCOPES: readonly EventScope[] = ['open', 'for_me', 'mine'];
 // How often an open tournament page refreshes (ms): entries, the round and the status change while it is open.
@@ -57,7 +58,7 @@ export function EventsPage() {
                 <h1 className="text-2xl font-bold text-amber-200 flex items-center gap-2"><Swords className="text-amber-400"/> {t('events.title')}</h1>
                 {signedIn && (
                     <Link to="/events/new" data-testid="events-new"
-                          className="flex items-center gap-1.5 px-3 py-2 rounded bg-amber-700 text-white font-bold">
+                          className={buttonClasses('primary', 'lg', 'flex')}>
                         <CalendarPlus size={16}/> {t('events.new')}
                     </Link>
                 )}
@@ -253,7 +254,7 @@ export function EventPage() {
                     )}
                     {me.may_enter && (
                         <button type="button" onClick={() => act(() => eventsApi.join(id, code || undefined))} data-testid="event-join"
-                                className="px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                                className={buttonClasses('primary', 'lg')}>
                             {me.withdrawn ? t('events.comeBack') : t('events.join')}
                         </button>
                     )}

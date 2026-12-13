@@ -14,6 +14,7 @@ import type {BotOpponentId, HistoricalBotId, HistoricalBotProfile} from '../../c
 import {useI18n} from '../../i18n';
 import {scorePoints} from '../../services/botCatalog';
 import type {BotRival} from '../../services/botCatalog';
+import {buttonClasses} from '../ui/Button';
 
 export interface HistoricalBotsPanelProps {
     /** Bot selected in the list (its card is shown), not necessarily the one the game is being played against. */
@@ -210,7 +211,7 @@ export function HistoricalBotsPanel({
                         type="button"
                         disabled={!!gameId && !gameOverResult}
                         onClick={() => onStartBotGame(selectedBotId, 'random')}
-                        className="py-1.5 px-2 text-xs font-bold rounded-md bg-amber-700 text-white border border-amber-500/50 hover:bg-amber-600 disabled:opacity-40 transition cursor-pointer shadow"
+                        className={buttonClasses('primary', 'sm', 'border border-amber-500/50')}
                     >
                         {t('common.playRandom')}
                     </button>

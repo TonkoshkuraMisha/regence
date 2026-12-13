@@ -18,6 +18,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {moderationApi} from '../../services/moderation';
 import {isTranslationHelperOn, subscribeTranslationHelper} from '../../services/profileSettings';
 import {MODERATION_TEXT_MAX} from '../../config/textLimits';
+import {buttonClasses} from '../ui/Button';
 
 // Selected text: what is shown on screen and the catalogue keys where such text was found (there may be several or none).
 interface Picked {
@@ -93,7 +94,7 @@ export function TranslationHelper() {
                                               aria-label={t('translationHelper.yourVersion')} className="bg-black/40 rounded px-2 py-1"
                                               data-testid="translation-suggestion"/>
                                     <button type="submit" disabled={!suggestion.trim() || suggestion.trim() === picked.shown}
-                                            className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                            className={buttonClasses('primary', 'md', 'self-start')}>
                                         {t('translationHelper.send')}
                                     </button>
                                 </>
