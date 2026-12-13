@@ -39,7 +39,7 @@ export function AttachmentPicker({draft, onChange, onRemove, testId}: {
                 <span className="px-1.5 py-1">{t('dm.kinds.achievement')}</span>
             ) : (
                 <>
-                    <select value={draft?.kind ?? 'game'} className="bg-black/40 rounded px-1.5 py-1" data-testid={`${testId}-attach-kind`}
+                    <select value={draft?.kind ?? 'game'} className="field px-1.5 py-1" data-testid={`${testId}-attach-kind`}
                             onChange={(e) => onChange({kind: e.target.value as AttachmentKind, ref: draft?.ref ?? ''})}>
                         {ATTACHMENT_KINDS.map((k) => <option key={k} value={k}>{t(`dm.kinds.${k}`)}</option>)}
                     </select>

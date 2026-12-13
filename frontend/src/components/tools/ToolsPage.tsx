@@ -131,7 +131,7 @@ export function ToolsPage() {
                 <div className="flex flex-col gap-2 max-w-2xl">
                     <p className="text-sm text-boxwood/80">{t('tools.importHint')}</p>
                     <textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} data-testid="tools-import-text"
-                              className="bg-black/40 rounded p-2 font-mono text-xs"/>
+                              className="field p-2 font-mono text-xs"/>
                     {importError && <p role="alert" className="text-sm text-rose-300">{t('tools.importFailed')}</p>}
                     <button type="button" onClick={doImport} data-testid="tools-import"
                             className={buttonClasses('primary', 'lg', 'self-start')}>{t('tools.import')}</button>
@@ -170,7 +170,7 @@ export function ToolsPage() {
                             <span className="font-bold text-amber-200">{t('tools.findMate')}</span>
                             <label className="flex items-center gap-1">
                                 {t('tools.mateDepth')}
-                                <select value={mateDepth} onChange={(e) => setMateDepth(Number(e.target.value))} className="bg-black/40 rounded px-1">
+                                <select value={mateDepth} onChange={(e) => setMateDepth(Number(e.target.value))} className="field px-1">
                                     {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
                                 </select>
                             </label>

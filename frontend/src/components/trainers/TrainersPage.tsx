@@ -173,7 +173,7 @@ export function TrainerPage() {
                     <label className="flex items-center gap-2 text-sm">
                         {t('trainers.level')}
                         <select value={level} onChange={(e) => setLevel(Number(e.target.value))} data-testid="trainer-level"
-                                className="bg-black/40 rounded px-2 py-1">
+                                className="field px-2 py-1">
                             {id === 'board_placement' ? PLACEMENT_PUZZLES.map((p, i) => (
                                 <option key={p.id} value={i + 1}>{t(`trainers.boardPuzzles.puzzles.${p.id}` as never)}</option>
                             )) : id === 'knight_tour' ? TOUR_SIZES.map((size, i) => (

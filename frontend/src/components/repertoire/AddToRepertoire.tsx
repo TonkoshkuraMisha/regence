@@ -68,7 +68,7 @@ export function AddToRepertoire({moves}: { moves: string[] }) {
             {list && list.length > 0 && (
                 <>
                     <select value={chosen ?? ''} onChange={(e) => setChosen(Number(e.target.value))} aria-label={t('repertoire.choose')}
-                            data-testid="add-to-repertoire-select" className="bg-black/40 rounded px-1 py-0.5 max-w-[14rem]">
+                            data-testid="add-to-repertoire-select" className="field px-1 py-0.5 max-w-[14rem]">
                         {list.map((r) => (
                             <option key={r.id} value={r.id}>{r.name || t('repertoire.untitled')} · {t(`repertoire.colors.${r.color}`)}</option>
                         ))}

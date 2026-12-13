@@ -124,22 +124,22 @@ export function LibraryPage() {
                   }}>
                 <label className="flex flex-col gap-1">{t('watch.player')}
                     <input value={draft.player ?? ''} onChange={(e) => set('player', e.target.value)} maxLength={60}
-                           className="bg-black/40 rounded px-2 py-1 w-44" data-testid="library-player"/>
+                           className="field px-2 py-1 w-44" data-testid="library-player"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearFrom')}
                     <input type="number" value={draft.year_from ?? ''} onChange={(e) => set('year_from', e.target.value)}
-                           className="bg-black/40 rounded px-2 py-1 w-24" data-testid="library-year-from"/>
+                           className="field px-2 py-1 w-24" data-testid="library-year-from"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.yearTo')}
                     <input type="number" value={draft.year_to ?? ''} onChange={(e) => set('year_to', e.target.value)}
-                           className="bg-black/40 rounded px-2 py-1 w-24"/>
+                           className="field px-2 py-1 w-24"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.eco')}
                     <input value={draft.eco ?? ''} onChange={(e) => set('eco', e.target.value.trim())} maxLength={3} placeholder="C60"
-                           className="bg-black/40 rounded px-2 py-1 w-20" data-testid="library-eco"/>
+                           className="field px-2 py-1 w-20" data-testid="library-eco"/>
                 </label>
                 <label className="flex flex-col gap-1">{t('watch.result')}
-                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="bg-black/40 rounded px-2 py-1">
+                    <select value={draft.result ?? ''} onChange={(e) => set('result', e.target.value)} className="field px-2 py-1">
                         <option value="">{t('watch.anyResult')}</option>
                         <option value="1-0">1-0</option>
                         <option value="0-1">0-1</option>
@@ -148,14 +148,14 @@ export function LibraryPage() {
                 </label>
                 <label className="flex flex-col gap-1">{t('library.structure')}
                     <select value={draft.structure ?? ''} onChange={(e) => set('structure', e.target.value)} data-testid="library-structure"
-                            className="bg-black/40 rounded px-2 py-1 max-w-[12rem]">
+                            className="field px-2 py-1 max-w-[12rem]">
                         <option value="">{t('watch.anyResult')}</option>
                         {STRUCTURES.map((code) => <option key={code} value={code}>{t(`structures.${code}`)}</option>)}
                     </select>
                 </label>
                 <label className="flex flex-col gap-1">{t('library.theme')}
                     <select value={draft.theme ?? ''} onChange={(e) => set('theme', e.target.value)} data-testid="library-theme"
-                            className="bg-black/40 rounded px-2 py-1 max-w-[12rem]">
+                            className="field px-2 py-1 max-w-[12rem]">
                         <option value="">{t('watch.anyResult')}</option>
                         {GAME_THEMES.map((code) => <option key={code} value={code}>{t(`themes.${code}.name`)}</option>)}
                     </select>

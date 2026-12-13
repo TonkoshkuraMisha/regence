@@ -74,7 +74,7 @@ export function TeamsPage() {
                 }}>
                     <label className="flex flex-col text-sm gap-1">{t('teams.newName')}
                         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={TEAM_NAME_MAX} data-testid="team-name"
-                               className="bg-black/40 rounded px-2 py-1 w-56"/>
+                               className="field px-2 py-1 w-56"/>
                     </label>
                     <button type="submit" className={buttonClasses('primary', 'md')}>{t('teams.create')}</button>
                 </form>

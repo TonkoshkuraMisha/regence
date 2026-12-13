@@ -615,7 +615,7 @@ export default function PuzzlesPage() {
                             <span>{t('puzzles.theme')}</span>
                             <select value={theme ?? ''} data-testid="puzzle-theme"
                                     onChange={(e) => setTheme(e.target.value || null)}
-                                    className="bg-black/40 border border-amber-900/50 rounded px-2 py-1">
+                                    className="field px-2 py-1">
                                 <option value="">{t('puzzles.allThemes')}</option>
                                 {registry?.sections.map((section) => (
                                     <optgroup key={section} label={t(`puzzles.sections.${section as ThemeSection}`)}>

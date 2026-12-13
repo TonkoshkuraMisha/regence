@@ -152,7 +152,7 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
             <label className="flex items-center gap-1.5 text-sm">
                 {t('themeGoals.title')}
                 <select value={goal} onChange={(e) => setGoal(e.target.value as PuzzleGoal | '')} data-testid="training-goal"
-                        className="bg-black/40 rounded px-2 py-1">
+                        className="field px-2 py-1">
                     <option value="">{t('themeGoals.any')}</option>
                     {PUZZLE_GOALS.map((g) => <option key={g} value={g}>{t(`themeGoals.${g}`)}</option>)}
                 </select>

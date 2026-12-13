@@ -108,9 +108,9 @@ export function RepertoireListPage() {
                     <div className="flex flex-wrap items-center gap-2 bg-black/30 rounded-lg p-3 text-sm">
                         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={t('repertoire.namePlaceholder')}
                                aria-label={t('repertoire.namePlaceholder')} data-testid="repertoire-name"
-                               className="bg-black/40 rounded px-2 py-1 min-w-0 flex-1"/>
+                               className="field px-2 py-1 min-w-0 flex-1"/>
                         <select value={color} onChange={(e) => setColor(e.target.value as RepertoireColor)} aria-label={t('repertoire.side')}
-                                data-testid="repertoire-color" className="bg-black/40 rounded px-1 py-1">
+                                data-testid="repertoire-color" className="field px-1 py-1">
                             <option value="white">{t('repertoire.colors.white')}</option>
                             <option value="black">{t('repertoire.colors.black')}</option>
                         </select>
@@ -258,7 +258,7 @@ export function RepertoireEditorPage() {
                 <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} data-testid="repertoire-rename"
                        placeholder={rep.starter ? t(`repertoire.starters.${rep.starter}.name`) : t('repertoire.untitled')}
                        aria-label={t('repertoire.namePlaceholder')}
-                       className="bg-black/40 rounded px-2 py-1 text-xl font-bold text-amber-200 min-w-0 flex-1"/>
+                       className="field px-2 py-1 text-xl font-bold min-w-0 flex-1"/>
                 <button type="button" onClick={() => void rename()} disabled={busy || !name.trim() || name.trim() === rep.name} className={BUTTON}>
                     {t('repertoire.save')}
                 </button>
@@ -323,7 +323,7 @@ export function RepertoireEditorPage() {
                             <h3 className="font-bold text-amber-200">{t('repertoire.thisMove', {move: current.san})}</h3>
                             <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} rows={2}
                                       aria-label={t('repertoire.comment')} placeholder={t('repertoire.comment')} data-testid="repertoire-comment"
-                                      className="bg-black/40 rounded p-2 text-xs"/>
+                                      className="field p-2 text-xs"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => void saveComment()} disabled={busy || comment === current.comment}
                                         data-testid="repertoire-comment-save" className={BUTTON}>{t('repertoire.save')}</button>
@@ -345,7 +345,7 @@ export function RepertoireEditorPage() {
                         <h3 className="font-bold text-amber-200">{t('repertoire.importPgn')}</h3>
                         <p className="text-xs text-boxwood/70">{t('repertoire.importHint')}</p>
                         <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={4} data-testid="repertoire-pgn"
-                                  aria-label={t('repertoire.importPgn')} className="bg-black/40 rounded p-2 font-mono text-xs"/>
+                                  aria-label={t('repertoire.importPgn')} className="field p-2 font-mono text-xs"/>
                         <button type="button" onClick={() => void importPgn()} disabled={busy || !pgn.trim()} data-testid="repertoire-import"
                                 className={buttonClasses('primary', 'md', 'self-start')}>
                             {t('repertoire.import')}

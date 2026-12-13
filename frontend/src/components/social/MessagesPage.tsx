@@ -82,7 +82,7 @@ function DmSettingsPanel() {
         <div className="mt-4 border-t border-amber-900/40 pt-3 text-sm flex flex-col gap-2" data-testid="dm-settings">
             <label className="flex flex-col gap-1">
                 <span className="text-boxwood/80">{t('dm.settings')}</span>
-                <select value={settings.dm_policy} data-testid="dm-policy" className="bg-black/40 rounded px-2 py-1"
+                <select value={settings.dm_policy} data-testid="dm-policy" className="field px-2 py-1"
                         onChange={(e) => messagesApi.setPolicy(e.target.value as DmPolicy).then(setSettings).catch(showFailure())}>
                     {POLICIES.map((p) => <option key={p} value={p}>{t(`dm.policy.${p}`)}</option>)}
                 </select>
@@ -283,7 +283,7 @@ function ThreadView({username, initialAttach, onChanged}: {
                         </button>
                         <textarea value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={onKey} rows={2} maxLength={DIRECT_MESSAGE_MAX}
                                   placeholder={t('dm.placeholder')} data-testid="dm-input"
-                                  className="flex-1 min-w-0 bg-black/40 rounded px-2 py-1 text-sm resize-none"/>
+                                  className="field flex-1 min-w-0 px-2 py-1 text-sm resize-none"/>
                         <button type="submit" disabled={sending} aria-label={t('dm.send')} title={t('dm.send')} data-testid="dm-send"
                                 className={buttonClasses('primary', 'md')}>
                             <Send size={18}/>

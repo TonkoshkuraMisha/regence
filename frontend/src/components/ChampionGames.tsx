@@ -283,7 +283,7 @@ export default function ChampionGames() {
                                     setLimit(Number(e.target.value));
                                     setPage(1);
                                 }}
-                                className="bg-black/40 border border-amber-900/50 rounded px-2 py-1 text-amber-200 outline-none cursor-pointer focus:border-amber-600"
+                                className="field px-2 py-1 cursor-pointer"
                             >
                                 <option value="25">25</option>
                                 <option value="50">50</option>
