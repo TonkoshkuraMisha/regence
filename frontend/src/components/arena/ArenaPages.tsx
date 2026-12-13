@@ -200,6 +200,12 @@ export function ArenaPage() {
     }).catch((err) => setError(errorMessage(err, 'common.networkError')));
     // Ending the search leaves the line (the search effect's cleanup sends leave-waiting).
     const stop = () => setSearching(false);
+    // Leaving the arena (owner report 13.12.2026): a player tournament is left on its own page's terms (eventsApi).
+    const leave = () => {
+        setSearching(false);
+        (arena?.event_id ? eventsApi.leave(arena.event_id) : arenasApi.leave(id)).then(load)
+            .catch((err) => setError(errorMessage(err, 'common.networkError')));
+    };
     const remind = (on: boolean) => (on ? arenasApi.remind(id) : arenasApi.forgetReminder(id))
         .then(load).catch((err) => setError(errorMessage(err, 'common.networkError')));
 
@@ -225,7 +231,14 @@ export function ArenaPage() {
                         <button type="button" onClick={() => void join()} data-testid="arena-join"
                                 className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.join')}</button>
                     )}
-                    {arena.me?.joined && arena.status === 'running' && byTime && !searching && (
+                    {arena.me?.withdrawn && !arena.event_id && (
+                        <>
+                            <span className="text-sm text-boxwood/80" data-testid="arena-left">{t('arenas.leftNote')}</span>
+                            {arena.status !== 'closing' && <button type="button" onClick={() => void join()} data-testid="arena-come-back"
+                                    className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('arenas.comeBack')}</button>}
+                        </>
+                    )}
+                    {arena.me?.joined && !arena.me.withdrawn && arena.status === 'running' && byTime && !searching && (
                         <button type="button" onClick={() => {
                             setError(null);
                             setSearching(true);
@@ -238,11 +251,11 @@ export function ArenaPage() {
                         </>
                     )}
                     {arena.me?.joined && !arena.me.withdrawn && arena.status === 'scheduled' && <span className="text-sm">{t('arenas.joinedWait')}</span>}
-                    {arena.event_id && arena.me?.joined && !arena.me.withdrawn && (
-                        <button type="button" data-testid="arena-event-leave"
-                                onClick={() => eventsApi.leave(arena.event_id!).then(load)
-                                    .catch((err) => setError(errorMessage(err, 'common.networkError')))}
-                                className="text-sm text-boxwood/80 hover:text-amber-300 hover:underline">{t('events.leave')}</button>
+                    {arena.me?.joined && !arena.me.withdrawn && arena.format !== 'match' && (
+                        <button type="button" data-testid={arena.event_id ? 'arena-event-leave' : 'arena-leave'} onClick={leave}
+                                className="text-sm text-boxwood/80 hover:text-amber-300 hover:underline">
+                            {t(arena.event_id ? 'events.leave' : 'arenas.leave')}
+                        </button>
                     )}
                     {arena.event_id && arena.me?.withdrawn && (
                         <span className="text-sm text-boxwood/80" data-testid="arena-event-left">

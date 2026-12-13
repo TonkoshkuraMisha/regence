@@ -237,7 +237,9 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   free to play you for a few seconds, one of the arena's house bots (marked 🤖, measured from about 750 to 2000) takes the
   game: your rating counts as usual, the bot's never changes, and bots take no trophies or league places. If a side does
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
-  the profile (without moves to view) and in the profile's totals.
+  the profile (without moves to view) and in the profile's totals. **Leave the arena** works at any time before the end:
+  before the start your entry is simply gone; after it your games stay in the table, no new game comes, and **Come back**
+  returns you while entry is open (a conference match board cannot be left).
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
   schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum over the site's arenas, Swisses and conference matches (a custom tournament does not
   count, as it does not count for the season league); on Saturdays two

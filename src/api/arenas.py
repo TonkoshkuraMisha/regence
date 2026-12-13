@@ -157,13 +157,40 @@ async def get_arena(arena_id: int, request: Request, db: AsyncSession = Depends(
 async def join_arena(arena_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> JsonObject:
     """
     Joining an arena - any registered player without the unfair-play flag; on overflow the player goes into
-    another division - its id is in the response.
+    another division - its id is in the response. One who left after the start comes back the same way, while entry is
+    open (service.come_back, under join's lock).
     """
     try:
         player = await service.join(db, await service.get(db, arena_id), user)
     except DomainError as exc:
         raise _http(exc) from None
+    if service.come_back(player):
+        await db.commit()
     return {"joined": True, "arena_id": player.arena_id}
+
+
+@router.post("/{arena_id}/leave", response_model=None)
+async def leave_arena(arena_id: int, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_user)) -> JsonObject:
+    """
+    Leave an arena (owner report 13.12.2026: a player can always get out): before the start the entry is gone, after it the
+    results stay and no new game comes (service.withdraw). A player tournament is left from its own page
+    (POST /events/{id}/leave, event_entry_only here); a finished arena and a conference match (a team's board) cannot be.
+    """
+    try:
+        arena = await service.get(db, arena_id)
+        if await service.event_of(db, arena) is not None:
+            raise DomainError("event_entry_only")
+        if arena.format == "match":
+            raise DomainError("arena_match_no_leave")
+        if service.status(arena) == "finished":
+            raise DomainError("arena_finished")
+        entry_arena_id = await service.withdraw(db, arena, user.id)
+    except DomainError as exc:
+        raise _http(exc) from None
+    await db.commit()
+    await service.leave_waiting(entry_arena_id, user.id)   # Redis after the commit: no row lock across the network
+    return {"left": True}
 
 
 @router.post("/{arena_id}/remind", response_model=None)

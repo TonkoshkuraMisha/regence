@@ -368,10 +368,9 @@ async def join(db: AsyncSession, event_id: int, user: User, code: str | None = N
     now = _now()
     # Back after leaving, while entry is still open: paired again. Entering after the start is being here: with
     # check-in, a late entrant or one who missed it counts as present from the next round.
-    changed = player.withdrawn_at is not None or (
-        event.checkin_minutes > 0 and player.checked_in_at is None and now >= as_utc(row.starts_at))
-    if changed:
-        player.withdrawn_at = None
+    came_back = arena.come_back(player)
+    checking_in = event.checkin_minutes > 0 and player.checked_in_at is None and now >= as_utc(row.starts_at)
+    if came_back or checking_in:
         player.missed_in_row = 0             # back by choice: the no-shows that withdrew them start again from zero
         if event.checkin_minutes and now >= as_utc(row.starts_at):
             player.checked_in_at = player.checked_in_at or now
@@ -443,24 +442,10 @@ async def leave(db: AsyncSession, event_id: int, user: User, now: datetime | Non
     now = now or _now()
     ensure_enabled()
     event, row = await _event(db, event_id)
-    # The arena row first, then the entry - the order of advance_swiss, so the two never wait on each other in a
-    # circle; under the lock the round is read again: a round opened a moment ago seats this player, who then withdraws
-    # instead of being deleted with a game in play.
-    row = (await db.execute(select(Arena).where(Arena.id == row.id).with_for_update()
-                            .execution_options(populate_existing=True))).scalar_one()
-    player = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == row.id,
-                                                         ArenaPlayer.user_id == user.id).with_for_update()
-                               .execution_options(populate_existing=True))).scalar_one_or_none()
-    if player is None:
-        raise DomainError("arena_not_joined")
-    if now < as_utc(row.starts_at) and row.current_round == 0:
-        await db.execute(delete(ArenaReminder).where(ArenaReminder.arena_id == row.id,
-                                                     ArenaReminder.user_id == user.id))
-        await db.delete(player)
-    else:
-        player.withdrawn_at = player.withdrawn_at or now
+    # The rules and the lock order are the arena's own (arena.withdraw): every arena can be left the same way.
+    entry_arena_id = await arena.withdraw(db, row, user.id, now)
     await db.commit()
-    await arena.leave_waiting(row.id, user.id)       # Redis after the commit: no row lock held across the network
+    await arena.leave_waiting(entry_arena_id, user.id)   # Redis after the commit: no row lock held across the network
     return await view(db, event.id, user, now)
 
 

@@ -257,3 +257,118 @@ async def test_a_join_racing_a_cancel_does_not_enter_the_cancelled_tournament(pg
     async with pg() as db:
         entered = await db.scalar(select(func.count()).select_from(ArenaPlayer).where(ArenaPlayer.user_id == ids[1]))
     assert (outcome, entered) == ("arena_finished", 0)
+
+
+async def test_leaving_a_site_swiss_division_at_the_start_never_deletes_a_seated_player(pg, monkeypatch):
+    """
+    The owner report of 13.12.2026 lets every arena be left (arena.withdraw, POST /arenas/{id}/leave). A site Swiss opens
+    numbered divisions; a player of division 2 leaves just as its round one opens. withdraw locks the root, then the
+    division, then the entry, and reads the division's round under those locks: the seated player withdraws instead of
+    being deleted with a game in play.
+    """
+    from src.models.arena import Arena, ArenaGame, ArenaPlayer
+    from src.services import arena
+
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    start = datetime.now(UTC) + timedelta(hours=1)
+    async with pg() as db:
+        root = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=start, ends_at=start + timedelta(hours=2),
+                     format="swiss", rounds=3)
+        people = [User(username=f"site_swiss_{i}", hashed_password="pw") for i in range(4)]
+        db.add_all([root, *people])
+        await db.commit()
+        ids, root_id = [p.id for p in people], root.id
+        for user_id in ids:
+            await arena.join(db, await db.get(Arena, root_id), await db.get(User, user_id))
+        division_id = await db.scalar(select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == ids[3]))
+    assert division_id != root_id
+
+    async def leave() -> None:
+        async with pg() as db:
+            await arena.withdraw(db, await db.get(Arena, root_id), ids[3], now=start - timedelta(seconds=1))
+            await db.commit()
+
+    async def open_round() -> None:
+        async with pg() as db:
+            await arena.advance_swiss(db, await db.get(Arena, division_id), now=start + timedelta(seconds=1))
+            await db.commit()
+
+    # The dangerous order, made certain: the round opens first, then the leave decided "before the start" arrives.
+    await asyncio.wait_for(open_round(), 20)
+    await asyncio.wait_for(leave(), 20)
+    async with pg() as db:
+        seated = {uid for g in (await db.execute(select(ArenaGame).where(ArenaGame.arena_id == division_id))).scalars()
+                  for uid in (g.white_id, g.black_id)}
+        entry = await db.scalar(select(ArenaPlayer).where(ArenaPlayer.arena_id == division_id,
+                                                          ArenaPlayer.user_id == ids[3]))
+    assert ids[3] in seated and entry is not None and entry.withdrawn_at is not None
+
+
+async def test_a_leave_and_a_round_opening_at_once_never_lose_a_seated_player(pg, monkeypatch):
+    """The same division, the two calls really in parallel: whichever takes the locks first, no seated player is gone."""
+    from src.models.arena import Arena, ArenaGame, ArenaPlayer
+    from src.services import arena
+
+    monkeypatch.setattr(arena, "SWISS_DIVISION_SIZE", 2)
+    start = datetime.now(UTC) + timedelta(hours=1)
+    async with pg() as db:
+        root = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=start, ends_at=start + timedelta(hours=2),
+                     format="swiss", rounds=3)
+        people = [User(username=f"site_par_{i}", hashed_password="pw") for i in range(4)]
+        db.add_all([root, *people])
+        await db.commit()
+        ids, root_id = [p.id for p in people], root.id
+        for user_id in ids:
+            await arena.join(db, await db.get(Arena, root_id), await db.get(User, user_id))
+        division_id = await db.scalar(select(ArenaPlayer.arena_id).where(ArenaPlayer.user_id == ids[3]))
+
+    async def leave() -> None:
+        async with pg() as db:
+            await arena.withdraw(db, await db.get(Arena, root_id), ids[3], now=start - timedelta(seconds=1))
+            await db.commit()
+
+    async def open_round() -> None:
+        async with pg() as db:
+            await arena.advance_swiss(db, await db.get(Arena, division_id), now=start + timedelta(seconds=1))
+            await db.commit()
+
+    await asyncio.wait_for(asyncio.gather(leave(), open_round()), 20)
+    async with pg() as db:
+        seated = {uid for g in (await db.execute(select(ArenaGame).where(ArenaGame.arena_id == division_id))).scalars()
+                  for uid in (g.white_id, g.black_id)}
+        entries = set((await db.execute(select(ArenaPlayer.user_id).where(ArenaPlayer.arena_id == division_id))).scalars())
+    assert seated <= entries
+
+
+async def test_coming_back_and_leaving_at_once_never_delete_a_started_entry(pg):
+    """After the start a leave and a join (come back) race: the root lock orders them; the entry and its games stay."""
+    from src.models.arena import Arena, ArenaPlayer
+    from src.services import arena
+
+    now = datetime.now(UTC)
+    async with pg() as db:
+        root = Arena(base_time_ms=180_000, increment_ms=2_000, starts_at=now - timedelta(minutes=5),
+                     ends_at=now + timedelta(hours=1))
+        user = User(username="site_back", hashed_password="pw")
+        db.add_all([root, user])
+        await db.commit()
+        root_id, user_id = root.id, user.id
+        await arena.join(db, await db.get(Arena, root_id), await db.get(User, user_id))
+        await arena.withdraw(db, await db.get(Arena, root_id), user_id)
+        await db.commit()
+
+    async def come_back() -> None:
+        async with pg() as db:
+            player = await arena.join(db, await db.get(Arena, root_id), await db.get(User, user_id))
+            if arena.come_back(player):
+                await db.commit()
+
+    async def leave() -> None:
+        async with pg() as db:
+            await arena.withdraw(db, await db.get(Arena, root_id), user_id)
+            await db.commit()
+
+    await asyncio.wait_for(asyncio.gather(come_back(), leave()), 20)
+    async with pg() as db:
+        entries = (await db.execute(select(ArenaPlayer).where(ArenaPlayer.arena_id == root_id))).scalars().all()
+    assert len(entries) == 1                          # one entry, never deleted after the start, never doubled
