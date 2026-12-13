@@ -21,6 +21,7 @@ import type {CalibrationMeta, CalibrationRun, PublicApiInfo, TuningLog} from '..
 import {showFailure} from '../services/failures';
 import {API_BASE_URL} from '../config/api';
 import {buttonClasses} from './ui/Button';
+import {GuestNotice} from './GuestNotice';
 
 /** Strength table row: a catalog bot and a name catalog key (for archetypes the key with the archetype: prefix). */
 interface Row extends BotStrength {
@@ -269,7 +270,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                         <Download size={15}/> {t('settings.exportGames')}
                     </button>
                 ) : (
-                    <p className="text-sm text-amber-300">{t('transparency.exportLogin')}</p>
+                    <GuestNotice text="transparency.exportLogin" compact/>
                 )}
                 {exportNote && <p className="text-sm text-amber-200" role="status" data-testid="transparency-export-note">{renderUiMessage(exportNote, t)}</p>}
                 {logged && <p className="text-xs text-boxwood/75">{t('transparency.allData')} <Link to="/settings" className="underline hover:text-amber-300">{t('settings.myData')}</Link></p>}

@@ -32,6 +32,7 @@ import type {ReplayView} from '../puzzles/SolutionReplay';
 import {sanMoves} from '../puzzles/puzzleNotation';
 import {showFailure} from '../../services/failures';
 import {buttonClasses} from '../ui/Button';
+import {GuestNotice} from '../GuestNotice';
 
 /** Lesson identifier with the final check result; a new attempt updates the record on the server. */
 export const EXAM_PROGRESS_ID = 'mates-exam';
@@ -66,8 +67,7 @@ function saveProgress(id: string, update: Parameters<typeof saveLessonProgress>[
 
 /** Hint for a guest: the mates course is available only to signed-in users (the endpoints are closed by authorization). */
 function NeedLogin() {
-    const {t} = useI18n();
-    return <p className="text-amber-300" data-testid="mates-login">{t('mateCourse.loginRequired')}</p>;
+    return <GuestNotice text="mateCourse.loginRequired" testId="mates-login"/>;
 }
 
 /** Pause before the next check puzzle after a correct solution: time to see the mate on the board. */
