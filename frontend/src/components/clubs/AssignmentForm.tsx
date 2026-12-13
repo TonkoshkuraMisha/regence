@@ -12,7 +12,7 @@ import type {AssignmentDraft} from '../../services/clubs';
 import {activityLabel} from '../ProgramsPage';
 import {Button} from '../ui';
 
-const FIELD = 'px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light';
+const FIELD = 'field';
 
 interface Props {
     maxItems: number;

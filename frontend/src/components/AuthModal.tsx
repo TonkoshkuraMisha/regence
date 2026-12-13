@@ -291,7 +291,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             <label htmlFor="auth-email" className="block text-xs text-boxwood/80 mb-1">{t('auth.email')}</label>
                             <input id="auth-email" type="email" autoComplete="email" required value={email}
                                    onChange={(e) => setEmail(e.target.value)}
-                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600"/>
+                                   className="field w-full py-2"/>
                         </div>
                         <button type="submit" disabled={loading}
                                 className="mt-2 py-2.5 bg-boxwood text-acacia-dark font-bold rounded hover:bg-boxwood-light transition shadow border border-amber-600/40 disabled:opacity-50">
@@ -309,7 +309,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             required
                             value={username}
                             onChange={(e) => setUsername(e.target.value)}
-                            className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600"
+                            className="field w-full py-2"
                             placeholder={t('auth.usernamePlaceholder')}
                         />
                     </div>
@@ -323,7 +323,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             required
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
-                            className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600"
+                            className="field w-full py-2"
                             placeholder="••••••••"
                         />
                     </div>
@@ -333,7 +333,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                             <label htmlFor="auth-otp" className="block text-xs text-boxwood/80 mb-1">{t('auth.twoStepCode')}</label>
                             <input id="auth-otp" type="text" inputMode="numeric" autoComplete="one-time-code" required autoFocus
                                    maxLength={32} value={otp} onChange={(e) => setOtp(e.target.value)} data-testid="auth-otp"
-                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono focus:outline-none focus:border-amber-600"/>
+                                   className="field w-full py-2 font-mono"/>
                         </div>
                     )}
 
@@ -346,7 +346,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                        setInvite(e.target.value);
                                        setInviteValid(null);
                                    }}
-                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono focus:outline-none focus:border-amber-600"/>
+                                   className="field w-full py-2 font-mono"/>
                             {inviteValid !== null && (
                                 <p className={`text-xs mt-1 ${inviteValid ? 'text-emerald-300' : 'text-rose-300'}`} data-testid="auth-invite-status">
                                     {t(inviteValid ? 'auth.inviteValid' : 'auth.inviteNotValid')}
@@ -365,7 +365,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                 <label htmlFor="auth-experience" className="block text-xs text-boxwood/80 mb-1">{t('auth.experienceLabel')}</label>
                                 <select id="auth-experience" value={experience}
                                         onChange={(e) => setExperience(e.target.value as Experience | '')}
-                                        className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600">
+                                        className="field w-full py-2">
                                     <option value="">{t('auth.notAnswered')}</option>
                                     {EXPERIENCES.map((value) => <option key={value} value={value}>{t(`auth.experience.${value}`)}</option>)}
                                 </select>
@@ -375,7 +375,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                     <label htmlFor="auth-strength" className="block text-xs text-boxwood/80 mb-1">{t('auth.strengthLabel')}</label>
                                     <select id="auth-strength" value={strength}
                                             onChange={(e) => setStrength(e.target.value as StrengthBand | '')}
-                                            className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm focus:outline-none focus:border-amber-600">
+                                            className="field w-full py-2">
                                         <option value="">{t('auth.notAnswered')}</option>
                                         {STRENGTH_BANDS.map((value) => <option key={value} value={value}>{t(`auth.strength.${value}`)}</option>)}
                                     </select>

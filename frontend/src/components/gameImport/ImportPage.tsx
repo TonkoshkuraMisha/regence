@@ -167,12 +167,12 @@ export function ImportPage() {
                             <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={7}
                                       placeholder={t('gameImport.pgnPlaceholder')} data-testid="import-pgn"
                                       aria-label={t('gameImport.pgnPlaceholder')}
-                                      className="w-full bg-black/40 border border-amber-900/60 rounded p-2 font-mono text-xs"/>
+                                      className="field w-full p-2 font-mono text-xs"/>
                             <label className="flex flex-col gap-1 text-sm">
                                 {t('gameImport.playerName')}
                                 <input value={player} onChange={(e) => setPlayer(e.target.value)} maxLength={60}
                                        placeholder={t('gameImport.playerNameHint')} data-testid="import-player"
-                                       className="bg-black/40 border border-amber-900/60 rounded px-2 py-1.5"/>
+                                       className="field"/>
                             </label>
                         </>
                     ) : (
@@ -180,7 +180,7 @@ export function ImportPage() {
                             {t('gameImport.nick', {site: t(`gameImport.source.${tab}`)})}
                             <input value={nick} onChange={(e) => setNick(e.target.value)} maxLength={30}
                                    autoComplete="off" spellCheck={false} data-testid="import-nick"
-                                   className="bg-black/40 border border-amber-900/60 rounded px-2 py-1.5"/>
+                                   className="field"/>
                         </label>
                     )}
                     <div className="flex flex-wrap items-center gap-2 text-sm">

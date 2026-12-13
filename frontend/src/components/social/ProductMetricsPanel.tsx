@@ -37,7 +37,7 @@ export function ProductMetricsPanel() {
                 <label className="flex items-center gap-2">
                     <span className="text-boxwood/75">{t('moderation.metrics.period')}</span>
                     <select value={days} onChange={(e) => setDays(Number(e.target.value))} data-testid="metrics-days"
-                            className="px-2 py-1 rounded bg-black/40 border border-amber-900/60">
+                            className="field py-1">
                         {METRICS_PERIODS.map((n) => <option key={n} value={n}>{t('moderation.metrics.days', {n})}</option>)}
                     </select>
                 </label>
