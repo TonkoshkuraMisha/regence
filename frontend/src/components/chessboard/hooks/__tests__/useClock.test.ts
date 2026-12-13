@@ -1,5 +1,6 @@
 // Game clock: the exact time ticks every 50 ms, but a re-render happens only when the digits on the clock change
-// (previously the whole Chessboard re-rendered 20 times a second).
+// (previously the whole Chessboard re-rendered 20 times a second). The rest since the last tick is the mover's on a change
+// of turn, unless the server has just set the mover's time (task 39.73).
 
 import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -91,6 +92,39 @@ describe('useClock', () => {
         });
         act(() => hook.result.current.applyIncrement('white', 2));
         expect(hook.result.current.whiteTimeMs).toBe(62_100);  // 60 400 − 300 + 2 000 — from the exact time
+    });
+
+    it('a change of turn charges the mover the rest since the last tick (task 39.73)', () => {
+        const hook = renderHook(({turn}: {turn: 'white' | 'black'}) => useClock({isTicking: true, isParticipant: true,
+            currentTurn: turn, myColor: 'white', onLowTime: vi.fn()}), {initialProps: {turn: 'white' as 'white' | 'black'}});
+        act(() => {
+            hook.result.current.setWhiteTimeMs(60_000);
+            hook.result.current.setBlackTimeMs(60_000);
+        });
+        tickFor(1_000);
+        act(() => { vi.advanceTimersByTime(30); });            // 30 ms after the last tick, the move is made
+        hook.rerender({turn: 'black'});
+        const white = () => {                                   // the exact time (a relative update that changes nothing)
+            let exact = 0;
+            act(() => hook.result.current.setWhiteTimeMs((ms) => { exact = ms; return ms; }));
+            return exact;
+        };
+        expect(white()).toBe(60_000 - 1_030);
+        tickFor(500);                                           // Black's turn: White's clock stands
+        expect(white()).toBe(60_000 - 1_030);
+    });
+
+    it('a time the server set after the last tick is kept exactly on a change of turn (task 39.73)', () => {
+        const hook = renderHook(({turn}: {turn: 'white' | 'black'}) => useClock({isTicking: true, isParticipant: true,
+            currentTurn: turn, myColor: 'white', onLowTime: vi.fn()}), {initialProps: {turn: 'white' as 'white' | 'black'}});
+        act(() => hook.result.current.setWhiteTimeMs(60_000));
+        tickFor(1_000);
+        act(() => { vi.advanceTimersByTime(30); });
+        act(() => hook.result.current.setWhiteTimeMs(58_500));   // move_made: the server's time of the mover
+        hook.rerender({turn: 'black'});
+        let exact = 0;
+        act(() => hook.result.current.setWhiteTimeMs((ms) => { exact = ms; return ms; }));
+        expect(exact).toBe(58_500);
     });
 
     it('the display step matches formatTime', () => {
