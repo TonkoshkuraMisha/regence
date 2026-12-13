@@ -211,9 +211,8 @@ export default function Chessboard() {
     const currentUsernameRef = useRef<string>('');
     const [currentUserRating, setCurrentUserRating] = useState<number>(1200);
     // Game state version on the server: it arrives with every snapshot and goes back with the move (make_move) so that the
-    // server does not accept a move made from a stale position. Only the ref is read (a move reads it at the moment it is
-    // sent); the state setter is still what useGameSocket is given - task 44.10, part 2 (the live-game hook) drops it.
-    const [, setStateVersion] = useState(0);
+    // server does not accept a move made from a stale position. Only a ref: a move reads it at the moment it is sent and
+    // nothing on screen shows it, so a new version needs no render of its own (task 44.10).
     const stateVersionRef = useRef<number>(0);
 
     // activeBot lives here (not inside useBotGame) because useClock uses it
@@ -481,7 +480,7 @@ export default function Chessboard() {
         effectiveWhiteBaseMinutes, effectiveIncSeconds,
         inviteColorPref, inviteOdds, inviteVariant, ratedChoice, setIsRatedGame, setHourglass,
         setGame, setHistory, setViewIndex, setGameId, setMyColor, setSpectatingGameId, setActiveBot,
-        setStateVersion, setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
+        setWhitePlayer, setBlackPlayer, setRatingInfo, setGameOverResult,
         setDrawOfferStatus, setRematchStatus, isSearching, setIsSearching, setIsManualFlip, setSelectedSquare,
         setPendingPromotion, clearPremove, setWhiteTimeMs, setBlackTimeMs,
         setLobbyTab, setShowInvitePanel, moveStartTime, resetLowTimeWarning,
