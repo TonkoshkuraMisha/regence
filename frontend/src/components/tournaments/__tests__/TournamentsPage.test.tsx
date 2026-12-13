@@ -9,6 +9,7 @@ import {DEFAULT_CONFIG} from '../../../services/personalities';
 import {TournamentView, TournamentsPage} from '../TournamentsPage';
 import type {Tournament} from '../../../services/tournaments';
 import {setToken} from '../../../services/authToken';
+import {loadSiteConfig, resetSiteConfig} from '../../../services/beta';
 import {clearBotGameSnapshot, saveBotGameSnapshot} from '../../../services/botGameSnapshot';
 
 const players = [
@@ -75,6 +76,7 @@ afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.clear();
+    resetSiteConfig();
 });
 
 describe('tournament list (layout on shared components, owner plan 18.11)', () => {
@@ -95,6 +97,28 @@ describe('tournament list (layout on shared components, owner plan 18.11)', () =
         const mine = screen.getByTestId('my-tournaments');
         await waitFor(() => expect(mine.querySelectorAll('a')).toHaveLength(2));
         expect(mine.querySelector('a[href="/tournaments/3"]')).toHaveTextContent('1');
+    });
+
+    it('tournaments by players get a card with the wizard only while the server has them switched on (owner, 13.12)', async () => {
+        const lists = {
+            '/tournaments': () => [],
+            '/bots/catalog': () => ({calibration: null, historical: [], archetypes: []}),
+            '/bots/personalities': () => [],
+        };
+        stub({...lists, '/beta/config': () => ({custom_events: false})});
+        await loadSiteConfig();
+        const off = render(<MemoryRouter><TournamentsPage/></MemoryRouter>);
+        expect(screen.queryByTestId('events-link')).toBeNull();
+        off.unmount();
+
+        resetSiteConfig();
+        stub({...lists, '/beta/config': () => ({custom_events: true})});
+        await loadSiteConfig();
+        render(<MemoryRouter><TournamentsPage/></MemoryRouter>);
+        expect(screen.getByTestId('events-card')).toHaveTextContent('Tournaments by players');
+        expect(screen.getByTestId('events-link')).toHaveAttribute('href', '/events');
+        expect(screen.getByTestId('events-new-link')).toHaveAttribute('href', '/events/new');
+        expect(screen.getByTestId('events-new-link')).toHaveTextContent('Organise a tournament');
     });
 
     it('without tournaments — an empty state', async () => {
