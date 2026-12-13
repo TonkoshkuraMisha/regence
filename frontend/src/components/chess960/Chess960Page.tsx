@@ -1,7 +1,8 @@
 // Fischer Random chess (task 21.3): /play/960 is a game against a bot from a random setup (or by number 0-959).
 // Rules and the bot's move are on the server (python-chess in 960 mode, Stockfish with UCI_Chess960, src/services/chess960.py):
 // the client chess library does not know the 960 rules, so the board only draws the position and relays clicks.
-// Castling is a click on the king, then on one's own rook. No rating. Data comes from /api/v1/chess960 (src/api/chess960.py):
+// Castling is a click on the king, then on one's own rook. No rating, and the game is not saved (the result says so).
+// Data comes from /api/v1/chess960 (src/api/chess960.py):
 // the position and moves are sent in full each time (the server keeps no game state). Route is in App.tsx; the pure functions
 // piecesOf/clickMove are shared with the human game (Chess960LiveGame.tsx).
 
@@ -200,6 +201,8 @@ export function Chess960Page() {
                 <div className="flex-1 min-w-0 flex flex-col gap-2 text-sm">
                     {state && <p className="text-amber-300" data-testid="c960-number-label">{t('chess960.positionNumber', {n: state.number})}</p>}
                     <p className="font-bold" data-testid="c960-status">{status}{state?.check && !state.result ? ` ${t('chess960.check')}` : ''}</p>
+                    {/* The server keeps no game state, so a finished bot game goes nowhere: say so at the result (task 46.5). */}
+                    {state?.result && <p className="text-xs text-boxwood/80" data-testid="c960-not-saved">{t('chess960.notSaved')}</p>}
                     <p className="text-xs text-boxwood/70">{t('chess960.castlingHint')}</p>
                     {state && state.sans.length > 0 && <p className="font-mono text-xs break-words" data-testid="c960-moves">{numberedMoves(state.sans).join(' ')}</p>}
                 </div>
