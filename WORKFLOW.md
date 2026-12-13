@@ -149,8 +149,10 @@ The train's pull request triggers the `Regence CI` pipeline of three checks: ser
 client (linter, tests, build) and a build of the production images with browser scenarios (Playwright). The ruleset
 "protect dev and master" (owner decision 01.12.2026, re-enabled 08.12.2026) requires them and the security checks on a
 branch that is up to date with `dev`, and forbids direct pushes, force-pushes and deleting either branch - for everyone,
-the owner included. GitHub counts a job skipped by its condition as passed, so the ruleset alone does not stop a task's
-pull request from being merged untested: merging only trains is the rule. If `dev` moved since the train's run, check
+the owner included. On a task's own pull request every job is skipped, and GitHub shows it **blocked**: the CodeQL matrix
+job, skipped before its matrix expands, never reports the two required contexts "Static analysis (CodeQL) (python)" and
+"(javascript-typescript)", so the ruleset itself refuses to merge it untested (the other skipped jobs would count as
+passed). Do not bypass that - put the task in a train. If `dev` moved since the train's run, check
 that the merge changes nothing (`git merge-tree --write-tree origin/dev origin/merge-train-N` equals the train's tree)
 or rebuild the train. Merge only when the checks are green:
 
