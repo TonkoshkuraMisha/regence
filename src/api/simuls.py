@@ -1,5 +1,5 @@
 """
-Simultaneous exhibitions (task 17.2): the list, opening one, joining and leaving, the host's start and cancel, the simul
+Simultaneous exhibitions (task 17.2): the list, opening one, joining and leaving, the host's start, cancel and end, the simul
 page. Every route needs sign-in; the rules are src/services/simuls.py. The boards are correspondence games: their moves,
 draws and resignation go through /api/v1/correspondence/games/{id} (src/api/correspondence.py).
 """
@@ -86,6 +86,15 @@ async def leave(simul_id: int, user: User = Depends(get_current_user), db: Async
 async def start(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
     try:
         return await service.start(db, user, simul_id)
+    except DomainError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/{simul_id}/finish", response_model=None)
+async def finish(simul_id: int, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> JsonObject:
+    """The host ends a running simul: the boards still being played are drawn (task 45.17 B-6)."""
+    try:
+        return await service.finish(db, user, simul_id)
     except DomainError as exc:
         raise _http(exc) from exc
 

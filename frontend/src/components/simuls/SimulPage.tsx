@@ -2,7 +2,8 @@
 // One simultaneous exhibition (task 17.2), route /simuls/:id. While it is open: the players who joined, "Join" /
 // "Leave" for a player, "Start" / "Cancel" for the host. Once started: the host's score and every board as a small
 // diagram with the opponent, whose move (the host's boards to move first) and the result; a board opens on the
-// correspondence game page, where moves, draws and resignation are made. A player sees a link to their own board. The
+// correspondence game page, where moves, draws and resignation are made. While it runs the host may end it after a
+// confirmation: the server draws every board still being played (task 45.17 B-6, owner decision of 13.12.2026). A player sees a link to their own board. The
 // page asks the server again every POLL_MS while the simul is open or running. Data: services/simuls.ts.
 
 import {useCallback, useEffect, useState} from 'react';
@@ -12,6 +13,7 @@ import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
+import {confirmAction} from '../../services/confirm';
 import {simulsApi} from '../../services/simuls';
 import type {SimulBoard, SimulView} from '../../services/simuls';
 import {MiniDiagram} from '../social/AttachmentCard';
@@ -71,6 +73,11 @@ export function SimulPage() {
         }
     };
 
+    const finish = async () => {
+        if (!(await confirmAction(t('simuls.finishConfirm')))) return;
+        await act(() => simulsApi.finish(simulId));
+    };
+
     if (!simul) {
         return (
             <Page width="narrow">
@@ -108,6 +115,11 @@ export function SimulPage() {
                     boards: simul.boards.length})}`}
             </p>
             {error && <p role="alert" className="text-rose-300 text-sm mb-3">{renderUiMessage(error, t)}</p>}
+            {simul.status === 'running' && simul.is_host && (
+                <Button disabled={busy} data-testid="simul-finish" className="mb-3" onClick={() => void finish()}>
+                    {t('simuls.finish')}
+                </Button>
+            )}
 
             {simul.status === 'open' && (
                 <Section title={t('simuls.entrants')}>

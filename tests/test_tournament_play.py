@@ -211,7 +211,7 @@ def test_withdraw_loses_remaining_games_and_frees_the_player(client, token_user_
     assert after.status_code == 200, after.text
     mine = [g for g in after.json()["games"] if me in (g["white_seat"], g["black_seat"])]
     assert len(mine) == 3 and all(g["result"] == loss("white" if g["white_seat"] == me else "black") for g in mine)
-    # The bots finish on their own, and a new tournament can be started right away.
+    # The bot games left are not played any more (task 45.17 B-8), and a new tournament can be started right away.
     assert create(client, token_user_1)["status"] == "active"
     assert client.post(f"{API}/{t['id']}/withdraw", headers=auth(token_user_1)).status_code == 409
 
