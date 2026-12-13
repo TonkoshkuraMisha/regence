@@ -53,16 +53,13 @@ from src.core.errors import DomainError
 from src.db import redis as redis_module
 from src.models.ladder import LadderBeaten
 from src.models.user import User
+from src.services import elo
 from src.services.bots.archetypes import ARCHETYPES, ARCHETYPES_BY_ID, Archetype
 from src.services.bots.calibration import strength_of
 from src.services.bots.personality import BotPersonalityConfig
 
 # Lifetime of a fair game session in Redis (seconds): a game does not last longer, an abandoned one disappears by itself.
 LADDER_SESSION_TTL_S = 4 * 3600
-# The Elo coefficient of the ladder rating: more mobile for the first K_NEW_GAMES games, then K_ESTABLISHED.
-K_NEW = 40
-K_ESTABLISHED = 24
-K_NEW_GAMES = 10
 
 
 @dataclass(frozen=True)
@@ -405,7 +402,7 @@ def time_win_possible(session: LadderSession, bot_base_ms: int, now: float) -> b
 
 def expected_score(rating: int, opponent: int) -> float:
     """The player's expected result by the Elo formula (0..1)."""
-    return 1.0 / (1.0 + 10 ** ((opponent - rating) / 400.0))
+    return elo.expected_score(rating, opponent)
 
 
 # Why a game was not counted for the ladder: codes, the text in the player's language is in the client catalogue
@@ -441,10 +438,10 @@ async def apply_result(db: AsyncSession, user: User, rung: Rung, score: float, a
     current = current_index(items, beaten)
     if assisted:
         return LadderOutcome(False, assisted, 0, user.ladder_rating, current, False, rung.key)
-    k = K_NEW if user.ladder_games < K_NEW_GAMES else K_ESTABLISHED
+    # The ladder's own Elo (elo.LADDER): more mobile for the first games, never below its floor.
+    k = elo.LADDER.k_factor(user.ladder_rating, user.ladder_games)
     delta = round(k * (score - expected_score(user.ladder_rating, rung.rating)))
-    # The ladder rating does not drop below 100.
-    user.ladder_rating = max(100, user.ladder_rating + delta)
+    user.ladder_rating = elo.LADDER.bounded(user.ladder_rating + delta)
     user.ladder_games += 1
     promoted = score == 1.0 and items[current].key == rung.key and rung.key not in beaten
     if promoted:
