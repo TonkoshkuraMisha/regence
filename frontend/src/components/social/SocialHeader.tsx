@@ -106,7 +106,7 @@ export function PlayerSearch() {
                 <div className="absolute right-0 top-11 w-64 bg-room-dark border border-amber-900/60 rounded-md shadow-xl p-2 z-50">
                     <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('social.searchPlaceholder')}
                            data-testid="player-search-input" maxLength={PLAYER_SEARCH_MAX}
-                           className="w-full bg-black/40 rounded px-2 py-1 text-sm"/>
+                           className="field w-full px-2 py-1 text-sm"/>
                     <ul className="mt-1 flex flex-col">
                         {players.map((p) => (
                             <li key={p.username}>

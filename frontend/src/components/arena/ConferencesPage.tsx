@@ -125,7 +125,7 @@ export function ConferencesPage() {
                         <div className="flex flex-wrap items-center gap-2">
                             <select value={choice} onChange={(e) => setChoice(e.target.value)} data-testid="country-select"
                                     aria-label={t('conferences.choose')}
-                                    className="bg-black/40 rounded px-2 py-1.5 text-sm min-w-0 w-full sm:w-72">
+                                    className="field px-2 py-1.5 text-sm min-w-0 w-full sm:w-72">
                                 <option value="">{t('conferences.choose')}</option>
                                 {countries.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                             </select>

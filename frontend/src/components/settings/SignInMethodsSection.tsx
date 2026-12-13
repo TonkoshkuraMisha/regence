@@ -10,6 +10,7 @@ import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
 import {useLoadedSiteConfig} from '../../services/beta';
 import {oauthApi} from '../../services/oauth';
+import {buttonClasses} from '../ui/Button';
 
 export function SignInMethodsSection({sectionClass, headingClass}: { sectionClass: string; headingClass: string }) {
     const {t} = useI18n();
@@ -46,7 +47,7 @@ export function SignInMethodsSection({sectionClass, headingClass}: { sectionClas
             {error && <p role="alert" className="text-sm text-rose-300 mb-2">{renderUiMessage(error, t)}</p>}
             {state.linked && (
                 <button type="button" onClick={() => void unlink()} data-testid="settings-signin-unlink"
-                        className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60 hover:border-amber-500 text-sm">
+                        className={buttonClasses('secondary', 'md')}>
                     {t('auth.google.unlink')}
                 </button>
             )}

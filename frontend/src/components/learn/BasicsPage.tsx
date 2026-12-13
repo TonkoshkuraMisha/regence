@@ -219,7 +219,7 @@ function LevelPlayer({level, onSolved}: { level: Level; onSolved: (stars: 1 | 2 
                         {STATES.map((state) => (
                             <button key={state} type="button" onClick={() => answer(state)} disabled={solved}
                                     data-testid={`basics-answer-${state}`}
-                                    className="px-3 py-2 rounded border border-amber-900/60 bg-black/30 hover:border-amber-500 disabled:opacity-60">
+                                    className={buttonClasses('secondary', 'md')}>
                                 {t(`basics.states.${state}`)}
                             </button>
                         ))}

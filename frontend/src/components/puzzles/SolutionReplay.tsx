@@ -12,6 +12,7 @@ import {useI18n} from '../../i18n';
 import type {BoardArrow} from './PuzzleBoard';
 import {toMove} from './puzzleNotation';
 import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
+import {buttonClasses} from '../ui/Button';
 
 /** A single line for step-by-step display (refutation, correct move, solution). */
 export interface ReplayLine {
@@ -113,7 +114,7 @@ export function SolutionReplay({startFen, lines, onShow, onAnalyze}: Props) {
             )}
             {onAnalyze && (
                 <button type="button" data-testid="replay-analyze" onClick={() => onAnalyze(startFen)}
-                        className="self-start flex items-center gap-1 px-2 py-1 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 text-xs font-bold cursor-pointer">
+                        className={buttonClasses('secondary', 'sm', 'self-start')}>
                     <GraduationCap size={13}/> {t('puzzles.analyze')}
                 </button>
             )}

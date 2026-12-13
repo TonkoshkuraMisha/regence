@@ -122,7 +122,7 @@ function CreateTournament() {
             <div className="flex flex-wrap gap-4">
                 <label className="flex flex-col text-sm gap-1">
                     {t('tournaments.format')}
-                    <select value={format} className="bg-black/40 rounded px-2 py-1"
+                    <select value={format} className="field px-2 py-1"
                             onChange={(e) => {
                                 const next = e.target.value as TournamentFormat;
                                 setFormat(next);
@@ -135,7 +135,7 @@ function CreateTournament() {
                 </label>
                 <label className="flex flex-col text-sm gap-1">
                     {t('tournaments.size')}
-                    <select value={size} className="bg-black/40 rounded px-2 py-1"
+                    <select value={size} className="field px-2 py-1"
                             onChange={(e) => {
                                 setSize(Number(e.target.value));
                                 setPicks([]);
@@ -145,7 +145,7 @@ function CreateTournament() {
                 </label>
                 <label className="flex flex-col text-sm gap-1">
                     {t('tournaments.timeControl')}
-                    <select value={timeControlId} className="bg-black/40 rounded px-2 py-1"
+                    <select value={timeControlId} className="field px-2 py-1"
                             onChange={(e) => setTimeControlId(e.target.value as typeof timeControlId)}>
                         {presets.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                     </select>

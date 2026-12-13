@@ -67,7 +67,7 @@ function DecisionAppealForm({reportId}: { reportId: number }) {
                 <form className="flex flex-col gap-2" onSubmit={(e) => void submit(e)}>
                     <p className="text-sm">{t('moderation.decision.intro')}</p>
                     <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={MODERATION_TEXT_MAX} rows={3}
-                              placeholder={t('moderation.decision.hint')} className="bg-black/40 rounded px-2 py-1"
+                              placeholder={t('moderation.decision.hint')} className="field px-2 py-1"
                               data-testid="decision-appeal-text"/>
                     {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
                     <button type="submit" className={buttonClasses('primary', 'md', 'self-start')}
@@ -99,12 +99,12 @@ export function ReportButton({username, messageText}: { username: string; messag
                         : {target: username, kind: 'message', reason, comment, message_text: messageText.slice(0, MODERATION_TEXT_MAX)}).then(() => setDone(true))
                         .catch((err) => setError(errorMessage(err, 'common.networkError')));
                 }}>
-                    <select value={reason} onChange={(e) => setReason(e.target.value as ReportReason)} className="bg-black/40 rounded px-1 py-0.5"
+                    <select value={reason} onChange={(e) => setReason(e.target.value as ReportReason)} className="field px-1 py-0.5"
                             data-testid="report-reason">
                         {REASONS.map((r) => <option key={r} value={r}>{t(`moderation.reasons.${r}`)}</option>)}
                     </select>
                     <input value={comment} onChange={(e) => setComment(e.target.value)} maxLength={MODERATION_TEXT_MAX} placeholder={t('moderation.comment')}
-                           className="bg-black/40 rounded px-1 py-0.5"/>
+                           className="field px-1 py-0.5"/>
                     <button type="submit" className="px-2 py-0.5 rounded bg-rose-800 text-white">{t('moderation.send')}</button>
                     {error && <span role="alert" className="text-rose-300">{renderUiMessage(error, t)}</span>}
                 </form>
@@ -157,7 +157,7 @@ export function ModerationPage() {
                             void act(moderationApi.appeal(appealText));
                         }}>
                             <textarea value={appealText} onChange={(e) => setAppealText(e.target.value)} maxLength={MODERATION_TEXT_MAX} rows={3}
-                                      placeholder={t('moderation.appealHint')} className="bg-black/40 rounded px-2 py-1" data-testid="appeal-text"/>
+                                      placeholder={t('moderation.appealHint')} className="field px-2 py-1" data-testid="appeal-text"/>
                             <button type="submit" className={buttonClasses('primary', 'md', 'self-start')}>{t('moderation.appeal')}</button>
                         </form>
                     )}
@@ -201,12 +201,12 @@ export function ModerationPage() {
                             {item.game_id && <Link to={`/game/${item.game_id}`} className="text-amber-300 underline self-start">{t('moderation.openGame')}</Link>}
                             <input value={notes[item.id] ?? ''} onChange={(e) => setNotes((all) => ({...all, [item.id]: e.target.value}))}
                                    maxLength={MODERATION_TEXT_MAX} placeholder={t('moderation.note')} aria-label={t('moderation.note')}
-                                   className="bg-black/40 rounded px-2 py-1" data-testid={`mod-note-${item.id}`}/>
+                                   className="field px-2 py-1" data-testid={`mod-note-${item.id}`}/>
                             <div className="flex flex-wrap gap-1.5">
                                 {ACTIONS[item.kind].map((action) => (
                                     <button key={action} type="button" onClick={() => void decide(item.id, action)}
                                             data-testid={`act-${item.id}-${action}`}
-                                            className="px-2 py-1 rounded bg-black/40 border border-amber-800/60 hover:border-amber-500">
+                                            className={buttonClasses('secondary', 'sm')}>
                                         {t(`moderation.actions.${action}`)}
                                     </button>
                                 ))}

@@ -615,7 +615,7 @@ export default function PuzzlesPage() {
                             <span>{t('puzzles.theme')}</span>
                             <select value={theme ?? ''} data-testid="puzzle-theme"
                                     onChange={(e) => setTheme(e.target.value || null)}
-                                    className="bg-black/40 border border-amber-900/50 rounded px-2 py-1">
+                                    className="field px-2 py-1">
                                 <option value="">{t('puzzles.allThemes')}</option>
                                 {registry?.sections.map((section) => (
                                     <optgroup key={section} label={t(`puzzles.sections.${section as ThemeSection}`)}>
@@ -677,7 +677,7 @@ export default function PuzzlesPage() {
                                 setPhase('idle');
                                 setPuzzle(null);
                             }} data-testid="training-back"
-                                    className="text-xs px-2 py-0.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 {t('puzzles.training.back')}
                             </button>
                         </div>
@@ -771,7 +771,7 @@ export default function PuzzlesPage() {
                                     <button type="button" onClick={() => navigate(personal.imported_game_id
                                         ? `/import/game/${personal.imported_game_id}` : `/game/${personal.game_id}`)}
                                             data-testid="personal-open-game"
-                                            className="px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                            className={buttonClasses('secondary', 'md')}>
                                         {t('puzzles.personal.openGame')}
                                     </button>
                                 )}
@@ -786,11 +786,11 @@ export default function PuzzlesPage() {
                                 <>
                                     <button type="button" onClick={() => void askHint()} data-testid="puzzle-hint"
                                             disabled={(hint?.hints_used ?? 0) >= 2}
-                                            className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 disabled:opacity-40 cursor-pointer">
+                                            className={buttonClasses('secondary', 'md')}>
                                         <Lightbulb size={15}/> {t('puzzles.hint')}
                                     </button>
                                     <button type="button" onClick={() => void giveUp()} data-testid="puzzle-give-up"
-                                            className="flex items-center gap-1 px-3 py-1.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                            className={buttonClasses('secondary', 'md')}>
                                         <Flag size={15}/> {t('puzzles.giveUp')}
                                     </button>
                                 </>

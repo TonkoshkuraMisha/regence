@@ -93,9 +93,9 @@ export function StudyLobby() {
                 }}>
                     <label className="flex flex-col text-sm gap-1">{t('study.code')}
                         <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={12} data-testid="study-code"
-                               className="bg-black/40 rounded px-2 py-1 w-36 font-mono"/>
+                               className="field px-2 py-1 w-36 font-mono"/>
                     </label>
-                    <button type="submit" className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60">{t('study.join')}</button>
+                    <button type="submit" className={buttonClasses('secondary', 'md')}>{t('study.join')}</button>
                 </form>
             </div>
             {materials.length > 0 && (
@@ -254,7 +254,7 @@ export function StudyRoomPage() {
                                         style={{background: {green: '#16a34a', red: '#dc2626', blue: '#2563eb', yellow: '#eab308'}[c]}}/>
                             ))}
                             <button type="button" onClick={() => void push({arrows: [], highlights: [], ghost: null})}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Eraser size={13}/> {t('study.clear')}
                             </button>
                         </div>
@@ -265,8 +265,8 @@ export function StudyRoomPage() {
                             if (fenInput.trim()) void push({fen: fenInput.trim(), last_move: null, arrows: [], highlights: [], ghost: null});
                         }}>
                             <input value={fenInput} onChange={(e) => setFenInput(e.target.value)} placeholder="FEN" data-testid="study-fen"
-                                   className="flex-1 bg-black/40 rounded px-2 py-1 font-mono text-xs"/>
-                            <button type="submit" className="px-2 py-1 rounded bg-black/40 border border-amber-800/60">{t('study.setPosition')}</button>
+                                   className="field flex-1 px-2 py-1 font-mono text-xs"/>
+                            <button type="submit" className={buttonClasses('secondary', 'sm')}>{t('study.setPosition')}</button>
                         </form>
                     )}
                 </div>
@@ -299,29 +299,29 @@ export function StudyRoomPage() {
                         <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-ask">
                             <h3 className="font-bold text-amber-200">{t('study.newQuestion')}</h3>
                             <select value={question.kind} onChange={(e) => setQuestion({...question, kind: e.target.value as 'choice' | 'move'})}
-                                    className="bg-black/40 rounded px-2 py-1 self-start" data-testid="question-kind">
+                                    className="field px-2 py-1 self-start" data-testid="question-kind">
                                 <option value="choice">{t('study.kindChoice')}</option>
                                 <option value="move">{t('study.kindMove')}</option>
                             </select>
                             <input value={question.prompt} onChange={(e) => setQuestion({...question, prompt: e.target.value})}
-                                   placeholder={t('study.prompt')} maxLength={300} className="bg-black/40 rounded px-2 py-1" data-testid="question-prompt"/>
+                                   placeholder={t('study.prompt')} maxLength={300} className="field px-2 py-1" data-testid="question-prompt"/>
                             {question.kind === 'choice' ? (
                                 <>
                                     <textarea value={question.options} onChange={(e) => setQuestion({...question, options: e.target.value})} rows={3}
-                                              placeholder={t('study.optionsHint')} className="bg-black/40 rounded px-2 py-1" data-testid="question-options"/>
+                                              placeholder={t('study.optionsHint')} className="field px-2 py-1" data-testid="question-options"/>
                                     <label className="flex items-center gap-2">{t('study.correctNumber')}
                                         <input type="number" min={1} value={Number(question.correct) + 1} data-testid="question-correct"
                                                onChange={(e) => setQuestion({...question, correct: String(Math.max(0, Number(e.target.value) - 1))})}
-                                               className="bg-black/40 rounded px-2 py-1 w-16"/>
+                                               className="field px-2 py-1 w-16"/>
                                     </label>
                                 </>
                             ) : (
                                 <input value={question.correct} onChange={(e) => setQuestion({...question, correct: e.target.value})}
-                                       placeholder={t('study.correctMoves')} className="bg-black/40 rounded px-2 py-1 font-mono" data-testid="question-moves"/>
+                                       placeholder={t('study.correctMoves')} className="field px-2 py-1 font-mono" data-testid="question-moves"/>
                             )}
                             <label className="flex items-center gap-2">{t('study.seconds')}
                                 <input type="number" min={10} max={600} value={question.seconds}
-                                       onChange={(e) => setQuestion({...question, seconds: Number(e.target.value)})} className="bg-black/40 rounded px-2 py-1 w-20"/>
+                                       onChange={(e) => setQuestion({...question, seconds: Number(e.target.value)})} className="field px-2 py-1 w-20"/>
                             </label>
                             <button type="button" onClick={ask} data-testid="question-ask" className={buttonClasses('primary', 'md', 'self-start')}>
                                 {t('study.ask')}
@@ -332,13 +332,13 @@ export function StudyRoomPage() {
                         <section className="bg-black/30 rounded p-3 flex flex-col gap-2" data-testid="study-lesson">
                             <h3 className="font-bold text-amber-200">{t('study.lesson', {n: steps.length})}</h3>
                             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('study.note')} maxLength={300}
-                                   className="bg-black/40 rounded px-2 py-1" data-testid="lesson-note"/>
+                                   className="field px-2 py-1" data-testid="lesson-note"/>
                             <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => setSteps((list) => [...list, lessonStep(board, note)])} data-testid="lesson-add"
-                                        className="px-2 py-1 rounded bg-black/40 border border-amber-800/60">{t('study.addStep')}</button>
+                                        className={buttonClasses('secondary', 'sm')}>{t('study.addStep')}</button>
                                 <button type="button" disabled={!lessonReady} data-testid="lesson-download"
                                         onClick={() => downloadText(`regence-lesson-${code}.json`, JSON.stringify(lesson(), null, 1))}
-                                        className="px-2 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 disabled:opacity-40">
+                                        className={buttonClasses('secondary', 'sm')}>
                                     <Download size={13}/> {t('study.download')}
                                 </button>
                                 <button type="button" disabled={!lessonReady} data-testid="lesson-save"
@@ -368,8 +368,8 @@ export function StudyRoomPage() {
                             if (message.trim()) void run(studyApi.chat(code, message)).then(() => setMessage(''));
                         }}>
                             <input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={300} data-testid="chat-input"
-                                   placeholder={t('study.chatPlaceholder')} className="flex-1 bg-black/40 rounded px-2 py-1"/>
-                            <button type="submit" aria-label={t('study.send')} className="px-2 py-1 rounded bg-black/40 border border-amber-800/60"><Send size={14}/></button>
+                                   placeholder={t('study.chatPlaceholder')} className="field flex-1 px-2 py-1"/>
+                            <button type="submit" aria-label={t('study.send')} className={buttonClasses('secondary', 'sm')}><Send size={14}/></button>
                         </form>
                     </section>}
                 </div>

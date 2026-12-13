@@ -14,6 +14,7 @@ import {
 import type {Cell, Piece} from '../../trainers/boardPuzzles';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
+import {buttonClasses} from '../ui/Button';
 
 /** Piece glyphs on the placement board. */
 const GLYPH: Record<Piece, string> = {Q: '♛', R: '♜', B: '♝', N: '♞'};
@@ -170,9 +171,9 @@ export function KnightTourGame({level, onFinish}: TrainerGameProps) {
                             setHint(warnsdorffHint(path, size));
                             setHints((h) => h + 1);
                         }}
-                        className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60 disabled:opacity-40">{t('trainers.boardPuzzles.hint')}</button>
+                        className={buttonClasses('secondary', 'md')}>{t('trainers.boardPuzzles.hint')}</button>
                 <button type="button" disabled={path.length === 0} data-testid="tour-undo" onClick={() => setPath(path.slice(0, -1))}
-                        className="px-3 py-1.5 rounded bg-black/40 border border-amber-800/60 disabled:opacity-40">{t('trainers.boardPuzzles.undo')}</button>
+                        className={buttonClasses('secondary', 'md')}>{t('trainers.boardPuzzles.undo')}</button>
             </div>
             <p className="text-xs text-boxwood/70">{t('trainers.boardPuzzles.tourRule')}</p>
         </div>

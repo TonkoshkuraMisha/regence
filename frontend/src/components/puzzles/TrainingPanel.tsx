@@ -63,7 +63,7 @@ export function DemoViewer({examples}: { examples: DemoExample[] }) {
             </p>
             <div className="flex flex-wrap gap-1.5">
                 <button type="button" disabled={ply === 0} onClick={() => setPly(ply - 1)} data-testid="demo-prev"
-                        className="px-2 py-0.5 rounded bg-black/40 border border-amber-900/50 disabled:opacity-40 cursor-pointer">
+                        className={buttonClasses('secondary', 'sm')}>
                     {t('puzzles.training.demoPrev')}
                 </button>
                 <button type="button" disabled={ply >= example.moves.length} onClick={() => setPly(ply + 1)}
@@ -77,7 +77,7 @@ export function DemoViewer({examples}: { examples: DemoExample[] }) {
                                 setIndex((index + 1) % examples.length);
                                 setPly(0);
                             }}
-                            className="px-2 py-0.5 rounded bg-black/40 border border-amber-900/50 cursor-pointer">
+                            className={buttonClasses('secondary', 'sm')}>
                         {t('puzzles.training.demoOther', {n: ((index + 1) % examples.length) + 1, total: examples.length})}
                     </button>
                 )}
@@ -152,7 +152,7 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
             <label className="flex items-center gap-1.5 text-sm">
                 {t('themeGoals.title')}
                 <select value={goal} onChange={(e) => setGoal(e.target.value as PuzzleGoal | '')} data-testid="training-goal"
-                        className="bg-black/40 rounded px-2 py-1">
+                        className="field px-2 py-1">
                     <option value="">{t('themeGoals.any')}</option>
                     {PUZZLE_GOALS.map((g) => <option key={g} value={g}>{t(`themeGoals.${g}`)}</option>)}
                 </select>
@@ -177,7 +177,7 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
                         <div className="flex flex-wrap gap-1.5">
                             {!DEFENSE_DRILL_THEMES[current.code] && (
                                 <button type="button" onClick={() => void showDemo(current.code)} data-testid="theme-demo"
-                                        className="flex items-center gap-1 px-2 py-1 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                        className={buttonClasses('secondary', 'sm')}>
                                     <BookOpen size={14}/> {t('puzzles.training.demo')}
                                 </button>
                             )}
@@ -189,7 +189,7 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
                             {onDrill && THEME_DRILLS[current.code] && (
                                 <button type="button" onClick={() => onDrill(THEME_DRILLS[current.code])}
                                         data-testid="theme-drill"
-                                        className="flex items-center gap-1 px-2 py-1 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                        className={buttonClasses('secondary', 'sm')}>
                                     <Shuffle size={14}/> {t('puzzles.drills.fromTheme')}
                                 </button>
                             )}
@@ -206,7 +206,7 @@ export function TrainingPanel({onTrain, onDrill, refreshKey}: Props) {
                             <h3 className="font-bold text-amber-400">{t(`puzzles.sections.${section as ThemeSection}`)}</h3>
                             <button type="button" onClick={() => onTrain({section, blind, goal: goal || undefined})}
                                     data-testid={`training-mixed-${section}`}
-                                    className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-black/40 border border-amber-900/50 hover:border-amber-500 cursor-pointer">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Shuffle size={12}/> {t('puzzles.training.mixed')}
                             </button>
                         </div>

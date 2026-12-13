@@ -43,7 +43,7 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
             <PresenceDot username={username}/>
             {relation.friends && <span className="text-emerald-300" data-testid="profile-friends">{t('social.friends')}</span>}
             <button type="button" onClick={() => void toggle()} data-testid="profile-follow"
-                    className="px-2.5 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 hover:border-amber-500">
+                    className={buttonClasses('secondary', 'sm')}>
                 {relation.following ? <UserCheck size={14}/> : <UserPlus size={14}/>}
                 {t(relation.following ? 'social.unfollow' : 'social.follow')}
             </button>
@@ -53,7 +53,7 @@ export function ProfileSocial({username, kidMode: theirKidMode = false}: { usern
             </button>
             {!myKidMode && !theirKidMode && (
                 <button type="button" onClick={() => navigate(`/messages/${encodeURIComponent(username)}`)} data-testid="profile-message"
-                        className="px-2.5 py-1 rounded bg-black/40 border border-amber-800/60 flex items-center gap-1 hover:border-amber-500">
+                        className={buttonClasses('secondary', 'sm')}>
                     <MessageSquare size={14}/> {t('dm.write')}
                 </button>
             )}

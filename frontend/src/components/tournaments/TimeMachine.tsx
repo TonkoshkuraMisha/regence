@@ -210,7 +210,7 @@ export function TimeMachinePage() {
             <div className={`${sectionClass} flex flex-wrap items-center gap-3`}>
                 <label htmlFor="tm-control" className="text-sm">{t('timeMachine.control')}</label>
                 <select id="tm-control" value={chosen.id} data-testid="tm-control"
-                        onChange={(e) => setControl(e.target.value)} className="bg-black/40 rounded px-2 py-1 text-sm">
+                        onChange={(e) => setControl(e.target.value)} className="field px-2 py-1 text-sm">
                     {controls.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                 </select>
                 <span className="text-xs text-boxwood/65">{t('timeMachine.controlHint')}</span>

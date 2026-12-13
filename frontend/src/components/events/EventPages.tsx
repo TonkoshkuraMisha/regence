@@ -110,7 +110,7 @@ function OrganiserPlayers({players, busy, onRemove}: {
                             <>
                                 <select value={reason} aria-label={t('events.reasonLabel')} data-testid={`event-reason-${p.entry}`}
                                         onChange={(e) => setReasons({...reasons, [p.entry]: e.target.value as RemoveReason})}
-                                        className="px-1 py-0.5 rounded bg-acacia-dark border border-acacia-dark">
+                                        className="field px-1 py-0.5 border-acacia-dark">
                                     {REMOVE_REASONS.map((r) => <option key={r} value={r}>{t(`events.reasons.${r}`)}</option>)}
                                 </select>
                                 <button type="button" disabled={busy} onClick={() => onRemove(p, reason)} data-testid={`event-remove-${p.entry}`}
@@ -250,7 +250,7 @@ export function EventPage() {
                     {me.may_enter && me.needs_code && (
                         <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('events.codePlaceholder')}
                                aria-label={t('events.codePlaceholder')} data-testid="event-code"
-                               className="px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark font-mono "/>
+                               className="field px-2 py-1.5 border-acacia-dark font-mono"/>
                     )}
                     {me.may_enter && (
                         <button type="button" onClick={() => act(() => eventsApi.join(id, code || undefined))} data-testid="event-join"

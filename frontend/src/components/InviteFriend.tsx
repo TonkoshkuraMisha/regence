@@ -40,7 +40,7 @@ export function InviteFriend() {
             <div className="flex gap-2">
                 <input readOnly value={link} aria-label={t('profile.invite.title')} data-testid="invite-link"
                        onFocus={(e) => e.currentTarget.select()}
-                       className="flex-1 min-w-0 bg-black/40 border border-amber-900/50 rounded px-2 py-1 text-sm font-mono"/>
+                       className="field flex-1 min-w-0 px-2 py-1 text-sm font-mono"/>
                 <button type="button" onClick={() => void copy()} data-testid="invite-copy"
                         className={buttonClasses('primary', 'md', 'flex')}>
                     {copied ? <Check size={14}/> : <Copy size={14}/>}
