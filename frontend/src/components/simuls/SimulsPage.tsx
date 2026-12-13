@@ -55,14 +55,14 @@ export function SimulsPage() {
                     <label className="flex flex-col gap-1">
                         <span className="text-boxwood/80">{t('simuls.boards')}</span>
                         <select value={boards} onChange={(e) => setBoards(Number(e.target.value))} data-testid="simul-boards"
-                                className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light">
+                                className="field">
                             {range.map((n) => <option key={n} value={n}>{n}</option>)}
                         </select>
                     </label>
                     <label className="flex flex-col gap-1">
                         <span className="text-boxwood/80">{t('simuls.hostColor')}</span>
                         <select value={color} onChange={(e) => setColor(e.target.value as 'white' | 'black')} data-testid="simul-color"
-                                className="px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light">
+                                className="field">
                             <option value="white">{t('correspondence.colors.white')}</option>
                             <option value="black">{t('correspondence.colors.black')}</option>
                         </select>

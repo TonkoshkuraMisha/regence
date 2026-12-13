@@ -26,7 +26,7 @@ import {ProgressTable} from './ProgressTable';
 import {ClubTableSection} from './ClubTableSection';
 import {confirmAction} from '../../services/confirm';
 
-const FIELD = 'px-2 py-1.5 rounded bg-black/40 border border-amber-900/60 text-boxwood-light';
+const FIELD = 'field';
 
 function ClubSettings({club, onSaved, onDisband}: {
     club: ClubView; onSaved: (name: string, about: string, listed: boolean) => void; onDisband: () => void;
