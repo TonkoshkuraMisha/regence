@@ -167,14 +167,33 @@ jobs:
           # the "5 registrations per hour per IP" limit only gets in the way on a throwaway stand.
           echo "RATE_LIMIT_REGISTER_PER_IP=50" >> .env
 
-      - name: Validate compose file
-        run: docker compose -f docker-compose.prod.yml config --quiet
+      - name: Validate compose files
+        # The production server runs prod + the TLS overlay (COMPOSE_FILE in its .env, task 39.76): both are checked.
+        run: |
+          docker compose -f docker-compose.prod.yml config --quiet
+          docker compose -f docker-compose.prod.yml -f docker-compose.tls.yml config --quiet
 
       - name: Build images
         run: docker compose -f docker-compose.prod.yml build
 
       - name: Validate nginx config
         run: docker run --rm --add-host api:127.0.0.1 regence-web:latest nginx -t
+
+      - name: Validate nginx TLS config
+        # The HTTPS server of production (frontend/nginx-tls.conf, mounted by docker-compose.tls.yml) with a throwaway
+        # self-signed certificate and a Cloudflare address file of the generated shape: a broken TLS config used to pass
+        # every gate and take `web` down on the first deploy (cold audit 13.12, task 39.76).
+        run: |
+          set -e
+          tls=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" \
+            -keyout "$tls/origin.key" -out "$tls/origin.pem" 2>/dev/null
+          printf 'set_real_ip_from 173.245.48.0/20;\nreal_ip_header CF-Connecting-IP;\n' > "$tls/cloudflare_real_ip.inc"
+          docker run --rm --add-host api:127.0.0.1 \
+            -v "$PWD/frontend/nginx-tls.conf:/etc/nginx/conf.d/tls.conf:ro" \
+            -v "$tls:/etc/nginx/certs:ro" \
+            -v "$tls/cloudflare_real_ip.inc:/etc/nginx/conf.d/cloudflare_real_ip.inc:ro" \
+            regence-web:latest nginx -t
 
       - name: Start the stack (migrations run on a fresh PostgreSQL)
         run: |

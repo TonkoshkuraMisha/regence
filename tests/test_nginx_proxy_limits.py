@@ -8,6 +8,9 @@ connection and an API worker slot for an hour, and nothing was compressed. This 
 - the static files are compressed, the API answers are not (a JSON answer with a token next to reflected text is what
   a compression side channel needs).
 
+- nginx closes an idle keep-alive connection to the API before uvicorn does (task 39.75): otherwise nginx sends a request
+  on a connection uvicorn is closing, and a POST, which nginx never retries, gets a 502.
+
 `nginx -t` on these files runs in CI's production stack job (the image is built from them).
 """
 
@@ -48,3 +51,18 @@ def test_static_files_are_compressed_and_api_answers_are_not():
     assert types is not None
     assert {"application/javascript", "text/css", "image/svg+xml"} <= set(types.group(1).split())
     assert re.search(r"^gzip off;", _text("api_proxy.inc"), flags=re.M)
+
+
+def _seconds(value: str) -> int:
+    """An nginx time ("30s", "1m", "45") in seconds."""
+    number, unit = re.fullmatch(r"(\d+)([smh]?)", value).groups()
+    return int(number) * {"": 1, "s": 1, "m": 60, "h": 3600}[unit]
+
+
+def test_nginx_closes_an_idle_api_connection_before_uvicorn():
+    upstream = re.search(r"upstream regence_api \{([^}]*)\}", _text("nginx.conf")).group(1)
+    assert re.search(r"^\s*keepalive \d+;", upstream, flags=re.M), "keep-alive to the API is what the timeouts are for"
+    nginx_idle = _seconds(re.search(r"^\s*keepalive_timeout (\S+);", upstream, flags=re.M).group(1))
+    dockerfile = (FRONTEND.parent / "Dockerfile").read_text(encoding="utf-8")
+    uvicorn_idle = int(re.search(r'"--timeout-keep-alive", "(\d+)"', dockerfile).group(1))
+    assert nginx_idle < uvicorn_idle
