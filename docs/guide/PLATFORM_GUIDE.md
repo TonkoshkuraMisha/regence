@@ -237,7 +237,8 @@ The solution is checked on the server move by move; a wrong move ends the attemp
   not make its first move, the other side wins by no-show: the game shows so on the end screen, in the game history of
   the profile (without moves to view) and in the profile's totals.
 - **Conferences** (`/conferences`): the country you choose on that page puts you in one of five conferences with its own arena
-  schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum; on Saturdays two
+  schedule. The ten best of a conference score for it; the Conference Cup is the monthly sum over the site's arenas, Swisses and conference matches (a custom tournament does not
+  count, as it does not count for the season league); on Saturdays two
   conferences play a match. A player marked for unfair play, or an account closed for deletion, adds nothing to a
   conference - in an arena, the Cup or a match - and has no place in any table: arena places, the season league,
   puzzle tables, the rating leaderboard. Your conference can be changed once a season. A conference shows in the Cup and its matches

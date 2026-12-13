@@ -441,7 +441,8 @@ For each section: what it does → files → where the data comes from → how i
 - **Conferences.** The player specifies their country themselves (`users.country`); the country determines the
   conference (250 codes in `conferences.COUNTRIES`). The conference is remembered when entering an arena; the 10 best
   players of a conference count toward the arena's score; the Conference Cup is the sum of the arena scores of the
-  month. A conference can be changed once a season.
+  month. Which tournaments a season table counts is one rule, `arena.season_arena`: the site's own only (no custom
+  tournament), every format for the Cup (`CUP_FORMATS`), arenas only for the player league (`LEAGUE_FORMATS`). A conference can be changed once a season.
 - **Conference matches** (`conference_match_rules.py` — pure rules, the arena format `match` in `arena.py`): every
   Saturday two conferences play a round-robin (10 pairs, the host alternates by round), a shared evening or 19:00 of
   the host. Only players of the two conferences can sign up, up to an hour before the start; at the start the rosters

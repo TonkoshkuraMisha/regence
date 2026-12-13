@@ -196,17 +196,21 @@ async def arena_table(db: AsyncSession, arena_id: int) -> list[JsonObject]:
 
 async def cup(db: AsyncSession, season: str | None = None, now: datetime | None = None) -> JsonObject:
     """
-    Conference Cup for a season: the sum of arena (and Swiss) standings that started in this month. The table always has all
-    five
-    conferences: {"conference", "score", "arenas"} -- arenas: in how many arenas the conference scored. Participants
+    Conference Cup for a season: the sum of the conference standings of the site's tournaments (arenas, Swisses,
+    conference matches) that started in this month - arena.season_arena with arena.CUP_FORMATS, the season rule shared
+    with the player league (task 46.7 R-10); a custom tournament adds nothing. The table always has all five
+    conferences: {"conference", "score", "arenas"} -- arenas: in how many tournaments the conference scored. Participants
     with points above zero are taken; each arena division is a separate arenas entry and is counted separately. A player
     marked for unfair play adds nothing (_counted).
     """
+    from src.services import arena as arena_service
+
     key, start, end = season_bounds(season, now)
     rows = (await db.execute(
         _counted(select(ArenaPlayer.arena_id, ArenaPlayer.conference, ArenaPlayer.score))
         .join(Arena, Arena.id == ArenaPlayer.arena_id)
-        .where(within_season(Arena.starts_at, start, end), ArenaPlayer.conference.is_not(None),
+        .where(arena_service.season_arena(arena_service.CUP_FORMATS), within_season(Arena.starts_at, start, end),
+               ArenaPlayer.conference.is_not(None),
                ArenaPlayer.score > 0)
     )).all()
     by_arena: dict[int, list[tuple[str | None, int]]] = defaultdict(list)
