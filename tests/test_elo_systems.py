@@ -5,7 +5,10 @@ one module, and the update the rating modules build on them - so a change to one
 
 import pytest
 
+from src.models.user import User
+
 from src.services import elo, ladder, puzzles
+from src.services.ladder import Rung
 from src.services.rating import PROVISIONAL_GAMES, RATING_FLOOR, FideEloSystem
 
 
@@ -40,3 +43,29 @@ def test_the_updates_are_unchanged():
     assert FideEloSystem.calculate_new_ratings(2400, 2400, "1-0")[1] == 5
     assert puzzles.rating_delta(1500, 1500, 0, True, 0) == 20
     assert puzzles.rating_delta(1500, 1500, 30, False, 0) == -10
+
+
+def test_a_half_set_top_step_is_refused():
+    with pytest.raises(ValueError):
+        elo.EloSystem(k_provisional=40, k_established=20, provisional_games=30, floor=100, k_top=10)
+
+
+def test_a_puzzle_loss_at_the_floor_stops_at_400():
+    delta = puzzles.rating_delta(405, 405, 30, False, 0)
+    assert delta == -10
+    assert elo.PUZZLES.bounded(405 + delta) == 400
+
+
+@pytest.mark.parametrize(("rating", "games", "score", "after"), [
+    (1500, 9, 1.0, 1520),     # the tenth game is still provisional: K 40
+    (1500, 10, 1.0, 1512),    # from the eleventh: K 24
+    (105, 30, 0.0, 100),      # a loss at the floor takes only what is above 100
+])
+async def test_the_ladder_update_through_apply_result(db_session, rating, games, score, after):
+    user = User(username=f"elo{rating}{games}", hashed_password="pw", ladder_rating=rating, ladder_games=games)
+    db_session.add(user)
+    await db_session.flush()
+    rung = Rung(key="archetype:elo-test", kind="archetype", id="elo-test", rating=rating, measured=True)
+    outcome = await ladder.apply_result(db_session, user, rung, score, None)
+    assert user.ladder_rating == after
+    assert outcome is not None

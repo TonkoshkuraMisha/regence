@@ -115,7 +115,7 @@ class FideEloSystem:
         delta_white = round(k_white * (score_white - expected_white))
         delta_black = round(k_black * (score_black - expected_black))
 
-        # Protection against the rating falling below 100
+        # The rating stops at the floor (GAMES.floor); the delta returned is the change actually made.
         new_white = GAMES.bounded(white_rating + delta_white)
         new_black = GAMES.bounded(black_rating + delta_black)
 

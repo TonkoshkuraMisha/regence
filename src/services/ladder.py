@@ -438,9 +438,10 @@ async def apply_result(db: AsyncSession, user: User, rung: Rung, score: float, a
     current = current_index(items, beaten)
     if assisted:
         return LadderOutcome(False, assisted, 0, user.ladder_rating, current, False, rung.key)
-    # The ladder's own Elo (elo.LADDER): more mobile for the first games, never below its floor.
+    # The ladder's own Elo (elo.LADDER): more mobile for the first games.
     k = elo.LADDER.k_factor(user.ladder_rating, user.ladder_games)
     delta = round(k * (score - expected_score(user.ladder_rating, rung.rating)))
+    # Never below the ladder's floor.
     user.ladder_rating = elo.LADDER.bounded(user.ladder_rating + delta)
     user.ladder_games += 1
     promoted = score == 1.0 and items[current].key == rung.key and rung.key not in beaten

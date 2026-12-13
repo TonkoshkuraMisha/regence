@@ -29,6 +29,11 @@ class EloSystem:
     k_top: int | None = None
     top_rating: int | None = None
 
+    def __post_init__(self) -> None:
+        # A top step needs both its K and its rating: half of the pair would silently switch the step off.
+        if (self.k_top is None) != (self.top_rating is None):
+            raise ValueError("k_top and top_rating are set together")
+
     def k_factor(self, rating: int, games_played: int) -> int:
         """K for a player with this rating and this many games before the current one."""
         if games_played < self.provisional_games:
