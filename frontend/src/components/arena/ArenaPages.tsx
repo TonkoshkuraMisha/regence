@@ -15,7 +15,7 @@ import {BotMark} from '../PlayerMarks';
 import {PresenceDot} from '../PresenceDot';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
-import {Bell, Flame, Swords, Trophy} from 'lucide-react';
+import {Bell, Flame, Swords, Trophy, Users} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
@@ -34,6 +34,7 @@ import {useBackOverride} from '../nav/BackBar';
 import {eventsApi} from '../../services/events';
 import type {ArenaReturnState} from './ArenaReturnButton';
 import {ArenaChat} from './ArenaChat';
+import {groupArenas} from './arenaList';
 import {buttonClasses} from '../ui/Button';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
@@ -80,6 +81,37 @@ function timing(a: ArenaInfo, now: number, t: ReturnType<typeof useI18n>['t']): 
     return t('arenas.finished');
 }
 
+/** One row of the arenas list: the time control large on the left, the name with its conference under it, the time
+ *  line and the player count on the right; a running arena has a brass edge. */
+function ArenaListRow({arena: a, now}: {arena: ArenaInfo; now: number}) {
+    const {t} = useI18n();
+    const key = conferenceKey(a.conference);
+    const division = (a.division ?? 1) > 1 ? t('arenas.division', {n: a.division ?? 1}) : '';
+    const place = [key ? t(`arenas.conferences.${key}`) : '', division].filter(Boolean).join(' · ');
+    const live = a.status === 'running' || a.status === 'closing';
+    return (
+        <li>
+            <Link to={`/arenas/${a.id}`} data-testid={`arena-${a.id}`}
+                  className={`flex items-center gap-3 pl-2 pr-3 py-2 rounded-md border border-l-4 transition-colors ${live
+                      ? 'bg-amber-950/40 border-amber-800/70 border-l-amber-500' : 'bg-acacia border-acacia-light/70 border-l-acacia-light/70'}
+                      hover:border-amber-500 focus-visible:outline-2 focus-visible:outline-amber-300`}>
+                <span className="w-14 shrink-0 text-center rounded bg-black/30 py-1 text-lg font-bold tabular-nums text-amber-200"
+                      aria-hidden>{controlLabel(a)}</span>
+                <span className="flex flex-col min-w-0 flex-1">
+                    <span className="font-bold truncate" data-testid={`arena-${a.id}-name`}>{arenaName(a, t, false)}</span>
+                    {place && <span className="text-sm text-boxwood/75 truncate" data-testid={`arena-${a.id}-place`}>{place}</span>}
+                </span>
+                <span className="flex flex-col items-end shrink-0 text-sm">
+                    <span className={live ? 'text-amber-200' : 'text-boxwood/80'}>{timing(a, now, t)}</span>
+                    <span className="flex items-center gap-1 text-boxwood/70" data-testid={`arena-${a.id}-players`}>
+                        <Users size={14} aria-hidden/>{t('arenas.players', {n: a.players ?? 0})}
+                    </span>
+                </span>
+            </Link>
+        </li>
+    );
+}
+
 /** List of current and upcoming arenas and the monthly league under it. */
 export function ArenasPage() {
     const {t} = useI18n();
@@ -97,18 +129,14 @@ export function ArenasPage() {
             <p className="text-boxwood/85">{t('arenas.intro')}</p>
             <p className="text-sm text-boxwood/75" data-testid="arenas-conference-note">{t('arenas.conferenceNote')}</p>
             <Link to="/conferences" data-testid="conferences-link" className="self-start text-amber-300 hover:underline">{t('conferences.cta')}</Link>
-            <ul className="flex flex-col gap-2">
-                {arenas.map((a) => (
-                    <li key={a.id}>
-                        <Link to={`/arenas/${a.id}`} data-testid={`arena-${a.id}`}
-                              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border-2 ${a.status === 'running'
-                                  ? 'bg-amber-900/30 border-amber-600' : 'bg-acacia border-acacia-dark'} hover:border-amber-400`}>
-                            <span className="font-bold">{arenaName(a, t)}</span>
-                            <span className="text-sm text-boxwood/80">{timing(a, now, t)} · {t('arenas.players', {n: a.players ?? 0})}</span>
-                        </Link>
-                    </li>
-                ))}
-            </ul>
+            {groupArenas(arenas).map((group) => (
+                <section key={group.key} className="flex flex-col gap-2" data-testid={`arenas-group-${group.key}`}>
+                    <h2 className="font-bold text-amber-200">{t(`arenas.groups.${group.key}`)}</h2>
+                    <ul className="flex flex-col gap-2">
+                        {group.arenas.map((a) => <ArenaListRow key={a.id} arena={a} now={now}/>)}
+                    </ul>
+                </section>
+            ))}
             <ArenaLeague/>
         </div>
     );
