@@ -168,20 +168,20 @@ export function Chess960Page() {
             <div className="flex flex-wrap items-end gap-3 text-sm bg-black/30 rounded-lg p-3">
                 <label className="flex flex-col gap-1">{t('chess960.color')}
                     <select value={color} onChange={(e) => setColor(e.target.value as 'white' | 'black')} data-testid="c960-color"
-                            className="bg-black/40 rounded px-2 py-1">
+                            className="field px-2 py-1">
                         <option value="white">{t('chess960.white')}</option>
                         <option value="black">{t('chess960.black')}</option>
                     </select>
                 </label>
                 <label className="flex flex-col gap-1">{t('chess960.level')}
                     <select value={level} onChange={(e) => setLevel(Number(e.target.value))} data-testid="c960-level"
-                            className="bg-black/40 rounded px-2 py-1">
+                            className="field px-2 py-1">
                         {LEVELS.map((l) => <option key={l} value={l}>{t(`chess960.levels.l${l}`)}</option>)}
                     </select>
                 </label>
                 <label className="flex flex-col gap-1">{t('chess960.position')}
                     <input type="number" min={0} max={959} value={numberText} onChange={(e) => setNumberText(e.target.value)}
-                           placeholder={t('chess960.random')} data-testid="c960-number" className="bg-black/40 rounded px-2 py-1 w-28"/>
+                           placeholder={t('chess960.random')} data-testid="c960-number" className="field px-2 py-1 w-28"/>
                 </label>
                 <button type="button" onClick={() => start(color, level, numberText)} disabled={busy} data-testid="c960-new"
                         className={buttonClasses('primary', 'md')}>{t('chess960.newGame')}</button>

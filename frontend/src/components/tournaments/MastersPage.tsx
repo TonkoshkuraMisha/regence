@@ -127,12 +127,12 @@ export function MastersPage() {
                 <label className="flex items-center gap-2 text-sm min-w-0">
                     <span>{t('masters.search')}</span>
                     <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} data-testid="masters-search"
-                           className="bg-black/40 rounded px-2 py-1 text-sm w-44 max-w-full"/>
+                           className="field px-2 py-1 text-sm w-44 max-w-full"/>
                 </label>
                 <label className="flex items-center gap-2 text-sm">
                     <span>{t('masters.order')}</span>
                     <select value={order} onChange={(e) => setOrder(e.target.value as MasterOrder)} data-testid="masters-order"
-                            className="bg-black/40 rounded px-2 py-1 text-sm">
+                            className="field px-2 py-1 text-sm">
                         {ORDERS.map((value) => <option key={value} value={value}>{t(`masters.orders.${value}`)}</option>)}
                     </select>
                 </label>

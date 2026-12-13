@@ -64,7 +64,7 @@ export function Composer({initial, onPosted}: { initial: AttachmentDraft | null;
         <form onSubmit={(e) => submit(e)} className="flex flex-col gap-2 bg-black/20 rounded-md p-2 border border-amber-900/40" data-testid="feed-composer">
             {flagged && <FlaggedNotice onRephrase={() => setFlagged(false)} onSendAnyway={() => submit(undefined, true)}/>}
             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} maxLength={FEED_POST_MAX} placeholder={t('feed.placeholder')}
-                      data-testid="feed-input" className="w-full bg-black/40 rounded px-2 py-1 text-sm resize-y"/>
+                      data-testid="feed-input" className="field w-full px-2 py-1 text-sm resize-y"/>
             {attachOpen && <AttachmentPicker draft={draft} onChange={setDraft} testId="feed" onRemove={() => {
                 setDraft(null);
                 setAttachOpen(false);
@@ -288,7 +288,7 @@ export function PostPage() {
                         <form onSubmit={(e) => send(e)} className="flex items-end gap-2" data-testid="comment-form">
                             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={FEED_COMMENT_MAX}
                                       placeholder={t('feed.commentPlaceholder')} data-testid="comment-input"
-                                      className="flex-1 min-w-0 bg-black/40 rounded px-2 py-1 text-sm resize-none"/>
+                                      className="field flex-1 min-w-0 px-2 py-1 text-sm resize-none"/>
                             <button type="submit" className={buttonClasses('primary', 'md')} data-testid="comment-send">
                                 {t('feed.comment')}
                             </button>

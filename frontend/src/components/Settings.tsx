@@ -72,7 +72,7 @@ interface SettingsProps {
 const sectionClass = 'bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy';
 const headingClass = 'text-lg font-bold text-amber-200 mb-3 flex items-center gap-2';
 const inputClass =
-    'w-full px-3 py-2 rounded bg-black/40 border border-amber-900/60 text-boxwood-light text-sm outline-none focus:border-amber-500';
+    'field w-full px-3 py-2';
 const optionClass = (active: boolean) =>
     `p-2 rounded-md border text-left text-sm transition cursor-pointer flex items-center gap-2.5 ${
         active
@@ -422,7 +422,7 @@ export default function Settings({token, username, onTokenChange, onLogoutEveryw
                 <label className="flex flex-wrap items-center gap-2 text-sm mt-4">
                     <span className="text-xs text-boxwood/65 font-bold">{t('settings.analysisTheme')}</span>
                     <select value={analysisPreset} onChange={(e) => chooseAnalysisPreset(e.target.value)} data-testid="analysis-theme"
-                            className="bg-black/40 border border-amber-900/60 rounded px-2 py-1 text-boxwood-light">
+                            className="field px-2 py-1">
                         <option value="same">{t('settings.analysisSame')}</option>
                         {analysisPreset === 'custom' && <option value="custom">{t('settings.analysisCustom')}</option>}
                         {THEME_PRESETS.map((preset) => (
