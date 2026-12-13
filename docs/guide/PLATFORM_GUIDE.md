@@ -35,7 +35,7 @@ school, watch games and browse the library. Nothing of a guest is saved: no rati
 
 ### Creating an account
 
-Open **Log in → Sign up**. You choose a username and a password and accept the terms, community rules and privacy
+Open **Log in** and choose the **Sign up** tab at the top (what you already typed stays). You choose a username and a password and accept the terms, community rules and privacy
 summary. During the beta, sign-up may need an invite code.
 
 - **Age.** Players aged 16 and older register themselves. A younger player is registered by a parent or guardian in
