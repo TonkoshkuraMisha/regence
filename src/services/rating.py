@@ -10,12 +10,13 @@ Recalculation after a game (FideEloSystem.calculate_new_ratings): the expected r
 from 2400 - 10. The rating does not fall below 100. Called when a rated game finishes
 (src/services/game_state.finish_game); the change is saved in games.*_rating_delta.
 
-K is different for each player, so the changes of the two sides need not be equal in size. The puzzle solver's rating
-is computed separately (src/services/puzzles.rating_delta), the ladder and bot ratings - in their own modules.
+K is different for each player, so the changes of the two sides need not be equal in size. K, the provisional period and
+the floor are the GAMES system of src/services/elo.py, next to the puzzle and ladder ratings' own (task 46.7).
 """
 
 from src.models.game_outcome import GameResult
 from src.models.user import RatingCategory
+from src.services.elo import GAMES, expected_score
 
 # Category by the estimate of a game's duration (base + 40 moves for the per-move increment) - the same
 # heuristic that lichess.org uses to separate bullet/blitz/rapid/classical.
@@ -27,9 +28,9 @@ _CLASSICAL_THRESHOLD_S = 1500
 # How many moves are built into the game duration estimate.
 ESTIMATED_MOVES = 40
 # No rating falls below this (a new account starts above it); the returned delta is the change actually applied.
-RATING_FLOOR = 100
+RATING_FLOOR = GAMES.floor
 # For the first games in a category the rating is provisional: K = 40 and a mark in the interface (task 17.8).
-PROVISIONAL_GAMES = 30
+PROVISIONAL_GAMES = GAMES.provisional_games
 
 
 def classify_time_control(base_time_ms: int, increment_ms: int) -> RatingCategory:
@@ -71,16 +72,12 @@ class FideEloSystem:
         K-factor: 40 - while fewer than PROVISIONAL_GAMES games have been played in the category (at any rating), then 10 at
         a rating from 2400 and 20 otherwise. games_played is the number of games before this game.
         """
-        if games_played < PROVISIONAL_GAMES:
-            return 40
-        if rating >= 2400:
-            return 10
-        return 20
+        return GAMES.k_factor(rating, games_played)
 
     @staticmethod
     def expected_score(rating_a: int, rating_b: int) -> float:
         """Expected result of player A against B (from 0 to 1) by the logistic Elo formula: 400 points - 10 to 1."""
-        return 1 / (1 + 10 ** ((rating_b - rating_a) / 400))
+        return expected_score(rating_a, rating_b)
 
     @classmethod
     def calculate_new_ratings(
@@ -118,9 +115,9 @@ class FideEloSystem:
         delta_white = round(k_white * (score_white - expected_white))
         delta_black = round(k_black * (score_black - expected_black))
 
-        # Protection against the rating falling below 100
-        new_white = max(RATING_FLOOR, white_rating + delta_white)
-        new_black = max(RATING_FLOOR, black_rating + delta_black)
+        # The rating stops at the floor (GAMES.floor); the delta returned is the change actually made.
+        new_white = GAMES.bounded(white_rating + delta_white)
+        new_black = GAMES.bounded(black_rating + delta_black)
 
         return new_white, new_white - white_rating, new_black, new_black - black_rating
 

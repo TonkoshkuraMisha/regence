@@ -15,14 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.types import JsonObject
 from src.models.achievement import UserAchievement
 from src.models.arena import ArenaPlayer
-from src.models.game import Game, GameStatus
+from src.models.game import Game
 from src.models.lesson import LessonProgress
 from src.models.puzzle import PuzzleAttempt
 from src.models.team import TeamMember
 from src.models.tournament import Tournament, TournamentPlayer
 from src.models.trainer import TrainerResult
 from src.models.user import RatingCategory, User
-from src.services import arena_awards
+from src.services import arena_awards, played_games
 
 # Rating categories for games against humans; the title and the rating_* achievements take the best rating of the four.
 CATEGORIES: tuple[RatingCategory, ...] = ("bullet", "blitz", "rapid", "classical")
@@ -82,8 +82,8 @@ async def _metrics(db: AsyncSession, user: User) -> dict[str, int]:
     (sum of games in arenas), arena_awards (podium places in arenas, arena_awards.trophies), team_members,
     trainer_results (knight's tour) and ratings from users.
     """
-    finished =(Game.status == GameStatus.COMPLETED) & Game.is_simulation.is_(False)
-    mine = (Game.white_player_id == user.id) | (Game.black_player_id == user.id)
+    finished = played_games.finished()
+    mine = played_games.played_by(user.id)
     games = await db.scalar(select(func.count()).select_from(Game).where(finished, mine)) or 0
     wins = await db.scalar(select(func.count()).select_from(Game).where(finished, Game.winner_id == user.id)) or 0
     bots = select(User.id).where(User.is_bot.is_(True))

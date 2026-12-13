@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
@@ -38,7 +38,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from src.core.errors import DomainError
 from src.core.types import JsonObject
 from src.models.club import Club, ClubAssignment, ClubMember
-from src.models.game import Game, GameStatus
+from src.models.game import Game
 from src.models.user import User
 from src.services import (
     account_state,
@@ -49,6 +49,7 @@ from src.services import (
     moderation,
     notifications,
 )
+from src.services.played_games import finished_games
 
 # The progress table counts the games a student finished in the last ACTIVE_DAYS days.
 ACTIVE_DAYS = 30
@@ -418,8 +419,7 @@ async def unassign(db: AsyncSession, coach: User, club_id: int, assignment_id: i
 async def _games_since(db: AsyncSession, user_id: int, since: datetime) -> tuple[int, datetime | None]:
     count, last = (await db.execute(
         select(func.count(Game.id), func.max(Game.finished_at)).where(
-            or_(Game.white_player_id == user_id, Game.black_player_id == user_id),
-            Game.status == GameStatus.COMPLETED, Game.finished_at >= since))).one()
+            *finished_games(user_id), Game.finished_at >= since))).one()
     return count or 0, last
 
 

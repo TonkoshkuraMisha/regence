@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, func, or_, select
+from sqlalchemy import String, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.types import JsonObject
-from src.models.game import Game, GameStatus
+from src.models.game import Game
 from src.models.product_event import ProductEvent
 from src.models.user import User
+from src.services.played_games import finished_games
 
 # The calendar covers 53 weeks: a full year of columns, as wide as the grid the client draws.
 ACTIVITY_DAYS = 53 * 7
@@ -46,8 +47,7 @@ async def calendar(db: AsyncSession, user: User, include_visits: bool, today: da
     since = datetime.combine(start, datetime.min.time(), tzinfo=UTC)
     rows = (await db.execute(
         select(day.label("day"), func.count())
-        .where(or_(Game.white_player_id == user.id, Game.black_player_id == user.id),
-               Game.status == GameStatus.COMPLETED, ended >= since)
+        .where(*finished_games(user.id), ended >= since)
         .group_by("day")
     )).all()
     games: dict[date, int] = {_as_date(d): int(n) for d, n in rows if d is not None}
