@@ -23,6 +23,7 @@ import {ExplorerControls, usePositionExplorer} from './usePositionExplorer';
 import {sanMoves, toMove} from './puzzleNotation';
 import {SolutionReplay} from './SolutionReplay';
 import type {ReplayLine, ReplayView} from './SolutionReplay';
+import {buttonClasses} from '../ui/Button';
 
 /** Exercise stage: idle -> loading -> threat (only "What is threatened?") -> move -> waiting (waiting for the server) -> done. */
 type Phase = 'idle' | 'loading' | 'threat' | 'move' | 'waiting' | 'done';
@@ -251,7 +252,7 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
                     <div className="flex flex-wrap gap-2">
                         <button type="button" onClick={() => void load(kind)} data-testid="defense-next"
                                 disabled={phase === 'loading' || phase === 'waiting'}
-                                className="flex items-center gap-1 px-3 py-1.5 rounded bg-amber-800 hover:bg-amber-700 text-white font-bold disabled:opacity-40 cursor-pointer">
+                                className={buttonClasses('primary', 'md', 'flex gap-1')}>
                             <ArrowRight size={15}/> {t(drill ? 'puzzles.defense.next' : 'puzzles.defense.start')}
                         </button>
                     </div>

@@ -23,6 +23,7 @@ import type {ControlCategory, Step, WizardState} from '../../services/eventWizar
 import {useKidMode} from '../../services/kidMode';
 import {teamsApi} from '../../services/teams';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 const AUDIENCES: readonly EventAudience[] = ['open', 'club', 'team', 'invited', 'code'];
 
@@ -233,7 +234,7 @@ export function EventWizard() {
                     {startValid(state) && <p className="text-sm text-boxwood/80">{date(state.startsAtLocal, 'numericDateTime')}</p>}
                     {!startValid(state) && <p className="text-sm text-rose-300" data-testid="wizard-bad-start">{t('events.wizard.badStart')}</p>}
                     <button type="button" onClick={publish} disabled={!canPublish} data-testid="wizard-publish"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold disabled:opacity-50">{t('events.wizard.publish')}</button>
+                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('events.wizard.publish')}</button>
                 </div>
             )}
 

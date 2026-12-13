@@ -20,6 +20,7 @@ import {getToken} from '../../services/authToken';
 import {conferencesApi, countryName, localeCountry} from '../../services/conferences';
 import type {ConferencesData} from '../../services/conferences';
 import {MatchList} from './ConferenceMatches';
+import {buttonClasses} from '../ui/Button';
 
 /** Conferences page: the season Cup, matches and the country choice form (for a signed-in player; a guest gets an invitation to sign in). */
 export function ConferencesPage() {
@@ -130,7 +131,7 @@ export function ConferencesPage() {
                             </select>
                             <button type="button" disabled={!choice || choice === me.country} onClick={() => save(choice)}
                                     data-testid="country-save"
-                                    className="px-4 py-1.5 rounded bg-amber-700 text-white text-sm font-bold disabled:opacity-40">
+                                    className={buttonClasses('primary', 'md')}>
                                 {t('conferences.save')}
                             </button>
                             {me.country && (

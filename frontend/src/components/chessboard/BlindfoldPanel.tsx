@@ -11,6 +11,7 @@ import {EyeOff, Eye} from 'lucide-react';
 import {useI18n} from '../../i18n';
 import {BLINDFOLD_LEVELS, armBlindfold, peek, setHideMoves, useBlindfold} from '../../config/blindfold';
 import type {BlindfoldLevel} from '../../config/blindfold';
+import {buttonClasses} from '../ui/Button';
 
 // Level -> label key in the catalog (blindfold.levels.*).
 const LEVEL_KEYS = {1: 'own', 2: 'fade', 3: 'pawns', 4: 'full'} as const;
@@ -53,7 +54,7 @@ export function BlindfoldPanel({inGame, myTurn, onMoveInput}: {
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-amber-200 flex items-center gap-1"><EyeOff size={14}/> {t(`blindfold.levels.${LEVEL_KEYS[blind.level as 1 | 2 | 3 | 4]}`)}</span>
                 <button type="button" onClick={() => peek()} disabled={peeking} data-testid="blindfold-peek"
-                        className="px-2 py-1 rounded bg-amber-800 text-white text-xs flex items-center gap-1 disabled:opacity-50">
+                        className={buttonClasses('primary', 'sm', 'flex gap-1')}>
                     <Eye size={12}/> {t('blindfold.peek')}
                 </button>
                 <span className="text-xs text-boxwood/75" data-testid="blindfold-peeks">{t('blindfold.peeks', {n: blind.peeks})}</span>
@@ -71,7 +72,7 @@ export function BlindfoldPanel({inGame, myTurn, onMoveInput}: {
                 <input value={text} onChange={(e) => setText(e.target.value)} disabled={!myTurn} data-testid="blindfold-move-input"
                        placeholder={t('blindfold.movePlaceholder')} aria-label={t('blindfold.moveLabel')}
                        className={`flex-1 bg-black/40 rounded px-2 py-1 font-mono ${error ? 'ring-1 ring-rose-500' : ''}`}/>
-                <button type="submit" disabled={!myTurn || !text.trim()} className="px-3 py-1 rounded bg-amber-700 text-white disabled:opacity-50">
+                <button type="submit" disabled={!myTurn || !text.trim()} className={buttonClasses('primary', 'md')}>
                     {t('blindfold.move')}
                 </button>
             </form>

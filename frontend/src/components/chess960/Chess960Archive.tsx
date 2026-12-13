@@ -24,6 +24,7 @@ import {useMoveNavigationKeys} from '../chessboard/hooks/useMoveNavigationKeys';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {displayFen} from './fen';
+import {buttonClasses} from '../ui/Button';
 
 /** Evaluation limit of the curve in centipawns: larger values (mates) are drawn flat so that the middle of the game stays readable. */
 const CURVE_CAP_CP = 800;
@@ -177,7 +178,7 @@ export function Chess960Archive({imported = false}: { imported?: boolean }) {
                             <p data-testid="c960a-score">{t('chess960.archive.score')}: {formatScore(analysis.scores[Math.min(index, analysis.scores.length - 1)])}</p>
                         )}
                         <button type="button" onClick={() => void analyse()} disabled={busy || !!analysis} data-testid="c960a-analyse"
-                                className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                className={buttonClasses('primary', 'md', 'self-start')}>
                             {busy ? t('chess960.archive.analysing') : t('chess960.archive.analyse')}
                         </button>
                         {analysis && (

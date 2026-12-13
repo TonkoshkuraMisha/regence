@@ -19,6 +19,7 @@ import {LessonPlayer} from './LessonPlayer';
 import {getToken} from '../../services/authToken';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Lesson progress of a signed-in user by lesson_id and a "loaded" flag; a guest has no request, loaded is true at once. */
 function useProgress(): [Record<string, LessonProgress>, boolean] {
@@ -173,11 +174,11 @@ export function LessonPage() {
                 })}
                 finishActions={following ? (
                     <Link to={`/learn/${following.id}`}
-                          className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600">
+                          className={buttonClasses('primary', 'lg')}>
                         {t('learn.nextLesson')}
                     </Link>
                 ) : (
-                    <Link to="/learn" className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600">
+                    <Link to="/learn" className={buttonClasses('primary', 'lg')}>
                         {t('learn.toCourses')}
                     </Link>
                 )}

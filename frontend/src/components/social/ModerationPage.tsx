@@ -23,6 +23,7 @@ import {ModerationLog} from './ModerationLog';
 import type {ModerationAction, ModerationMe, QueueItem, ReportReason} from '../../services/moderation';
 import {MODERATION_TEXT_MAX} from '../../config/textLimits';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 // Reasons for reporting a player.
 const REASONS: ReportReason[] = ['cheating', 'abuse', 'spam', 'other'];
@@ -69,7 +70,7 @@ function DecisionAppealForm({reportId}: { reportId: number }) {
                               placeholder={t('moderation.decision.hint')} className="bg-black/40 rounded px-2 py-1"
                               data-testid="decision-appeal-text"/>
                     {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
-                    <button type="submit" className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold"
+                    <button type="submit" className={buttonClasses('primary', 'md', 'self-start')}
                             data-testid="decision-appeal-send">{t('moderation.decision.send')}</button>
                 </form>
             )}
@@ -157,7 +158,7 @@ export function ModerationPage() {
                         }}>
                             <textarea value={appealText} onChange={(e) => setAppealText(e.target.value)} maxLength={MODERATION_TEXT_MAX} rows={3}
                                       placeholder={t('moderation.appealHint')} className="bg-black/40 rounded px-2 py-1" data-testid="appeal-text"/>
-                            <button type="submit" className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('moderation.appeal')}</button>
+                            <button type="submit" className={buttonClasses('primary', 'md', 'self-start')}>{t('moderation.appeal')}</button>
                         </form>
                     )}
                 </section>

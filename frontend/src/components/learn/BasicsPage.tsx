@@ -21,6 +21,7 @@ import {boardState, goalMove, rating, starsMove, starsPar} from '../../content/b
 import type {BoardState, Level} from '../../content/basics/rules';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** localStorage: best rating (1-3 stars) by the key "section:level number"; only in this browser, the server knows nothing of ratings. */
 const RATINGS_KEY = 'regence.basics.ratings';
@@ -106,7 +107,7 @@ export function BasicsPage() {
             {allDone && (
                 <div className="bg-amber-900/40 border border-amber-600 rounded p-3 flex flex-wrap items-center gap-3" data-testid="basics-all-done">
                     <span>{t('basics.allDone')}</span>
-                    <Link to="/puzzles" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('basics.toThemes')}</Link>
+                    <Link to="/puzzles" className={buttonClasses('primary', 'md')}>{t('basics.toThemes')}</Link>
                 </div>
             )}
         </div>
@@ -304,7 +305,7 @@ export function BasicsSectionPage() {
                     {result < 3 && <span className="text-sm">{t('basics.tryFewer')}</span>}
                     {!last && (
                         <button type="button" onClick={() => go(index + 1)} data-testid="basics-next"
-                                className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold flex items-center gap-1.5">
+                                className={buttonClasses('primary', 'md', 'flex')}>
                             {t('basics.nextLevel')} <ArrowRight size={15}/>
                         </button>
                     )}
@@ -313,10 +314,10 @@ export function BasicsSectionPage() {
                             <span className="text-emerald-300 flex items-center gap-1"><Check size={16}/> {t('basics.sectionDone')}</span>
                             {nextSection
                                 ? <Link to={`/learn/basics/${nextSection.id}`} onClick={() => go(0)} data-testid="basics-next-section"
-                                        className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">
+                                        className={buttonClasses('primary', 'md')}>
                                     {t('basics.nextSection', {title: t(`basics.sections.${nextSection.id}.title`)})}
                                 </Link>
-                                : <Link to="/puzzles" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('basics.toThemes')}</Link>}
+                                : <Link to="/puzzles" className={buttonClasses('primary', 'md')}>{t('basics.toThemes')}</Link>}
                         </>
                     )}
                 </div>

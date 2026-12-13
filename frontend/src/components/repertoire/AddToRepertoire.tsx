@@ -12,6 +12,7 @@ import {errorMessage} from '../../services/apiErrors';
 import {getToken} from '../../services/authToken';
 import {repertoireApi} from '../../services/repertoire';
 import type {RepertoireSummary} from '../../services/repertoire';
+import {buttonClasses} from '../ui/Button';
 
 /**
  * Row "choose a repertoire and add the line moves". When the line changes, the result of the previous addition is reset;
@@ -73,7 +74,7 @@ export function AddToRepertoire({moves}: { moves: string[] }) {
                         ))}
                     </select>
                     <button type="button" onClick={() => void add()} disabled={busy || moves.length === 0} data-testid="add-to-repertoire-button"
-                            className="px-2 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                            className={buttonClasses('primary', 'sm')}>
                         {t('repertoire.addLine')}
                     </button>
                 </>

@@ -28,6 +28,7 @@ export const BOT_GAMES_POLL_MS = 3000;
 const BOT_GAME_DIAGRAM_PX = 144;
 import {quietFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {buttonClasses} from '../ui/Button';
 
 /** Page tabs: games in progress, masters' archive, collections. */
 type Tab = 'live' | 'archive' | 'collections';
@@ -131,7 +132,7 @@ function PeopleGames({noBots}: { noBots: boolean }) {
                     <span className="flex items-center gap-3">
                         <span className="text-xs text-boxwood/70">{Math.round(g.base_time_ms / 60000)}+{Math.round(g.increment_ms / 1000)} · <Eye size={12} className="inline"/> {g.spectators_count}</span>
                         <button type="button" onClick={() => navigate('/', {state: {spectate: g.game_id}})}
-                                className="px-2 py-1 rounded bg-amber-700 text-white font-bold">{t('watch.spectate')}</button>
+                                className={buttonClasses('primary', 'sm')}>{t('watch.spectate')}</button>
                     </span>
                 </li>
             ))}
@@ -187,7 +188,7 @@ function Archive() {
                         <option value="1/2-1/2">½-½</option>
                     </select>
                 </label>
-                <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('watch.search')}</button>
+                <button type="submit" className={buttonClasses('primary', 'md')}>{t('watch.search')}</button>
             </form>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {page && (

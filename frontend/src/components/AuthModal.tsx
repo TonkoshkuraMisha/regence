@@ -29,6 +29,7 @@ import {ConsentFields, EMPTY_CONSENT, consentBody} from './auth/ConsentFields';
 import type {ConsentState} from './auth/ConsentFields';
 import {quietFailure} from '../services/failures';
 import {SegmentedControl} from './ui/SegmentedControl';
+import {buttonClasses} from './ui/Button';
 
 /** The two tabs at the top of the window. */
 type AuthTab = 'login' | 'register';
@@ -278,13 +279,13 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                         {renderUiMessage(feedback.message, t)}
                         {canRestore && (
                             <button type="button" onClick={() => void restoreAccount()} disabled={loading} data-testid="auth-restore"
-                                    className="block mx-auto mt-2 px-3 py-1 rounded bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-50">
+                                    className={buttonClasses('primary', 'md', 'block mx-auto mt-2')}>
                                 {t('auth.restoreAccount')}
                             </button>
                         )}
                         {offerRegister && !inviteOnly && (
                             <button type="button" onClick={() => switchMode(false)} data-testid="auth-offer-register"
-                                    className="block mx-auto mt-2 px-3 py-1 rounded bg-amber-700 text-white font-bold hover:bg-amber-600">
+                                    className={buttonClasses('primary', 'md', 'block mx-auto mt-2')}>
                                 {t('auth.registerWithThese')}
                             </button>
                         )}
@@ -305,7 +306,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                             onSuccess(welcome.token);
                                             onBasics();
                                         }}
-                                        className="py-2.5 bg-amber-700 text-white font-bold rounded hover:bg-amber-600 transition shadow">
+                                        className={buttonClasses('primary', 'lg')}>
                                     {t('auth.startBasics')}
                                 </button>
                             </>

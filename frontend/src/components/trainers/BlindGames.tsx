@@ -11,6 +11,7 @@ import {scoreStop} from '../../content/classics';
 import {blindTask, whereQuestion} from '../../trainers/blindPuzzles';
 import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
+import {buttonClasses} from '../ui/Button';
 
 /** Tasks in one attempt. */
 export const BLIND_ROUNDS = 5;
@@ -98,7 +99,7 @@ export function BlindGame({mode, level, seed, onFinish}: TrainerGameProps & { mo
                     </div>
                     <p className="text-sm">{t('trainers.blind.look', {n: task.moves.length})}</p>
                     <button type="button" onClick={() => setPhase('moves')} data-testid="blind-ready"
-                            className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('trainers.blind.ready')}</button>
+                            className={buttonClasses('primary', 'lg', 'self-start')}>{t('trainers.blind.ready')}</button>
                 </>
             )}
             {(phase === 'moves' || phase === 'answer') && (
@@ -132,7 +133,7 @@ export function BlindGame({mode, level, seed, onFinish}: TrainerGameProps & { mo
                             : t('trainers.blind.whereVerdict', {square: question!.square})}
                     </p>
                     <p className="text-xs text-boxwood/70">{t('trainers.memory.gameLine', {white: task.game.white, black: task.game.black, year: task.game.year ?? ''})}</p>
-                    <button type="button" onClick={next} data-testid="blind-next" className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                    <button type="button" onClick={next} data-testid="blind-next" className={buttonClasses('primary', 'lg', 'self-start')}>
                         {t(round + 1 >= BLIND_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
                     </button>
                 </div>

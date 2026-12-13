@@ -18,6 +18,7 @@ import type {Placement, PlacementScore} from '../../trainers/memory';
 import {useClassics} from './trainerGame';
 import type {TrainerGameProps} from './trainerGame';
 import {ReservedSlot} from '../ReservedSlot';
+import {buttonClasses} from '../ui/Button';
 
 /** Positions in one "Restore the position" attempt. */
 export const MEMORY_ROUNDS = 3;
@@ -121,7 +122,7 @@ export function RestoreGame({level, seed, onFinish}: TrainerGameProps) {
                             <Eraser size={18}/>
                         </button>
                     </div>
-                    <button type="button" onClick={check} data-testid="memory-check" className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                    <button type="button" onClick={check} data-testid="memory-check" className={buttonClasses('primary', 'lg', 'self-start')}>
                         {t('trainers.memory.check')}
                     </button>
                 </div>
@@ -143,7 +144,7 @@ export function RestoreGame({level, seed, onFinish}: TrainerGameProps) {
                         <b className="text-amber-300" data-testid="memory-round-score">{result.score}%</b>{' '}
                         {t('trainers.memory.reviewLine', {correct: result.correct.length, wrong: result.wrong.length})}
                     </p>
-                    <button type="button" onClick={next} data-testid="memory-next" className="self-start px-4 py-2 rounded bg-amber-700 text-white font-bold">
+                    <button type="button" onClick={next} data-testid="memory-next" className={buttonClasses('primary', 'lg', 'self-start')}>
                         {t(round + 1 >= MEMORY_ROUNDS ? 'trainers.memory.finish' : 'trainers.memory.next')}
                     </button>
                 </div>

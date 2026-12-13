@@ -46,6 +46,7 @@ import {accountApi} from '../../services/account';
 import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {LoadFailed} from '../ui/LoadFailed';
+import {buttonClasses} from '../ui/Button';
 
 // Tournament page refresh period (ms) while the server plays bot games.
 const POLL_MS = 3000;
@@ -180,7 +181,7 @@ function CreateTournament() {
             </div>}
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             <button type="button" onClick={submit} disabled={busy || (mode === 'chosen' && picks.length !== needed)}
-                    className="self-start px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-40 cursor-pointer">
+                    className={buttonClasses('primary', 'lg', 'self-start')}>
                 {t('tournaments.create')}
             </button>
         </section>
@@ -393,7 +394,7 @@ export function TournamentView() {
                         <>
                             <span>{t('tournaments.waitingForYou')}</span>
                             <button type="button" onClick={play}
-                                    className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 cursor-pointer">
+                                    className={buttonClasses('primary', 'lg')}>
                                 {t('tournaments.playMyGame')}
                             </button>
                         </>

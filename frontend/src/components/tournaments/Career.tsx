@@ -16,6 +16,7 @@ import {getCareer, startCareerStage} from '../../services/tournaments';
 import type {CareerStage} from '../../services/tournaments';
 import {ladderOpponentName} from '../../config/players';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 // Medal badge colour classes by place (index is the place; no colour for places above third).
 const MEDALS = ['', 'text-yellow-400', 'text-slate-300', 'text-amber-600'];
@@ -87,7 +88,7 @@ export function Career() {
                         {s.unlocked && (
                             <button type="button" onClick={() => void start(s.key)} disabled={busy !== null}
                                     data-testid={`career-start-${s.key}`}
-                                    className="self-start mt-1 px-3 py-1 rounded bg-amber-700 text-white text-sm font-bold hover:bg-amber-600 disabled:opacity-50">
+                                    className={buttonClasses('primary', 'md', 'self-start mt-1')}>
                                 {t(s.best_place !== null ? 'career.replay' : 'career.play')}
                             </button>
                         )}

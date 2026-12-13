@@ -29,6 +29,7 @@ import {DIRECT_MESSAGE_MAX, DIRECT_MESSAGES_PAGE} from '../../config/textLimits'
 import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {everyWhileVisible} from '../../hooks/useTick';
+import {buttonClasses} from '../ui/Button';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
 export const POLL_MS = 15_000;
@@ -284,7 +285,7 @@ function ThreadView({username, initialAttach, onChanged}: {
                                   placeholder={t('dm.placeholder')} data-testid="dm-input"
                                   className="flex-1 min-w-0 bg-black/40 rounded px-2 py-1 text-sm resize-none"/>
                         <button type="submit" disabled={sending} aria-label={t('dm.send')} title={t('dm.send')} data-testid="dm-send"
-                                className="p-2 rounded bg-amber-700 text-white disabled:opacity-50">
+                                className={buttonClasses('primary', 'md')}>
                             <Send size={18}/>
                         </button>
                     </div>

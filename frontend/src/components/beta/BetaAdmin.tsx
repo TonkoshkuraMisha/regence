@@ -13,6 +13,7 @@ import {betaApi, FEEDBACK_STATUSES, inviteLink} from '../../services/beta';
 import type {FeedbackItem, FeedbackStatus, Invite} from '../../services/beta';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
 
 // Styles of the input field and the panels' buttons (extracted so as not to repeat long class strings).
 const inputClass = 'field py-1';
@@ -83,7 +84,7 @@ export function InvitesPanel() {
                     <input value={days} onChange={(e) => setDays(e.target.value)} type="number" min={1} max={365} inputMode="numeric"
                            placeholder={t('beta.invites.noExpiry')} className={inputClass} data-testid="beta-invite-days"/>
                 </label>
-                <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold text-sm">{t('beta.invites.create')}</button>
+                <button type="submit" className={buttonClasses('primary', 'md')}>{t('beta.invites.create')}</button>
             </form>
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {invites.length === 0 && <p className="text-sm text-boxwood/70">{t('beta.invites.empty')}</p>}

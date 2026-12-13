@@ -20,6 +20,7 @@ import {OpeningExplorer} from '../OpeningExplorer';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
+import {buttonClasses} from '../ui/Button';
 
 // Style of the editor panel's secondary button (extracted so as not to repeat a long class string).
 const BUTTON = 'px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40';
@@ -114,7 +115,7 @@ export function RepertoireListPage() {
                             <option value="black">{t('repertoire.colors.black')}</option>
                         </select>
                         <button type="button" disabled={busy} onClick={() => void create({name, color})} data-testid="repertoire-create"
-                                className="px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                className={buttonClasses('primary', 'md')}>
                             {t('repertoire.create')}
                         </button>
                     </div>
@@ -134,7 +135,7 @@ export function RepertoireListPage() {
                             <span className="text-sm text-boxwood/85">{t(`repertoire.starters.${s.id}.intro`)}</span>
                             {logged && (
                                 <button type="button" disabled={busy} onClick={() => void create({starter: s.id})} data-testid={`starter-use-${s.id}`}
-                                        className="self-start mt-1 px-3 py-1 rounded bg-amber-700 text-white text-sm font-bold disabled:opacity-50">
+                                        className={buttonClasses('primary', 'md', 'self-start mt-1')}>
                                     {t('repertoire.useStarter')}
                                 </button>
                             )}
@@ -263,7 +264,7 @@ export function RepertoireEditorPage() {
                 </button>
                 <span className="text-sm text-boxwood/80">{t(`repertoire.colors.${rep.color}`)} · {tp('repertoire.movesCount', rep.moves.length)}</span>
                 <Link to={`/repertoire/${rep.id}/drill`} data-testid="repertoire-drill-link"
-                      className="px-3 py-1 rounded bg-amber-700 text-white font-bold text-sm">{t('repertoire.drill.open')}</Link>
+                      className={buttonClasses('primary', 'md')}>{t('repertoire.drill.open')}</Link>
                 <button type="button" onClick={() => void removeAll()} disabled={busy} data-testid="repertoire-delete" className={`${BUTTON} text-rose-300`}>
                     <Trash2 size={14}/> {t('repertoire.delete')}
                 </button>
@@ -296,7 +297,7 @@ export function RepertoireEditorPage() {
                     </p>
                     {fresh.length > 0 && (
                         <button type="button" onClick={() => void addNew()} disabled={busy} data-testid="repertoire-add-new"
-                                className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold text-sm disabled:opacity-50">
+                                className={buttonClasses('primary', 'md', 'self-start')}>
                             {tp('repertoire.addNew', fresh.length)}
                         </button>
                     )}
@@ -346,7 +347,7 @@ export function RepertoireEditorPage() {
                         <textarea value={pgn} onChange={(e) => setPgn(e.target.value)} rows={4} data-testid="repertoire-pgn"
                                   aria-label={t('repertoire.importPgn')} className="bg-black/40 rounded p-2 font-mono text-xs"/>
                         <button type="button" onClick={() => void importPgn()} disabled={busy || !pgn.trim()} data-testid="repertoire-import"
-                                className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold disabled:opacity-50">
+                                className={buttonClasses('primary', 'md', 'self-start')}>
                             {t('repertoire.import')}
                         </button>
                     </section>

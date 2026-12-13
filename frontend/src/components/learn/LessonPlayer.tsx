@@ -10,6 +10,7 @@ import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {localized} from '../../content/lessons';
 import type {ChoiceStep, DemoAction, FindMoveStep, Lesson, QuestionStep, Step} from '../../content/lessons/format';
+import {buttonClasses} from '../ui/Button';
 
 /** Pause (ms) after a move in a "demonstration": the move can be seen before the next action goes. */
 export const DEMO_MOVE_MS = 600;
@@ -269,7 +270,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         <h2 className="font-bold">{t('learn.examTitle')}</h2>
                         <p>{tp('learn.examIntro', lesson.exam.length)}</p>
                         <button type="button" onClick={startExam}
-                                className="self-start px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 cursor-pointer">
+                                className={buttonClasses('primary', 'lg', 'self-start')}>
                             {t('learn.startExam')}
                         </button>
                     </>
@@ -360,7 +361,7 @@ export function LessonPlayer({lesson, initialStep = 0, onStep, onFinish, finishA
                         <span className="text-xs text-sky-200 self-center">{localized((step as FindMoveStep).hint, language)}</span>
                     )}
                     <button type="button" onClick={next} disabled={!canGoNext}
-                            className="ml-auto px-4 py-1.5 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-40 cursor-pointer">
+                            className={buttonClasses('primary', 'lg', 'ml-auto')}>
                         {isLastStep ? t('learn.finish') : t('learn.next')}
                     </button>
                 </div>

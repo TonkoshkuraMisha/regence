@@ -21,6 +21,7 @@ import {
 import type {FieldEntry, HistoricEvent} from '../../services/timeMachine';
 import {LegendsSeason, LegendsWeek} from './LegendsWeek';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 // Shared look of a page section card.
 const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70';
@@ -132,12 +133,12 @@ function EventCard({event, control, busy, onStart}: {
             <div className="flex flex-wrap items-center gap-3">
                 {event.active_id !== null ? (
                     <Link to={`/tournaments/${event.active_id}`} data-testid={`continue-${event.key}`}
-                          className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600">
+                          className={buttonClasses('primary', 'lg')}>
                         {t('timeMachine.continue')}
                     </Link>
                 ) : (
                     <button type="button" disabled={busy} onClick={() => onStart(event)} data-testid={`start-${event.key}`}
-                            className="px-4 py-2 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 disabled:opacity-50 cursor-pointer">
+                            className={buttonClasses('primary', 'lg')}>
                         {t('timeMachine.enter', {control})}
                     </button>
                 )}

@@ -17,6 +17,7 @@ import type {State960} from '../../services/chess960';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
 import {ReservedSlot} from '../ReservedSlot';
+import {buttonClasses} from '../ui/Button';
 
 /** Server response for a game against a bot: setup number, position, moves (UCI and SAN), result and the bot's move. */
 // Bot levels 1-5 (the server maps each to an Elo and a time per move, chess960.LEVELS); names come from the chess960.levels catalog.
@@ -183,7 +184,7 @@ export function Chess960Page() {
                            placeholder={t('chess960.random')} data-testid="c960-number" className="bg-black/40 rounded px-2 py-1 w-28"/>
                 </label>
                 <button type="button" onClick={() => start(color, level, numberText)} disabled={busy} data-testid="c960-new"
-                        className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold disabled:opacity-50">{t('chess960.newGame')}</button>
+                        className={buttonClasses('primary', 'md')}>{t('chess960.newGame')}</button>
             </div>
 
             <ReservedSlot>

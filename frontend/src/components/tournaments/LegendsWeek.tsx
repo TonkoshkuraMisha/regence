@@ -12,6 +12,7 @@ import {useI18n} from '../../i18n';
 import {eventTitle, getLegendsSeason, getLegendsWeek} from '../../services/timeMachine';
 import type {LegendsRow, LegendsSeason as Season, LegendsSeasonRow, LegendsWeek as Week} from '../../services/timeMachine';
 import {quietFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** The week loaded once; a failure leaves the card out (the announcement is a convenience, not a requirement). */
 function useLegendsWeek(): Week | null {
@@ -46,7 +47,7 @@ export function LegendsWeek({busy, onStart}: { busy: boolean; onStart: (eventKey
             <p className="text-sm text-boxwood/85">{t('timeMachine.legendsWeek.intro')}</p>
             <p className="text-xs text-boxwood/65">{t('timeMachine.legendsWeek.until', {date: week.ends_on})}</p>
             <button type="button" disabled={busy} onClick={() => onStart(week.event_key)} data-testid="legends-play"
-                    className="self-start px-3 py-1.5 rounded-md bg-amber-700 text-white font-semibold disabled:opacity-50">
+                    className={buttonClasses('primary', 'md', 'self-start')}>
                 {t('timeMachine.legendsWeek.play')}
             </button>
             {week.rows.length === 0 && (
