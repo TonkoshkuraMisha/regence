@@ -14,7 +14,7 @@
 import {BotMark} from '../PlayerMarks';
 import {PresenceDot} from '../PresenceDot';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Link, useNavigate, useParams} from 'react-router-dom';
+import {Link, useLocation, useNavigate, useParams} from 'react-router-dom';
 import {Bell, Flame, Swords, Trophy} from 'lucide-react';
 import {playerLabel} from '../PlayerNameLink';
 import {renderUiMessage, useI18n} from '../../i18n';
@@ -32,6 +32,7 @@ import {quietFailure, showFailure} from '../../services/failures';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {useBackOverride} from '../nav/BackBar';
 import {eventsApi} from '../../services/events';
+import type {ArenaReturnState} from './ArenaReturnButton';
 
 // Polling period for "is there a game" (ms) while the player pressed "Play" and waits for a pair.
 export const WAIT_POLL_MS = 2000;
@@ -123,6 +124,9 @@ export function ArenaPage() {
     const [error, setError] = useState<UiMessage | null>(null);
     const searchingRef = useRef(false);
     const [celebrating, setCelebrating] = useState(false);
+    // Back from a game (ArenaReturnButton): the page scrolls once to the player's own row, which is always marked.
+    const fromGame = (useLocation().state as ArenaReturnState | null)?.fromGame === true;
+    const scrolledRef = useRef(false);
     const celebrationKey = `arena-${id}`;
     // An arena of a player tournament goes back to the tournament's page, where it is entered and left (owner report 13.12.2026).
     const eventId = arena?.event_id ?? null;
@@ -211,6 +215,9 @@ export function ArenaPage() {
 
     // A "timed" arena (an unspecified format is it too): "Play" and finishing games; a Swiss event and a match run in rounds.
     const byTime = (arena.format ?? 'arena') === 'arena';
+    // The standings are the page's main content (owner request 13.12.2026): they come right after the actions, the player's
+    // own row is marked and its place is named above the table; the rules follow the table.
+    const mine = myName ? arena.standings.find((s) => s.username === myName) : undefined;
 
     return (
         <div className="w-full max-w-4xl mx-auto p-3 flex flex-col gap-4 text-boxwood-light" data-testid="arena-page">
@@ -218,8 +225,6 @@ export function ArenaPage() {
                 <h1 className="text-2xl font-bold text-amber-200">{arenaName(arena, t)}</h1>
                 <span className="font-mono text-amber-300" data-testid="arena-timing">{timing(arena, now, t)}</span>
             </div>
-            <p className="text-sm text-boxwood/80">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
-            {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             {getToken() && arena.status !== 'finished' && (
                 <div className="flex flex-wrap items-center gap-3">
@@ -287,7 +292,14 @@ export function ArenaPage() {
                 <ArenaPodium standings={arena.standings} summary={arena.summary}/>
             )}
             {!arena.match && <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
-                <h2 className="font-bold text-amber-200 mb-2 flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</h2>
+                <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="flex items-center gap-1.5"><Trophy size={16}/> {t('arenas.standings')}</span>
+                    {mine && (
+                        <span className="text-sm font-semibold text-amber-100" data-testid="arena-my-place">
+                            {t('arenas.myPlace', {place: mine.place, total: arena.standings.length, score: mine.score})}
+                        </span>
+                    )}
+                </h2>
                 {arena.standings.length === 0 ? <p className="text-sm text-boxwood/70">{t('arenas.empty')}</p> : (
                     <table className="data-table w-full text-sm" data-testid="arena-standings">
                         <thead>
@@ -300,7 +312,17 @@ export function ArenaPage() {
                         </thead>
                         <tbody>
                             {arena.standings.map((s) => (
-                                <tr key={`${s.place}-${s.username ?? ''}`}>
+                                <tr key={`${s.place}-${s.username ?? ''}`}
+                                    {...(s === mine ? {
+                                        ref: (row: HTMLTableRowElement | null) => {
+                                            if (row && fromGame && !scrolledRef.current) {
+                                                scrolledRef.current = true;
+                                                row.scrollIntoView?.({block: 'center'});
+                                            }
+                                        },
+                                        'data-testid': 'arena-my-row', 'aria-current': 'true' as const,
+                                        className: 'bg-amber-900/35 font-semibold [&>td]:text-amber-50 shadow-[inset_3px_0_0_var(--color-amber-400)]',
+                                    } : {})}>
                                     <td>{s.place}</td>
                                     <td><div className="flex items-center gap-2">
                                         {!s.bot && s.username && <PresenceDot username={s.username} shape="stacked" className="w-16 shrink-0"/>}
@@ -325,6 +347,8 @@ export function ArenaPage() {
                     </table>
                 )}
             </section>}
+            <p className="text-sm text-boxwood/80" data-testid="arena-rules">{t(arena.format === 'match' ? 'arenas.matchRules' : arena.format === 'swiss' ? 'arenas.swissRules' : 'arenas.rules')}</p>
+            {arena.berserk && <p className="text-sm text-boxwood/80" data-testid="arena-berserk-rule">{t('arenas.berserkRule')}</p>}
             {!arena.match && (arena.conferences ?? []).length > 0 && (
                 <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 overflow-x-auto">
                     <h2 className="font-bold text-amber-200 mb-2 flex flex-wrap items-baseline justify-between gap-2">

@@ -16,6 +16,7 @@
 // (a tournament game), guestGame (a master of the past), firstGame (the first game after registration), analyzeFen (a position
 // for review with the coach), spectate (watching a game), challenge (a player challenge from the profile).
 
+import {ArenaReturnButton} from './arena/ArenaReturnButton';
 import type {OddsChoice} from './chessboard/odds';
 import {lazy, Suspense, useState, useEffect, useRef, useCallback} from 'react';
 import {setGameInProgress} from '../services/releaseCheck';
@@ -439,7 +440,7 @@ export default function Chessboard() {
     const activeBotProfile = activeBot ? botProfileFor(activeBot) : null;
 
     const {
-        chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw, opponentGone, claimAbandoned,
@@ -2359,6 +2360,7 @@ export default function Chessboard() {
                         </div>
                     )}
 
+                    {gameOverResult && gameId && arenaId && !spectatingGameId && <ArenaReturnButton arenaId={arenaId}/>}
                     {gameOverResult && tournamentBar}
                     {!spectatingGameId && gameOverResult && controlsPanel}
 

@@ -3309,6 +3309,8 @@ export const en = {
         join: 'Join',
         joinedWait: 'You are in — waiting for the start.',
         leave: 'Leave the arena',
+        backToArena: 'Back to the tournament',
+        myPlace: 'Your place: {place} of {total}, {score} pts',
         leftNote: 'You have left this arena; your games so far stay in the table.',
         comeBack: 'Come back',
         play: 'Play',

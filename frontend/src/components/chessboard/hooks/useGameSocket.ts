@@ -37,7 +37,7 @@ import type {SoundEventType} from '../../../services/soundEngine';
 import {apiResponse} from '../../../services/http';
 import {withTimeLimit} from '../../../services/timeLimit';
 import {SEARCH_ENDING_CODES} from '../types';
-import {drawStatusAfterMove, incomingDrawOffer, snapshotClocks, snapshotPlayers, versionStep} from '../gameSnapshot';
+import {drawStatusAfterMove, incomingDrawOffer, snapshotArena, snapshotClocks, snapshotPlayers, versionStep} from '../gameSnapshot';
 import {appendChat, chatHistoryFrom, chatItemFrom, mergeChat, requestChatHistory, sendChatPreset, sendChatText} from '../gameChat';
 import type {LiveGameItem, ChatMessageItem, QueuePlayer, PendingPromotion, ChatPresetId, GamePlayer} from '../types';
 import type {BotOpponentId} from '../../../config/champions';
@@ -244,6 +244,8 @@ export interface UseGameSocketResult {
     /** Play "berserk": half of one's own time without increment for an extra point for a win. */
     handleBerserk: () => void;
     /** Chat of the game on the board (the last 50 messages); cleared on a new game and when spectating starts. */
+    /** The arena of the player's game, null for any other game (snapshotArena). */
+    arenaId: number | null;
     chatMessages: ChatMessageItem[];
     chatInput: string;
     setChatInput: (v: string) => void;
@@ -311,6 +313,8 @@ export function useGameSocket({
 }: UseGameSocketOptions): UseGameSocketResult {
     const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
     const [opponentGone, setOpponentGone] = useState<OpponentGone | null>(null);
+    // The arena of the player's game (snapshotArena): after the game a big button leads back to its table.
+    const [arenaId, setArenaId] = useState<number | null>(null);
     const [chatInput, setChatInput] = useState('');
     const [liveGames, setLiveGames] = useState<LiveGameItem[]>([]);
     const [queuePlayers, setQueuePlayers] = useState<QueuePlayer[]>([]);
@@ -458,6 +462,7 @@ export function useGameSocket({
         // A snapshot of the same game without berserk fields (an HTTP poll) does not erase what is already known.
         if (isNewMatch || data.berserk_allowed !== undefined) setBerserk(berserkFrom(data));
         if (isNewMatch || data.hourglass !== undefined) setHourglass(data.hourglass === true);
+        setArenaId((shown) => snapshotArena(data, shown, isNewMatch));
         // The opponent dropped out before this snapshot (task 41.4): the claim panel comes back - from a reconnect's
         // match_found and from an HTTP snapshot alike (task 51.3). Only the socket's match_found (or a new game) clears
         // it: an HTTP answer computed before an opponent_disconnected event may arrive after it (review of #863), so a
@@ -688,6 +693,7 @@ export function useGameSocket({
             setIsRatedGame(data.is_rated !== false);
             setBerserk(berserkFrom(data));
             setHourglass(data.hourglass === true);
+            setArenaId(null);      // a watched game leads nowhere back: the button is the players' own
             // A spectator always watches from White's side and does not inherit the state of a previous game.
             myColorRef.current = 'white';
             setMyColor('white');
@@ -1243,7 +1249,7 @@ export function useGameSocket({
     }, [gameId, setDrawOfferStatus, playAudio]);
 
     return {
-        chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
+        arenaId, chatMessages, chatInput, setChatInput, liveGames, queuePlayers, createdInviteCode, inviteCopied,
         applyMatchFoundSnapshot, applyMoveMadeSnapshot, startMatchmaking, cancelMatchmaking, resumeSearch, acceptChallenge,
         handleCreatePrivateInvite, handleCopyInviteLink, cancelPrivateInvite, handleSpectateGame, handleSendChatMessage, handleSendChatPreset,
         handleAcceptRematch, handleDeclineRematch, handleOfferDraw, acceptDraw, declineDraw,
