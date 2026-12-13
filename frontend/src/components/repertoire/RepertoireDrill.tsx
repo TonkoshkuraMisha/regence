@@ -18,6 +18,7 @@ import type {DrillCard, DrillStats, Repertoire} from '../../services/repertoire'
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import type {BoardArrow} from '../puzzles/PuzzleBoard';
 import {numberedMoves} from '../../services/moveNumbers';
+import {buttonClasses} from '../ui/Button';
 
 // Page mode; card phase (show is showing the answer in "Learn new", ask is waiting for a move, right/wrong is the review);
 // a card in the session queue with a repeat-after-mistake flag (retry does not affect the schedule).
@@ -243,7 +244,7 @@ function PlaySession({rep}: { rep: Repertoire }) {
                             setWrongMove(null);
                         }} className={BUTTON} data-testid="drill-play-retry">{t('repertoire.drill.tryAgain')}</button>
                     )}
-                    <button type="button" onClick={restart} className="px-3 py-1.5 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1"
+                    <button type="button" onClick={restart} className={buttonClasses('secondary', 'md')}
                             data-testid="drill-play-restart">
                         <RotateCcw size={14}/> {t('repertoire.drill.restart')}
                     </button>

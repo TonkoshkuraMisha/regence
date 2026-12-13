@@ -145,19 +145,19 @@ export function ToolsPage() {
                                      arrows={mate?.found ? [{from: mate.line[0].slice(0, 2), to: mate.line[0].slice(2, 4), color: 'green'}] : []}/>
                         <div className="flex flex-wrap gap-2 text-sm">
                             <button type="button" onClick={() => setMoves((list) => list.slice(0, -1))} disabled={moves.length === 0}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Undo2 size={14}/> {t('tools.back')}
                             </button>
                             <button type="button" onClick={() => setLine(STANDARD_FEN, [])} disabled={standard && moves.length === 0}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1 disabled:opacity-40">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <RotateCcw size={14}/> {t('tools.reset')}
                             </button>
                             <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 {t('common.flipBoard')}
                             </button>
                             <button type="button" onClick={exportPgn} data-testid="tools-export"
-                                    className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1">
+                                    className={buttonClasses('secondary', 'sm')}>
                                 <Download size={14}/> {t('tools.exportPgn')}
                             </button>
                             <button type="button" onClick={() => navigate('/', {state: {analyzeFen: position.fen}})} data-testid="tools-analyze"

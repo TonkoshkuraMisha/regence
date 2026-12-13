@@ -38,6 +38,7 @@ import {TournamentHistory} from './tournaments/TournamentHistory';
 import {Achievements} from './social/Achievements';
 import {SkillMap} from './SkillMap';
 import {quietFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
 
 // Mapping of a profile field to a time control category, in display order.
 const RATING_CATEGORIES: Array<{ key: 'bullet_rating' | 'blitz_rating' | 'rapid_rating' | 'classical_rating'; category: RatingCategory }> = [
@@ -543,7 +544,7 @@ export default function Profile() {
                             type="button"
                             disabled={gamesPage === 0}
                             onClick={() => setGamesPage((page) => Math.max(0, page - 1))}
-                            className="px-3 py-1.5 rounded border border-amber-900/60 bg-black/35 text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className={buttonClasses('secondary', 'md')}
                         >
                             {t('profile.newer')}
                         </button>
@@ -554,7 +555,7 @@ export default function Profile() {
                             type="button"
                             disabled={gamesPage + 1 >= totalPages}
                             onClick={() => setGamesPage((page) => page + 1)}
-                            className="px-3 py-1.5 rounded border border-amber-900/60 bg-black/35 text-amber-200 hover:border-amber-600/60 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className={buttonClasses('secondary', 'md')}
                         >
                             {t('profile.older')}
                         </button>

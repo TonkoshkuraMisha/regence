@@ -20,6 +20,7 @@ import exercisesData from '../../content/endgames.json';
 import {MUST_KNOW} from '../../content/mustKnow';
 import {PuzzleBoard} from '../puzzles/PuzzleBoard';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /**
  * Exercise goal: mate means deliver mate; promote means advance a pawn to promotion; convert means convert an advantage (the opponent is left with only a
@@ -224,7 +225,7 @@ export function EndgameTrainerPage() {
                     )}
                     {error && <p role="alert" className="text-rose-300">{renderUiMessage(error, t)}</p>}
                     <button type="button" onClick={reset} data-testid="endgame-reset"
-                            className="self-start px-3 py-1.5 rounded bg-black/30 border border-amber-900/50 flex items-center gap-1">
+                            className={buttonClasses('secondary', 'md', 'self-start')}>
                         <RotateCcw size={14}/> {t('endgames.again')}
                     </button>
                 </div>

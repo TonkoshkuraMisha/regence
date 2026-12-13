@@ -131,9 +131,9 @@ export function PositionEditor({initialFen, onUse}: Props) {
             </div>
             <div className="flex-1 flex flex-col gap-3 text-sm min-w-0">
                 <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => load(STANDARD_FEN)} className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">{t('tools.editor.start')}</button>
-                    <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">{t('tools.editor.clear')}</button>
-                    <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} className="px-2 py-1 rounded bg-black/30 border border-amber-900/50">{t('common.flipBoard')}</button>
+                    <button type="button" onClick={() => load(STANDARD_FEN)} className={buttonClasses('secondary', 'sm')}>{t('tools.editor.start')}</button>
+                    <button type="button" onClick={() => setPlacement({})} data-testid="editor-clear" className={buttonClasses('secondary', 'sm')}>{t('tools.editor.clear')}</button>
+                    <button type="button" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))} className={buttonClasses('secondary', 'sm')}>{t('common.flipBoard')}</button>
                 </div>
                 <fieldset className="flex gap-3 items-center">
                     <legend className="sr-only">{t('tools.editor.turn')}</legend>

@@ -179,7 +179,7 @@ export function DefenseTrainer({header, initialKind = 'threat', onDefensiveMove,
                         ))}
                         <button type="button" data-testid="defense-kind-defensive" onClick={onDefensiveMove}
                                 title={t('puzzles.defense.kindHints.defensive')}
-                                className="py-1.5 px-2 rounded border font-bold cursor-pointer flex items-center justify-center gap-1 bg-black/35 border-amber-900/40">
+                                className={buttonClasses('secondary', 'sm')}>
                             <ShieldCheck size={13}/> {t('puzzles.defense.kinds.defensive')}
                         </button>
                     </div>

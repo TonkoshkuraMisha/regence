@@ -13,6 +13,7 @@ import type {UiMessage} from '../i18n';
 import {errorMessage} from '../services/apiErrors';
 import {profileApi} from '../services/profile';
 import type {LeaderboardEntry, RatingCategory} from '../services/profile';
+import {buttonClasses} from './ui/Button';
 
 /** How many top players the table shows. */
 const LEADERBOARD_SIZE = 50;
@@ -103,7 +104,7 @@ export default function Leaderboard() {
 
                 <button
                     onClick={() => navigate('/')}
-                    className="px-3.5 py-2 bg-black/35 hover:bg-black/55 text-amber-300 rounded-md border border-amber-800/50 text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer z-10 shrink-0"
+                    className={buttonClasses('secondary', 'md', 'gap-2 z-10 shrink-0')}
                 >
                     <ArrowLeft size={16}/> {t('leaderboard.toBoard')}
                 </button>
@@ -191,7 +192,7 @@ export default function Leaderboard() {
                                             <Link
                                                 to={`/profile/${encodeURIComponent(player.username)}`}
                                                 onClick={(e) => e.stopPropagation()}
-                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-black/30 hover:bg-amber-900/60 text-amber-300 rounded border border-amber-900/40 text-xs font-bold transition"
+                                                className={buttonClasses('secondary', 'sm')}
                                             >
                                                 <User size={14}/> {t('leaderboard.open')}
                                             </Link>
