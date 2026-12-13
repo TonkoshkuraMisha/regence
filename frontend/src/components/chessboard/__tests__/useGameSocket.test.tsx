@@ -943,7 +943,7 @@ describe('useGameSocket: errors and acks name their game (task 51.3)', () => {
         expect(playing.opts.playAudio).toHaveBeenCalledWith('illegal');
         for (const other of [botTab, watching]) {
             expect(other.opts.setGame).not.toHaveBeenCalled();
-                expect(other.opts.clearPremove).not.toHaveBeenCalled();
+            expect(other.opts.clearPremove).not.toHaveBeenCalled();
             expect(other.opts.playAudio).not.toHaveBeenCalledWith('illegal');
             expect(other.opts.stateVersionRef.current).toBe(0);
         }
