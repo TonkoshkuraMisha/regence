@@ -706,6 +706,11 @@ in Redis (before 2026-11-19 the cookie had the name `michess_refresh` — it is 
 If the frontend and the API are on different addresses, the frontend address must be in `CORS_ORIGINS` — requests go with
 `credentials: 'include'`. Resetting Redis logs everyone out of long sessions: they must log in again.
 
+A successful sign-in also sets `regence_known_device` (same flags and path, 180 days; `src/services/known_device.py`,
+task 43.15 P2-22): a signed device token with no server state. That browser's failed sign-ins are counted apart from the
+account's shared `RATE_LIMIT_LOGIN_FAILURES_PER_ACCOUNT` counter, so a stranger's wrong passwords for a name do not lock
+the owner out on their own device. Changing `SECRET_KEY` makes every browser unknown again (nothing else breaks).
+
 ## 8i. Incidents: pausing a heavy feature, announcing maintenance
 
 **Players' data may have leaked?** Follow `docs/DATA_BREACH.md` (task 49.2): contain, keep the evidence, the 72-hour

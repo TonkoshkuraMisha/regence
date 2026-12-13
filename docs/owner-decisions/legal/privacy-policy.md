@@ -25,6 +25,7 @@ questions and for exercising your rights: **{{CONTACT_EMAIL}}**. {{EU_UK_REPRESE
 | **Fair-play data**: move time, window focus, premoves, network delay | detect engine use and let you appeal | legitimate interest (fair games) | raw data **90 days** after the game; afterwards only a summary |
 | **IP address** when you open a game connection | find several accounts on one address (fair play) | legitimate interest | **12 hours** |
 | Sign-in cookie `regence_refresh` and its server record | keep you signed in | contract (strictly necessary) | 30 days since last use |
+| Known-device cookie `regence_known_device` (a random device number, signed; nothing stored on the server) | wrong passwords typed for your name elsewhere do not lock you out on a browser you have signed in from | legitimate interest (account security, strictly necessary) | 180 days since your last sign-in on that browser |
 | Server logs: time, request number, your account number, the action and its result (no passwords, no message texts) | keep the Service working, investigate failures and abuse | legitimate interest | {{LOG_RETENTION}} |
 | Product events: the kind of event, the player and the day | understand which functions are used | legitimate interest | {{RETENTION_PRODUCT_EVENTS}} |
 | Error reports from the page: error text, page address, request numbers — no screen recording | fix failures | legitimate interest | in the server logs (as above) and, if enabled, in our error-tracking account ({{SENTRY_RETENTION}}) |
@@ -37,8 +38,9 @@ record screens. Donations are processed by the platform or network you choose; w
 
 ## 3. Cookies and similar storage
 
-We set **one cookie**: `regence_refresh` (HttpOnly, Secure, SameSite=Strict), which keeps you signed in. It is
-strictly necessary, so no consent banner is needed. Your browser's local storage keeps settings you choose (language,
+We set **two cookies**, both HttpOnly, Secure, SameSite=Strict and sent only to the sign-in addresses: `regence_refresh`,
+which keeps you signed in, and `regence_known_device`, which marks a browser you have signed in from so that someone
+typing wrong passwords for your name elsewhere cannot lock you out on it. Both are strictly necessary, so no consent banner is needed. Your browser's local storage keeps settings you choose (language,
 theme, board options), the usernames you typed for game import and, for bot games in progress, a local snapshot. We
 will not add analytics or advertising cookies without asking for your consent first.
 
