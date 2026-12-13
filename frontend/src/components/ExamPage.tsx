@@ -17,6 +17,7 @@ import {errorMessage} from '../services/apiErrors';
 import {examCall} from '../services/exam';
 import {useReleaseHold} from '../services/releaseCheck';
 import {PuzzleBoard} from './puzzles/PuzzleBoard';
+import {buttonClasses} from './ui/Button';
 
 /** Levels by rank that the server assigns to a strength estimate (src/services/exam.py, LEVELS). */
 export type ExamLevel = 'novice' | 'fourth' | 'third' | 'second' | 'first' | 'candidate' | 'master';
@@ -309,7 +310,7 @@ export function ExamPage() {
                                             : t('exam.notTaken')}
                                     </span>
                                     <button type="button" disabled={busy} onClick={() => void start(test)} data-testid={`exam-start-${test}`}
-                                            className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold text-xs disabled:opacity-50">
+                                            className={buttonClasses('primary', 'sm', 'self-start')}>
                                         {t(result ? 'exam.retake' : 'exam.start')}
                                     </button>
                                 </li>
@@ -330,7 +331,7 @@ export function ExamPage() {
                                                     : t('exam.notTaken')}
                                             </span>
                                             <button type="button" disabled={busy} onClick={() => void start(test)} data-testid={`exam-start-${test}`}
-                                                    className="self-start px-3 py-1 rounded bg-amber-700 text-white font-bold text-xs disabled:opacity-50">
+                                                    className={buttonClasses('primary', 'sm', 'self-start')}>
                                                 {t(result ? 'exam.retake' : 'exam.start')}
                                             </button>
                                         </li>

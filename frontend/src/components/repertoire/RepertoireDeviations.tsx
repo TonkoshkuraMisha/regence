@@ -13,6 +13,7 @@ import {getToken} from '../../services/authToken';
 import {moveLabel, repertoireApi} from '../../services/repertoire';
 import type {Deviation} from '../../services/repertoire';
 import {quietFailure, showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 // How many deviations to show in the block: the first two (one per repertoire), so that the block does not grow.
 const SHOWN = 2;
@@ -61,11 +62,11 @@ export function DeviationItem({deviation: d}: { deviation: Deviation }) {
             <div className="flex flex-wrap gap-2">
                 {d.kind === 'you_left' && (
                     <button type="button" onClick={() => void train()} data-testid={`deviation-train-${d.repertoire_id}`}
-                            className="px-2 py-1 rounded bg-amber-700 text-white font-bold text-xs">{t('repertoire.deviations.train')}</button>
+                            className={buttonClasses('primary', 'sm')}>{t('repertoire.deviations.train')}</button>
                 )}
                 {d.kind === 'opponent_new' && d.played_uci && (
                     <Link to={editorLink([d.played_uci])} data-testid={`deviation-add-${d.repertoire_id}`}
-                          className="px-2 py-1 rounded bg-amber-700 text-white font-bold text-xs">{t('repertoire.deviations.addAnswer')}</Link>
+                          className={buttonClasses('primary', 'sm')}>{t('repertoire.deviations.addAnswer')}</Link>
                 )}
                 {d.kind !== 'followed' && (
                     <Link to={editorLink()} className="px-2 py-1 rounded bg-black/30 border border-amber-900/50 text-xs">

@@ -16,6 +16,7 @@ import {teamsApi} from '../../services/teams';
 import type {LeagueTable, TeamView} from '../../services/teams';
 import {TEAM_NAME_MAX} from '../../config/textLimits';
 import {quietFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Teams page: own team (roster and points), creation form (if there is no team) and the month's league table with joining. */
 export function TeamsPage() {
@@ -75,7 +76,7 @@ export function TeamsPage() {
                         <input value={name} onChange={(e) => setName(e.target.value)} maxLength={TEAM_NAME_MAX} data-testid="team-name"
                                className="bg-black/40 rounded px-2 py-1 w-56"/>
                     </label>
-                    <button type="submit" className="px-3 py-1.5 rounded bg-amber-700 text-white font-bold">{t('teams.create')}</button>
+                    <button type="submit" className={buttonClasses('primary', 'md')}>{t('teams.create')}</button>
                 </form>
             )}
 

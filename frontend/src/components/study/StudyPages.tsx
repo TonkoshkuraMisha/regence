@@ -27,6 +27,7 @@ import {validateLesson} from '../../content/lessons/validate';
 import type {CourseInfo, Lesson} from '../../content/lessons/format';
 import {ReservedSlot} from '../ReservedSlot';
 import {showFailure} from '../../services/failures';
+import {buttonClasses} from '../ui/Button';
 
 /** Room state polling period, ms: the room has no WebSocket broadcast. */
 export const POLL_MS = 1000;
@@ -85,7 +86,7 @@ export function StudyLobby() {
             {error && <p role="alert" className="text-sm text-rose-300">{renderUiMessage(error, t)}</p>}
             <div className="flex flex-wrap gap-3 items-end">
                 <button type="button" onClick={() => void create()} data-testid="study-create"
-                        className="px-4 py-2 rounded bg-amber-700 text-white font-bold">{t('study.create')}</button>
+                        className={buttonClasses('primary', 'lg')}>{t('study.create')}</button>
                 <form className="flex gap-2 items-end" onSubmit={(e) => {
                     e.preventDefault();
                     if (code.trim()) navigate(`/study/${code.trim()}`);
@@ -286,7 +287,7 @@ export function StudyRoomPage() {
                                 <>
                                     <p data-testid="study-answers">{t('study.answers', {n: answers.length, right: answers.filter((a) => a.correct).length})}</p>
                                     {!question_.revealed && (
-                                        <button type="button" onClick={() => void run(studyApi.reveal(code))} className="self-start px-2 py-1 rounded bg-amber-700 text-white">
+                                        <button type="button" onClick={() => void run(studyApi.reveal(code))} className={buttonClasses('primary', 'sm', 'self-start')}>
                                             {t('study.reveal')}
                                         </button>
                                     )}
@@ -322,7 +323,7 @@ export function StudyRoomPage() {
                                 <input type="number" min={10} max={600} value={question.seconds}
                                        onChange={(e) => setQuestion({...question, seconds: Number(e.target.value)})} className="bg-black/40 rounded px-2 py-1 w-20"/>
                             </label>
-                            <button type="button" onClick={ask} data-testid="question-ask" className="self-start px-3 py-1.5 rounded bg-amber-700 text-white font-bold">
+                            <button type="button" onClick={ask} data-testid="question-ask" className={buttonClasses('primary', 'md', 'self-start')}>
                                 {t('study.ask')}
                             </button>
                         </section>
@@ -343,7 +344,7 @@ export function StudyRoomPage() {
                                 <button type="button" disabled={!lessonReady} data-testid="lesson-save"
                                         onClick={() => studyApi.saveMaterial(note || code, lesson()).then(() => setSteps([]))
                                             .catch((err) => setError(errorMessage(err, 'common.networkError')))}
-                                        className="px-2 py-1 rounded bg-amber-700 text-white disabled:opacity-40">{t('study.save')}</button>
+                                        className={buttonClasses('primary', 'sm')}>{t('study.save')}</button>
                             </div>
                             {steps.length > 0 && !lessonReady && (
                                 <p className="text-xs text-amber-300" data-testid="lesson-hint">{t(hasQuestion ? 'study.lessonInvalid' : 'study.needQuestion')}</p>

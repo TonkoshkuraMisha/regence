@@ -8,6 +8,7 @@
 
 import {useRef} from 'react';
 import {useI18n} from '../../i18n';
+import {buttonClasses} from '../ui/Button';
 
 /** Diploma props: player name, place (1-3), format or historic tournament name, size and date. */
 export interface DiplomaProps {
@@ -231,7 +232,7 @@ export function Diploma({name, place, format, size, date}: DiplomaProps) {
             </svg>
             <div className="flex gap-2">
                 <button type="button" onClick={savePng}
-                        className="px-3 py-1.5 rounded-md bg-amber-700 text-white font-bold hover:bg-amber-600 cursor-pointer">
+                        className={buttonClasses('primary', 'md')}>
                     {t('tournaments.diploma.save')}
                 </button>
                 <button type="button" onClick={print}

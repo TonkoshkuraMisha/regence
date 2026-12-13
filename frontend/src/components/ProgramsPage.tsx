@@ -21,6 +21,7 @@ import type {Activity} from '../content/programs';
 import {lessonById, localized} from '../content/lessons';
 import {classicIdTitle} from '../content/classics';
 import {quietFailure, showFailure} from '../services/failures';
+import {buttonClasses} from './ui/Button';
 
 /** Lesson record code that stores programme progress (the lesson progress table, services/lessonProgress.ts). */
 export const progressId = (programId: string) => `program-${programId}`;
@@ -170,7 +171,7 @@ export function ProgramPage() {
                                     })}
                                     {isCurrent && logged && (
                                         <button type="button" onClick={() => void mark(program.id, count + 1)} data-testid="session-done"
-                                                className="ml-auto px-2 py-1 rounded bg-amber-700 text-white text-xs font-bold">
+                                                className={buttonClasses('primary', 'sm', 'ml-auto')}>
                                             {t('programs.markDone')}
                                         </button>
                                     )}
