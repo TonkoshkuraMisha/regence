@@ -1,6 +1,7 @@
 // --- FILE: frontend/src/components/__tests__/ChessboardPvp.test.tsx ---
 // PvP and spectating games through WebSocket events: foreign events must not change the board,
-// a lost game_over is restored over HTTP, a challenge returns to the lobby after a connection drop.
+// a lost game_over is restored over HTTP, a challenge returns to the lobby after a connection drop; a resignation confirmed
+// after the game ended sends nothing (task 39.68).
 
 import {Profiler} from 'react';
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
@@ -12,6 +13,7 @@ import {emitSocketEvent, mockFetchRouter} from '../../test/mocks';
 import {setLanguage} from '../../i18n';
 import {setToken} from '../../services/authToken';
 import {openHuman} from '../../test/newGame';
+import {setConfirmAsker} from '../../services/confirm';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {
@@ -230,6 +232,38 @@ describe('events of another game', () => {
         await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'resignation', white_delta: 8, black_delta: -8});
 
         expect(screen.getByText('Game over. Result: 1-0 (resignation)')).toBeInTheDocument();
+    });
+});
+
+describe('a resignation confirmed after the game ended (task 39.68)', () => {
+    afterEach(() => setConfirmAsker(null));
+
+    async function askToResign(): Promise<(yes: boolean) => void> {
+        let answer: (yes: boolean) => void = () => undefined;
+        setConfirmAsker(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+        // Two moves played: before them the button is "Abort", not "Resign".
+        const played = {...MATCH, pgn: '1. e4 e5', fen: 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+            state_version: 2};
+        renderBoard({'/profile/games/my-active': () => ({...played, active: true})});
+        await emitAct('match_found', played);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: 'Resign'}));
+        });
+        return answer;
+    }
+
+    it('game_over arrives while the question is open: "Yes" sends no resign and the result stays', async () => {
+        const answer = await askToResign();
+        await emitAct('game_over', {game_id: 5, result: '1-0', reason: 'timeout'});
+        await act(async () => answer(true));
+        expect(sendMock.mock.calls.filter(([name]) => name === 'resign')).toEqual([]);
+        expect(screen.getByText('Game over. Result: 1-0 (time ran out)')).toBeInTheDocument();
+    });
+
+    it('the game still runs: "Yes" resigns it', async () => {
+        const answer = await askToResign();
+        await act(async () => answer(true));
+        expect(sendMock).toHaveBeenCalledWith('resign', {game_id: 5});
     });
 });
 

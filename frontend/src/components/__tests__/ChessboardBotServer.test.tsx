@@ -2,7 +2,8 @@
 // Server answers in a game with a bot (useBotGame.ts through Chessboard.tsx): a game result that the server judged differently,
 // a refusal and a failure to save the game, a refusal and a failure of a draw offer; the pure functions ladderOutcomeMessage and
 // botCommentMessage (a ladder result message by code, a bot remark by catalogue key). The server is a fetch stub
-// with response codes, the bot answers with prepared moves, time is fake timers.
+// with response codes, the bot answers with prepared moves, time is fake timers. A resignation confirmed after the game
+// already ended changes nothing (task 39.68).
 
 import {act, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
@@ -15,6 +16,7 @@ import {openBots} from '../../test/newGame';
 import {playMove} from '../../test/boardMoves';
 import {SLOW_FLOW_TIMEOUT_MS} from '../../test/timeouts';
 import {fastSaveRetries} from '../../test/fastSaveRetries';
+import {setConfirmAsker} from '../../services/confirm';
 
 vi.mock('../../services/gameSocket', () => ({
     gameSocket: {connect: vi.fn(), setBoard: vi.fn(), setLiveGame: vi.fn(), disconnect: vi.fn(), send: vi.fn(), on: vi.fn(), off: vi.fn()},
@@ -113,6 +115,56 @@ describe('game result by the server answer', {timeout: SLOW_FLOW_TIMEOUT_MS}, ()
             restore();
             localStorage.clear();
         }
+    });
+});
+
+describe('a resignation confirmed after the game ended (task 39.68)', {timeout: SLOW_FLOW_TIMEOUT_MS}, () => {
+    afterEach(() => setConfirmAsker(null));
+
+    it('the bot mates while the question is open: "Yes" changes nothing, the mate stays and is saved once', async () => {
+        let answer: (yes: boolean) => void = () => undefined;
+        setConfirmAsker(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+        await startBotGame([{uci: 'e7e5', san: 'e5'}, {uci: 'd8h4', san: 'Qh4#'}]);
+        await playMove('f2', 'f3');
+        await botReplies();
+        await playMove('g2', 'g4');                           // the bot now thinks about its mate
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: 'Resign'}));
+        });
+        await botReplies();                                    // Qh4# lands while the window is still open
+        await act(async () => {
+            answer(true);
+            await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.queryByText(/You resigned/)).toBeNull();
+        const saves = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/bots/save-game'));
+        expect(saves).toHaveLength(1);
+        const body = JSON.parse(String((saves[0][1] as RequestInit).body));
+        expect(body).toMatchObject({result: '0-1', termination: null});
+        expect(body.moves_uci).toEqual(['f2f3', 'e7e5', 'g2g4', 'd8h4']);
+    });
+
+    it('the game still runs when the player answers: the resignation goes through with the position as it is now', async () => {
+        let answer: (yes: boolean) => void = () => undefined;
+        setConfirmAsker(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+        await startBotGame([{uci: 'e7e5', san: 'e5'}, {uci: 'b8c6', san: 'Nc6'}]);
+        await playMove('e2', 'e4');
+        await botReplies();
+        await playMove('g1', 'f3');
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', {name: 'Resign'}));
+        });
+        await botReplies();                                    // the bot's reply lands while the window is open
+        await act(async () => {
+            answer(true);
+            await vi.advanceTimersByTimeAsync(100);
+        });
+        expect(screen.getByText(/You resigned/)).toBeInTheDocument();
+        const saves = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/bots/save-game'));
+        expect(saves).toHaveLength(1);
+        const body = JSON.parse(String((saves[0][1] as RequestInit).body));
+        expect(body).toMatchObject({result: '0-1', termination: 'resignation'});
+        expect(body.moves_uci).toEqual(['e2e4', 'e7e5', 'g1f3', 'b8c6']);
     });
 });
 
