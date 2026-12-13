@@ -13,6 +13,8 @@ export const en = {
         copyFailed: 'Could not copy — select the text and copy it by hand',
         pageError: 'Something went wrong on this page',
         pageErrorHint: 'The rest of the site works: reload the page or go to the main page. If it happens again, tell us what you did.',
+        windowLoadFailed: 'This window could not open',
+        windowLoadFailedHint: 'The connection may have dropped. Try again: the rest of the page still works.',
         pageReload: 'Reload',
         pageHome: 'Main page',
         white: 'White',
