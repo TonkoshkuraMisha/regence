@@ -29,7 +29,7 @@ export default function LanguageSwitcher({compact = false, className = ''}: Lang
                 }}
                 aria-label={t('language.label')}
                 className={`bg-black/40 border border-amber-900/50 rounded-md text-amber-200 font-semibold outline-none cursor-pointer focus:border-amber-500 ${
-                    compact ? 'px-1 py-1 text-xs uppercase' : 'px-2.5 py-1.5 text-sm'
+                    compact ? 'px-1 py-1 text-xs ' : 'px-2.5 py-1.5 text-sm'
                 }`}
             >
                 {LANGUAGES.map((code) => (

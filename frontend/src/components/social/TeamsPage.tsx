@@ -80,10 +80,10 @@ export function TeamsPage() {
             )}
 
             {league && (
-                <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark">
+                <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70">
                     <h2 className="font-bold text-amber-200 mb-2">{t('teams.league', {season: league.season})}</h2>
                     {league.teams.length === 0 ? <p className="text-sm text-boxwood/70">{t('teams.noTeams')}</p> : (
-                        <table className="w-full text-sm" data-testid="league-table">
+                        <table className="data-table w-full text-sm" data-testid="league-table">
                             <thead>
                                 <tr className="text-left text-boxwood/70"><th>#</th><th>{t('teams.team')}</th><th className="text-right">{t('teams.members')}</th><th className="text-right">{t('teams.score')}</th><th/></tr>
                             </thead>

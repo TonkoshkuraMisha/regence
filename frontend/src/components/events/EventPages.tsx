@@ -250,7 +250,7 @@ export function EventPage() {
                     {me.may_enter && me.needs_code && (
                         <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t('events.codePlaceholder')}
                                aria-label={t('events.codePlaceholder')} data-testid="event-code"
-                               className="px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark font-mono uppercase"/>
+                               className="px-2 py-1.5 rounded bg-acacia-dark border border-acacia-dark font-mono "/>
                     )}
                     {me.may_enter && (
                         <button type="button" onClick={() => act(() => eventsApi.join(id, code || undefined))} data-testid="event-join"

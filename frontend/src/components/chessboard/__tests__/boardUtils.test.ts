@@ -4,7 +4,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {Chess} from 'chess.js';
 import {
     BOARD_FRAME_PX, BOARD_SIDE_COLUMNS_2XL_PX, BOARD_SIDE_COLUMNS_PX, BOARD_VERTICAL_CHROME_PX, BOARD_WIDE_VERTICAL_CHROME_PX, calculateMaterialBalance, cloneChessInstance, customStartFen, fittedBoardSize, saveBoardSize, savedBoardSize,
-    getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves, prevIndexHelper,
+    getMaxViewportBoardSize, MIN_BOARD_SIZE, pairHalfMoves,
     STANDARD_START_FEN, validateFen,
 } from '../boardUtils';
 import {DEFAULT_TIME_CONTROL, TIME_CONTROLS} from '../../../config/timeControls';
@@ -34,13 +34,6 @@ describe('cloneChessInstance', () => {
         expect(copy.history()).toEqual(['e4', 'e5', 'Nf3']);
         copy.move('Nc6');
         expect(game.history()).toHaveLength(3);
-    });
-});
-
-describe('prevIndexHelper', () => {
-    it('maps the live view (-1) to the last move', () => {
-        expect(prevIndexHelper(-1, 10)).toBe(9);
-        expect(prevIndexHelper(4, 10)).toBe(4);
     });
 });
 

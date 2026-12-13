@@ -53,7 +53,7 @@ export function MiniGamesPage() {
             <div className="grid sm:grid-cols-2 gap-3">
                 {MINI_GAMES.map((id) => (
                     <Link key={id} to={`/train/games/${id}`} data-testid={`mini-${id}`}
-                          className="bg-acacia p-4 rounded-lg border-2 border-acacia-dark hover:border-amber-500 flex flex-col gap-1">
+                          className="bg-acacia p-4 rounded-lg border border-acacia-light/70 hover:border-amber-500 flex flex-col gap-1">
                         <span className="font-bold text-amber-200">{t(`miniGames.games.${id}.title`)}</span>
                         <span className="text-sm text-boxwood/80">{t(`miniGames.games.${id}.rules`)}</span>
                     </Link>

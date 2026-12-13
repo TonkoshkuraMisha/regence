@@ -208,7 +208,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="auth-modal-title"
-                className="relative bg-[#261C14] border-2 border-amber-900/80 rounded-lg p-5 w-full max-w-md shadow-heavy text-boxwood-light font-serif my-auto">
+                className="relative bg-acacia border-2 border-amber-900/80 rounded-lg p-5 w-full max-w-md shadow-heavy text-boxwood-light font-serif my-auto">
 
                 {onClose && (
                     <button
@@ -346,7 +346,7 @@ export default function AuthModal({onSuccess, onClose: onCloseProp, onFirstGame,
                                        setInvite(e.target.value);
                                        setInviteValid(null);
                                    }}
-                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono uppercase focus:outline-none focus:border-amber-600"/>
+                                   className="w-full px-3 py-2 bg-black/40 border border-amber-900/60 rounded text-amber-100 text-sm font-mono focus:outline-none focus:border-amber-600"/>
                             {inviteValid !== null && (
                                 <p className={`text-xs mt-1 ${inviteValid ? 'text-emerald-300' : 'text-rose-300'}`} data-testid="auth-invite-status">
                                     {t(inviteValid ? 'auth.inviteValid' : 'auth.inviteNotValid')}

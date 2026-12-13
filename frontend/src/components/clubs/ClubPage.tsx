@@ -206,7 +206,7 @@ export function ClubPage() {
                 <Section title={t('clubs.invite')} aside={t('clubs.studentsOf', {count: view.students, max: view.max_students})}>
                     <p className="text-sm text-boxwood/80">{t('clubs.inviteHint')}</p>
                     <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <code className="px-2 py-1 rounded bg-black/40 tracking-widest text-amber-200" data-testid="club-invite-code">
+                        <code className="px-2 py-1 rounded bg-black/40 text-amber-200" data-testid="club-invite-code">
                             {view.invite_code}
                         </code>
                         <Button size="sm" icon={<Copy size={13}/>} onClick={() => copy(inviteLink(view.invite_code!))}>

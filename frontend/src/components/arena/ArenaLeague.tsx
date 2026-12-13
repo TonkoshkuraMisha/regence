@@ -58,7 +58,7 @@ export function ArenaLeague() {
             {table.length === 0 ? (
                 <EmptyState icon={<Medal size={28}/>} title={t('arenas.league.empty')} description={t('arenas.league.emptyText')}/>
             ) : (
-                <table className="w-full text-sm" data-testid="league-table">
+                <table className="data-table w-full text-sm" data-testid="league-table">
                     <thead>
                         <tr className="text-left text-boxwood/70">
                             <th>#</th><th>{t('arenas.league.player')}</th>

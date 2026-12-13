@@ -30,7 +30,7 @@ const LABEL = 'hidden min-[1360px]:inline';
  */
 const LABEL_QUERY = '(min-width: 1360px)';
 
-const PANEL = 'absolute top-full left-0 mt-3 bg-[#261C14] border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1.5';
+const PANEL = 'absolute top-full left-0 mt-3 bg-acacia border-2 border-amber-900/80 rounded-lg shadow-2xl z-50 py-1.5';
 /** A menu entry: glyph and label in one row. */
 const ITEM = 'flex items-center gap-3 px-4 py-2 text-[16px] font-semibold text-boxwood-light hover:bg-black/40 hover:text-amber-300 focus-visible:bg-black/40 transition outline-none whitespace-nowrap';
 /** Glyph size in the dropdown and the mobile panel, CSS px. */
@@ -144,10 +144,10 @@ export function MainNav({signedIn, kidMode}: Props) {
             </button>
             {mobileOpen && (
                 <div data-testid="nav-mobile-panel"
-                     className="md:hidden fixed inset-x-0 top-14 bottom-0 overflow-y-auto bg-[#261C14] border-t-2 border-amber-900/60 z-40 px-4 py-3 flex flex-col gap-4">
+                     className="md:hidden fixed inset-x-0 top-14 bottom-0 overflow-y-auto bg-acacia border-t-2 border-amber-900/60 z-40 px-4 py-3 flex flex-col gap-4">
                     {NAV_GROUPS.map((group) => (
                         <section key={group.id} aria-label={t(group.label)}>
-                            <h2 className="flex items-center gap-2 text-amber-300 font-bold text-sm uppercase tracking-wide mb-1">
+                            <h2 className="flex items-center gap-2 text-amber-300 font-bold text-sm tracking-wide mb-1">
                                 <Glyph name={group.glyph} size={22}/> {t(group.label)}
                             </h2>
                             {visibleItems(group, viewer).map((item) => (

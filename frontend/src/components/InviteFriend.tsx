@@ -34,7 +34,7 @@ export function InviteFriend() {
 
     return (
         <div className="bg-acacia-dark border border-amber-900/40 p-5 rounded shadow-heavy flex flex-col gap-2" data-testid="invite-friend">
-            <h2 className="text-sm uppercase tracking-widest text-amber-500/80 font-bold">{t('profile.invite.title')}</h2>
+            <h2 className="text-sm text-amber-500/80 font-bold">{t('profile.invite.title')}</h2>
             <p className="text-sm text-boxwood/80">{t('profile.invite.hint')}</p>
             <div className="flex gap-2">
                 <input readOnly value={link} aria-label={t('profile.invite.title')} data-testid="invite-link"

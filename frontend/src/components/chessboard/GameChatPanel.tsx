@@ -78,7 +78,7 @@ export function GameChatPanel({
     return (
         <div className={`bg-acacia-dark p-2 rounded-md border border-amber-900/50 flex flex-col gap-1.5 ${panelSize}`}
              data-testid="game-chat-panel">
-            <div className="flex items-center justify-between text-xs uppercase tracking-wider text-amber-400 font-bold">
+            <div className="flex items-center justify-between text-xs text-amber-400 font-bold">
                 <span className="flex items-center gap-1.5">
                     <MessageSquare size={13}/> {t('chat.title')}
                 </span>

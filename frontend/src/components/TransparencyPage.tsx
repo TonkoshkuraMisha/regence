@@ -28,7 +28,7 @@ interface Row extends BotStrength {
 }
 
 // Shared section and heading classes.
-const sectionClass = 'bg-acacia p-4 rounded-lg border-2 border-acacia-dark flex flex-col gap-3';
+const sectionClass = 'bg-acacia p-4 rounded-lg border border-acacia-light/70 flex flex-col gap-3';
 const headingClass = 'text-lg font-bold text-amber-200 flex items-center gap-2';
 // Calibration methodology steps; texts are transparency.method.<step>.
 const METHOD_STEPS = ['anchors', 'pairs', 'fit', 'scale'] as const;
@@ -136,7 +136,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                     </p>
                 )}
                 <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="data-table w-full text-sm">
                         <thead>
                             <tr className="text-left text-boxwood/75 border-b border-amber-900/50">
                                 <th className="py-1 pr-3 font-normal">{t('transparency.col.bot')}</th>
@@ -188,7 +188,7 @@ export function TransparencyPage({username = null}: { username?: string | null }
                 )}
                 {tuning && tuning.entries.length > 0 && (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-sm" data-testid="tuning-table">
+                        <table className="data-table w-full text-sm" data-testid="tuning-table">
                             <thead>
                                 <tr className="text-left text-boxwood/75 border-b border-amber-900/50">
                                     <th className="py-1 pr-3 font-normal">{t('transparency.tuningCol.date')}</th>

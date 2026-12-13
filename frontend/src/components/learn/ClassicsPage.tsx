@@ -60,7 +60,7 @@ export function ClassicsPage() {
                 {games.map((game) => (
                     <li key={game.id}>
                         <Link to={classicLink(game.id)} data-testid={`classic-${game.id}`}
-                              className="flex items-center justify-between gap-3 bg-acacia px-3 py-2 rounded border-2 border-acacia-dark hover:border-amber-500">
+                              className="flex items-center justify-between gap-3 bg-acacia px-3 py-2 rounded border border-acacia-light/70 hover:border-amber-500">
                             <span>
                                 <span className="font-bold text-amber-200">{title(game)}</span>
                                 <span className="text-xs text-boxwood/70"> · {[game.event, game.year].filter(Boolean).join(', ')} · {game.result}</span>

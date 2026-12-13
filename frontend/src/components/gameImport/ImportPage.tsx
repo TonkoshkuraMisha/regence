@@ -151,7 +151,7 @@ export function ImportPage() {
                 <p className="text-sm text-boxwood/85">{t('gameImport.intro')}</p>
             </header>
 
-            <section className="bg-acacia p-3 rounded-lg border-2 border-acacia-dark flex flex-col gap-3">
+            <section className="bg-acacia p-3 rounded-lg border border-acacia-light/70 flex flex-col gap-3">
                 <div className="flex flex-wrap gap-1.5" role="tablist">
                     {TABS.map((key) => (
                         <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => chooseTab(key)}
