@@ -38,6 +38,9 @@ import {CONNECTION_STATE_EVENT} from './connectionState';
 import {PROTOCOL_VERSION} from './wsProtocol';
 import type {ConnectionState} from './connectionState';
 
+/** Milliseconds on a monotonic clock: ages and silences, never the wall-clock time (task 39.73). */
+const monotonicNow = (): number => performance.now();
+
 type EventCallback = (data: any) => void;
 
 /** Pause before reconnecting after a drop or a failed ticket issue; it doubles with every failure in a row. */
@@ -54,9 +57,6 @@ const WATCHDOG_TICK_MS = 2_000;
 const MAX_SILENT_REPLACEMENTS = 2;
 /** The longest pause between reconnects, however many failed in a row. */
 const MAX_RECONNECT_DELAY_MS = 30_000;
-/** Milliseconds on a monotonic clock: ages and silences, never the wall-clock time (task 39.73). */
-const monotonicNow = (): number => performance.now();
-
 /** Pause after a 429 refusal on ticket issue: frequent attempts only extend the block. */
 const RATE_LIMITED_RECONNECT_DELAY_MS = 15000;
 /**
