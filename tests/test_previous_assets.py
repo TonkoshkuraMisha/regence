@@ -59,3 +59,23 @@ def test_the_script_keeps_new_files_never_overwrites_and_drops_only_old_ones(tmp
 
     assert sorted(path.name for path in archive.iterdir()) == ["chart-recent.js", "index-new.js", "shared.js"]
     assert (archive / "shared.js").read_text(encoding="utf-8") == "first deploy"     # never overwritten
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+def test_a_failed_copy_warns_and_lets_nginx_start(tmp_path):
+    """
+    Keeping old files is a convenience (cold audit 13.12, task 39.77): when the archive cannot take the release (here a
+    file stands where a directory must go - the same refusal as a full or read-only volume), the script warns and exits
+    0, so the nginx entrypoint goes on; before, `set -e` stopped it and web restarted in a loop.
+    """
+    current, archive = tmp_path / "assets", tmp_path / "previous"
+    (current / "chunks").mkdir(parents=True)
+    (current / "chunks" / "game.js").write_text("new release", encoding="utf-8")
+    archive.mkdir()
+    (archive / "chunks").write_text("not a directory", encoding="utf-8")
+
+    env = {**os.environ, "ASSETS_DIR": str(current), "PREVIOUS_DIR": str(archive), "KEEP_DAYS": "14"}
+    done = subprocess.run([shutil.which("sh") or "sh", str(SCRIPT)], env=env, capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    assert "copying into" in done.stderr and "failed" in done.stderr

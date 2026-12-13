@@ -1,4 +1,6 @@
 name: regence
+# Development only. The ports are published on 127.0.0.1: on a laptop in someone else's network the database (with its
+# known password) and Redis (no password: game state and sessions) must not be reachable (cold audit 13.12, task 39.77).
 services:
   db:
     image: postgres:16-alpine
@@ -7,7 +9,7 @@ services:
       POSTGRES_PASSWORD: regence_password
       POSTGRES_DB: regence_db
     ports:
-      - "15432:5432"
+      - "127.0.0.1:15432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -15,7 +17,7 @@ services:
   redis:
     image: redis:7.4-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     restart: unless-stopped
