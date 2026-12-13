@@ -8,7 +8,7 @@
 
 import {useCallback, useEffect, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {CalendarPlus, Swords, Users} from 'lucide-react';
+import {CalendarPlus, LogIn, Swords, Users} from 'lucide-react';
 import {renderUiMessage, useI18n} from '../../i18n';
 import type {UiMessage} from '../../i18n';
 import {errorMessage} from '../../services/apiErrors';
@@ -20,7 +20,9 @@ import {confirmAction} from '../../services/confirm';
 import {showFailure} from '../../services/failures';
 import {playerLabel} from '../PlayerNameLink';
 import {everyWhileVisible} from '../../hooks/useTick';
-import {buttonClasses} from '../ui/Button';
+import {Button, ButtonLink, buttonClasses} from '../ui/Button';
+import {EmptyState} from '../ui/Indicators';
+import {requestSignIn} from '../../services/signInRequest';
 
 const SCOPES: readonly EventScope[] = ['open', 'for_me', 'mine'];
 // How often an open tournament page refreshes (ms): entries, the round and the status change while it is open.
@@ -64,22 +66,32 @@ export function EventsPage() {
                 )}
             </header>
             <p className="text-boxwood/85">{t('events.intro')}</p>
-            <nav className="flex flex-wrap gap-2" role="tablist">
-                {SCOPES.filter((s) => signedIn || s === 'open').map((s) => (
+            {/* A visitor has only the open tab: a lone tab is no choice, so the row is not drawn. */}
+            {signedIn && <nav className="flex flex-wrap gap-2" role="tablist">
+                {SCOPES.map((s) => (
                     <button key={s} type="button" role="tab" aria-selected={scope === s} onClick={() => setScope(s)}
                             data-testid={`events-tab-${s}`}
                             className={`px-3 py-1.5 rounded border ${scope === s ? 'border-amber-400 text-amber-200' : 'border-acacia-dark text-boxwood/80'}`}>
                         {t(`events.scopes.${s}`)}
                     </button>
                 ))}
-            </nav>
+            </nav>}
             {events === null ? <p className="text-sm text-boxwood/60" data-testid="events-loading">{t('events.loading')}</p>
-                : events.length === 0 ? <p className="text-sm text-boxwood/70" data-testid="events-empty">{t('events.empty')}</p> : (
+                : events.length === 0 ? (
+                    // An empty list is an invitation: whoever is signed in can announce a tournament (visual pass, step 8).
+                    <div data-testid="events-empty">
+                        <EmptyState icon={<CalendarPlus size={28}/>} title={t('events.empty')}
+                                    description={t(signedIn ? 'events.emptyHint' : 'events.emptyGuest')}
+                                    action={signedIn
+                                        ? <ButtonLink to="/events/new" variant="primary" data-testid="events-empty-new">{t('events.new')}</ButtonLink>
+                                        : <Button icon={<LogIn size={15}/>} onClick={requestSignIn} data-testid="events-empty-sign-in">{t('nav.login')}</Button>}/>
+                    </div>
+                ) : (
                 <ul className="flex flex-col gap-2">
                     {events.map((e) => (
                         <li key={e.id}>
                             <Link to={`/events/${e.id}`} data-testid={`event-${e.id}`}
-                                  className="flex flex-col gap-0.5 px-3 py-2 rounded border-2 bg-acacia border-acacia-dark hover:border-amber-400">
+                                  className="flex flex-col gap-0.5 px-3 py-2 rounded-md border bg-acacia border-acacia-light/70 hover:border-amber-500 transition-colors focus-visible:outline-2 focus-visible:outline-amber-300">
                                 <span className="font-bold">{e.title}{e.cancelled && <span className="ml-2 text-xs text-rose-300">{t('events.cancelled')}</span>}</span>
                                 <span className="text-sm text-boxwood/80">{facts(e, i18n)}</span>
                             </Link>

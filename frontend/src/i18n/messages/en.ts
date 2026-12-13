@@ -3209,6 +3209,8 @@ export const en = {
         intro: 'Tournaments any player organises: for a club, a team, invited friends or everyone. Never limited by rating.',
         scopes: {open: 'Open to all', for_me: 'For me', mine: 'Mine'},
         empty: 'No tournaments here yet',
+        emptyHint: 'Announce one: for your club, your team, invited friends or everyone.',
+        emptyGuest: 'Sign in to announce a tournament of your own.',
         cancelled: 'cancelled',
         cancelledNote: 'The organiser cancelled this tournament',
         swissFacts: 'Swiss, {rounds}',

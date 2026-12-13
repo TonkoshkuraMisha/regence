@@ -188,4 +188,20 @@ describe('custom tournament pages after their review', () => {
         expect(screen.getByTestId('events-loading')).toBeInTheDocument();
         expect(await screen.findByTestId('events-empty')).toBeInTheDocument();
     });
+
+    it('an empty list invites a signed-in player to announce a tournament (visual pass, step 8)', async () => {
+        serve(() => ({events: []}));
+        at('/events');
+        expect(await screen.findByTestId('events-empty-new')).toHaveAttribute('href', '/events/new');
+        expect(screen.getByRole('tablist')).toBeInTheDocument();
+    });
+
+    it('a visitor sees no lone tab, and the empty list offers to sign in', async () => {
+        setToken(null);
+        serve(() => ({events: []}));
+        at('/events');
+        expect(await screen.findByTestId('events-empty-sign-in')).toBeInTheDocument();
+        expect(screen.queryByTestId('events-empty-new')).toBeNull();
+        expect(screen.queryByRole('tablist')).toBeNull();
+    });
 });
