@@ -1,0 +1,70 @@
+// --- FILE: frontend/src/components/chessboard/__tests__/gameSnapshot.test.ts ---
+// The pure rules of reading a server game snapshot (task 48.13): the version step, the clocks and their fallbacks, the
+// player bars, a draw offer still in force and the status a move leaves.
+
+import {describe, expect, it} from 'vitest';
+import {
+    FALLBACK_BASE_TIME_MS, drawStatusAfterMove, incomingDrawOffer, snapshotClocks, snapshotPlayers, versionStep,
+} from '../gameSnapshot';
+import {status} from '../status';
+
+describe('versionStep', () => {
+    it('applies only a newer version; a snapshot without one always applies', () => {
+        expect(versionStep({state_version: 8}, 7)).toEqual({apply: true, version: 8});
+        expect(versionStep({state_version: '8'}, 7)).toEqual({apply: true, version: 8});
+        expect(versionStep({state_version: 7}, 7)).toEqual({apply: false, version: 7});   // a repeat
+        expect(versionStep({state_version: 5}, 7)).toEqual({apply: false, version: 7});   // a late event
+        expect(versionStep({}, 7)).toEqual({apply: true, version: 7});
+    });
+
+    it('keeps the old edge cases (review of 48.13 step 2): null is version 0, a non-number applies', () => {
+        expect(versionStep({state_version: null as unknown as number}, 0)).toEqual({apply: false, version: 0});
+        expect(versionStep({state_version: 0}, 0)).toEqual({apply: false, version: 0});
+        expect(versionStep({state_version: 'abc'}, 3).apply).toBe(true);
+    });
+});
+
+describe('snapshotClocks', () => {
+    it('takes each side from the snapshot, else the base time, else three minutes', () => {
+        expect(snapshotClocks({white_time_ms: 1000, black_time_ms: '2000', base_time_ms: 60000})).toEqual({white: 1000, black: 2000});
+        expect(snapshotClocks({white_time_ms: 0, base_time_ms: 60000})).toEqual({white: 0, black: 60000});
+        expect(snapshotClocks({})).toEqual({white: FALLBACK_BASE_TIME_MS, black: FALLBACK_BASE_TIME_MS});
+        expect(snapshotClocks({base_time_ms: 0})).toEqual({white: FALLBACK_BASE_TIME_MS, black: FALLBACK_BASE_TIME_MS});
+        expect(snapshotClocks({white_time_ms: null as unknown as number, base_time_ms: 60000})).toEqual({white: 0, black: 60000});
+    });
+});
+
+describe('snapshotPlayers', () => {
+    it('builds the bars the snapshot names and leaves the others', () => {
+        expect(snapshotPlayers({white_username: 'ann', white_rating: 1510, white_sponsor: true, white_podium: 2}))
+            .toEqual({white: {username: 'ann', rating: '1510', sponsor: true, podium: 2, bot: false}, black: null});
+        expect(snapshotPlayers({black_username: 'house', black_bot: true}).black)
+            .toEqual({username: 'house', rating: '1200', sponsor: false, podium: null, bot: true});
+        expect(snapshotPlayers({white_username: '', black_username: 'bo', black_rating: 0}))
+            .toEqual({white: null, black: {username: 'bo', rating: '1200', sponsor: false, podium: null, bot: false}});
+    });
+});
+
+describe('incomingDrawOffer', () => {
+    it('is the opponent\'s offer only', () => {
+        expect(incomingDrawOffer({draw_offer_from: 2, opponent_id: '2'})).toBe(true);
+        expect(incomingDrawOffer({draw_offer_from: 1, opponent_id: 2})).toBe(false);   // one's own offer
+        expect(incomingDrawOffer({draw_offer_from: null, opponent_id: 2})).toBe(false);
+        expect(incomingDrawOffer({opponent_id: 2})).toBe(false);
+        expect(incomingDrawOffer({draw_offer_from: 2})).toBe(false);                     // no opponent named
+    });
+});
+
+describe('drawStatusAfterMove', () => {
+    const offered = status('status.drawOffered');
+    const sent = status('status.drawOfferSent');
+    const other = status('status.gameStartedWhite');
+    it('a move answers the offer made to the mover; the offerer\'s own move keeps it', () => {
+        expect(drawStatusAfterMove(offered, true)).toBeNull();
+        expect(drawStatusAfterMove(offered, false)).toBe(offered);
+        expect(drawStatusAfterMove(sent, false)).toBeNull();
+        expect(drawStatusAfterMove(sent, true)).toBe(sent);
+        expect(drawStatusAfterMove(other, true)).toBe(other);
+        expect(drawStatusAfterMove(null, false)).toBeNull();
+    });
+});

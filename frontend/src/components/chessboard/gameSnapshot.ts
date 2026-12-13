@@ -1,0 +1,83 @@
+// --- FILE: frontend/src/components/chessboard/gameSnapshot.ts ---
+// Pure rules for reading the server's game snapshots (moved out of useGameSocket.ts, task 48.13): no React, no socket,
+// no timers. The hook applies what these return. Data: the snapshot fields of match_found, move_made and the HTTP
+// GET /profile/games/my-active (src/api/websockets.py, src/services/game_state.py).
+// - versionStep: a move snapshot is applied only when its state version is newer than the one shown, so a late or
+//   repeated event (a resend, a second channel) never takes the board back or replays a sound;
+// - snapshotClocks: both clocks of a snapshot, falling back to the base time, then to three minutes;
+// - snapshotPlayers: the white and black player bars, only for the sides the snapshot names;
+// - incomingDrawOffer: a draw offer made by the opponent before a reload or a drop is still in force;
+// - drawStatusAfterMove: a move answers a draw offer: the side it was made to declines it by moving, and the offerer's
+//   own move does not cancel it.
+
+import {hasStatusKey} from './status';
+import type {GameStatus} from './status';
+import type {GamePlayer} from './types';
+
+/** The clock both sides get when a snapshot names neither their time nor the base time, ms. */
+export const FALLBACK_BASE_TIME_MS = 180_000;
+/** The rating shown for a player the snapshot names without one. */
+export const FALLBACK_RATING = '1200';
+
+/** Snapshot fields these rules read (the server sends more). */
+export interface SnapshotFields {
+    state_version?: number | string;
+    white_time_ms?: number | string;
+    black_time_ms?: number | string;
+    base_time_ms?: number | string;
+    white_username?: string;
+    white_rating?: number | string;
+    white_sponsor?: boolean;
+    white_podium?: number | null;
+    white_bot?: boolean;
+    black_username?: string;
+    black_rating?: number | string;
+    black_sponsor?: boolean;
+    black_podium?: number | null;
+    black_bot?: boolean;
+    draw_offer_from?: number | string | null;
+    opponent_id?: number | string;
+}
+
+/** Whether a move snapshot is applied and the state version to keep: a snapshot without a version always applies. */
+export function versionStep(data: SnapshotFields, shown: number): { apply: boolean; version: number } {
+    if (data.state_version === undefined) return {apply: true, version: shown};
+    const version = Number(data.state_version);
+    return version <= shown ? {apply: false, version: shown} : {apply: true, version};
+}
+
+/** Both clocks of a snapshot, ms. */
+export function snapshotClocks(data: SnapshotFields): { white: number; black: number } {
+    const base = Number(data.base_time_ms || FALLBACK_BASE_TIME_MS);
+    return {
+        white: data.white_time_ms !== undefined ? Number(data.white_time_ms) : base,
+        black: data.black_time_ms !== undefined ? Number(data.black_time_ms) : base,
+    };
+}
+
+function player(side: 'white' | 'black', data: SnapshotFields): GamePlayer | null {
+    const username = data[`${side}_username`];
+    if (!username) return null;
+    return {
+        username, rating: String(data[`${side}_rating`] || FALLBACK_RATING), sponsor: Boolean(data[`${side}_sponsor`]),
+        podium: data[`${side}_podium`] ?? null, bot: Boolean(data[`${side}_bot`]),
+    };
+}
+
+/** The player bars a snapshot names; null - the snapshot says nothing of that side (the bar stays as it is). */
+export function snapshotPlayers(data: SnapshotFields): { white: GamePlayer | null; black: GamePlayer | null } {
+    return {white: player('white', data), black: player('black', data)};
+}
+
+/** The opponent's draw offer is still in force in this snapshot. */
+export function incomingDrawOffer(data: SnapshotFields): boolean {
+    return data.draw_offer_from !== undefined && data.draw_offer_from !== null
+        && Number(data.draw_offer_from) === Number(data.opponent_id);
+}
+
+/** The status line after a move by the given side: a pending draw offer the move answers is taken away. */
+export function drawStatusAfterMove(prev: GameStatus | null, moverIsMe: boolean): GameStatus | null {
+    if (hasStatusKey(prev, 'status.drawOffered') && moverIsMe) return null;
+    if (hasStatusKey(prev, 'status.drawOfferSent') && !moverIsMe) return null;
+    return prev;
+}
