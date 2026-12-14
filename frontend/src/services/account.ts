@@ -7,7 +7,9 @@
 // storing the token is the caller's job (authToken.setToken).
 
 import type {Language, UiMessage} from '../i18n';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {isBoolean, isNumber, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 
 /** The player's own profile data needed by the settings page. */
 export interface OwnAccount {
@@ -23,6 +25,18 @@ export interface OwnAccount {
     kid_mode?: boolean;
     kid_guardian_code?: boolean;
 }
+
+/**
+ * The fields of one's own profile the client reads, checked on arrival (task 48.16): each one, when present, has its type.
+ * None is required here, so a field the server stops sending degrades to the client's default instead of an error.
+ */
+export const isOwnAccount: Guard<OwnAccount> = shape<OwnAccount>(
+    {},
+    {
+        email: nullable(isString), id: isNumber, blitz_rating: isNumber, username: isString, translation_helper: isBoolean, show_presence: isBoolean,
+        avatar: nullable(isString), kid_mode: isBoolean, kid_guardian_code: isBoolean,
+    },
+);
 
 /** A signed-in device (task 36.12, GET /auth/sessions): browser and system codes, Unix-second dates, this one or not. */
 export interface SignedInDevice {
@@ -104,7 +118,7 @@ export const accountApi = {
             'settings.passwordChangeFailed');
         return data.access_token;
     },
-    me: () => apiRequest<OwnAccount>('/profile/me'),
+    me: () => apiChecked('/profile/me', isOwnAccount),
     /** Link an email (the message with a link arrives in the player's language) or unlink it: the password, or the
      *  guardian code on a child's account (task 39.2). */
     linkEmail: (email: string, secret: EmailSecret, language: Language) =>

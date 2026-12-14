@@ -56,6 +56,7 @@ export const en = {
         startFromPosition: 'Start from the position on the board',
         measuredShort: '{rating} (meas.)',
         networkError: 'Network error',
+        unexpectedAnswer: 'The server sent an unexpected answer. Try again a little later.',
         noConnection: 'No connection to the server, please try again',
         soundOn: 'Turn sound on',
         soundOff: 'Turn sound off',
