@@ -82,6 +82,7 @@ import {outcomeFor, recommendOpponent, resultOutcome} from '../services/gameSumm
 import type {GameOutcome, PoolOpponent} from '../services/gameSummary';
 import {useOpponentMoveAnimation} from './chessboard/hooks/useOpponentMoveAnimation';
 import {useNewGameWindow} from './chessboard/hooks/useNewGameWindow';
+import {useBlindfoldGame} from './chessboard/hooks/useBlindfoldGame';
 import {useGameSocket} from './chessboard/hooks/useGameSocket';
 import {useSideTabs} from './chessboard/hooks/useSideTabs';
 import type {SideTab} from './chessboard/hooks/useSideTabs';
@@ -120,11 +121,10 @@ import {fetchBotCatalog} from '../services/botCatalog';
 import {useBoardSize} from './chessboard/hooks/useBoardSize';
 import {useBotDirectory} from './chessboard/hooks/useBotDirectory';
 import {getToken} from '../services/authToken';
-import {profileApi} from '../services/profile';
 import {orderCaptured, quickMoveFrom, useBoardPrefs} from '../config/boardPrefs';
 import {LastMoveArrow} from './chessboard/LastMoveArrow';
 import {BlindfoldLevelPicker, BlindfoldPanel} from './chessboard/BlindfoldPanel';
-import {parseMoveInput, startBlindfold, useBlindfold, visibleSquares} from '../config/blindfold';
+import {parseMoveInput, visibleSquares} from '../config/blindfold';
 import {squareLabel, pieceName} from '../services/a11y/speech';
 import {useBoardKeyboard} from './chessboard/hooks/useBoardKeyboard';
 import type {Translate, BoardPiece} from '../services/a11y/speech';
@@ -132,7 +132,7 @@ import {MoveAnnouncer, PositionWords} from './chessboard/BoardSpeech';
 import {SandboxTools} from './chessboard/SandboxTools';
 import {useMediaQuery} from './chessboard/hooks/useMediaQuery';
 import {squareCenter} from './chessboard/CoachArrowsOverlay';
-import {quietFailure, showFailure} from '../services/failures';
+import {showFailure} from '../services/failures';
 import {confirmAction} from '../services/confirm';
 
 // The opponent workshop draws radar charts (recharts): a separate chunk, loaded when the workshop is opened (task 36.6).
@@ -275,12 +275,6 @@ export default function Chessboard() {
     // Board settings (task 18.4, config/boardPrefs.ts, localStorage regence_board_prefs): last-move display,
     // move input method, "quick move", opponent move animation, order of captured pieces.
     const boardPrefs = useBoardPrefs();
-    // Blindfold play (task 19.5): the level of the current game, peeks.
-    const blind = useBlindfold();
-    // Blindfold mode is already on for the game in progress (it is turned on once, at its start).
-    const blindStartedRef = useRef(false);
-    // The game for which the "blindfold" mark has already been sent to the archive, so as not to send it twice.
-    const blindMarkedRef = useRef<number | null>(null);
     // The piece currently dragged by the pointer and the pointer coordinates (its "ghost" is drawn over the page); over is
     // the square under the pointer, outlined so the player sees where the piece will land.
     const [dragState, setDragState] = useState<{
@@ -1104,31 +1098,16 @@ export default function Chessboard() {
     const activeMoveIndex = viewIndex === -1 ? history.length - 1 : viewIndex;
     // One's own game is in progress (against a human or a bot): not finished and the player is a participant, not a spectator.
     const liveGame = Boolean(gameId || activeBot) && !gameOverResult && !spectatingGameId;
+    // Blindfold play (task 19.5, hooks/useBlindfoldGame.ts): turned on at an unrated game's start, marked in the archive at
+    // the end of a friendly game against a human.
+    const blind = useBlindfoldGame({
+        liveGame, moves: history.length, unrated: activeBot ? !isRatedBotGame : !isRatedGame,
+        finishedFriendlyGameId: gameId && gameOverResult && !activeBot && !isRatedGame ? gameId : null,
+    });
     // Blindfold: which pieces are visible (null means all are visible: an ordinary game, a peek or a finished game).
     const blindVisible = blind.level > 0 && liveGame && blind.peekUntil <= Date.now()
         ? visibleSquares(blind.level, boardState, history.slice(0, activeMoveIndex + 1), myColor === 'white' ? 'w' : 'b')
         : null;
-
-    // A new game is blindfold if a level is chosen and the game is unrated (the ladder, tournament and rated games are ordinary).
-    useEffect(() => {
-        if (!liveGame) {
-            blindStartedRef.current = false;
-            return;
-        }
-        if (blindStartedRef.current || history.length > 1) return;
-        blindStartedRef.current = true;
-        startBlindfold(activeBot ? !isRatedBotGame : !isRatedGame);
-    }, [liveGame, history.length, activeBot, isRatedBotGame, isRatedGame]);
-
-    // A friendly blindfold game against a human gets a mark in the archive after it ends (a bot one, when the game is saved):
-    // POST /profile/games/{id}/blindfold with the level and the number of peeks; the server accepts it only from a participant
-    // of a finished unrated game.
-    useEffect(() => {
-        if (!gameId || !gameOverResult || activeBot || isRatedGame || blind.level === 0 || blindMarkedRef.current === gameId) return;
-        blindMarkedRef.current = gameId;
-        if (!getToken()) return;
-        profileApi.markBlindfold(gameId, blind.level, blind.peeks).catch(quietFailure('blindfold mark'));
-    }, [gameId, gameOverResult, activeBot, isRatedGame, blind.level, blind.peeks]);
 
     // Opponent move animation (task 18.4, hooks/useOpponentMoveAnimation.ts): only a new opponent move in a live game
     // against a bot or a human, shown at its live position.
