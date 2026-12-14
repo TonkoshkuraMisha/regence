@@ -30,6 +30,7 @@ import {quietFailure, showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {everyWhileVisible} from '../../hooks/useTick';
 import {buttonClasses} from '../ui/Button';
+import {PageHeader} from '../ui/Page';
 import {GuestNotice} from '../GuestNotice';
 
 // Polling period of the conversation list and the open conversation (ms) if no socket event arrived.
@@ -327,9 +328,8 @@ export function MessagesPage() {
 
     return (
         <div className="max-w-5xl mx-auto w-full px-4 py-4" data-testid="messages-page">
-            <div className="flex items-center justify-between gap-2 mb-3">
-                <h1 className="text-xl font-bold flex items-center gap-2"><MessageSquare size={20}/> {t('dm.title')}</h1>
-                <RulesLink/>
+            <div className="mb-3">
+                <PageHeader icon={<MessageSquare size={24}/>} title={t('dm.title')} actions={<RulesLink/>}/>
             </div>
             <div className="grid md:grid-cols-[260px_1fr] gap-4 bg-room-dark/80 border border-amber-900/50 rounded-lg p-3 min-h-[60vh]">
                 <aside className={username ? 'hidden md:block' : 'block'}>
