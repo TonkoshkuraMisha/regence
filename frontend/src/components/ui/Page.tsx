@@ -43,10 +43,14 @@ interface PageHeaderProps {
     actions?: ReactNode;
 }
 
-/** Page heading: icon, title, explanation and actions on the right. */
+/**
+ * Page heading: icon, title, explanation and actions on the right. A plain block, not <header>: the site header is the
+ * page's one banner landmark, and a <header> here is counted as a second banner by tools that do not scope it to
+ * <main> (the menu tests find the site header by that role).
+ */
 export function PageHeader({title, icon, description, actions}: PageHeaderProps) {
     return (
-        <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
             <div className="flex flex-col gap-1 min-w-0">
                 <h1 className="text-2xl font-bold text-amber-200 flex items-center gap-2">
                     {icon && <span className="text-amber-400 shrink-0" aria-hidden>{icon}</span>}
@@ -55,7 +59,7 @@ export function PageHeader({title, icon, description, actions}: PageHeaderProps)
                 {description && <p className="text-boxwood/80 max-w-3xl">{description}</p>}
             </div>
             {actions && <div className="flex flex-wrap gap-2 shrink-0">{actions}</div>}
-        </header>
+        </div>
     );
 }
 

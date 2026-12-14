@@ -28,6 +28,7 @@ import {showFailure} from '../../services/failures';
 import {confirmAction} from '../../services/confirm';
 import {LoadFailed, loadFailure, useRetry} from '../ui/LoadFailed';
 import {buttonClasses} from '../ui/Button';
+import {PageHeader} from '../ui/Page';
 import {GuestNotice} from '../GuestNotice';
 
 
@@ -207,8 +208,7 @@ export function FeedPage() {
 
     return (
         <div className="max-w-2xl mx-auto w-full px-4 py-4 flex flex-col gap-3" data-testid="feed-page">
-            <h1 className="text-xl font-bold flex items-center gap-2"><Newspaper size={20}/> {t('feed.title')}</h1>
-            <p className="text-sm text-boxwood/70 flex flex-wrap items-center justify-between gap-2">{t('feed.intro')} <RulesLink/></p>
+            <PageHeader icon={<Newspaper size={24}/>} title={t('feed.title')} description={t('feed.intro')} actions={<RulesLink/>}/>
             <Composer initial={initial} onPosted={(post) => {
                 list.prepend(post);
                 if (initial) navigate(location.pathname, {replace: true, state: null});
