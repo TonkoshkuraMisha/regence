@@ -5,7 +5,7 @@
 
 import {vi, type Mock} from 'vitest';
 
-export function emitSocketEvent(onMock: Mock, event: string, data: any) {
+export function emitSocketEvent(onMock: Mock, event: string, data: unknown) {
     const call = onMock.mock.calls.find(([name]: [string]) => name === event);
     call?.[1]?.(data);
 }
