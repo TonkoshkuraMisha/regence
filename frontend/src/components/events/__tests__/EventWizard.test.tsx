@@ -56,6 +56,22 @@ describe('the tournament wizard', () => {
             increment_ms: 2000, checkin_minutes: 10, audience: 'open'});
     });
 
+    it('the organiser moves a tie-break up and the request carries the order (task 47.3)', async () => {
+        const posts = serve();
+        open();
+        fireEvent.click(screen.getByTestId('preset-clubFriday'));
+        fireEvent.change(screen.getByTestId('wizard-title'), {target: {value: 'Club Friday'}});
+        for (let step = 0; step < 2; step += 1) fireEvent.click(screen.getByTestId('wizard-next'));
+        expect(screen.getByTestId('wizard-tiebreaks')).toHaveTextContent('Buchholz cut 1');
+        fireEvent.click(screen.getByTestId('tiebreak-up-sonneborn_berger'));
+        fireEvent.click(screen.getByTestId('tiebreak-up-sonneborn_berger'));
+        expect(screen.queryByTestId('tiebreak-up-sonneborn_berger')).toBeNull();    // first now: nothing above it
+        for (let step = 0; step < 2; step += 1) fireEvent.click(screen.getByTestId('wizard-next'));
+        fireEvent.click(screen.getByTestId('wizard-publish'));
+        expect(await screen.findByTestId('landed')).toBeInTheDocument();
+        expect((posts[0] as {tiebreaks: string[]}).tiebreaks).toEqual(['sonneborn_berger', 'buchholz_cut1', 'buchholz', 'wins', 'direct_encounter']);
+    });
+
     it('a club audience is offered only to a coach', async () => {
         serve();
         open();

@@ -56,6 +56,12 @@ afterEach(() => {
 });
 
 describe('custom tournament pages', () => {
+    it('the rules name the tie-breaks in the organiser\'s order (task 47.3)', async () => {
+        serve(() => ({...CARD, tiebreaks: ['sonneborn_berger', 'wins']}));
+        at('/events/7');
+        expect(await screen.findByTestId('event-tiebreaks')).toHaveTextContent('Equal points are decided by: Sonneborn–Berger, Wins');
+    });
+
     it('the list asks for each tab', async () => {
         const calls = serve(() => ({events: [CARD]}));
         at('/events');

@@ -50,6 +50,7 @@ from src.services import (
     matchmaker,
     moderation,
     notifications,
+    tiebreaks,
 )
 
 
@@ -130,7 +131,8 @@ async def create(db: AsyncSession, organizer: User, spec: event_rules.EventSpec,
                   audience_ref=spec.audience_ref if spec.audience in ("club", "team") else None,
                   entry_code=club_rules.new_code() if spec.audience == "code" else None,
                   checkin_minutes=spec.checkin_minutes, late_rounds=event_rules.late_rounds(spec),
-                  round_gap_s=spec.round_gap_s)
+                  round_gap_s=spec.round_gap_s,
+                  tiebreaks=",".join(event_rules.check_tiebreaks(spec.format, spec.tiebreaks)))
     db.add(event)
     await db.flush()
     db.add_all(EventInvite(event_id=event.id, user_id=user_id) for user_id in invited)
@@ -583,6 +585,7 @@ def _view(event: Event, row: Arena, now: datetime, viewer: User | None, *, open_
         "max_players": event.max_players, "players": players, "organizer_id": event.organizer_id,
         "organizer": organizer,
         "checkin_minutes": event.checkin_minutes, "late_rounds": event.late_rounds, "round_gap_s": event.round_gap_s,
+        "tiebreaks": list(tiebreaks.stored_order(event.tiebreaks, row.format)),
         "next_round_at": as_utc(row.next_round_at).isoformat() if row.next_round_at else None,
         "cancelled": event.cancelled_at is not None, "arena": arena.view(row, now, open_games)}
     if viewer is None:

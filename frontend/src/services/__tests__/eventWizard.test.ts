@@ -3,8 +3,8 @@
 import {describe, expect, it} from 'vitest';
 import {makeI18n} from '../../i18n';
 import {
-    applyPreset, buildBody, categoryOf, estimatedMinutes, initialState, inviteNames, PRESETS, refusalCode, startValid, stepOf,
-    wholeNumber,
+    applyPreset, buildBody, categoryOf, estimatedMinutes, initialState, inviteNames, moveUp, PRESETS, refusalCode, startValid,
+    stepOf, wholeNumber,
 } from '../eventWizard';
 
 const NOW = new Date('2026-12-11T10:02:00');
@@ -68,6 +68,17 @@ describe('the wizard after its review', () => {
         expect(buildBody({...initialState(NOW), description: 'typed before kid mode'}, true).description).toBe('');
         expect(startValid({...initialState(NOW), startsAtLocal: ''})).toBe(false);
         expect(startValid(initialState(NOW))).toBe(true);
+    });
+
+    it('a Swiss sends its tie-breaks in the order set, an arena none (task 47.3)', () => {
+        const state = initialState(NOW);
+        expect(state.tiebreaks).toEqual(['buchholz_cut1', 'buchholz', 'sonneborn_berger', 'wins', 'direct_encounter']);
+        const order = moveUp(moveUp(state.tiebreaks, 2), 1);
+        expect(order.slice(0, 3)).toEqual(['sonneborn_berger', 'buchholz_cut1', 'buchholz']);
+        expect(moveUp(order, 0)).toBe(order);                                       // the first stays first
+        expect(buildBody({...state, tiebreaks: order}).tiebreaks).toEqual(order);
+        expect(buildBody({...state, format: 'arena', tiebreaks: order}).tiebreaks).toEqual([]);
+        expect(stepOf('event_tiebreaks_invalid')).toBe('format');
     });
 
     it('a refusal leads back to the step it is about', () => {

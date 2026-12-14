@@ -67,6 +67,7 @@ class EventIn(BaseModel):
     checkin_minutes: int = Field(0, ge=0)
     late_rounds: int | None = Field(None, ge=0)
     round_gap_s: int = Field(0, ge=0)
+    tiebreaks: list[Annotated[str, Field(max_length=32)]] = Field([], max_length=8)
 
 
 class RemoveIn(BaseModel):
@@ -86,7 +87,8 @@ async def create(payload: EventIn, user: User = Depends(get_current_user),
     """Announce a tournament (task 47.1): at most event_rules.CREATED_PER_DAY a day, whatever the level."""
     try:
         fields = payload.model_dump()
-        return await service.create(db, user, event_rules.EventSpec(**{**fields, "invites": tuple(fields["invites"])}))
+        return await service.create(db, user, event_rules.EventSpec(**{**fields, "invites": tuple(fields["invites"]),
+                                                                       "tiebreaks": tuple(fields["tiebreaks"])}))
     except DomainError as exc:
         raise _http(exc) from exc
 
