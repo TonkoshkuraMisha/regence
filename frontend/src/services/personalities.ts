@@ -14,7 +14,7 @@
  */
 
 import {apiChecked, apiRequest} from './http';
-import {arrayOf, isString, shape} from './responseShape';
+import {arrayOf, isNumber, isString, recordOf, shape} from './responseShape';
 import type {Guard} from './responseShape';
 import {UiError} from './apiErrors';
 import {tp, uiMessage} from '../i18n';
@@ -194,16 +194,44 @@ const BASE = '/bots/personalities';
 const request = <T>(token: string, path: string, init: RequestInit, fallback: MessageKey): Promise<T> =>
     apiRequest<T>(path, {...init, headers: {Authorization: `Bearer ${token}`}}, fallback);
 
+/** The same with the answer checked on arrival (task 48.16): a broken one is UiError «unexpected answer». */
+const checked = <T>(token: string, path: string, init: RequestInit, guard: Guard<T>, fallback: MessageKey): Promise<T> =>
+    apiChecked(path, guard, {...init, headers: {Authorization: `Bearer ${token}`}}, fallback);
+
+/**
+ * A saved personality as PersonalityOut (src/api/personalities.py) sends it: the server fills every field of
+ * BotPersonalityConfig with its default, so the sliders and piece values are required; the lists and words added later
+ * (openings, habits, opening style) stay optional and are checked as strings (the server checks the codes).
+ */
+const isPieceValues: Guard<PieceValues> = shape<PieceValues>({
+    pawn: isNumber, knight: isNumber, bishop: isNumber, rook: isNumber, queen: isNumber,
+});
+const isConfig: Guard<PersonalityConfig> = shape<PersonalityConfig>({
+    aggression: isNumber, center_control: isNumber, mobility: isNumber, king_safety: isNumber, pawn_structure: isNumber,
+    piece_values: isPieceValues, randomness: isNumber, blunder_guard_cp: isNumber, target_elo: isNumber,
+}, {
+    openings_white: arrayOf(isString), openings_black: arrayOf(isString), habits: arrayOf(isString),
+    opening_style: isString, draw_attitude: isNumber, passed_pawns: isNumber,
+});
+const isSaved: Guard<Personality> = shape<Personality>({
+    id: isNumber, name: isString, config: isConfig, created_at: isString, updated_at: isString,
+});
+const isImportResult: Guard<ImportResult> = shape<ImportResult>({
+    created: arrayOf(isSaved),
+    skipped: arrayOf(shape<ImportResult['skipped'][number]>({name: isString, reason: isString},
+        {params: recordOf((v): v is string | number => isString(v) || isNumber(v))})),
+});
+
 // Four requests to /api/v1/bots/personalities: list (GET), create (POST), edit (PUT /{id}), delete
 // (DELETE /{id}). The server returns and changes only the player's own personalities.
 export const listPersonalities = (token: string) =>
-    request<Personality[]>(token, BASE, {method: 'GET'}, 'workshop.loadFailed');
+    checked(token, BASE, {method: 'GET'}, arrayOf(isSaved), 'workshop.loadFailed');
 
 export const createPersonality = (token: string, draft: PersonalityDraft) =>
-    request<Personality>(token, BASE, {method: 'POST', body: JSON.stringify(draft)}, 'workshop.saveFailed');
+    checked(token, BASE, {method: 'POST', body: JSON.stringify(draft)}, isSaved, 'workshop.saveFailed');
 
 export const updatePersonality = (token: string, id: number, draft: Partial<PersonalityDraft>) =>
-    request<Personality>(token, `${BASE}/${id}`, {method: 'PUT', body: JSON.stringify(draft)}, 'workshop.saveFailed');
+    checked(token, `${BASE}/${id}`, {method: 'PUT', body: JSON.stringify(draft)}, isSaved, 'workshop.saveFailed');
 
 export const deletePersonality = (token: string, id: number) =>
     request<void>(token, `${BASE}/${id}`, {method: 'DELETE'}, 'workshop.deleteFailed');
@@ -212,10 +240,10 @@ export const deletePersonality = (token: string, id: number) =>
 export async function importGuestPersonalities(token: string): Promise<ImportResult> {
     const guests = readGuestPersonalities();
     if (!guests.length) return {created: [], skipped: []};
-    const result = await request<ImportResult>(token, `${BASE}/import`, {
+    const result = await checked(token, `${BASE}/import`, {
         method: 'POST',
         body: JSON.stringify({items: guests.map(({name, config}) => ({name, config}))}),
-    }, 'workshop.importFailed');
+    }, isImportResult, 'workshop.importFailed');
     const moved = new Set(result.created.map((p) => p.name.toLocaleLowerCase()));
     writeGuestPersonalities(guests.filter((p) => !moved.has(p.name.toLocaleLowerCase())));
     return result;

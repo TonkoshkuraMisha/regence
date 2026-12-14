@@ -249,6 +249,23 @@ describe('gameSocket: events, the queue and reconnecting', () => {
         expect(console.error).toHaveBeenCalled();
     });
 
+    it('a frame that is not an object reaches no listener; the next one does (task 48.16)', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
+        gameSocket.connect('jwt');
+        await flush();
+        const ws = FakeWebSocket.instances[0];
+        ws.open();
+        const all = vi.fn();
+        gameSocket.on('*', all);
+        ws.onmessage?.({data: 'null'});
+        ws.onmessage?.({data: '"move_made"'});
+        expect(all).not.toHaveBeenCalled();
+        expect(console.error).toHaveBeenCalledWith('WebSocket frame is not an object');
+        ws.onmessage?.({data: JSON.stringify({event: 'move_made', san: 'e4'})});
+        expect(all).toHaveBeenCalledWith({event: 'move_made', san: 'e4'});
+        gameSocket.off('*', all);
+    });
+
     it('messages without a connection wait in the queue and go out after opening; into an open socket — at once', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ticketOk()));
         gameSocket.connect('jwt');
