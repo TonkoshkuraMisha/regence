@@ -3300,6 +3300,8 @@ export const en = {
         summary: {title: 'Tournament over', players: 'Players', averageRating: 'Average rating', games: 'Games played', moves: 'Moves made', whiteWins: 'White wins', blackWins: 'Black wins', draws: 'Draws', berserk: 'Berserk'},
         title: 'Arenas',
         groups: {now: 'Now', next: 'Next', finished: 'Finished'},
+        showAll: 'Show all ({n})',
+        showFewer: 'Show fewer',
         intro: 'Tournaments against live opponents: an arena runs for a set time and you play game after game with whoever else is waiting. Games are rated.',
         cta: 'Tournaments against live opponents: game after game while the arena runs.',
         name: 'Arena {control}',
