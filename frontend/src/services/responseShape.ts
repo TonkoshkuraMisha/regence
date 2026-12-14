@@ -26,14 +26,17 @@ export function arrayOf<T>(guard: Guard<T>): Guard<T[]> {
     return (value): value is T[] => Array.isArray(value) && value.every(guard);
 }
 
-/** Field guards of an object: a required field must fit; an optional one (listed in `optional`) may be absent or undefined. */
-type FieldGuards<T> = {[K in keyof T]-?: Guard<NonNullable<T[K]>> | Guard<T[K]>};
+/**
+ * Field guards of an object, by field name. A field typed as a union of words (a status, a format) is checked as a string:
+ * a word a newer server adds must not make an older client refuse the whole answer.
+ */
+type FieldGuards<T> = {[K in keyof T]?: Guard<unknown>};
 
 /**
  * An object with these fields. `required` fields must be present and fit, `optional` ones may be missing; a field the
  * guards do not name is not checked.
  */
-export function shape<T extends object>(required: Partial<FieldGuards<T>>, optional: Partial<FieldGuards<T>> = {}): Guard<T> {
+export function shape<T extends object>(required: FieldGuards<T>, optional: FieldGuards<T> = {}): Guard<T> {
     return (value): value is T => {
         if (!isRecord(value)) return false;
         for (const [key, guard] of Object.entries(required) as [string, Guard<unknown>][]) {
