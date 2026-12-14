@@ -2,10 +2,14 @@
 // Players and notifications (task 17.1): search, follows and "friends", who is online, direct challenge, notification center.
 // All requests go to /api/v1/social and require sign-in (routes in src/api/social.py; notifications —
 // src/services/notifications.py). Besides writing a new notification to the database, the server delivers it to open tabs over
-// WebSocket — the list here is needed for the first load and in case an event did not arrive.
+// WebSocket — the list here is needed for the first load and in case an event did not arrive. The inbox (polled on every
+// page by the bell) is checked on arrival against the shape notifications.view builds (task 48.16): a broken answer
+// leaves the bell as it was.
 
 import {PUSH_TEXTS, fillLink} from './pushTexts';
-import {apiRequest} from './http';
+import {apiChecked, apiRequest} from './http';
+import {arrayOf, isBoolean, isNumber, isRecord, isString, nullable, shape} from './responseShape';
+import type {Guard} from './responseShape';
 import {quietFailure} from './failures';
 
 /** A player in search results and in the follow list. */
@@ -60,6 +64,17 @@ export interface Inbox {
 /** Request to /api/v1/social through the shared http.ts wrapper (token, JSON, errors). */
 const call = <T>(path: string, init: RequestInit = {}) => apiRequest<T>(`/social${path}`, init);
 
+/**
+ * The notification list and the unread count (notifications.view per item). The kind is any word - an unknown one leads
+ * home (notificationLink) - and the payload any object: each kind's text reads its own fields.
+ */
+export const isInbox: Guard<Inbox> = shape<Inbox>({
+    unread: isNumber,
+    items: arrayOf(shape<AppNotification>({
+        id: isNumber, kind: isString, payload: isRecord, created_at: nullable(isString), read: isBoolean,
+    })),
+});
+
 const user = (name: string) => encodeURIComponent(name);
 
 /** Achievement in the server response: code (catalog key), goal and progress, date earned (null — not unlocked), "new" flag. */
@@ -101,9 +116,10 @@ export const socialApi = {
     challenge: (name: string, code: string) => call<{ sent: boolean; online: boolean }>(`/challenge/${user(name)}`, {
         method: 'POST', body: JSON.stringify({code}),
     }),
-    notifications: () => call<Inbox>('/notifications'),
+    notifications: () => apiChecked('/social/notifications', isInbox),
     /** Mark the given notifications as read; without ids — all. */
-    markRead: (ids?: number[]) => call<Inbox>('/notifications/read', {method: 'POST', body: JSON.stringify({ids: ids ?? null})}),
+    markRead: (ids?: number[]) => apiChecked('/social/notifications/read', isInbox,
+        {method: 'POST', body: JSON.stringify({ids: ids ?? null})}),
 };
 
 /** Where a notification leads; kinds without a page of their own (rematch, complaint reply, warm-up) lead to the home page. */
