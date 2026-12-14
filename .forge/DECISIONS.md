@@ -21,8 +21,12 @@
 | 12 | 2026-12-10 | Forbid as little as possible; freeze lifted for custom tournaments (sprint 47) | limit volume, not capability | 2 | Accepted | `CLAUDE.md` section 2, rule 7 |
 | 13 | 2026-12-13 | CI runs only on merge trains, the release PR and `master`; task PRs land through a train | cut Actions minutes | 2 | Accepted | PR #944, `tests/test_ci_runs_on_trains.py` |
 | 14 | 2026-12-14 | FORGE project memory lives in `.forge/`, in English, and links to `CLAUDE.md` instead of copying it; `.forge/` is tracked in the repository (owner, 2026-12-14) | one source of truth, repository language policy; GitHub is the only shelf | 2 | Accepted | this file |
+| 15 | 2026-12-14 | North Star metric: weekly players who finished at least one game (human or bot) | a finished game is the unit of value; players, not games, resist inflation | 2 | Accepted | owner in chat; `.forge/PROJECT.md` section 3 |
+| 16 | 2026-12-14 | Availability SLO 99.5 % per month for the site and the game socket | one host without failover cannot honestly promise 99.9 % (ADR-008) | 2 | Accepted | owner in chat |
+| 17 | 2026-12-14 | No permanent staging before launch; CI's production-stack job stands in for it | no real data to protect yet; a second VPS costs money and upkeep (ADR-008, TD-10) | 2 | Accepted | owner in chat |
 
 ## Decisions waiting for review
 | # | Review trigger | Who watches |
 |---|---|---|
 | 10 | load outgrows one host: workers with the engine move to dedicated cores, then the database apart (`docs/owner-decisions/README.md`, 1.2) | owner |
+| 17 | after launch, when migrations run on real volumes: a small staging VPS with anonymised data (never a copy of the real database) | owner |

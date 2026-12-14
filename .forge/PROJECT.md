@@ -22,9 +22,18 @@ Product overview: `README.md`; how it works inside: `docs/ARCHITECTURE.md`.
 | Coaches and masters | courses (Regence Studio - frozen, `freeze/regence-studio`, #446) | `<?>` |
 
 ## 3. Metrics and SLO
-- RPO/RTO targets: `DEPLOY.md` section 5 ("Targets: RPO and RTO", task 35.11).
-- Alerts and their runbooks: `DEPLOY.md` section 6; guard `tests/test_alert_runbooks.py`.
-- Product metrics: `scripts/product_metrics.py`. North Star metric and numeric availability/latency SLO: `<?>`.
+North Star (owner, 2026-12-14, decision #15): **weekly players who finished at least one game** (against a human or a
+bot; a game aborted before the first move does not count). A finished game is the unit of value; counting players, not
+games, keeps a few heavy bullet players from inflating it. Not measured by any script yet `<?>`.
+
+| Metric | Target | Source |
+|---|---|---|
+| Activation: first game within 5 min of registration | > 60 % | `scripts/product_metrics.py` |
+| Retention D1 / D7 / D30 | 35 % / 15 % / 7 % | `scripts/product_metrics.py` |
+| Availability (site and game socket) | **99.5 % per month** (~3.6 h downtime; decision #16) | not measured yet `<?>` |
+| Server move processing | 99 % of moves < 50 ms; event loop 99 % < 20 ms | `scripts/loadtest/slo_check.py` (launch gate G-8) |
+| Move latency alert | p95 > 500 ms for 10 min | `ops/prometheus`, `RegenceMoveLatencyHigh` |
+| RPO / RTO | <= 1 min / <= 1 h (data mistake); <= 6 min / <= 4 h (server lost, off-site copy on) | `DEPLOY.md` section 5 |
 
 ## 4. Stack
 | Layer | Technology |
@@ -100,7 +109,7 @@ All in `CLAUDE.md` sections 2 and 4 and `WORKFLOW.md`. The ones most often misse
 |---|---|---|
 | local | `start_dev.ps1`, `127.0.0.1` | - |
 | production | regence.club behind Cloudflare; Hetzner `regence-1`, SSH port 2222 | `DEPLOY.md` section 3 |
-| staging | `<?>` | `<?>` |
+| staging | none for now (decision #17): CI's production-stack job runs the prod compose on built images | - |
 
 ## 10. Known pitfalls
 - A new worktree has no `.env`, `bin/stockfish.exe` or `node_modules`; without `.env` pytest fails on settings.
