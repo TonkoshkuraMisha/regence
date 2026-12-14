@@ -52,7 +52,7 @@ export interface Analysis960 {
 }
 
 /** The archive record (Record.view, src/services/chess960.py) and its engine scores, checked on arrival (task 48.16). */
-const isArchive960: Guard<Archive960> = shape<Archive960>({
+export const isArchive960: Guard<Archive960> = shape<Archive960>({
     game_id: isNumber, start_fen: isString, fens: arrayOf(isString), moves: arrayOf(isString), sans: arrayOf(isString),
     result: nullable(isString),
 });
